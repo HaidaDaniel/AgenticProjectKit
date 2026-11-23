@@ -1101,6 +1101,24 @@ test("workspace cleanup holds when Git status hides untracked data and preserves
   });
 });
 
+test("workspace cleanup holds for skip-worktree and assume-unchanged tracked content", async () => {
+  for (const flag of ["skip-worktree", "assume-unchanged"]) {
+    await withTempDirectory(async (directory) => {
+      await initGitRepo(directory);
+      await writeTaskFile(directory, "0001", "doing", "owner");
+      const created = await createWorkspace({ rootDirectory: directory, taskId: "0001", owner: "owner" });
+      await writeFile(join(created.record.worktreePath, "README.md"), `unique ${flag} content\n`, "utf8");
+      await execFileAsync("git", ["update-index", `--${flag}`, "README.md"], { cwd: created.record.worktreePath });
+      await writeTaskFile(directory, "0001", "done", "owner");
+
+      const result = await runCli(["workspaces", "cleanup", created.record.id, "--apply", "--json"], directory);
+      assert.equal(result.exitCode, 1, `${flag}: ${result.stdout}${result.stderr}`);
+      assert.match(result.stderr, /index flag|uncommitted or unmerged/);
+      assert.ok(await pathExistsForTest(created.record.worktreePath), `${flag}: checkout must survive`);
+    });
+  }
+});
+
 test("workspace cleanup holds for an ignored nested repository and preserves its unique commit", async () => {
   await withTempDirectory(async (directory) => {
     await initGitRepo(directory);

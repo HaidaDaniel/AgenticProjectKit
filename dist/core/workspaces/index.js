@@ -376,7 +376,18 @@ async function inspectWorktreeContents(worktreePath) {
     let tracked;
     let statusRaw;
     try {
-        tracked = new Set((await git(worktreePath, ["ls-files", "-z"])).split("\0").filter(Boolean));
+        tracked = new Set();
+        const indexOutput = await git(worktreePath, ["ls-files", "-v", "-z"]);
+        for (const entry of indexOutput.split("\0").filter(Boolean)) {
+            const tag = entry[0] ?? "";
+            if (tag === "S" || (tag.length === 1 && tag >= "a" && tag <= "z")) {
+                return {
+                    clean: false,
+                    reason: `Tracked path ${entry.slice(2)} carries a sparse/assume-unchanged index flag (${tag}); its on-disk content cannot be proven retained.`,
+                };
+            }
+            tracked.add(entry.slice(2));
+        }
         statusRaw = await git(worktreePath, [
             "status", "--porcelain=v1", "--untracked-files=all", "--ignored=matching", "-z",
         ]);

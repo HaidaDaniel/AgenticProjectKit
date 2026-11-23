@@ -4,7 +4,8 @@
 
 | Item | Value |
 | --- | --- |
-| APK baseline | `5ef5c6b57f65f3c7a29dc4023e8b7ecde3730516`, with task 0307 candidate/lifecycle commits already integrated in the development worktree |
+| APK task baseline | `2a368a101bbc92b8a26f24eea9961c4e64119bb0` (task 0307 candidate `c0015df` and lifecycle `2a368a1` already integrated above audit baseline `5ef5c6b57f65f3c7a29dc4023e8b7ecde3730516`) |
+| Final candidate | `b27d9542018318c13806cd949e4476307ded3451` (successor candidate SHA recorded in canonical verification and review evidence) |
 | Task | 0308 — Require retained data and integration proof before exact workspace removal |
 | Owner | `opencode-corrective-impl` |
 | Development worktree | native `git worktree add` branch `corrective/workspace-safety-0307-0313` |
@@ -34,6 +35,7 @@ All destructive fixtures were newly created disposable repositories under ignore
 | --- | --- | --- |
 | Config-hidden ordinary untracked file | Hold; file and checkout survive | Pass |
 | Ignored nested repository with unique commit | Hold; unique commit still readable | Pass |
+| Skip-worktree and assume-unchanged tracked content | Hold via `git ls-files -v` index-flag detection; unique on-disk content survives | Pass |
 | Unintegrated / ahead managed branch tip | Hold; checkout and branch tip survive | Pass |
 | Unrelated stale detached registration | Applied cleanup; unrelated admin dir survives | Pass |
 | Native `index.lock` / in-flight operation | Hold; checkout survives | Pass |
@@ -49,6 +51,10 @@ node --import tsx --test --test-name-pattern 'workspace cleanup|workspace safety
 ```
 
 The broader workspace group (`workspace|CLI workspaces`) passed 28/28 after the correction, including all creation fixtures from 0307.
+
+## Review cycle
+
+The first independent review of candidate `b27d954` returned `changes_requested`. It reproduced a high-severity gap: tracked content hidden behind `skip-worktree` or `assume-unchanged` index flags was not detected by `git status` or by index path membership, so cleanup could delete unique on-disk data. The successor candidate detects sparse and assume-unchanged flags through `git ls-files -v -z` and holds unconditionally on any such entry, with positive fixtures for both flag classes. The review also noted that the report named the audit baseline rather than the task baseline and did not bind the candidate SHA, and that the task-system prose claimed an operator-quiescence path that is not implemented; both documentation points were corrected (authoritative terminal task lifecycle is the implemented proof).
 
 ## Native oracle and compatibility
 
