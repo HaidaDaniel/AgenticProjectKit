@@ -33,6 +33,7 @@
 | Plain directory without native registration | Refused | Pass |
 | HEAD advanced between preview and apply | Digest mismatch; nothing registered | Pass |
 | Adopted workspace cleanup | Held on terminal lifecycle proof | Pass |
+| Reservation rebind fails before publication | No marker or record written; retry with same proof succeeds | Pass |
 | Existing workspace creation/claim/inventory suites | No regressions | Pass (full CLI suite passed in full) |
 
 Focused fixture-regression command:
@@ -42,6 +43,10 @@ node --import tsx --test --test-name-pattern 'workspace registration|workspace a
 ```
 
 Result: 3 passed, 0 failed.
+
+## Review cycle
+
+The first independent review returned `changes_requested` for a post-publication failure path: a reservation rebind that failed after the record was written removed the just-written marker, leaving a record without proof and blocking retry. The successor moves reservation rebind ahead of marker and record publication, tracks whether the record was published, and only removes a just-written marker when no record exists; a genuine post-publication failure now reports that the record is published and requires inspection. A disposable fixture proves a rebind failure writes nothing and retries with the same operator digest. Low documentation notes about the unimplemented authorized-epoch variant are stated in Limitations; candidate identity is bound by canonical evidence rather than self-referenced here.
 
 ## Native oracle, downstream and limitations
 

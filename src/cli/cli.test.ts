@@ -26,6 +26,7 @@ import {
   WORKTREE_INVENTORY_PROTOCOL,
   type WorkspaceRecord,
 } from "../core/workspaces/index.js";
+import { acquireTaskReservation, releaseTaskReservation } from "../core/workspaces/reservations.js";
 import { captureTaskEvidenceSubject, parseTaskMarkdown } from "../core/tasks/index.js";
 import {
   PUBLIC_COMMANDS,
@@ -1188,6 +1189,37 @@ test("workspace adoption refuses a changed HEAD between preview and apply", asyn
     assert.match(apply.stderr, /does not match the observed adoption facts/);
     assert.equal(await pathExistsForTest(workspaceRecordPath(directory, "ws-existing")), false);
     assert.equal((await execFileAsync("git", ["rev-parse", "HEAD"], { cwd: target })).stdout.trim() !== "", true);
+  });
+});
+
+test("workspace adoption publishes nothing when reservation rebind fails and retries with the same proof", async () => {
+  await withTempDirectory(async (directory) => {
+    await initAdoptionFixture(directory);
+    const target = join(directory, ".apk-workspaces", "ws-existing");
+    await execFileAsync("git", ["worktree", "add", "-q", "-b", "adopted-branch", target, "HEAD"], { cwd: directory });
+    const preview = await runCli([
+      "workspaces", "adopt", "ws-existing", "--task", "0001", "--owner", "owner-a", "--actor", "operator-1", "--json",
+    ], directory);
+    const facts = JSON.parse(preview.stdout) as { expectedDigest: string; preview: { reservationCheckoutId: string } };
+    await releaseTaskReservation(directory, "0001", "owner-a");
+    await acquireTaskReservation(directory, "0001", "owner-a", {
+      targetCheckoutId: facts.preview.reservationCheckoutId,
+      workspaceId: "ws-conflicting",
+    });
+    const args = [
+      "workspaces", "adopt", "ws-existing", "--task", "0001", "--owner", "owner-a", "--actor", "operator-1",
+      "--authorization", facts.expectedDigest, "--apply", "--json",
+    ];
+    const failed = await runCli(args, directory);
+    assert.equal(failed.exitCode, 1);
+    assert.match(failed.stderr, /already reserved in the shared Git scope/);
+    assert.equal(await pathExistsForTest(workspaceRecordPath(directory, "ws-existing")), false);
+    assert.equal(await pathExistsForTest(join(await execFileAsync("git", ["rev-parse", "--absolute-git-dir"], { cwd: target }).then((r) => r.stdout.trim()), WORKSPACE_MARKER_FILE)), false);
+
+    await rm(join(directory, ".git", "apk-reservations", "0001.json"), { force: true });
+    const retried = await runCli(args, directory);
+    assert.equal(retried.exitCode, 0, `${retried.stdout}${retried.stderr}`);
+    assert.equal(await pathExistsForTest(workspaceRecordPath(directory, "ws-existing")), true);
   });
 });
 

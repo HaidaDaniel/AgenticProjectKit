@@ -160,7 +160,17 @@ export async function adoptWorkspace(options) {
     };
     const markerPath = join(adminDir, WORKSPACE_MARKER_FILE);
     let markerWritten = false;
+    let recordPublished = false;
     try {
+        const existing = await readTaskReservation(options.rootDirectory, preview.taskId);
+        if (existing && existing.checkoutId !== preview.reservationCheckoutId) {
+            await releaseTaskReservation(options.rootDirectory, preview.taskId, preview.owner);
+        }
+        await acquireTaskReservation(options.rootDirectory, preview.taskId, preview.owner, {
+            targetCheckoutId: preview.reservationCheckoutId,
+            branch: preview.branch,
+            workspaceId: preview.workspaceId,
+        });
         if (!preview.markerPresent) {
             await writeFile(markerPath, `${JSON.stringify(marker, null, 2)}\n`, { encoding: "utf8", flag: "wx" });
             markerWritten = true;
@@ -185,21 +195,15 @@ export async function adoptWorkspace(options) {
         await resolveContainedAgenticPath(options.rootDirectory, relative(options.rootDirectory, recordPath).replace(/\\/g, "/"), "file");
         await mkdir(join(options.rootDirectory, ".agentic", "workspaces"), { recursive: true });
         await writeFile(recordPath, `${JSON.stringify(record, null, 2)}\n`, { encoding: "utf8", flag: "wx" });
-        const existing = await readTaskReservation(options.rootDirectory, preview.taskId);
-        if (existing && existing.checkoutId !== preview.reservationCheckoutId) {
-            await releaseTaskReservation(options.rootDirectory, preview.taskId, preview.owner);
-        }
-        await acquireTaskReservation(options.rootDirectory, preview.taskId, preview.owner, {
-            targetCheckoutId: preview.reservationCheckoutId,
-            branch: preview.branch,
-            workspaceId: preview.workspaceId,
-        });
+        recordPublished = true;
         return { applied: true, reason: "Registered exact in-base ownership from independently verified operator proof.", preview, record };
     }
     catch (error) {
-        if (markerWritten)
+        if (!recordPublished && markerWritten)
             await unlink(markerPath).catch(() => undefined);
-        throw new WorkspaceSafetyError(`Adoption registration failed; Git refs, branch, checkout content and prior journals were left intact: ${error instanceof Error ? error.message : String(error)}`);
+        throw new WorkspaceSafetyError(recordPublished
+            ? `Adoption record was published but a follow-up step failed; inspect the marker and record manually: ${error instanceof Error ? error.message : String(error)}`
+            : `Adoption registration failed; Git refs, branch, checkout content and prior journals were left intact: ${error instanceof Error ? error.message : String(error)}`);
     }
 }
 export function renderAdoptionResult(result, json = false) {
