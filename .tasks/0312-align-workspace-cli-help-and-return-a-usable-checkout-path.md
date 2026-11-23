@@ -1,7 +1,7 @@
 # Task 0312 - Align workspace CLI help and return a usable checkout path
 
-State: todo
-Owner: none
+State: done
+Owner: opencode-corrective-impl
 Mode: maintenance
 Lane: workspace-governance
 Type: bugfix
