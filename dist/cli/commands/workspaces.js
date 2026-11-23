@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import { createWorkspace, listWorkspaceStatuses, removeWorkspace, renderCreateWorkspaceResult, renderRemoveWorkspaceResult, renderWorkspaceStatuses, } from "../../core/workspaces/index.js";
+import { createWorkspace, listCommonGitWorktreeInventory, listWorkspaceStatuses, removeWorkspace, renderCreateWorkspaceResult, renderRemoveWorkspaceResult, renderWorkspaceStatuses, renderWorktreeInventory, } from "../../core/workspaces/index.js";
 const WORKSPACES_HELP_TEXT = [
     "Agentic Project Kit",
     "",
@@ -7,6 +7,7 @@ const WORKSPACES_HELP_TEXT = [
     "  apk workspaces create --task <task-id> --owner <agent-id> [--resource <worker-id>] [--run <run-id>] [--branch <name>] [--name <dir>] [--baseline <ref>] [--json]",
     "  apk workspaces list [--json]",
     "  apk workspaces status [--json]",
+    "  apk workspaces inventory [--json] [--paths]",
     "  apk workspaces cleanup <workspace-id> [--apply] [--target <local-branch>] [--json]",
     "",
     "Safe Git worktree lifecycle for parallel top-level workers.",
@@ -75,6 +76,14 @@ async function runListOrStatus(argv) {
     console.log(renderWorkspaceStatuses(entries, argv.includes("--json")));
     return 0;
 }
+async function runInventory(argv) {
+    rejectUnknown(argv, ["--json", "--paths"]);
+    const inventory = await listCommonGitWorktreeInventory(resolve(process.cwd()), {
+        includePaths: argv.includes("--paths"),
+    });
+    console.log(renderWorktreeInventory(inventory, argv.includes("--json")));
+    return inventory.complete ? 0 : 1;
+}
 async function runCleanup(argv) {
     rejectUnknown(argv, ["--apply", "--target", "--json"]);
     const positional = positionalArgs(argv, ["--target"]);
@@ -105,6 +114,8 @@ export async function runWorkspacesCommand(argv) {
             return await runCreate(subArgs);
         if (subcommand === "list" || subcommand === "status")
             return await runListOrStatus(subArgs);
+        if (subcommand === "inventory")
+            return await runInventory(subArgs);
         if (subcommand === "cleanup")
             return await runCleanup(subArgs);
         console.error(`Unknown workspaces subcommand: ${subcommand}`);

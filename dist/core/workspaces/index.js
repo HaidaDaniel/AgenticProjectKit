@@ -117,8 +117,8 @@ async function resolveRepositoryRoot(rootDirectory) {
         throw new WorkspaceSafetyError(`Workspace operations require a Git repository with a resolvable root: ${error instanceof Error ? error.message : String(error)}`);
     }
 }
-async function listGitWorktrees(repoRoot) {
-    const output = await git(repoRoot, ["worktree", "list", "--porcelain"]);
+export function parseGitWorktreePorcelain(output, nulDelimited) {
+    const fields = nulDelimited ? output.split("\0") : output.split(/\r?\n/);
     const entries = [];
     let current;
     const push = () => {
@@ -128,11 +128,20 @@ async function listGitWorktrees(repoRoot) {
                 ...(current.head ? { head: current.head } : {}),
                 ...(current.branch ? { branch: current.branch } : {}),
                 detached: current.detached ?? false,
+                ...(current.bare ? { bare: true } : {}),
+                ...(current.locked ? { locked: current.locked } : {}),
+                ...(current.prunable ? { prunable: current.prunable } : {}),
             });
         }
         current = undefined;
     };
-    for (const line of output.split(/\r?\n/)) {
+    for (const raw of fields) {
+        const line = nulDelimited ? raw : raw.trim();
+        if (!line) {
+            if (nulDelimited)
+                push();
+            continue;
+        }
         if (line.startsWith("worktree ")) {
             push();
             current = { path: line.slice("worktree ".length).trim() };
@@ -146,9 +155,26 @@ async function listGitWorktrees(repoRoot) {
         else if (line === "detached" && current) {
             current.detached = true;
         }
+        else if (line === "bare" && current) {
+            current.bare = true;
+        }
+        else if (line.startsWith("locked") && current) {
+            current.locked = line.slice("locked".length).trim() || "locked";
+        }
+        else if (line.startsWith("prunable") && current) {
+            current.prunable = line.slice("prunable".length).trim() || "prunable";
+        }
     }
     push();
     return entries;
+}
+export async function listGitWorktrees(repoRoot) {
+    try {
+        return parseGitWorktreePorcelain(await git(repoRoot, ["worktree", "list", "--porcelain", "-z"]), true);
+    }
+    catch {
+        return parseGitWorktreePorcelain(await git(repoRoot, ["worktree", "list", "--porcelain"]), false);
+    }
 }
 function findWorktreeEntry(entries, targetReal) {
     const normalized = normalizePathCase(resolve(targetReal));
@@ -216,7 +242,7 @@ export async function readWorkspaceRecord(rootDirectory, id) {
     }
     return raw;
 }
-async function readAllWorkspaceRecords(rootDirectory) {
+export async function readAllWorkspaceRecords(rootDirectory) {
     const directory = join(rootDirectory, WORKSPACE_RECORDS_DIR);
     let entries;
     try {
@@ -266,7 +292,7 @@ async function readWorkspaceIntent(rootDirectory, id) {
         return undefined;
     }
 }
-async function readAllWorkspaceIntents(rootDirectory) {
+export async function readAllWorkspaceIntents(rootDirectory) {
     let entries;
     try {
         entries = (await readdir(join(rootDirectory, WORKSPACE_INTENTS_DIR))).filter((name) => name.endsWith(".json")).sort();
@@ -975,6 +1001,217 @@ export async function listWorkspaceStatuses(rootDirectory, options = {}) {
         });
     }
     return entries.sort((left, right) => left.id.localeCompare(right.id));
+}
+export const WORKTREE_INVENTORY_PROTOCOL = "apk-worktree-inventory-v1";
+function worktreeIdForPath(pathValue) {
+    return `worktree:${hashText(normalizePathCase(resolve(pathValue)))}`;
+}
+async function resolveCommonDirectory(rootDirectory, repoRoot) {
+    try {
+        const raw = (await git(rootDirectory, ["rev-parse", "--path-format=absolute", "--git-common-dir"])).trim();
+        return { commonDir: await realpath(isAbsolute(raw) ? raw : resolve(repoRoot, raw)), absoluteForm: true };
+    }
+    catch {
+        const raw = (await git(rootDirectory, ["rev-parse", "--git-common-dir"])).trim();
+        return { commonDir: await realpath(isAbsolute(raw) ? raw : resolve(repoRoot, raw)), absoluteForm: false };
+    }
+}
+/**
+ * Read-only inventory of the native Git common store. It observes registrations
+ * and proved APK ownership; names or equal commits never confer ownership, and
+ * external checkout configuration is never read to launch code.
+ */
+export async function listCommonGitWorktreeInventory(rootDirectory, options = {}) {
+    const diagnostics = [];
+    let repoRoot;
+    try {
+        repoRoot = await realpath((await git(rootDirectory, ["rev-parse", "--show-toplevel"])).trim());
+    }
+    catch (error) {
+        return {
+            protocol: WORKTREE_INVENTORY_PROTOCOL,
+            primary: { path: resolve(rootDirectory), commonDir: "unknown", repositoryId: "repository:unknown" },
+            invokedFrom: resolve(rootDirectory),
+            entries: [],
+            diagnostics: [`Native Git inventory unavailable: ${error instanceof Error ? error.message : String(error)}`],
+            complete: false,
+            nulPorcelain: false,
+        };
+    }
+    let native;
+    let nulPorcelain = true;
+    try {
+        native = parseGitWorktreePorcelain(await git(rootDirectory, ["worktree", "list", "--porcelain", "-z"]), true);
+    }
+    catch {
+        native = parseGitWorktreePorcelain(await git(rootDirectory, ["worktree", "list", "--porcelain"]), false);
+        nulPorcelain = false;
+        diagnostics.push("NUL-delimited worktree porcelain unsupported by this Git; line parser used.");
+    }
+    const common = await resolveCommonDirectory(rootDirectory, repoRoot);
+    if (!common.absoluteForm)
+        diagnostics.push("Absolute common-directory form unsupported; resolved the relative form.");
+    const mainPath = native[0]?.path ? await realpathAllowMissing(native[0].path) : repoRoot;
+    const repositoryId = `repository:${hashText(normalizePathCase(mainPath))}`;
+    const baseReal = await realpathAllowMissing(workspaceBaseDirectory(mainPath));
+    const { records, malformed } = await readAllWorkspaceRecords(rootDirectory);
+    const { intents, malformed: malformedIntents } = await readAllWorkspaceIntents(rootDirectory);
+    const byPath = new Map(records.map((record) => [normalizePathCase(resolve(record.worktreePath)), record]));
+    const byId = new Map(records.map((record) => [record.id, record]));
+    const entries = [];
+    for (const [index, entry] of native.entries()) {
+        const pathReal = await realpathAllowMissing(entry.path);
+        const insideBase = normalizePathCase(pathReal) === normalizePathCase(mainPath)
+            || isContainedWithin(baseReal, pathReal);
+        const record = byPath.get(normalizePathCase(pathReal));
+        const includePath = (value) => (options.includePaths ? { path: value } : {});
+        let proved = false;
+        if (record && index !== 0 && !entry.locked && !entry.prunable && insideBase) {
+            try {
+                const gitDir = await worktreeGitDirectory(entry.path);
+                if (gitDir) {
+                    const gitDirReal = await realpath(gitDir);
+                    const marker = await readWorkspaceMarker(gitDirReal);
+                    if (isContainedWithin(common.commonDir, gitDirReal)
+                        && marker
+                        && marker.id === record.id
+                        && marker.taskId === record.taskId
+                        && marker.marker === record.marker
+                        && marker.worktreeId === record.worktreeId
+                        && marker.worktreeId === worktreeIdForPath(pathReal)
+                        && entry.branch?.replace(/^refs\/heads\//, "") === record.branch
+                        && record.repositoryId === repositoryId)
+                        proved = true;
+                }
+            }
+            catch {
+                proved = false;
+            }
+        }
+        let damaged = false;
+        if (entry.head && !entry.prunable) {
+            try {
+                await git(rootDirectory, ["cat-file", "-e", `${entry.head}^{commit}`]);
+            }
+            catch {
+                damaged = true;
+                diagnostics.push(`Worktree ${worktreeIdForPath(pathReal).slice(0, 24)} has an unreadable HEAD object.`);
+            }
+        }
+        let state;
+        if (index === 0)
+            state = "primary";
+        else if (entry.locked)
+            state = "locked";
+        else if (damaged)
+            state = "damaged";
+        else if (entry.prunable || !(await pathExists(entry.path)))
+            state = "stale";
+        else if (entry.detached)
+            state = "detached";
+        else if (proved)
+            state = "managed";
+        else if (insideBase)
+            state = "unmanaged-internal";
+        else
+            state = "unmanaged-external";
+        entries.push({
+            worktreeId: worktreeIdForPath(pathReal),
+            state,
+            ownership: proved || index === 0 ? "proved" : "unmanaged",
+            bindingConfidence: proved ? "proved" : index === 0 ? "observed" : "none",
+            reason: index === 0
+                ? "Primary worktree of this Git common store."
+                : proved
+                    ? `APK ownership proved for task ${record.taskId} via marker, registration and common identity.`
+                    : entry.locked
+                        ? "Native worktree is locked; ownership is not inferred."
+                        : damaged
+                            ? "Registered HEAD object is unreadable; state is damaged and preserved."
+                            : entry.prunable
+                                ? "Native registration is prunable; preservation does not imply ownership."
+                                : insideBase
+                                    ? "Inside the workspace base without proved APK ownership; observe only."
+                                    : "External linked registration; observe only.",
+            ...includePath(entry.path),
+            ...(entry.head ? { head: entry.head } : {}),
+            ...(entry.branch ? { branch: entry.branch } : {}),
+            ...(entry.detached ? { detached: true } : {}),
+            ...(entry.locked ? { locked: entry.locked } : {}),
+            ...(entry.prunable ? { prunable: entry.prunable } : {}),
+            ...(proved ? { workspaceId: record.id, taskId: record.taskId } : {}),
+        });
+    }
+    const recordedPaths = new Set(native.map((entry) => normalizePathCase(resolve(entry.path))));
+    for (const record of records) {
+        if (recordedPaths.has(normalizePathCase(resolve(record.worktreePath))))
+            continue;
+        const exists = await pathExists(record.worktreePath);
+        entries.push({
+            worktreeId: record.worktreeId,
+            state: exists ? "unregistered" : "missing",
+            ownership: "unknown",
+            bindingConfidence: "observed",
+            reason: exists
+                ? "APK record exists but has no native registration; observe only."
+                : "APK record exists but its checkout is absent; no ownership inferred.",
+            ...(options.includePaths ? { path: record.worktreePath } : {}),
+            ...(record.branch ? { branch: record.branch } : {}),
+            workspaceId: record.id,
+            taskId: record.taskId,
+        });
+    }
+    for (const id of malformed) {
+        entries.push({ worktreeId: `unknown:${id}`, state: "ambiguous", ownership: "unknown", bindingConfidence: "none", reason: "APK workspace record is malformed." });
+    }
+    for (const intent of intents) {
+        if (byId.has(intent.id))
+            continue;
+        entries.push({
+            worktreeId: intent.worktreeId,
+            state: "ambiguous",
+            ownership: "unknown",
+            bindingConfidence: "none",
+            reason: `Pending creation intent for task ${intent.taskId}; no ownership claimed.`,
+            ...(options.includePaths ? { path: intent.worktreePath } : {}),
+            workspaceId: intent.id,
+            taskId: intent.taskId,
+        });
+    }
+    for (const id of malformedIntents) {
+        entries.push({ worktreeId: `unknown:${id}`, state: "ambiguous", ownership: "unknown", bindingConfidence: "none", reason: "APK creation intent is malformed." });
+    }
+    const primary = native[0];
+    return {
+        protocol: WORKTREE_INVENTORY_PROTOCOL,
+        primary: {
+            path: mainPath,
+            commonDir: common.commonDir,
+            repositoryId,
+            ...(primary?.branch ? { branch: primary.branch } : {}),
+            ...(primary?.head ? { head: primary.head } : {}),
+        },
+        invokedFrom: resolve(rootDirectory),
+        entries: entries.sort((left, right) => left.worktreeId.localeCompare(right.worktreeId)),
+        diagnostics,
+        complete: diagnostics.length === 0,
+        nulPorcelain,
+    };
+}
+export function renderWorktreeInventory(inventory, json = false) {
+    if (json)
+        return `${JSON.stringify(inventory, null, 2)}\n`;
+    const lines = [
+        `Worktree inventory: ${inventory.entries.length}`,
+        `Primary: ${inventory.primary.commonDir.slice(0, 16)} complete=${inventory.complete ? "yes" : "no"}`,
+    ];
+    for (const entry of inventory.entries) {
+        lines.push(`- ${entry.worktreeId.slice(0, 20)} state=${entry.state} ownership=${entry.ownership} confidence=${entry.bindingConfidence} reason=${entry.reason}${entry.path ? ` path=${entry.path}` : ""}`);
+    }
+    for (const diagnostic of inventory.diagnostics)
+        lines.push(`! ${diagnostic}`);
+    lines.push("");
+    return lines.join("\n");
 }
 export async function removeWorkspace(options) {
     // Preview is strictly read-only: it must not create the workspace record

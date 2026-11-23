@@ -17,10 +17,13 @@ import {
   assessWorkspaceRun,
   assessWorkspaceSafety,
   createWorkspace,
+  listCommonGitWorktreeInventory,
   listWorkspaceStatuses,
+  parseGitWorktreePorcelain,
   removeWorkspace,
   workspaceRecordPath,
   WORKSPACE_MARKER_FILE,
+  WORKTREE_INVENTORY_PROTOCOL,
   type WorkspaceRecord,
 } from "../core/workspaces/index.js";
 import { captureTaskEvidenceSubject, parseTaskMarkdown } from "../core/tasks/index.js";
@@ -1080,6 +1083,104 @@ test("workspace stale metadata reports recovery guidance and is removable only w
       () => removeWorkspace({ rootDirectory: directory, id: "ws-bad", apply: true }),
       /unreadable|malformed/i,
     );
+  });
+});
+
+test("workspace inventory shows the same common-store registrations from primary and linked cwd", async () => {
+  await withTempDirectory(async (directory) => {
+    await initGitRepo(directory);
+    await writeTaskFile(directory, "0001", "doing", "owner");
+    const created = await createWorkspace({ rootDirectory: directory, taskId: "0001", owner: "owner" });
+
+    const fromPrimary = await runCli(["workspaces", "inventory", "--json", "--paths"], directory);
+    assert.equal(fromPrimary.exitCode, 0, `${fromPrimary.stdout}${fromPrimary.stderr}`);
+    const primary = JSON.parse(fromPrimary.stdout) as { protocol: string; primary: { commonDir: string; path: string }; entries: Array<{ worktreeId: string; state: string; path?: string; workspaceId?: string }> };
+    assert.equal(primary.protocol, WORKTREE_INVENTORY_PROTOCOL);
+    const managed = primary.entries.find((entry) => entry.workspaceId === created.record.id);
+    assert.equal(managed?.state, "managed");
+    assert.equal(managed?.path, created.record.worktreePath);
+
+    const fromLinked = await runCli(["workspaces", "inventory", "--json"], created.record.worktreePath);
+    assert.equal(fromLinked.exitCode, 0, `${fromLinked.stdout}${fromLinked.stderr}`);
+    const linked = JSON.parse(fromLinked.stdout) as { primary: { commonDir: string; path: string }; entries: Array<{ worktreeId: string }> };
+    assert.equal(linked.primary.commonDir, primary.primary.commonDir);
+    assert.equal(linked.primary.path, primary.primary.path);
+    assert.deepEqual(
+      linked.entries.map((entry) => entry.worktreeId).sort(),
+      primary.entries.map((entry) => entry.worktreeId).sort(),
+      "linked cwd must not nest a new base or change the registration set",
+    );
+  });
+});
+
+test("workspace inventory preserves locked, stale, detached and damaged distinctions", async () => {
+  await withTempDirectory(async (directory) => {
+    await initGitRepo(directory);
+    const locked = join(directory, ".apk-workspaces", "locked");
+    await execFileAsync("git", ["worktree", "add", "-q", "-b", "locked-branch", locked, "HEAD"], { cwd: directory });
+    await execFileAsync("git", ["worktree", "lock", locked], { cwd: directory });
+
+    const stale = join(directory, ".apk-workspaces", "stale");
+    await execFileAsync("git", ["worktree", "add", "-q", "--detach", stale, "HEAD"], { cwd: directory });
+    const staleAdmin = (await execFileAsync("git", ["rev-parse", "--absolute-git-dir"], { cwd: stale })).stdout.trim();
+    await rm(stale, { recursive: true, force: true });
+    const past = new Date(Date.now() - 21 * 24 * 60 * 60 * 1000);
+    await execFileAsync("touch", ["-d", past.toISOString(), staleAdmin]);
+
+    const damaged = join(directory, ".apk-workspaces", "damaged");
+    await execFileAsync("git", ["worktree", "add", "-q", "-b", "damaged-branch", damaged, "HEAD"], { cwd: directory });
+    const damagedAdmin = (await execFileAsync("git", ["rev-parse", "--absolute-git-dir"], { cwd: damaged })).stdout.trim();
+    await writeFile(join(damagedAdmin, "HEAD"), "ref: refs/heads/damaged-branch\n0000000000000000000000000000000000000000\n", "utf8");
+
+    const inventory = await listCommonGitWorktreeInventory(directory, { includePaths: true });
+    const byPath = new Map(inventory.entries.map((entry) => [entry.path, entry]));
+    assert.equal(byPath.get(locked)?.state, "locked");
+    assert.equal(byPath.get(stale)?.state, "stale");
+    assert.equal(byPath.get(damaged)?.state, "damaged");
+    for (const path of [locked, stale, damaged]) {
+      assert.equal(byPath.get(path)?.ownership !== "proved", true, "observation must not claim ownership");
+    }
+  });
+});
+
+test("workspace inventory parses NUL paths and independent clones stay separate", async () => {
+  await withTempDirectory(async (directory) => {
+    await initGitRepo(directory);
+    const newlinePath = join(directory, ".apk-workspaces", `line-one\nline-two`);
+    await execFileAsync("git", ["worktree", "add", "-q", "-b", "newline-branch", newlinePath, "HEAD"], { cwd: directory });
+    const inventory = await listCommonGitWorktreeInventory(directory, { includePaths: true });
+    assert.equal(inventory.nulPorcelain, true);
+    assert.ok(inventory.entries.some((entry) => entry.path === newlinePath), "newline path must survive NUL parsing");
+
+    const clone = join(directory, "clone");
+    await execFileAsync("git", ["clone", "-q", directory, clone], { cwd: directory });
+    const cloneInventory = await listCommonGitWorktreeInventory(clone);
+    assert.notEqual(cloneInventory.primary.commonDir, inventory.primary.commonDir);
+    assert.notEqual(cloneInventory.primary.repositoryId, inventory.primary.repositoryId);
+    assert.ok(cloneInventory.entries.every((entry) => entry.ownership !== "proved" || entry.state === "primary"));
+  });
+});
+
+test("workspace inventory is read-only and its line parser covers unsupported Git", async () => {
+  await withTempDirectory(async (directory) => {
+    await initGitRepo(directory);
+    await writeTaskFile(directory, "0001", "doing", "owner");
+    await createWorkspace({ rootDirectory: directory, taskId: "0001", owner: "owner" });
+    const before = await execFileAsync("git", ["worktree", "list", "--porcelain", "-z"], { cwd: directory });
+    const first = await listCommonGitWorktreeInventory(directory);
+    const second = await listCommonGitWorktreeInventory(directory, { includePaths: true });
+    const after = await execFileAsync("git", ["worktree", "list", "--porcelain", "-z"], { cwd: directory });
+    assert.equal(before.stdout, after.stdout, "inventory must not change native registration");
+    assert.deepEqual(first.entries.map((entry) => entry.worktreeId), second.entries.map((entry) => entry.worktreeId));
+
+    const parsed = parseGitWorktreePorcelain(
+      "worktree /tmp/example\nHEAD abc\nbranch refs/heads/main\nlocked reason kept\n\nworktree /tmp/other\nHEAD def\ndetached\nprunable stale\n\n",
+      false,
+    );
+    assert.equal(parsed.length, 2);
+    assert.equal(parsed[0]?.locked, "reason kept");
+    assert.equal(parsed[1]?.detached, true);
+    assert.equal(parsed[1]?.prunable, "stale");
   });
 });
 

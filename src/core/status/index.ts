@@ -19,7 +19,7 @@ import {
 } from "../tasks/index.js";
 import { TASK_EVIDENCE_LOCK_PATH } from "../tasks/evidence.js";
 import { inspectLocalMutationLock, renderLocalLockInspection } from "../tasks/lock.js";
-import { listWorkspaceStatuses } from "../workspaces/index.js";
+import { listCommonGitWorktreeInventory, listWorkspaceStatuses } from "../workspaces/index.js";
 
 const MAX_ACTIVE_TASKS = 32;
 const MAX_STATUS_BLOCKERS = 8;
@@ -550,6 +550,18 @@ async function summarizeCapturedStatus(rootDirectory: string, diagnosticSnapshot
     }
   } catch (error: unknown) {
     warnings.push(`workspace status warning: ${capStatusText(error instanceof Error ? error.message.split("\n")[0] : String(error))}`);
+  }
+
+  try {
+    const inventory = await listCommonGitWorktreeInventory(rootDirectory);
+    for (const diagnostic of inventory.diagnostics) warnings.push(`worktree inventory warning: ${capStatusText(diagnostic)}`);
+    for (const entry of inventory.entries) {
+      if (entry.state === "managed" || entry.state === "primary") continue;
+      if (entry.state === "unmanaged-external" || entry.state === "unmanaged-internal") continue;
+      warnings.push(`worktree ${entry.worktreeId.slice(0, 16)} ${entry.state}: ${capStatusText(entry.reason)}`);
+    }
+  } catch (error: unknown) {
+    warnings.push(`worktree inventory warning: ${capStatusText(error instanceof Error ? error.message.split("\n")[0] : String(error))}`);
   }
 
   const sync = await syncAgentExports(rootDirectory);
