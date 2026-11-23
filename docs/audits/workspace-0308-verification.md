@@ -5,7 +5,7 @@
 | Item | Value |
 | --- | --- |
 | APK task baseline | `2a368a101bbc92b8a26f24eea9961c4e64119bb0` (task 0307 candidate `c0015df` and lifecycle `2a368a1` already integrated above audit baseline `5ef5c6b57f65f3c7a29dc4023e8b7ecde3730516`) |
-| Final candidate | `b27d9542018318c13806cd949e4476307ded3451` (successor candidate SHA recorded in canonical verification and review evidence) |
+| Candidate identity | Bound by the append-only canonical verification and review evidence at the exact committed candidate; this report deliberately does not self-reference its containing commit SHA. |
 | Task | 0308 — Require retained data and integration proof before exact workspace removal |
 | Owner | `opencode-corrective-impl` |
 | Development worktree | native `git worktree add` branch `corrective/workspace-safety-0307-0313` |
