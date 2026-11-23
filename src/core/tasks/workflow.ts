@@ -153,6 +153,22 @@ async function transition(
       durationSec,
     });
 
+    if (event === "release" || event === "block" || event === "cancel") {
+      const releasingOwner = task.owner !== "none" ? task.owner : options.owner;
+      try {
+        await releaseTaskReservation(options.rootDirectory, task.id, releasingOwner);
+      } catch (error: unknown) {
+        await appendRunLog(options.rootDirectory, {
+          event: "work",
+          agent,
+          task: task.id,
+          state: nextTask.state,
+          outcome: "error",
+          reason: normalizeReasonText(`shared-scope reservation release failed: ${error instanceof Error ? error.message : String(error)}`),
+        });
+      }
+    }
+
     return nextTask;
   });
 }
@@ -223,7 +239,6 @@ export async function releaseTask(options: TaskTransitionOptions): Promise<Proje
       owner: "none",
     };
   });
-  await releaseTaskReservation(options.rootDirectory, options.taskId, options.owner).catch(() => undefined);
   return task;
 }
 
@@ -322,6 +337,19 @@ export async function doneTask(options: TaskTransitionOptions): Promise<ProjectT
       reason: options.reason,
       durationSec,
     });
+
+    try {
+      await releaseTaskReservation(options.rootDirectory, task.id, agent.id);
+    } catch (error: unknown) {
+      await appendRunLog(options.rootDirectory, {
+        event: "work",
+        agent,
+        task: task.id,
+        state: nextTask.state,
+        outcome: "error",
+        reason: normalizeReasonText(`shared-scope reservation release failed: ${error instanceof Error ? error.message : String(error)}`),
+      });
+    }
 
     return nextTask;
   });

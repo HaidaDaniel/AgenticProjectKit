@@ -170,10 +170,13 @@ export async function releaseTaskReservation(
 ): Promise<void> {
   const existing = await readTaskReservation(rootDirectory, taskId);
   if (!existing) return;
-  if (existing.owner !== owner) {
-    throw new TaskReservationError(`Task ${taskId} is reserved by ${existing.owner}; ${owner} cannot release it.`);
-  }
   const context = await resolveReservationContext(rootDirectory);
   if (!context) return;
+  const checkoutId = `checkout:${hashText(await realpath(resolve(rootDirectory)))}`;
+  if (existing.owner !== owner || existing.checkoutId !== checkoutId) {
+    throw new TaskReservationError(
+      `Task ${taskId} is reserved by ${existing.owner} in ${existing.checkoutId}; ${owner} in ${checkoutId} cannot release it.`,
+    );
+  }
   await unlink(reservationPath(context, taskId)).catch(() => undefined);
 }

@@ -33,7 +33,9 @@
 | Concurrent two-checkout claims | Exactly one winner | Pass |
 | Release then reclaim from other checkout | Succeeds after reservation cleared | Pass |
 | Session with wrong role or wrong owner | Workspace creation refused before mutation | Pass |
-| Existing single-checkout claim/work/verify/review flow | Unchanged | Pass (full CLI suite) |
+| Blocked → released → reclaimed from another checkout | Reservation cleared on block; reclaim succeeds | Pass |
+| Failed creation with explicit branch then retry | Branch reservation released; same branch reusable | Pass |
+| Existing single-checkout claim/work/verify/review flow | Unchanged | Pass (full CLI suite passed in full) |
 
 Focused fixture-regression command:
 
@@ -41,7 +43,11 @@ Focused fixture-regression command:
 node --import tsx --test --test-name-pattern 'workspace claim|workspace run|CLI work rejects another mutable' src/cli/cli.test.ts
 ```
 
-Result: 6 passed, 0 failed. The full CLI source suite passed 180/180 after the correction.
+The focused group passed in full at the final candidate; the full CLI source suite also passed in full after the correction.
+
+## Review cycle
+
+The first independent review returned `changes_requested` with two reproducible lifecycle defects. Terminal and blocked transitions left the shared reservation in place, so a later owner could not reclaim a task after block/release; `done`, `block` and `cancel` now clear the reservation using the original owner, and a failed release is recorded as an `error` run event instead of being silent. Branch reservations were never released, permanently wedging an explicit branch after a failed creation; creation failure paths and successful cleanup now release the exact branch reservation, with the owner carried on the workspace record for cleanup. Release also verifies checkout identity, so a different checkout cannot clear another checkout's reservation. Low non-blocking notes (an unused `targetCheckoutId` hook, Windows path-case hashing, and report precision) are accepted as documented limitations; candidate identity is bound by the canonical evidence, not self-referenced in this report.
 
 ## Native oracle, compatibility and limitations
 

@@ -9,7 +9,7 @@ import { findTaskFile, loadTaskFile, type TaskState } from "../tasks/index.js";
 import { withLocalMutationLock } from "../tasks/lock.js";
 import { isSafeRunId } from "../work/contract.js";
 import { resolveCanonicalRunBinding } from "../work/session.js";
-import { acquireTaskReservation, branchReservationId, readTaskReservation } from "./reservations.js";
+import { acquireTaskReservation, branchReservationId, readTaskReservation, releaseTaskReservation, TaskReservationError } from "./reservations.js";
 
 export const WORKSPACE_PROTOCOL = "apk-workspace-v1";
 export const WORKSPACE_RECORDS_DIR = ".agentic/workspaces";
@@ -34,6 +34,7 @@ export interface WorkspaceRecord {
   protocol: typeof WORKSPACE_PROTOCOL;
   id: string;
   taskId: string;
+  owner?: string;
   runId?: string;
   resourceId?: string;
   branch: string;
@@ -645,6 +646,14 @@ async function resolveCleanupTaskState(rootDirectory: string, taskId: string): P
   }
 }
 
+async function releaseBranchReservation(rootDirectory: string, branch: string, owner: string): Promise<void> {
+  try {
+    await releaseTaskReservation(rootDirectory, branchReservationId(branch), owner);
+  } catch (error: unknown) {
+    if (!(error instanceof TaskReservationError)) throw error;
+  }
+}
+
 function cleanupHold(reason: string): SafetyAssessment {
   return { state: "active", safeToCleanup: false, reason, nextAction: "inspect the checkout, branch and evidence manually; automatic cleanup is refused" };
 }
@@ -907,6 +916,7 @@ async function createWorkspaceLocked(
   try {
     baselineHeadSha = (await git(repoRoot, ["rev-parse", "--verify", `${baseline}^{commit}`])).trim();
   } catch {
+    await releaseBranchReservation(options.rootDirectory, branch, options.owner);
     throw new WorkspaceSafetyError(`Unknown baseline revision: ${baseline}`);
   }
 
@@ -954,6 +964,7 @@ async function createWorkspaceLocked(
     const detail = error && typeof error === "object" && "stderr" in error
       ? String((error as { stderr?: unknown }).stderr ?? "").trim()
       : error instanceof Error ? error.message : String(error);
+    await releaseBranchReservation(options.rootDirectory, branch, options.owner);
     onError?.(`git worktree add failed: ${detail}`);
     throw new WorkspaceSafetyError(`git worktree add failed: ${detail}`);
   }
@@ -982,6 +993,7 @@ async function createWorkspaceLocked(
       protocol: WORKSPACE_PROTOCOL,
       id,
       taskId: task.id,
+      owner: options.owner,
       ...(options.runId ? { runId: options.runId } : {}),
       ...(effectiveResourceId ? { resourceId: effectiveResourceId } : {}),
       branch,
@@ -1001,6 +1013,7 @@ async function createWorkspaceLocked(
     return { record };
   } catch (error: unknown) {
     const detail = error instanceof Error ? error.message : String(error);
+    await releaseBranchReservation(options.rootDirectory, branch, options.owner);
     onError?.(`Workspace creation did not complete: ${detail}`);
     throw new WorkspaceSafetyError(`Workspace creation did not complete: ${detail}`);
   }
@@ -1559,6 +1572,9 @@ async function removeWorkspaceLocked(options: RemoveWorkspaceOptions): Promise<R
     throw new WorkspaceSafetyError(
       `Workspace ${record.id} native removal succeeded but metadata retirement failed; inspect manually. ${error instanceof Error ? error.message : String(error)}`,
     );
+  }
+  if (record.owner) {
+    await releaseBranchReservation(options.rootDirectory, record.branch, record.owner);
   }
   return {
     applied: true,

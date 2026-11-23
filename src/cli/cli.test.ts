@@ -1168,6 +1168,42 @@ test("workspace claim release frees the common reservation and concurrent claims
   });
 });
 
+test("workspace claim releases the shared reservation on terminal and blocked transitions", async () => {
+  await withTempDirectory(async (directory) => {
+    await initReservationFixture(directory);
+    const external = await mkdtemp(join(tmpdir(), "apk-reservation-terminal-"));
+    try {
+      await execFileAsync("git", ["worktree", "add", "-q", "-b", "linked-branch", join(external, "linked"), "HEAD"], { cwd: directory });
+      const linked = join(external, "linked");
+      await runCli(["agent", "register", "--id", "owner-b", "--platform", "codex", "--model", "fixture"], linked);
+      assert.equal((await runCli(["claim", "0001", "--owner", "owner-a"], directory)).exitCode, 0);
+      assert.equal((await runCli(["block", "0001", "--owner", "owner-a", "--reason", "hold"], directory)).exitCode, 0);
+      assert.equal((await runCli(["release", "0001", "--owner", "owner-b"], directory)).exitCode, 0);
+      const reclaimed = await runCli(["claim", "0001", "--owner", "owner-b"], linked);
+      assert.equal(reclaimed.exitCode, 0, `${reclaimed.stdout}${reclaimed.stderr}`);
+    } finally {
+      await rm(external, { recursive: true, force: true });
+    }
+  });
+});
+
+test("workspace branch reservation is released when creation fails before Git", async () => {
+  await withTempDirectory(async (directory) => {
+    await initGitRepo(directory);
+    await writeTaskFile(directory, "0001", "doing", "owner");
+    const failed = await runCli([
+      "workspaces", "create", "--task", "0001", "--owner", "owner", "--branch", "apk/workspace/explicit", "--baseline", "missing-ref",
+    ], directory);
+    assert.equal(failed.exitCode, 1);
+    const retry = await runCli([
+      "workspaces", "create", "--task", "0001", "--owner", "owner", "--branch", "apk/workspace/explicit", "--baseline", "HEAD", "--json",
+    ], directory);
+    assert.equal(retry.exitCode, 0, `${retry.stdout}${retry.stderr}`);
+    const record = (JSON.parse(retry.stdout) as { workspace: WorkspaceRecord }).workspace;
+    assert.equal(record.branch, "apk/workspace/explicit");
+  });
+});
+
 test("workspace run binding rejects a wrong canonical role or owner", async () => {
   for (const tamper of ["role", "owner"]) {
     await withTempDirectory(async (directory) => {
