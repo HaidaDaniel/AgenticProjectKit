@@ -318,6 +318,10 @@ A future external-runtime (for example Herdr) dogfood is deferred until the APK 
 
 No external-runtime integration implementation task or dependency is created now. APK remains usable without any such runtime.
 
+## Workspace creation safety
+
+Managed workspace creation publishes a durable, exclusive creation intent before invoking Git and binds the task, expected branch, baseline SHA, destination and repository identity. The worktree's `.git` pointer, the common-directory administration link and the resolved path are verified before APK writes an ownership marker. A Git or receipt failure never triggers forced worktree removal, branch deletion or global prune: the checkout, its files and any commit created by a hook or agent keep their native refs, and the surviving state is reported with a bounded diagnostic. When no native state materialized, a dead intent is retired so retry is safe; when state survived, retry fails closed until the exact state is inspected. Pending intents appear in the read-only workspace inventory as ambiguous and cleanup-ineligible.
+
 ## Compatibility and ownership
 
 - Tasks 0061-0063 remain the historical policy/review/gate foundation.

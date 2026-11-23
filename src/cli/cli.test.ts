@@ -1082,6 +1082,125 @@ test("workspace stale metadata reports recovery guidance and is removable only w
   });
 });
 
+async function installCreationHook(directory: string, body: readonly string[]): Promise<string> {
+  const hookPath = join(directory, ".git", "hooks", "post-checkout");
+  await writeFile(hookPath, `#!/usr/bin/env bash\nset -u\n${body.join("\n")}\n`, "utf8");
+  await chmod(hookPath, 0o755);
+  return hookPath;
+}
+
+async function gitOutput(directory: string, args: readonly string[]): Promise<string> {
+  return (await execFileAsync("git", [...args], { cwd: directory })).stdout.trim();
+}
+
+test("workspace creation preserves data and the unique ref when receipt publication fails", async () => {
+  await withTempDirectory(async (directory) => {
+    await initGitRepo(directory);
+    await writeTaskFile(directory, "0001", "doing", "owner");
+    const tipFile = join(directory, "hook-tip.txt");
+    await installCreationHook(directory, [
+      `printf 'precious untracked\\n' > "$PWD/untracked.txt"`,
+      `mkdir -p "$PWD/tmp/apk"`,
+      `printf 'precious ignored\\n' > "$PWD/tmp/apk/ignored.txt"`,
+      "git commit -q --allow-empty -m hook-advance",
+      `git rev-parse HEAD > "${tipFile}"`,
+      `rm -rf "${directory}/.agentic/workspaces"`,
+      `printf 'not-a-dir' > "${directory}/.agentic/workspaces"`,
+    ]);
+
+    const result = await runCli(["workspaces", "create", "--task", "0001", "--owner", "owner", "--json"], directory);
+    assert.equal(result.exitCode, 1, `${result.stdout}${result.stderr}`);
+    assert.match(result.stderr, /Surviving creation state:/);
+    assert.match(result.stderr, /path=present registration=present branch=present marker=present/);
+    assert.doesNotMatch(result.stderr, /rolled back/i);
+
+    const tip = (await readFile(tipFile, "utf8")).trim();
+    const containing = await gitOutput(directory, ["for-each-ref", "--contains", tip, "--format=%(refname)"]);
+    assert.match(containing, /refs\/heads\/apk\/workspace\//, "the unique commit must retain a ref");
+    assert.match(await gitOutput(directory, ["worktree", "list", "--porcelain"]), /\.apk-workspaces/, "the checkout must survive");
+    assert.equal(await gitOutput(directory, ["cat-file", "-t", tip]), "commit");
+  });
+});
+
+test("workspace creation reconciles a failed add with a visible intent and refuses ambiguous retry", async () => {
+  await withTempDirectory(async (directory) => {
+    await initGitRepo(directory);
+    await writeTaskFile(directory, "0001", "doing", "owner");
+    await installCreationHook(directory, [
+      `printf 'precious untracked\\n' > "$PWD/untracked.txt"`,
+      `mkdir -p "$PWD/tmp/apk"`,
+      `printf 'precious ignored\\n' > "$PWD/tmp/apk/ignored.txt"`,
+      "git commit -q --allow-empty -m hook-advance",
+      "exit 42",
+    ]);
+
+    const failed = await runCli(["workspaces", "create", "--task", "0001", "--owner", "owner", "--json"], directory);
+    assert.equal(failed.exitCode, 1, `${failed.stdout}${failed.stderr}`);
+    assert.match(failed.stderr, /git worktree add failed/);
+    assert.match(failed.stderr, /path=present registration=present branch=present/);
+    assert.match(await gitOutput(directory, ["worktree", "list", "--porcelain"]), /\.apk-workspaces/);
+
+    const listed = await runCli(["workspaces", "list", "--json"], directory);
+    const payload = JSON.parse(listed.stdout) as { workspaces: Array<{ state: string; safeToCleanup: boolean; reason: string }> };
+    const pending = payload.workspaces.find((entry) => entry.reason.includes("creation intent"));
+    assert.ok(pending, "pending intent must be visible in the read-only inventory");
+    assert.equal(pending?.state, "ambiguous");
+    assert.equal(pending?.safeToCleanup, false);
+
+    const retry = await runCli(["workspaces", "create", "--task", "0001", "--owner", "owner", "--json"], directory);
+    assert.equal(retry.exitCode, 1, `${retry.stdout}${retry.stderr}`);
+    assert.match(retry.stderr, /Unresolved workspace creation intent/);
+  });
+});
+
+test("workspace creation safely retries a dead intent when nothing materialized", async () => {
+  await withTempDirectory(async (directory) => {
+    await initGitRepo(directory);
+    await writeTaskFile(directory, "0001", "doing", "owner");
+    const baseline = await gitOutput(directory, ["rev-parse", "HEAD"]);
+    const intentPath = join(directory, ".agentic", "workspaces", "intents", "ws-dead.json");
+    await mkdir(dirname(intentPath), { recursive: true });
+    await writeFile(intentPath, `${JSON.stringify({
+      protocol: "apk-workspace-intent-v1",
+      id: "ws-dead",
+      taskId: "0001",
+      owner: "owner",
+      branch: "apk/workspace/ws-dead",
+      baselineHeadSha: baseline,
+      base: join(directory, ".apk-workspaces"),
+      worktreePath: join(directory, ".apk-workspaces", "ws-dead"),
+      repositoryId: "repository:deadbeef",
+      worktreeId: "worktree:deadbeef",
+      createdAt: new Date().toISOString(),
+    }, null, 2)}\n`, "utf8");
+
+    const created = await runCli(["workspaces", "create", "--task", "0001", "--owner", "owner", "--json"], directory);
+    assert.equal(created.exitCode, 0, `${created.stdout}${created.stderr}`);
+    assert.equal(await pathExistsForTest(intentPath), false, "the dead intent must be retired");
+  });
+});
+
+test("workspace creation verifies exact Git administration links before taking ownership", async () => {
+  await withTempDirectory(async (directory) => {
+    await initGitRepo(directory);
+    await writeTaskFile(directory, "0001", "doing", "owner");
+    await installCreationHook(directory, [
+      "ADMIN_DIR=$(git rev-parse --absolute-git-dir)",
+      `printf '%s\\n' "${join(directory, "not-the-worktree")}" > "$ADMIN_DIR/gitdir"`,
+    ]);
+
+    const result = await runCli(["workspaces", "create", "--task", "0001", "--owner", "owner", "--json"], directory);
+    assert.equal(result.exitCode, 1, `${result.stdout}${result.stderr}`);
+    assert.match(result.stderr, /administration|gitdir|Cannot resolve/i);
+    assert.ok((await readdir(join(directory, ".apk-workspaces"))).length > 0, "surviving checkout directory must be preserved");
+    assert.match(
+      await gitOutput(directory, ["for-each-ref", "--format=%(refname)", "refs/heads/apk/workspace/"]),
+      /refs\/heads\/apk\/workspace\//,
+      "surviving branch must be preserved",
+    );
+  });
+});
+
 async function writeRunSession(
   directory: string,
   taskId: string,
