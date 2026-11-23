@@ -4,6 +4,7 @@ import { CONFIG_PATH, RUNTIME_MANIFEST_ROLES } from "../config/index.js";
 import { listAgentExporters } from "../exporters/index.js";
 import { withPerfSpan } from "../perf/index.js";
 const IGNORED_DIRECTORIES = new Set([
+    ".apk-workspaces",
     ".git",
     "node_modules",
     "dist",
