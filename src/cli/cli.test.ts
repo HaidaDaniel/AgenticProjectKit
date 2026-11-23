@@ -1086,6 +1086,57 @@ test("workspace stale metadata reports recovery guidance and is removable only w
   });
 });
 
+test("workspace CLI help, registry and reference agree with executable parsing", async () => {
+  const help = await runCli(["workspaces", "--help"]);
+  assert.equal(help.exitCode, 0);
+  assert.match(help.stdout, /workspaces create --task <task-id>/);
+  assert.match(help.stdout, /workspaces inventory \[--json\] \[--paths\]/);
+  assert.doesNotMatch(help.stdout.split("\n").find((line) => line.includes("workspaces create")) ?? "", /--base(?!line)/);
+  assert.match(help.stdout, /--baseline <ref>/);
+  assert.match(help.stdout, /--name <dir>/);
+
+  const registry = PUBLIC_COMMANDS.find((entry) => entry.command === "workspaces");
+  assert.ok(registry);
+  assert.ok(registry!.variants.some((variant) => variant.usage.includes("workspaces inventory")));
+  assert.equal(registry!.variants.some((variant) => /--base(?!line)/.test(variant.usage)), false);
+  const docs = await readFile(join(process.cwd(), "docs/cli-commands.md"), "utf8");
+  assert.deepEqual(validateCliReference(docs), []);
+
+  await withTempDirectory(async (directory) => {
+    await initGitRepo(directory);
+    await writeTaskFile(directory, "0001", "doing", "owner");
+    const unsupported = await runCli(["workspaces", "create", "--task", "0001", "--owner", "owner", "--base", ".."], directory);
+    assert.equal(unsupported.exitCode, 1);
+    assert.match(unsupported.stderr, /--base is not supported/);
+    const positionals = await runCli(["workspaces", "create", "--task", "0001", "--owner", "owner", "extra"], directory);
+    assert.equal(positionals.exitCode, 1);
+    assert.match(positionals.stderr, /no positional arguments/);
+    const listPositionals = await runCli(["workspaces", "list", "unexpected"], directory);
+    assert.equal(listPositionals.exitCode, 1);
+    assert.match(listPositionals.stderr, /no positional arguments/);
+  });
+});
+
+test("workspace CLI create returns a usable checkout path without a false failure receipt", async () => {
+  await withTempDirectory(async (directory) => {
+    await initGitRepo(directory);
+    await writeTaskFile(directory, "0001", "doing", "owner");
+    const text = await runCli(["workspaces", "create", "--task", "0001", "--owner", "owner", "--name", "named-checkout", "--baseline", "HEAD"], directory);
+    assert.equal(text.exitCode, 0, `${text.stdout}${text.stderr}`);
+    assert.match(text.stdout, /Workspace: /);
+    assert.match(text.stdout, /Checkout: /);
+    const checkoutLine = text.stdout.split("\n").find((line) => line.startsWith("Checkout: "));
+    assert.ok(checkoutLine?.includes(".apk-workspaces/named-checkout"));
+    assert.equal(await pathExistsForTest(checkoutLine!.slice("Checkout: ".length)), true);
+
+    await writeTaskFile(directory, "0002", "doing", "owner");
+    const failed = await runCli(["workspaces", "create", "--task", "0002", "--owner", "owner", "--baseline", "missing-ref"], directory);
+    assert.equal(failed.exitCode, 1);
+    assert.doesNotMatch(failed.stdout, /Workspace: |Checkout: /);
+    assert.match(failed.stderr, /Unknown baseline revision/);
+  });
+});
+
 test("workspace inventory shows the same common-store registrations from primary and linked cwd", async () => {
   await withTempDirectory(async (directory) => {
     await initGitRepo(directory);

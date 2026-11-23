@@ -118,10 +118,11 @@ The command synopsis and option list below are rendered from `src/cli/command-re
 - `apkit work result <task-id> --owner <agent-id> --run-id <run-id> --role <implement|review|fix|verify> --status <completed|failed|changes_requested> [--result-json <json>] [--commit-id <sha>] [--diff-id <id>] [--evidence-json <json>] [--finding <text>] [--reason <text>] [--json]` - submit a result for the exact activated worker run; results do not replace canonical verification or review evidence.
 - `apkit work result <task-id> --owner <agent-id> --result-json <json> [--json]` - submit the complete JSON-compatible result instead of individual result fields.
 - `apkit workers [--json]` - project declared availability/capacity and canonical issued sessions; does not claim live process state.
-- `apkit workspaces create --task <task-id> --owner <agent-id> [--resource <worker-id>] [--run <run-id>] [--branch <name>] [--name <dir>] [--baseline <ref>] [--base <dir>] [--json]` - create a worktree after validating task/run/resource binding and path ownership.
+- `apkit workspaces create --task <task-id> --owner <agent-id> [--resource <worker-id>] [--run <run-id>] [--branch <name>] [--name <dir>] [--baseline <ref>] [--json]` - create a worktree after validating task/run/resource binding and path ownership; returns the usable checkout path.
 - `apkit workspaces list [--json]` - list bounded APK-managed workspace state.
 - `apkit workspaces status [--json]` - inspect one or all managed workspace states.
-- `apkit workspaces cleanup <workspace-id> [--apply] [--json]` - preview cleanup by default; apply removes only a proven clean, inactive APK-owned worktree.
+- `apkit workspaces inventory [--json] [--paths]` - read-only view of native Git common-store worktree registrations and proved APK ownership.
+- `apkit workspaces cleanup <workspace-id> [--apply] [--target <local-branch>] [--json]` - read-only preview by default; apply removes only an integrated, settled APK-owned worktree.
 <!-- END GENERATED CLI COMMAND REFERENCE -->
 
 Structured task verification may use `apkOperation` with `lint`, `doctor`, `sync-check`, or `status` for a local read-only APK self-check. This resolves the currently running repository APK implementation and records its package/version identity; use an ordinary explicit shell command for host-project tools or mutating APK commands such as `audit`.

@@ -22,6 +22,8 @@ const WORKSPACES_HELP_TEXT = [
   "  apk workspaces cleanup <workspace-id> [--apply] [--target <local-branch>] [--json]",
   "",
   "Safe Git worktree lifecycle for parallel top-level workers.",
+  "Successful creation prints the usable checkout path; failures print bounded diagnostics and no success receipt.",
+  "list and status take no positional arguments. --baseline pins a ref; --base is not supported.",
   "Creation validates repository root, path containment, ownership, and collisions before mutation.",
   "--run proves the task/run binding against canonical session state before mutation and automatically captures that session's resource identity.",
   "--resource requires --run and must equal the canonical session resource exactly; omit it to inherit the canonical resource.",
@@ -64,7 +66,13 @@ function rejectUnknown(argv: readonly string[], known: readonly string[]): void 
 
 async function runCreate(argv: string[]): Promise<number> {
   const known = ["--task", "--owner", "--resource", "--run", "--branch", "--name", "--baseline", "--json"];
+  if (argv.includes("--base")) {
+    throw new Error("--base is not supported; managed workspaces stay inside the configured repository base. Use --name for the directory name.");
+  }
   rejectUnknown(argv, known);
+  if (positionalArgs(argv, ["--task", "--owner", "--resource", "--run", "--branch", "--name", "--baseline"]).length > 0) {
+    throw new Error("workspaces create takes no positional arguments.");
+  }
   const taskId = parseFlag(argv, "--task");
   const owner = parseFlag(argv, "--owner");
   if (!taskId || !owner) {
@@ -86,6 +94,9 @@ async function runCreate(argv: string[]): Promise<number> {
 
 async function runListOrStatus(argv: string[]): Promise<number> {
   rejectUnknown(argv, ["--json"]);
+  if (positionalArgs(argv, []).length > 0) {
+    throw new Error("workspaces list and status take no positional arguments.");
+  }
   const entries = await listWorkspaceStatuses(resolve(process.cwd()));
   console.log(renderWorkspaceStatuses(entries, argv.includes("--json")));
   return 0;

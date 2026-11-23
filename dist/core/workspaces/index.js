@@ -1321,6 +1321,7 @@ export function renderCreateWorkspaceResult(result, json = false) {
         `Task: ${result.record.taskId}`,
         `Branch: ${result.record.branch}`,
         `Worktree id: ${result.record.worktreeId}`,
+        `Checkout: ${result.record.worktreePath}`,
         `Baseline: ${result.record.baselineHeadSha ?? "unknown"}`,
         `Candidate: ${result.record.candidateRevision ?? "unknown"}`,
         "",
