@@ -1,7 +1,7 @@
 # Task 0309 - Expose a read-only common Git worktree inventory
 
-State: todo
-Owner: none
+State: done
+Owner: opencode-corrective-impl
 Mode: maintenance
 Lane: workspace-governance
 Type: bugfix
