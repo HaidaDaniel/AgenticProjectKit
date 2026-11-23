@@ -318,6 +318,10 @@ A future external-runtime (for example Herdr) dogfood is deferred until the APK 
 
 No external-runtime integration implementation task or dependency is created now. APK remains usable without any such runtime.
 
+## Workspace cleanup settlement
+
+Managed workspace cleanup is deliberately conservative. A structurally clean checkout is not sufficient: exact removal also requires terminal task lifecycle proof, a retained candidate commit, and ancestry of both the candidate and the current managed branch tip from a named local target branch. Preview is read-only; apply re-verifies identity, registration and content immediately before one exact native removal. Global prune, branch deletion, reset, and unconditional metadata unlink are never used, and unrelated registrations and records are preserved. Exclusive maintenance windows and an independently observed absence of late writers remain an external operational assumption; a residual filesystem race between the final observation and native removal cannot be eliminated without an OS-level boundary that APK does not claim.
+
 ## Workspace creation safety
 
 Managed workspace creation publishes a durable, exclusive creation intent before invoking Git and binds the task, expected branch, baseline SHA, destination and repository identity. The worktree's `.git` pointer, the common-directory administration link and the resolved path are verified before APK writes an ownership marker. A Git or receipt failure never triggers forced worktree removal, branch deletion or global prune: the checkout, its files and any commit created by a hook or agent keep their native refs, and the surviving state is reported with a bounded diagnostic. When no native state materialized, a dead intent is retired so retry is safe; when state survived, retry fails closed until the exact state is inspected. Pending intents appear in the read-only workspace inventory as ambiguous and cleanup-ineligible.

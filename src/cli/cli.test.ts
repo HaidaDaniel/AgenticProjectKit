@@ -909,12 +909,13 @@ test("CLI workspaces creates lists idempotently and removes only an exact owned 
     const entries = (JSON.parse(first.stdout) as { workspaces: Array<{ id: string; state: string }> }).workspaces;
     assert.equal(entries[0]?.state, "active");
 
+    await writeTaskFile(directory, "0001", "done", "owner");
     const dry = await runCli(["workspaces", "cleanup", record.id], directory);
     assert.equal(dry.exitCode, 0, `${dry.stdout}${dry.stderr}`);
     assert.match(dry.stdout, /Applied: false/);
     assert.ok(await pathExistsForTest(record.worktreePath));
 
-    const applied = await runCli(["workspaces", "cleanup", record.id, "--apply"], directory);
+    const applied = await runCli(["workspaces", "cleanup", record.id, "--apply", "--target", "master"], directory);
     assert.equal(applied.exitCode, 0, `${applied.stdout}${applied.stderr}`);
     assert.match(applied.stdout, /Removed: true/);
     assert.equal(await pathExistsForTest(record.worktreePath), false);
@@ -1079,6 +1080,124 @@ test("workspace stale metadata reports recovery guidance and is removable only w
       () => removeWorkspace({ rootDirectory: directory, id: "ws-bad", apply: true }),
       /unreadable|malformed/i,
     );
+  });
+});
+
+test("workspace cleanup holds when Git status hides untracked data and preserves it", async () => {
+  await withTempDirectory(async (directory) => {
+    await initGitRepo(directory);
+    await writeTaskFile(directory, "0001", "doing", "owner");
+    const created = await createWorkspace({ rootDirectory: directory, taskId: "0001", owner: "owner" });
+    await writeFile(join(created.record.worktreePath, "secret.txt"), "precious hidden data\n", "utf8");
+    await execFileAsync("git", ["config", "status.showUntrackedFiles", "no"], { cwd: created.record.worktreePath });
+    assert.equal((await execFileAsync("git", ["status", "--porcelain"], { cwd: created.record.worktreePath })).stdout, "");
+    await writeTaskFile(directory, "0001", "done", "owner");
+
+    const result = await runCli(["workspaces", "cleanup", created.record.id, "--apply", "--json"], directory);
+    assert.equal(result.exitCode, 1, `${result.stdout}${result.stderr}`);
+    assert.match(result.stderr, /Complete Git status reports/);
+    assert.ok(await pathExistsForTest(join(created.record.worktreePath, "secret.txt")), "hidden untracked file must survive");
+    assert.ok(await pathExistsForTest(created.record.worktreePath), "checkout must survive");
+  });
+});
+
+test("workspace cleanup holds for an ignored nested repository and preserves its unique commit", async () => {
+  await withTempDirectory(async (directory) => {
+    await initGitRepo(directory);
+    await writeTaskFile(directory, "0001", "doing", "owner");
+    await writeFile(join(directory, ".gitignore"), ".apk-workspaces/\n.agentic/workspaces/\ntmp/\n", "utf8");
+    await execFileAsync("git", ["add", ".gitignore"], { cwd: directory });
+    await execFileAsync("git", ["commit", "-q", "-m", "ignore tmp"], { cwd: directory });
+    const created = await createWorkspace({ rootDirectory: directory, taskId: "0001", owner: "owner" });
+    const nested = join(created.record.worktreePath, "tmp", "apk", "nested");
+    await mkdir(nested, { recursive: true });
+    await execFileAsync("git", ["init", "-q"], { cwd: nested });
+    await execFileAsync("git", ["config", "user.email", "n@example.com"], { cwd: nested });
+    await execFileAsync("git", ["config", "user.name", "N"], { cwd: nested });
+    await writeFile(join(nested, "unique.txt"), "only copy\n", "utf8");
+    await execFileAsync("git", ["add", "unique.txt"], { cwd: nested });
+    await execFileAsync("git", ["commit", "-q", "-m", "unique"], { cwd: nested });
+    const tip = (await execFileAsync("git", ["rev-parse", "HEAD"], { cwd: nested })).stdout.trim();
+    await writeTaskFile(directory, "0001", "done", "owner");
+
+    const result = await runCli(["workspaces", "cleanup", created.record.id, "--apply", "--json"], directory);
+    assert.equal(result.exitCode, 1, `${result.stdout}${result.stderr}`);
+    assert.match(result.stderr, /Complete Git status reports|Independent content inventory found/);
+    assert.equal((await execFileAsync("git", ["cat-file", "-t", tip], { cwd: nested })).stdout.trim(), "commit");
+  });
+});
+
+test("workspace cleanup holds on an unintegrated branch tip and preserves the checkout", async () => {
+  await withTempDirectory(async (directory) => {
+    await initGitRepo(directory);
+    await writeTaskFile(directory, "0001", "doing", "owner");
+    const created = await createWorkspace({ rootDirectory: directory, taskId: "0001", owner: "owner" });
+    await writeFile(join(created.record.worktreePath, "branch-only.txt"), "unintegrated\n", "utf8");
+    await execFileAsync("git", ["add", "branch-only.txt"], { cwd: created.record.worktreePath });
+    await execFileAsync("git", ["commit", "-q", "-m", "branch-only"], { cwd: created.record.worktreePath });
+    const tip = (await execFileAsync("git", ["rev-parse", "HEAD"], { cwd: created.record.worktreePath })).stdout.trim();
+    await writeTaskFile(directory, "0001", "done", "owner");
+
+    const result = await runCli(["workspaces", "cleanup", created.record.id, "--apply", "--json"], directory);
+    assert.equal(result.exitCode, 1, `${result.stdout}${result.stderr}`);
+    assert.match(result.stderr, /not reachable from|not settlement proof/);
+    assert.ok(await pathExistsForTest(created.record.worktreePath));
+    assert.equal((await execFileAsync("git", ["rev-parse", "HEAD"], { cwd: directory })).stdout.trim() !== tip, true);
+  });
+});
+
+test("workspace cleanup does not prune unrelated Git registrations", async () => {
+  await withTempDirectory(async (directory) => {
+    await initGitRepo(directory);
+    await writeTaskFile(directory, "0001", "doing", "owner");
+    const unrelated = join(directory, ".apk-workspaces", "unrelated");
+    await execFileAsync("git", ["worktree", "add", "-q", "--detach", unrelated, "HEAD"], { cwd: directory });
+    const admin = (await execFileAsync("git", ["rev-parse", "--absolute-git-dir"], { cwd: unrelated })).stdout.trim();
+    await rm(unrelated, { recursive: true, force: true });
+    const past = new Date(Date.now() - 21 * 24 * 60 * 60 * 1000);
+    await execFileAsync("touch", ["-d", past.toISOString(), admin]);
+
+    const created = await createWorkspace({ rootDirectory: directory, taskId: "0001", owner: "owner" });
+    await writeTaskFile(directory, "0001", "done", "owner");
+    const result = await runCli(["workspaces", "cleanup", created.record.id, "--apply", "--json"], directory);
+    assert.equal(result.exitCode, 0, `${result.stdout}${result.stderr}`);
+    assert.match(result.stdout, /"removed": true/);
+    assert.ok(await pathExistsForTest(admin), "unrelated stale admin directory must survive byte-for-byte");
+  });
+});
+
+test("workspace cleanup preview is read-only and binds the requested id to the record", async () => {
+  await withTempDirectory(async (directory) => {
+    await initGitRepo(directory);
+    await rm(join(directory, ".agentic", "workspaces"), { recursive: true, force: true });
+    const missing = await runCli(["workspaces", "cleanup", "ws-does-not-exist"], directory);
+    assert.equal(missing.exitCode, 1);
+    assert.equal(await pathExistsForTest(join(directory, ".agentic", "workspaces")), false, "preview must not create the record directory");
+
+    await writeTaskFile(directory, "0001", "doing", "owner");
+    const created = await createWorkspace({ rootDirectory: directory, taskId: "0001", owner: "owner" });
+    const wrong = { ...created.record, id: "ws-embedded-other" };
+    await mkdir(join(directory, ".agentic", "workspaces"), { recursive: true });
+    await writeFile(workspaceRecordPath(directory, "ws-requested"), `${JSON.stringify(wrong, null, 2)}\n`, "utf8");
+    const result = await runCli(["workspaces", "cleanup", "ws-requested", "--apply"], directory);
+    assert.equal(result.exitCode, 1);
+    assert.match(result.stderr, /does not match the verified record/);
+  });
+});
+
+test("workspace cleanup holds on in-flight Git operation state", async () => {
+  await withTempDirectory(async (directory) => {
+    await initGitRepo(directory);
+    await writeTaskFile(directory, "0001", "doing", "owner");
+    const created = await createWorkspace({ rootDirectory: directory, taskId: "0001", owner: "owner" });
+    const admin = (await execFileAsync("git", ["rev-parse", "--absolute-git-dir"], { cwd: created.record.worktreePath })).stdout.trim();
+    await writeFile(join(admin, "index.lock"), "external writer\n", "utf8");
+    await writeTaskFile(directory, "0001", "done", "owner");
+
+    const result = await runCli(["workspaces", "cleanup", created.record.id, "--apply"], directory);
+    assert.equal(result.exitCode, 1, `${result.stdout}${result.stderr}`);
+    assert.match(result.stderr, /in-flight Git operation/);
+    assert.ok(await pathExistsForTest(created.record.worktreePath));
   });
 });
 
@@ -1581,8 +1700,10 @@ test("workspace records bind distinct candidates across revisions", async () => 
 
     const first = await createWorkspace({ rootDirectory: directory, taskId: "0001", owner: "owner" });
     const subjectA = await captureTaskEvidenceSubject(first.record.worktreePath, task, ["README.md"]);
+    await writeTaskFile(directory, "0001", "done", "owner");
     await removeWorkspace({ rootDirectory: directory, id: first.record.id, apply: true });
 
+    await writeTaskFile(directory, "0001", "doing", "owner");
     await writeFile(join(directory, "README.md"), "second\n", "utf8");
     await execFileAsync("git", ["commit", "-qam", "second"], { cwd: directory });
 
@@ -1592,6 +1713,7 @@ test("workspace records bind distinct candidates across revisions", async () => 
     assert.notEqual(subjectA.candidateId, subjectB.candidateId);
     assert.notEqual(first.record.worktreeId, second.record.worktreeId);
     assert.notEqual(first.record.candidateRevision, second.record.candidateRevision);
+    await writeTaskFile(directory, "0001", "done", "owner");
     await removeWorkspace({ rootDirectory: directory, id: second.record.id, apply: true });
   });
 });
@@ -1604,8 +1726,10 @@ test("workspace records preserve candidate content across revision-only changes"
 
     const first = await createWorkspace({ rootDirectory: directory, taskId: "0001", owner: "owner" });
     const subjectA = await captureTaskEvidenceSubject(first.record.worktreePath, task, ["README.md"]);
+    await writeTaskFile(directory, "0001", "done", "owner");
     await removeWorkspace({ rootDirectory: directory, id: first.record.id, apply: true });
 
+    await writeTaskFile(directory, "0001", "doing", "owner");
     await writeFile(join(directory, "revision-only.txt"), "outside the declared candidate files\n", "utf8");
     await execFileAsync("git", ["add", "revision-only.txt"], { cwd: directory });
     await execFileAsync("git", ["commit", "-qm", "advance revision without changing README"], { cwd: directory });
@@ -1616,6 +1740,7 @@ test("workspace records preserve candidate content across revision-only changes"
     assert.equal(subjectA.candidateId, subjectB.candidateId);
     assert.notEqual(first.record.worktreeId, second.record.worktreeId);
     assert.notEqual(first.record.candidateRevision, second.record.candidateRevision);
+    await writeTaskFile(directory, "0001", "done", "owner");
     await removeWorkspace({ rootDirectory: directory, id: second.record.id, apply: true });
   });
 });

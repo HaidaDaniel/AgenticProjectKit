@@ -119,6 +119,8 @@ export interface RemoveWorkspaceOptions {
   rootDirectory: string;
   id: string;
   apply?: boolean;
+  /** Named local branch whose tip must contain the candidate and managed branch. */
+  target?: string;
 }
 
 export interface RemoveWorkspaceResult {
@@ -499,6 +501,191 @@ async function verifyWorktreeAdministration(
     throw new WorkspaceSafetyError("Resolved worktree path does not match the published intent.");
   }
   return gitDirReal;
+}
+
+const IN_FLIGHT_GIT_MARKERS = [
+  "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "REBASE_HEAD", "BISECT_LOG", "index.lock", "sequencer",
+] as const;
+
+async function inspectWorktreeContents(worktreePath: string): Promise<{ clean: boolean; reason: string }> {
+  let tracked: Set<string>;
+  let statusRaw: string;
+  try {
+    tracked = new Set((await git(worktreePath, ["ls-files", "-z"])).split("\0").filter(Boolean));
+    statusRaw = await git(worktreePath, [
+      "status", "--porcelain=v1", "--untracked-files=all", "--ignored=matching", "-z",
+    ]);
+  } catch {
+    return { clean: false, reason: "Cannot read complete Git status with explicit flags." };
+  }
+  const changes = statusRaw.split("\0").filter(Boolean);
+  if (changes.length > 0) {
+    return { clean: false, reason: `Complete Git status reports ${changes.length} changed, untracked or ignored path(s).` };
+  }
+
+  const problems: string[] = [];
+  let visited = 0;
+  const walk = async (directory: string, relativeDirectory: string, depth: number): Promise<void> => {
+    if (depth > 64) {
+      problems.push("directory depth exceeds bound");
+      return;
+    }
+    let entries;
+    try {
+      entries = await readdir(directory, { withFileTypes: true });
+    } catch {
+      problems.push(`unreadable directory ${relativeDirectory || "."}`);
+      return;
+    }
+    for (const entry of entries) {
+      visited += 1;
+      if (visited > 20_000) {
+        problems.push("entry count exceeds bound");
+        return;
+      }
+      const relative = relativeDirectory ? `${relativeDirectory}/${entry.name}` : entry.name;
+      if (relative === ".git") continue;
+      if (entry.isSymbolicLink()) {
+        problems.push(`symbolic link ${relative}`);
+      } else if (entry.isDirectory()) {
+        await walk(join(directory, entry.name), relative, depth + 1);
+      } else if (!tracked.has(relative)) {
+        problems.push(`untracked or ignored file ${relative}`);
+      }
+    }
+  };
+  await walk(worktreePath, "", 0);
+  if (problems.length > 0) {
+    const shown = problems.slice(0, 5).join(", ");
+    return {
+      clean: false,
+      reason: `Independent content inventory found ${problems.length} item(s): ${shown}${problems.length > 5 ? ", ..." : ""}.`,
+    };
+  }
+  return { clean: true, reason: "Complete status and independent inventory agree the checkout holds only tracked content." };
+}
+
+async function inflightGitOperation(gitDir: string): Promise<string | undefined> {
+  for (const marker of IN_FLIGHT_GIT_MARKERS) {
+    if (await pathExists(join(gitDir, marker))) return marker;
+  }
+  return undefined;
+}
+
+async function resolveCleanupTarget(repoRoot: string, requested?: string): Promise<{ ref: string; tip: string }> {
+  const refName = requested ?? (await git(repoRoot, ["symbolic-ref", "--short", "HEAD"])).trim();
+  if (await gitError(repoRoot, ["check-ref-format", "--branch", refName])) {
+    throw new WorkspaceSafetyError(`Invalid cleanup target ref: ${refName}`);
+  }
+  const full = `refs/heads/${refName}`;
+  let tip: string;
+  try {
+    tip = (await git(repoRoot, ["rev-parse", "--verify", `${full}^{commit}`])).trim();
+  } catch {
+    throw new WorkspaceSafetyError(`Cleanup target ${refName} is not a local named branch with a readable commit.`);
+  }
+  return { ref: refName, tip };
+}
+
+async function isAncestor(repoRoot: string, ancestor: string, descendant: string): Promise<boolean> {
+  try {
+    await git(repoRoot, ["merge-base", "--is-ancestor", ancestor, descendant]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function resolveCleanupTaskState(rootDirectory: string, taskId: string): Promise<TaskState | undefined> {
+  try {
+    const config = await readAgenticConfigFile(rootDirectory);
+    const taskPath = await findTaskFile(rootDirectory, taskId, config.taskDirectory);
+    const { task } = await loadTaskFile(taskPath);
+    return task.state;
+  } catch {
+    return undefined;
+  }
+}
+
+function cleanupHold(reason: string): SafetyAssessment {
+  return { state: "active", safeToCleanup: false, reason, nextAction: "inspect the checkout, branch and evidence manually; automatic cleanup is refused" };
+}
+
+/**
+ * Layer settlement, retention and exclusive-content proof over the structural
+ * workspace assessment. Only an integrated, terminal, fully retained checkout
+ * with an exclusive maintenance window is eligible for exact removal.
+ */
+export async function assessWorkspaceCleanup(
+  rootDirectory: string,
+  record: WorkspaceRecord,
+  options: { repoRoot?: string; requestedId?: string; target?: string; gitWorktrees?: readonly GitWorktreeEntry[] } = {},
+): Promise<SafetyAssessment> {
+  const repoRoot = options.repoRoot ?? await resolveRepositoryRoot(rootDirectory);
+  const structural = await assessWorkspaceSafety(rootDirectory, record, {
+    repoRoot,
+    ...(options.gitWorktrees ? { gitWorktrees: options.gitWorktrees } : {}),
+  });
+  if (!structural.safeToCleanup || structural.state !== "active") return structural;
+  if (options.requestedId && options.requestedId !== record.id) {
+    return cleanupHold("Requested workspace id does not match the verified record.");
+  }
+
+  let target: { ref: string; tip: string };
+  try {
+    target = await resolveCleanupTarget(repoRoot, options.target);
+  } catch (error: unknown) {
+    return cleanupHold(error instanceof Error ? error.message : String(error));
+  }
+  if (target.ref === record.branch) {
+    return cleanupHold("Cleanup target cannot be the managed branch itself.");
+  }
+
+  const taskState = await resolveCleanupTaskState(rootDirectory, record.taskId);
+  if (taskState !== "done" && taskState !== "canceled") {
+    return cleanupHold(`Task ${record.taskId} is ${taskState ?? "unreadable"}; authoritative terminal lifecycle proof is required.`);
+  }
+
+  const candidate = record.candidateRevision;
+  if (!candidate) return cleanupHold("The verified candidate commit is not recorded.");
+  try {
+    await git(repoRoot, ["cat-file", "-e", `${candidate}^{commit}`]);
+  } catch {
+    return cleanupHold("The recorded candidate commit is not retained in the repository.");
+  }
+
+  let branchTip: string;
+  try {
+    branchTip = (await git(repoRoot, ["rev-parse", "--verify", `refs/heads/${record.branch}^{commit}`])).trim();
+  } catch {
+    return cleanupHold("The managed branch ref is missing or unreadable.");
+  }
+  const registration = options.gitWorktrees
+    ? findWorktreeEntry(options.gitWorktrees, record.worktreePath)
+    : findWorktreeEntry(await listGitWorktrees(repoRoot), record.worktreePath);
+  if (!registration?.head || registration.head !== branchTip) {
+    return cleanupHold("The managed branch tip drifted from the registered worktree HEAD.");
+  }
+  if (!(await isAncestor(repoRoot, candidate, target.tip))) {
+    return cleanupHold("The recorded candidate is not reachable from the named cleanup target.");
+  }
+  if (!(await isAncestor(repoRoot, branchTip, target.tip))) {
+    return cleanupHold(`Managed branch tip ${branchTip.slice(0, 12)} is not reachable from ${target.ref}; unintegrated or ahead work is not settlement proof.`);
+  }
+
+  const gitDir = await worktreeGitDirectory(record.worktreePath);
+  if (!gitDir) return cleanupHold("Cannot resolve the worktree Git administration for final checks.");
+  const inflight = await inflightGitOperation(gitDir);
+  if (inflight) return cleanupHold(`The worktree has in-flight Git operation state (${inflight}).`);
+  const contents = await inspectWorktreeContents(record.worktreePath);
+  if (!contents.clean) return cleanupHold(contents.reason);
+
+  return {
+    state: "active",
+    safeToCleanup: true,
+    reason: `Integrated into ${target.ref} (${target.tip.slice(0, 12)}); task ${taskState}; ${contents.reason}`,
+    nextAction: `apk workspaces cleanup ${record.id} --apply`,
+  };
 }
 
 function workspaceBaseDirectory(repoRoot: string, baseDirectory?: string): string {
@@ -996,45 +1183,86 @@ export async function listWorkspaceStatuses(
 }
 
 export async function removeWorkspace(options: RemoveWorkspaceOptions): Promise<RemoveWorkspaceResult> {
+  // Preview is strictly read-only: it must not create the workspace record
+  // directory, acquire a mutation lock, or touch Git administration.
+  if (!options.apply) return removeWorkspaceLocked(options);
   return withWorkspaceLock(options.rootDirectory, options.id, "workspace cleanup", () => removeWorkspaceLocked(options));
 }
 
 async function removeWorkspaceLocked(options: RemoveWorkspaceOptions): Promise<RemoveWorkspaceResult> {
   const record = await readWorkspaceRecord(options.rootDirectory, options.id);
+  if (record.id !== options.id) {
+    throw new WorkspaceSafetyError(`Requested workspace id ${options.id} does not match the verified record.`);
+  }
   const repoRoot = await resolveRepositoryRoot(options.rootDirectory);
-  const assessment = await assessWorkspaceSafety(options.rootDirectory, record, { repoRoot });
+  const gitWorktrees = await listGitWorktrees(repoRoot);
+  const structural = await assessWorkspaceSafety(options.rootDirectory, record, { repoRoot, gitWorktrees });
 
-  if (assessment.state === "missing" && assessment.safeToCleanup) {
+  if (structural.state === "missing" && structural.safeToCleanup) {
+    if (record.repositoryId !== `repository:${hashText(normalizePathCase(repoRoot))}`) {
+      throw new WorkspaceSafetyError(`Refusing to retire workspace ${record.id}: repository identity mismatch.`);
+    }
     if (!options.apply) {
-      return { applied: false, removed: false, state: assessment.state, reason: `dry-run: ${assessment.reason}`, record };
+      return { applied: false, removed: false, state: structural.state, reason: `dry-run: ${structural.reason}`, record };
+    }
+    const recheck = await assessWorkspaceSafety(options.rootDirectory, record, { repoRoot });
+    if (recheck.state !== "missing" || !recheck.safeToCleanup) {
+      throw new WorkspaceSafetyError(`Refusing to retire workspace ${record.id} after final recheck: ${recheck.reason}`);
     }
     const stalePath = workspaceRecordPath(options.rootDirectory, record.id);
     await resolveContainedAgenticPath(options.rootDirectory, relative(options.rootDirectory, stalePath).replace(/\\/g, "/"), "file");
     await rm(stalePath, { force: true });
-    return { applied: true, removed: true, state: assessment.state, reason: "Removed stale APK workspace metadata.", record };
+    return { applied: true, removed: true, state: structural.state, reason: "Retired stale APK workspace metadata; no Git administration was changed.", record };
   }
 
-  if (assessment.state !== "active" || !assessment.safeToCleanup) {
+  const assessment = await assessWorkspaceCleanup(options.rootDirectory, record, {
+    repoRoot,
+    requestedId: options.id,
+    ...(options.target ? { target: options.target } : {}),
+    gitWorktrees,
+  });
+  if (!assessment.safeToCleanup) {
     throw new WorkspaceSafetyError(`Refusing to remove workspace ${record.id}: ${assessment.reason}`);
   }
-
   if (!options.apply) {
     return { applied: false, removed: false, state: assessment.state, reason: `dry-run: ${assessment.reason}`, record };
   }
 
+  const recheck = await assessWorkspaceCleanup(options.rootDirectory, record, {
+    repoRoot,
+    requestedId: options.id,
+    ...(options.target ? { target: options.target } : {}),
+  });
+  if (!recheck.safeToCleanup) {
+    throw new WorkspaceSafetyError(`Refusing to remove workspace ${record.id} after final recheck: ${recheck.reason}`);
+  }
+
+  let nativeRemoved = false;
   try {
     await git(repoRoot, ["worktree", "remove", record.worktreePath]);
+    nativeRemoved = true;
   } catch (error: unknown) {
     const detail = error && typeof error === "object" && "stderr" in error
       ? String((error as { stderr?: unknown }).stderr ?? "").trim()
       : error instanceof Error ? error.message : String(error);
-    throw new WorkspaceSafetyError(`Refusing to remove workspace ${record.id}: git worktree remove failed: ${detail}`);
+    throw new WorkspaceSafetyError(`Refusing to remove workspace ${record.id}: exact native worktree removal failed before any APK metadata change: ${detail}`);
   }
-  await git(repoRoot, ["worktree", "prune"]);
-  const cleanupPath = workspaceRecordPath(options.rootDirectory, record.id);
-  await resolveContainedAgenticPath(options.rootDirectory, relative(options.rootDirectory, cleanupPath).replace(/\\/g, "/"), "file");
-  await rm(cleanupPath, { force: true });
-  return { applied: true, removed: true, state: assessment.state, reason: "Removed exact APK-owned workspace.", record };
+  try {
+    const cleanupPath = workspaceRecordPath(options.rootDirectory, record.id);
+    await resolveContainedAgenticPath(options.rootDirectory, relative(options.rootDirectory, cleanupPath).replace(/\\/g, "/"), "file");
+    await rm(cleanupPath, { force: true });
+  } catch (error: unknown) {
+    throw new WorkspaceSafetyError(
+      `Workspace ${record.id} native removal succeeded but metadata retirement failed; inspect manually. ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+  return {
+    applied: true,
+    removed: nativeRemoved,
+    state: recheck.state,
+    reason: `Removed exact APK-owned workspace after integration and lifecycle proof; branch ${record.branch} and all unrelated registrations were preserved.`,
+    record,
+  };
 }
 
 export function renderWorkspaceStatuses(entries: readonly WorkspaceStatusEntry[], json = false): string {

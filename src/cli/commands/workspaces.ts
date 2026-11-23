@@ -16,14 +16,14 @@ const WORKSPACES_HELP_TEXT = [
   "  apk workspaces create --task <task-id> --owner <agent-id> [--resource <worker-id>] [--run <run-id>] [--branch <name>] [--name <dir>] [--baseline <ref>] [--json]",
   "  apk workspaces list [--json]",
   "  apk workspaces status [--json]",
-  "  apk workspaces cleanup <workspace-id> [--apply] [--json]",
+  "  apk workspaces cleanup <workspace-id> [--apply] [--target <local-branch>] [--json]",
   "",
   "Safe Git worktree lifecycle for parallel top-level workers.",
   "Creation validates repository root, path containment, ownership, and collisions before mutation.",
   "--run proves the task/run binding against canonical session state before mutation and automatically captures that session's resource identity.",
   "--resource requires --run and must equal the canonical session resource exactly; omit it to inherit the canonical resource.",
-  "Cleanup is dry-run by default; --apply removes only an exact APK-owned, clean, registered worktree.",
-  "APK never deletes a repository root, foreign/user worktree, dirty worktree, or unmarked path.",
+  "Cleanup is dry-run and read-only by default; --apply removes only an exact APK-owned worktree after terminal task proof, retained candidate and integration into a named local target branch (default: the primary checkout's current branch).",
+  "APK never deletes a repository root, foreign/user worktree, dirty worktree, unmarked path, branch ref or unrelated Git registration, and never runs a global prune.",
 ].join("\n");
 
 function hasHelpFlag(argv: readonly string[]): boolean {
@@ -89,15 +89,20 @@ async function runListOrStatus(argv: string[]): Promise<number> {
 }
 
 async function runCleanup(argv: string[]): Promise<number> {
-  rejectUnknown(argv, ["--apply", "--json"]);
-  const positional = positionalArgs(argv, []);
+  rejectUnknown(argv, ["--apply", "--target", "--json"]);
+  const positional = positionalArgs(argv, ["--target"]);
   if (positional.length !== 1) {
-    throw new Error("Usage: apk workspaces cleanup <workspace-id> [--apply] [--json]");
+    throw new Error("Usage: apk workspaces cleanup <workspace-id> [--apply] [--target <local-branch>] [--json]");
+  }
+  const targetIndex = argv.indexOf("--target");
+  if (targetIndex !== -1 && (targetIndex === argv.length - 1 || argv[targetIndex + 1].startsWith("-"))) {
+    throw new Error("--target requires a local branch name.");
   }
   const result = await removeWorkspace({
     rootDirectory: resolve(process.cwd()),
     id: positional[0],
     apply: argv.includes("--apply"),
+    ...(targetIndex !== -1 ? { target: argv[targetIndex + 1] } : {}),
   });
   console.log(renderRemoveWorkspaceResult(result, argv.includes("--json")));
   return 0;
