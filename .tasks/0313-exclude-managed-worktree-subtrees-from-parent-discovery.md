@@ -1,7 +1,7 @@
 # Task 0313 - Exclude managed worktree subtrees from parent discovery
 
-State: todo
-Owner: none
+State: done
+Owner: opencode-corrective-impl
 Mode: maintenance
 Lane: workspace-governance
 Type: bugfix
