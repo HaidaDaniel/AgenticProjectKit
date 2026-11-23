@@ -38,9 +38,16 @@ All destructive and interruption fixtures were newly created disposable Git repo
 | R2 failed add with hook commit | Nonzero exit; path, registration and branch survive; pending intent visible; retry refused | Pass |
 | Dead intent, nothing materialized | Intent retired; creation succeeds | Pass |
 | Corrupted administration `gitdir` pointer | Refused before marker; checkout and branch survive | Pass |
+| Unreadable path probe (EACCES) | Bounded diagnostic reports `path=unreadable` and surviving registration/branch | Pass |
+| Malformed intent | Creation fails closed; intent surfaced as `ambiguous` and cleanup-ineligible | Pass |
+| Symlinked workspace base | Refused; outside target untouched | Pass |
+| Reused existing branch | Native refusal; existing branch tip byte-for-byte unchanged | Pass |
+| Pre-add validation failure (unknown baseline) | No intent published | Pass |
 | Successful creation | Record and marker written; intent removed; existing behavior unchanged | Pass |
 | Pre-add safety checks (unsafe name, wrong owner, root/escape/foreign/collision) | Unchanged refusals | Pass (existing suite) |
 | Run/resource binding, candidate/revision records, cleanup safety | Unchanged | Pass (existing suite) |
+
+Fixtures not reduced to a deterministic unit test are exercised by the disposable shell reproducers under `tmp/apk/0307-repro/`: `post-checkout` commit plus receipt failure, failing hook after registration, and native Git oracle comparison. A literal `kill -9` of the APK parent while a hook waits is represented by the equivalent surviving-state fixture (hook commits, then the add fails); the durable intent makes both indistinguishable to recovery. Traversal is covered by the existing unsafe-name fixture; "branch movement" and "path replacement" are represented by the corrupt-admin and ambiguous-retry fixtures. Valid missing-base is the ordinary successful-create path because the seed has no `.apk-workspaces` directory.
 
 Focused fixture-regression command:
 
@@ -48,7 +55,11 @@ Focused fixture-regression command:
 node --import tsx --test --test-name-pattern 'workspace create|workspace creation' src/cli/cli.test.ts
 ```
 
-Result: 7 passed, 0 failed. Broader workspace group (`workspace|CLI workspaces`): 17 passed, 0 failed.
+Result: 12 passed, 0 failed. Broader workspace group (`workspace|CLI workspaces`): 17 passed, 0 failed at the earlier candidate; the expanded group is re-run in canonical verification for the final candidate.
+
+## Review cycle
+
+The first independent review of candidate `f454872` returned `changes_requested`. It identified (1) verification records written without a registered owner and therefore not gate-eligible, (2) missing fixtures for several acceptance cases, (3) an EACCES probe that could drop the bounded diagnostic, (4) malformed intents being silently invisible, and (5) a lock-release error masking the original cause. The successor candidate corrects all five: probes are tri-state (`present`/`absent`/`unreadable`) and fail closed on unreadable state, malformed intents are surfaced and block creation, the original error cause is captured before lock release, verification is re-recorded under the registered owner, and the fixture matrix above is expanded.
 
 ## Native oracle and compatibility
 

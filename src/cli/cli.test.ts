@@ -1201,6 +1201,96 @@ test("workspace creation verifies exact Git administration links before taking o
   });
 });
 
+test("workspace creation keeps a bounded diagnostic when a probe is unreadable", async () => {
+  await withTempDirectory(async (directory) => {
+    await initGitRepo(directory);
+    await writeTaskFile(directory, "0001", "doing", "owner");
+    await installCreationHook(directory, [
+      `printf 'precious untracked\\n' > "$PWD/untracked.txt"`,
+      "git commit -q --allow-empty -m hook-advance",
+      `chmod 000 "${directory}/.apk-workspaces"`,
+      "exit 42",
+    ]);
+    try {
+      const result = await runCli(["workspaces", "create", "--task", "0001", "--owner", "owner", "--json"], directory);
+      assert.equal(result.exitCode, 1, `${result.stdout}${result.stderr}`);
+      assert.match(result.stderr, /Surviving creation state:/);
+      assert.match(result.stderr, /path=unreadable/);
+      assert.match(result.stderr, /registration=present branch=present/);
+    } finally {
+      await chmod(join(directory, ".apk-workspaces"), 0o755);
+    }
+  });
+});
+
+test("workspace creation fails closed on a malformed intent and surfaces it read-only", async () => {
+  await withTempDirectory(async (directory) => {
+    await initGitRepo(directory);
+    await writeTaskFile(directory, "0001", "doing", "owner");
+    const intentPath = join(directory, ".agentic", "workspaces", "intents", "ws-broken.json");
+    await mkdir(dirname(intentPath), { recursive: true });
+    await writeFile(intentPath, "{ not json", "utf8");
+
+    const result = await runCli(["workspaces", "create", "--task", "0001", "--owner", "owner", "--json"], directory);
+    assert.equal(result.exitCode, 1, `${result.stdout}${result.stderr}`);
+    assert.match(result.stderr, /Malformed workspace creation intent/);
+    const listed = await runCli(["workspaces", "list", "--json"], directory);
+    const payload = JSON.parse(listed.stdout) as { workspaces: Array<{ id: string; state: string; safeToCleanup: boolean }> };
+    const entry = payload.workspaces.find((workspace) => workspace.id === "ws-broken");
+    assert.equal(entry?.state, "ambiguous");
+    assert.equal(entry?.safeToCleanup, false);
+  });
+});
+
+test("workspace creation refuses a symlinked base without touching the target", async () => {
+  await withTempDirectory(async (directory) => {
+    await initGitRepo(directory);
+    await writeTaskFile(directory, "0001", "doing", "owner");
+    const outside = await mkdtemp(join(tmpdir(), "apk-outside-"));
+    try {
+      await symlink(outside, join(directory, ".apk-workspaces"), "dir");
+      const result = await runCli(["workspaces", "create", "--task", "0001", "--owner", "owner", "--json"], directory);
+      assert.equal(result.exitCode, 1, `${result.stdout}${result.stderr}`);
+      assert.match(result.stderr, /inside the repository|escapes the allowed area/i);
+      assert.equal((await readdir(outside)).filter((name) => name.startsWith("ws-")).length, 0, "outside target must stay untouched");
+    } finally {
+      await rm(outside, { recursive: true, force: true });
+    }
+  });
+});
+
+test("workspace creation refuses to reuse an existing branch and preserves its tip", async () => {
+  await withTempDirectory(async (directory) => {
+    await initGitRepo(directory);
+    await writeTaskFile(directory, "0001", "doing", "owner");
+    const existing = await gitOutput(directory, ["rev-parse", "HEAD"]);
+    await execFileAsync("git", ["branch", "apk/workspace/reused"], { cwd: directory });
+
+    const result = await runCli([
+      "workspaces", "create", "--task", "0001", "--owner", "owner", "--branch", "apk/workspace/reused", "--json",
+    ], directory);
+    assert.equal(result.exitCode, 1, `${result.stdout}${result.stderr}`);
+    assert.match(result.stderr, /git worktree add failed/);
+    assert.match(result.stderr, /Surviving creation state:/);
+    assert.equal(await gitOutput(directory, ["rev-parse", "refs/heads/apk/workspace/reused"]), existing, "existing branch tip must be unchanged");
+  });
+});
+
+test("workspace creation failure before Git leaves no durable intent", async () => {
+  await withTempDirectory(async (directory) => {
+    await initGitRepo(directory);
+    await writeTaskFile(directory, "0001", "doing", "owner");
+    const result = await runCli([
+      "workspaces", "create", "--task", "0001", "--owner", "owner", "--baseline", "does-not-exist", "--json",
+    ], directory);
+    assert.equal(result.exitCode, 1, `${result.stdout}${result.stderr}`);
+    assert.match(result.stderr, /Unknown baseline revision/);
+    const intentsDir = join(directory, ".agentic", "workspaces", "intents");
+    const intents = await pathExistsForTest(intentsDir) ? await readdir(intentsDir) : [];
+    assert.equal(intents.length, 0, "pre-add validation must not publish an intent");
+  });
+});
+
 async function writeRunSession(
   directory: string,
   taskId: string,

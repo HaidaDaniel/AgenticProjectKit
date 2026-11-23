@@ -273,16 +273,20 @@ async function readAllWorkspaceIntents(rootDirectory) {
     }
     catch (error) {
         if (error && typeof error === "object" && "code" in error && error.code === "ENOENT")
-            return [];
+            return { intents: [], malformed: [] };
         throw error;
     }
     const intents = [];
+    const malformed = [];
     for (const entry of entries) {
-        const intent = await readWorkspaceIntent(rootDirectory, entry.replace(/\.json$/, ""));
+        const id = entry.replace(/\.json$/, "");
+        const intent = await readWorkspaceIntent(rootDirectory, id);
         if (intent)
             intents.push(intent);
+        else
+            malformed.push(id);
     }
-    return intents;
+    return { intents, malformed };
 }
 async function writeWorkspaceIntent(rootDirectory, intent) {
     const path = workspaceIntentPath(rootDirectory, intent.id);
@@ -306,30 +310,32 @@ async function branchExists(repoRoot, branch) {
         return false;
     }
 }
-async function reconcileCreationFailure(rootDirectory, intent, repoRoot) {
-    const path = await pathExists(intent.worktreePath);
-    const gitDir = path ? await worktreeGitDirectory(intent.worktreePath) : undefined;
-    let registration = false;
+async function probeDiagnostic(present, check) {
+    if (!present)
+        return "absent";
     try {
-        registration = Boolean(findWorktreeEntry(await listGitWorktrees(repoRoot), intent.worktreePath));
+        return (await check()) ? "present" : "absent";
     }
     catch {
-        registration = false;
+        return "unreadable";
     }
-    const branch = await branchExists(repoRoot, intent.branch);
-    const marker = gitDir ? Boolean(await readWorkspaceMarker(gitDir)) : false;
-    const record = await pathExists(workspaceRecordPath(rootDirectory, intent.id));
-    const materialized = path || registration || branch || marker || record;
-    const flag = (value) => (value ? "present" : "absent");
+}
+async function reconcileCreationFailure(rootDirectory, intent, repoRoot) {
+    const path = await probeDiagnostic(true, () => pathExists(intent.worktreePath));
+    let gitDir;
+    if (path === "present")
+        gitDir = await worktreeGitDirectory(intent.worktreePath);
+    const registration = await probeDiagnostic(true, async () => Boolean(findWorktreeEntry(await listGitWorktrees(repoRoot), intent.worktreePath)));
+    const branch = await probeDiagnostic(true, () => branchExists(repoRoot, intent.branch));
+    const marker = await probeDiagnostic(Boolean(gitDir), async () => Boolean(await readWorkspaceMarker(gitDir)));
+    const record = await probeDiagnostic(true, () => pathExists(workspaceRecordPath(rootDirectory, intent.id)));
+    const flags = { path, registration, branch, marker, record };
+    const materialized = Object.values(flags).some((value) => value !== "absent");
     const summary = [
         `intent=${intent.id}`,
-        `path=${flag(path)}`,
-        `registration=${flag(registration)}`,
-        `branch=${flag(branch)}`,
-        `marker=${flag(marker)}`,
-        `record=${flag(record)}`,
+        ...Object.entries(flags).map(([key, value]) => `${key}=${value}`),
     ].join(" ");
-    return { intent: intent.id, path, registration, branch, marker, record, materialized, summary };
+    return { intent: intent.id, ...flags, materialized, summary };
 }
 async function verifyWorktreeAdministration(repoRoot, worktreeLexical, worktreeReal, gitDirFromRevParse, expectedWorktreeId) {
     if (normalizePathCase(resolve(worktreeLexical)) !== normalizePathCase(worktreeReal)) {
@@ -383,11 +389,15 @@ async function withWorkspaceLock(rootDirectory, taskId, command, run) {
 }
 export async function createWorkspace(options) {
     let publishedIntent;
+    let publishedError;
     const captureIntent = (intent) => {
         publishedIntent = intent;
     };
+    const captureError = (message) => {
+        publishedError = message;
+    };
     try {
-        return await withWorkspaceLock(options.rootDirectory, options.taskId, "workspace create", () => createWorkspaceLocked(options, captureIntent));
+        return await withWorkspaceLock(options.rootDirectory, options.taskId, "workspace create", () => createWorkspaceLocked(options, captureIntent, captureError));
     }
     catch (error) {
         if (!publishedIntent)
@@ -395,7 +405,8 @@ export async function createWorkspace(options) {
         try {
             const repoRoot = await resolveRepositoryRoot(options.rootDirectory);
             const diagnostic = await reconcileCreationFailure(options.rootDirectory, publishedIntent, repoRoot);
-            throw new WorkspaceSafetyError(`${error instanceof Error ? error.message : String(error)}. Surviving creation state: ${diagnostic.summary}. APK preserved all surviving data and refs; inspect and resume manually.`);
+            const cause = publishedError ?? (error instanceof Error ? error.message : String(error));
+            throw new WorkspaceSafetyError(`${cause}. Surviving creation state: ${diagnostic.summary}. APK preserved all surviving data and refs; inspect and resume manually.`);
         }
         catch (enrichmentError) {
             if (enrichmentError instanceof WorkspaceSafetyError)
@@ -404,7 +415,7 @@ export async function createWorkspace(options) {
         }
     }
 }
-async function createWorkspaceLocked(options, onIntent) {
+async function createWorkspaceLocked(options, onIntent, onError) {
     const repoRoot = await resolveRepositoryRoot(options.rootDirectory);
     const repositoryId = `repository:${hashText(normalizePathCase(repoRoot))}`;
     const config = await readAgenticConfigFile(options.rootDirectory);
@@ -513,7 +524,11 @@ async function createWorkspaceLocked(options, onIntent) {
     // Reconcile durable intent before any Git mutation. A prior intent whose
     // blueprint never materialized is safe to retire; one with surviving state
     // is held for explicit inspection. APK never removes surviving data here.
-    for (const prior of await readAllWorkspaceIntents(options.rootDirectory)) {
+    const priorIntents = await readAllWorkspaceIntents(options.rootDirectory);
+    if (priorIntents.malformed.length > 0) {
+        throw new WorkspaceSafetyError(`Malformed workspace creation intent(s): ${priorIntents.malformed.join(", ")}. Inspect manually before creating another workspace.`);
+    }
+    for (const prior of priorIntents.intents) {
         if (prior.taskId !== task.id && prior.branch !== branch && prior.worktreePath !== worktreeReal)
             continue;
         const diagnostic = await reconcileCreationFailure(options.rootDirectory, prior, repoRoot);
@@ -531,6 +546,7 @@ async function createWorkspaceLocked(options, onIntent) {
         const detail = error && typeof error === "object" && "stderr" in error
             ? String(error.stderr ?? "").trim()
             : error instanceof Error ? error.message : String(error);
+        onError?.(`git worktree add failed: ${detail}`);
         throw new WorkspaceSafetyError(`git worktree add failed: ${detail}`);
     }
     try {
@@ -576,6 +592,7 @@ async function createWorkspaceLocked(options, onIntent) {
     }
     catch (error) {
         const detail = error instanceof Error ? error.message : String(error);
+        onError?.(`Workspace creation did not complete: ${detail}`);
         throw new WorkspaceSafetyError(`Workspace creation did not complete: ${detail}`);
     }
 }
@@ -705,7 +722,7 @@ export async function listWorkspaceStatuses(rootDirectory, options = {}) {
     const { records, malformed } = await readAllWorkspaceRecords(rootDirectory);
     const gitWorktrees = repoRoot ? await listGitWorktrees(repoRoot) : [];
     const entries = [];
-    const intents = await readAllWorkspaceIntents(rootDirectory);
+    const { intents, malformed: malformedIntents } = await readAllWorkspaceIntents(rootDirectory);
     for (const intent of intents) {
         if (records.some((record) => record.id === intent.id))
             continue;
@@ -718,6 +735,18 @@ export async function listWorkspaceStatuses(rootDirectory, options = {}) {
             safeToCleanup: false,
             reason: `Unresolved workspace creation intent for task ${intent.taskId}; baseline ${intent.baselineHeadSha.slice(0, 12)}, destination ${intent.worktreePath}.`,
             nextAction: "inspect the intent, registration and checkout manually; APK will not remove or overwrite surviving creation data",
+        });
+    }
+    for (const id of malformedIntents) {
+        entries.push({
+            id,
+            taskId: "unknown",
+            branch: "unknown",
+            worktreeId: "unknown",
+            state: "ambiguous",
+            safeToCleanup: false,
+            reason: "Workspace creation intent is malformed and cannot be verified.",
+            nextAction: "inspect the intent manually; automatic cleanup is refused",
         });
     }
     for (const id of malformed) {
