@@ -75,7 +75,21 @@ async function runCreate(argv) {
         name: parseFlag(argv, "--name"),
         baseline: parseFlag(argv, "--baseline"),
     });
-    console.log(renderCreateWorkspaceResult(result, argv.includes("--json")));
+    if (argv.includes("--json")) {
+        console.log(renderCreateWorkspaceResult(result, true));
+    }
+    else {
+        console.log([
+            `Workspace: ${result.record.id}`,
+            `Task: ${result.record.taskId}`,
+            `Branch: ${result.record.branch}`,
+            `Worktree id: ${result.record.worktreeId}`,
+            `Checkout: ${result.record.worktreePath}`,
+            `Baseline: ${result.record.baselineHeadSha ?? "unknown"}`,
+            `Candidate: ${result.record.candidateRevision ?? "unknown"}`,
+            "",
+        ].join("\n"));
+    }
     return 0;
 }
 async function runListOrStatus(argv) {
