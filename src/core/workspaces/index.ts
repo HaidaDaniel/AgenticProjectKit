@@ -9,6 +9,7 @@ import { findTaskFile, loadTaskFile, type TaskState } from "../tasks/index.js";
 import { withLocalMutationLock } from "../tasks/lock.js";
 import { isSafeRunId } from "../work/contract.js";
 import { resolveCanonicalRunBinding } from "../work/session.js";
+import { acquireTaskReservation, branchReservationId, readTaskReservation } from "./reservations.js";
 
 export const WORKSPACE_PROTOCOL = "apk-workspace-v1";
 export const WORKSPACE_RECORDS_DIR = ".agentic/workspaces";
@@ -798,6 +799,13 @@ async function createWorkspaceLocked(
     throw new WorkspaceSafetyError(`Task ${task.id} is ${task.state}; expected doing or review for workspace creation.`);
   }
 
+  const reservation = await readTaskReservation(options.rootDirectory, task.id);
+  if (reservation && reservation.owner !== options.owner) {
+    throw new WorkspaceSafetyError(
+      `Task ${task.id} is reserved in the shared Git scope by ${reservation.owner}; the caller ${options.owner} cannot create its workspace.`,
+    );
+  }
+
   if (options.runId !== undefined && !isSafeRunId(options.runId)) {
     throw new WorkspaceSafetyError(`Unsafe run id: ${options.runId}`);
   }
@@ -826,7 +834,11 @@ async function createWorkspaceLocked(
       options.rootDirectory,
       task.id,
       options.runId,
-      options.resourceId !== undefined ? { resourceId: options.resourceId } : {},
+      {
+        ...(options.resourceId !== undefined ? { resourceId: options.resourceId } : {}),
+        owner: options.owner,
+        role: "implement",
+      },
     );
     if (binding.status !== "matched") {
       throw new WorkspaceSafetyError(
@@ -884,6 +896,11 @@ async function createWorkspaceLocked(
   const branchCheck = await gitError(repoRoot, ["check-ref-format", "--branch", branch]);
   if (branchCheck) {
     throw new WorkspaceSafetyError(`Invalid branch name: ${branch}.`);
+  }
+  try {
+    await acquireTaskReservation(options.rootDirectory, branchReservationId(branch), options.owner, { branch, workspaceId: id });
+  } catch (error: unknown) {
+    throw new WorkspaceSafetyError(`Ref reservation refused for branch ${branch}: ${error instanceof Error ? error.message : String(error)}`);
   }
   const baseline = options.baseline ?? "HEAD";
   let baselineHeadSha: string;

@@ -10,6 +10,7 @@ import {
   type RegisteredAgent,
   type RunEventType,
 } from "../agents/index.js";
+import { acquireTaskReservation, releaseTaskReservation, TaskReservationError } from "../workspaces/reservations.js";
 import { appendTaskEvidence } from "./evidence.js";
 import {
   captureTaskCompletionCandidate,
@@ -157,14 +158,25 @@ async function transition(
 }
 
 export async function claimTask(options: TaskTransitionOptions): Promise<ProjectTask> {
-  return transition(options, "claim", (task) => {
-    requireState(task, ["todo"]);
-    return {
-      ...task,
-      state: "doing",
-      owner: options.owner,
-    };
-  });
+  // Lock order: common-scope reservation is acquired before the checkout-local
+  // task lock so concurrent claims through linked checkouts cannot both win.
+  let reserved = false;
+  try {
+    await acquireTaskReservation(options.rootDirectory, options.taskId, options.owner);
+    reserved = true;
+    return await transition(options, "claim", (task) => {
+      requireState(task, ["todo"]);
+      return {
+        ...task,
+        state: "doing",
+        owner: options.owner,
+      };
+    });
+  } catch (error: unknown) {
+    if (reserved) await releaseTaskReservation(options.rootDirectory, options.taskId, options.owner).catch(() => undefined);
+    if (error instanceof TaskReservationError) throw new Error(error.message);
+    throw error;
+  }
 }
 
 export async function startTaskEpoch(options: TaskEpochOptions): Promise<TaskClaimBaseline> {
@@ -199,18 +211,20 @@ export async function startTaskEpoch(options: TaskEpochOptions): Promise<TaskCla
 }
 
 export async function releaseTask(options: TaskTransitionOptions): Promise<ProjectTask> {
-  return transition(options, "release", (task) => {
-    requireState(task, ["doing", "review", "blocked"]);
-    if (task.owner !== "none") {
-      requireOwner(task, options.owner);
+  const task = await transition(options, "release", (current) => {
+    requireState(current, ["doing", "review", "blocked"]);
+    if (current.owner !== "none") {
+      requireOwner(current, options.owner);
     }
 
     return {
-      ...task,
+      ...current,
       state: "todo",
       owner: "none",
     };
   });
+  await releaseTaskReservation(options.rootDirectory, options.taskId, options.owner).catch(() => undefined);
+  return task;
 }
 
 export async function blockTask(options: TaskTransitionOptions): Promise<ProjectTask> {

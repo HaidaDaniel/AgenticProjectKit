@@ -1086,6 +1086,114 @@ test("workspace stale metadata reports recovery guidance and is removable only w
   });
 });
 
+async function initReservationFixture(directory: string): Promise<void> {
+  await initGitRepo(directory);
+  await writeTaskFile(directory, "0001", "todo", "none");
+  await writeTaskFile(directory, "0002", "todo", "none");
+  await execFileAsync("git", ["add", ".tasks"], { cwd: directory });
+  await execFileAsync("git", ["commit", "-q", "-m", "tasks"], { cwd: directory });
+  for (const id of ["owner-a", "owner-b", "owner-c"]) {
+    await runCli(["agent", "register", "--id", id, "--platform", "codex", "--model", "fixture"], directory);
+  }
+}
+
+test("workspace claim reserves a task across linked checkouts but not independent clones", async () => {
+  await withTempDirectory(async (directory) => {
+    await initReservationFixture(directory);
+    const external = await mkdtemp(join(tmpdir(), "apk-reservation-external-"));
+    try {
+    const linked = join(external, "linked");
+    await execFileAsync("git", ["worktree", "add", "-q", "-b", "linked-branch", linked, "HEAD"], { cwd: directory });
+    for (const id of ["owner-a", "owner-b"]) {
+      await runCli(["agent", "register", "--id", id, "--platform", "codex", "--model", "fixture"], linked);
+    }
+
+    const first = await runCli(["claim", "0001", "--owner", "owner-a"], directory);
+    assert.equal(first.exitCode, 0, `${first.stdout}${first.stderr}`);
+
+    const duplicate = await runCli(["claim", "0001", "--owner", "owner-b"], linked);
+    assert.equal(duplicate.exitCode, 1);
+    assert.match(duplicate.stderr, /already reserved in the shared Git scope/);
+
+    const sameOwnerOtherCheckout = await runCli(["claim", "0001", "--owner", "owner-a"], linked);
+    assert.equal(sameOwnerOtherCheckout.exitCode, 1);
+    assert.match(sameOwnerOtherCheckout.stderr, /already reserved in the shared Git scope/);
+
+    const distinct = await runCli(["claim", "0002", "--owner", "owner-b"], linked);
+    assert.equal(distinct.exitCode, 0, `${distinct.stdout}${distinct.stderr}`);
+
+    const clone = join(external, "clone");
+    await execFileAsync("git", ["clone", "-q", directory, clone]);
+    await runCli(["agent", "register", "--id", "owner-c", "--platform", "codex", "--model", "fixture"], clone);
+    const separate = await runCli(["claim", "0001", "--owner", "owner-c"], clone);
+    assert.equal(separate.exitCode, 0, `${separate.stdout}${separate.stderr}`);
+    } finally {
+      await rm(external, { recursive: true, force: true });
+    }
+  });
+});
+
+test("workspace claim release frees the common reservation and concurrent claims elect one owner", async () => {
+  await withTempDirectory(async (directory) => {
+    await initReservationFixture(directory);
+    const external = await mkdtemp(join(tmpdir(), "apk-reservation-race-"));
+    try {
+    const linked = join(external, "linked");
+    await execFileAsync("git", ["worktree", "add", "-q", "-b", "linked-branch", linked, "HEAD"], { cwd: directory });
+    for (const id of ["owner-a", "owner-b"]) {
+      await runCli(["agent", "register", "--id", id, "--platform", "codex", "--model", "fixture"], linked);
+    }
+
+    const [left, right] = await Promise.all([
+      runCli(["claim", "0001", "--owner", "owner-a"], directory),
+      runCli(["claim", "0001", "--owner", "owner-b"], linked),
+    ]);
+    const winners = [left, right].filter((result) => result.exitCode === 0);
+    const losers = [left, right].filter((result) => result.exitCode === 1);
+    assert.equal(winners.length, 1, "exactly one concurrent claim must win");
+    assert.equal(losers.length, 1);
+    assert.match(losers[0].stderr, /already reserved in the shared Git scope/);
+
+    const owner = left.exitCode === 0 ? "owner-a" : "owner-b";
+    const checkout = left.exitCode === 0 ? directory : linked;
+    const released = await runCli(["release", "0001", "--owner", owner], checkout);
+    assert.equal(released.exitCode, 0, `${released.stdout}${released.stderr}`);
+    const other = owner === "owner-a" ? "owner-b" : "owner-a";
+    const otherCheckout = owner === "owner-a" ? linked : directory;
+    const reclaimed = await runCli(["claim", "0001", "--owner", other], otherCheckout);
+    assert.equal(reclaimed.exitCode, 0, `${reclaimed.stdout}${reclaimed.stderr}`);
+    } finally {
+      await rm(external, { recursive: true, force: true });
+    }
+  });
+});
+
+test("workspace run binding rejects a wrong canonical role or owner", async () => {
+  for (const tamper of ["role", "owner"]) {
+    await withTempDirectory(async (directory) => {
+      await initGitRepo(directory);
+      await writeTaskFile(directory, "0001", "doing", "owner");
+      const runDir = join(directory, ".agentic", "sessions", "work", "0001", "run-1");
+      await mkdir(runDir, { recursive: true });
+      await writeFile(join(runDir, "metadata.json"), JSON.stringify({
+        protocol: "apk-worker-v1",
+        taskId: "0001",
+        runId: "run-1",
+        owner: tamper === "owner" ? "someone-else" : "owner",
+        role: tamper === "role" ? "review" : "implement",
+        resourceId: "worker-a",
+      }), "utf8");
+      await writeFile(join(runDir, "activation.json"), "{}", "utf8");
+
+      await assert.rejects(
+        () => createWorkspace({ rootDirectory: directory, taskId: "0001", owner: "owner", runId: "run-1" }),
+        /Workspace run binding refused/,
+      );
+      assert.equal(await pathExistsForTest(join(directory, ".apk-workspaces")), false);
+    });
+  }
+});
+
 test("workspace CLI help, registry and reference agree with executable parsing", async () => {
   const help = await runCli(["workspaces", "--help"]);
   assert.equal(help.exitCode, 0);

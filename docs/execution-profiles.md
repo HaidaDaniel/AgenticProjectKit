@@ -318,6 +318,10 @@ A future external-runtime (for example Herdr) dogfood is deferred until the APK 
 
 No external-runtime integration implementation task or dependency is created now. APK remains usable without any such runtime.
 
+## Shared-scope claim coordination
+
+Parallel task claims are serialized by an exclusive reservation in the Git common administration before the checkout-local task lock. Linked checkouts contend for the same reservation; independent clones do not. Creation pins a baseline SHA, reserves the branch by exact authority, and binds the worker run's canonical role and owner. Recovery keeps reservations and evidence until ownership is resolved; there is no automatic reassignment, no cross-checkout evidence copying, and no claim that APK constrains arbitrary Git or OS writes.
+
 ## Workspace cleanup settlement
 
 Managed workspace cleanup is deliberately conservative. A structurally clean checkout is not sufficient: exact removal also requires terminal task lifecycle proof, a retained candidate commit, and ancestry of both the candidate and the current managed branch tip from a named local target branch. Preview is read-only; apply re-verifies identity, registration and content immediately before one exact native removal. Global prune, branch deletion, reset, and unconditional metadata unlink are never used, and unrelated registrations and records are preserved. Exclusive maintenance windows and an independently observed absence of late writers remain an external operational assumption; a residual filesystem race between the final observation and native removal cannot be eliminated without an OS-level boundary that APK does not claim.

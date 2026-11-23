@@ -219,6 +219,8 @@ export interface CanonicalRunBinding {
   taskId: string;
   runId: string;
   resourceId?: string;
+  role?: string;
+  owner?: string;
   activated: boolean;
   reason: string;
 }
@@ -234,7 +236,7 @@ export async function resolveCanonicalRunBinding(
   rootDirectory: string,
   taskId: string,
   runId: string,
-  options: { resourceId?: string } = {},
+  options: { resourceId?: string; role?: string; owner?: string } = {},
 ): Promise<CanonicalRunBinding> {
   let sessions: DiscoveredWorkerSession[];
   try {
@@ -266,11 +268,37 @@ export async function resolveCanonicalRunBinding(
       reason: `canonical session resource ${sessionResourceId ?? "none"} does not match requested resource ${options.resourceId}`,
     };
   }
+  if (options.role !== undefined && session.role !== options.role) {
+    return {
+      status: "mismatch",
+      taskId,
+      runId,
+      ...(sessionResourceId ? { resourceId: sessionResourceId } : {}),
+      role: session.role,
+      owner: session.owner,
+      activated: session.activated,
+      reason: `canonical session role ${session.role ?? "none"} does not match requested role ${options.role}`,
+    };
+  }
+  if (options.owner !== undefined && session.owner !== options.owner) {
+    return {
+      status: "mismatch",
+      taskId,
+      runId,
+      ...(sessionResourceId ? { resourceId: sessionResourceId } : {}),
+      role: session.role,
+      owner: session.owner,
+      activated: session.activated,
+      reason: `canonical session owner ${session.owner ?? "none"} does not match requested owner ${options.owner}`,
+    };
+  }
   return {
     status: "matched",
     taskId,
     runId,
     ...(sessionResourceId ? { resourceId: sessionResourceId } : {}),
+    role: session.role,
+    owner: session.owner,
     activated: session.activated,
     reason: session.activated
       ? "canonical activated worker session matches task/run/resource"
