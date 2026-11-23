@@ -1138,8 +1138,9 @@ test("workspace inventory preserves locked, stale, detached and damaged distinct
     assert.equal(byPath.get(stale)?.state, "stale");
     assert.equal(byPath.get(damaged)?.state, "damaged");
     for (const path of [locked, stale, damaged]) {
-      assert.equal(byPath.get(path)?.ownership !== "proved", true, "observation must not claim ownership");
+      assert.equal(byPath.get(path)?.ownership, "unknown", "uncertain state must report unknown ownership");
     }
+
   });
 });
 
@@ -1158,6 +1159,57 @@ test("workspace inventory parses NUL paths and independent clones stay separate"
     assert.notEqual(cloneInventory.primary.commonDir, inventory.primary.commonDir);
     assert.notEqual(cloneInventory.primary.repositoryId, inventory.primary.repositoryId);
     assert.ok(cloneInventory.entries.every((entry) => entry.ownership !== "proved" || entry.state === "primary"));
+  });
+});
+
+test("workspace inventory keeps trailing whitespace in native paths and marks empty inventories", async () => {
+  await withTempDirectory(async (directory) => {
+    await initGitRepo(directory);
+    const trailing = join(directory, ".apk-workspaces", "trail ");
+    await execFileAsync("git", ["worktree", "add", "-q", "-b", "trailing-branch", trailing, "HEAD"], { cwd: directory });
+    const inventory = await listCommonGitWorktreeInventory(directory, { includePaths: true });
+    assert.ok(inventory.entries.some((entry) => entry.path === trailing), "trailing whitespace must survive NUL parsing");
+    assert.equal(inventory.empty, false);
+
+    const nonGit = await mkdtemp(join(tmpdir(), "apk-not-git-"));
+    try {
+      const failed = await listCommonGitWorktreeInventory(nonGit);
+      assert.equal(failed.complete, false);
+      assert.equal(failed.empty, true);
+      assert.ok(failed.diagnostics.length > 0, "failed enumeration must not look like an empty healthy inventory");
+    } finally {
+      await rm(nonGit, { recursive: true, force: true });
+    }
+  });
+});
+
+test("workspace inventory reports an explicit degraded fallback for unsupported Git", async () => {
+  await withTempDirectory(async (directory) => {
+    await initGitRepo(directory);
+    const shim = await mkdtemp(join(tmpdir(), "apk-git-shim-"));
+    const realGit = (await execFileAsync("which", ["git"])).stdout.trim();
+    try {
+      await writeFile(join(shim, "git"), [
+        "#!/usr/bin/env bash",
+        `REAL_GIT="${realGit}"`,
+        'for arg in "$@"; do',
+        '  if [ "$arg" = "-z" ]; then exit 29; fi',
+        "done",
+        'exec "$REAL_GIT" "$@"',
+      ].join("\n"), "utf8");
+      await chmod(join(shim, "git"), 0o755);
+      const result = await runCli(["workspaces", "inventory", "--json"], directory, {
+        ...process.env,
+        PATH: `${shim}:${process.env.PATH ?? ""}`,
+      });
+      assert.equal(result.exitCode, 1);
+      const payload = JSON.parse(result.stdout) as { nulPorcelain: boolean; complete: boolean; diagnostics: string[] };
+      assert.equal(payload.nulPorcelain, false);
+      assert.equal(payload.complete, false);
+      assert.ok(payload.diagnostics.some((line) => /NUL-delimited|unsupported/i.test(line)));
+    } finally {
+      await rm(shim, { recursive: true, force: true });
+    }
   });
 });
 

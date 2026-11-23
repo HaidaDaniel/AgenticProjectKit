@@ -35,9 +35,11 @@ All fixtures were disposable repositories under ignored `tmp/apk/`. Existing pru
 | Native locked registration | `state=locked`, no ownership inference | Pass |
 | Stale/prunable detached registration | `state=stale`, preserved with prunable reason | Pass |
 | Corrupt HEAD object | `state=damaged`, diagnostic recorded | Pass |
-| Newline path | Parsed intact under NUL porcelain | Pass |
+| Newline and trailing-whitespace path | Parsed verbatim under NUL porcelain | Pass |
+| Uncertain (locked/damaged/stale/detached) ownership | Reported `unknown`, never `proved` or `unmanaged` | Pass |
+| Failed enumeration / empty inventory | `complete:false` and `empty:true` distinguish failure from empty health | Pass |
 | Independent clone at same HEAD | Different common dir and repository id; no proved ownership | Pass |
-| Line-parser fallback | Locked/prunable fields retained; diagnostic emitted | Pass |
+| Unsupported-Git fallback (end-to-end shim) | `nulPorcelain:false`, `complete:false`, explicit diagnostic, nonzero CLI exit | Pass |
 | Before/after inventory | Native registration output byte-for-byte unchanged | Pass |
 
 Focused fixture-regression command:
@@ -46,7 +48,11 @@ Focused fixture-regression command:
 node --import tsx --test --test-name-pattern 'workspace inventory|CLI workspaces' src/cli/cli.test.ts
 ```
 
-Result: 6 passed, 0 failed. Broader workspace/status group: 48 passed, 0 failed.
+The focused group and the broader workspace/status group both passed in full at the final candidate.
+
+## Review cycle
+
+The first independent review returned `changes_requested` with three findings. A trailing-whitespace worktree path was being trimmed in NUL mode; the parser now copies native paths verbatim, with a fixture proving preservation. Non-proved uncertain entries (locked, damaged, stale, detached, or a matching record without proof) were labelled `unmanaged` although their own reasons said ownership was not inferred; they now report `unknown`, while an empty-but-successful enumeration and a failed enumeration are distinguished by `empty` and `complete`. Finally, the unsupported-Git fallback had only unit-level coverage; an end-to-end Git shim fixture now asserts the degraded protocol fields and explicit diagnostic. All three corrections are in the final candidate.
 
 ## Native oracle, compatibility and limitations
 

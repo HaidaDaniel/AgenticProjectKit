@@ -144,7 +144,8 @@ export function parseGitWorktreePorcelain(output, nulDelimited) {
         }
         if (line.startsWith("worktree ")) {
             push();
-            current = { path: line.slice("worktree ".length).trim() };
+            const rawPath = line.slice("worktree ".length);
+            current = { path: nulDelimited ? rawPath : rawPath.trim() };
         }
         else if (line.startsWith("HEAD ") && current) {
             current.head = line.slice("HEAD ".length).trim();
@@ -1035,6 +1036,7 @@ export async function listCommonGitWorktreeInventory(rootDirectory, options = {}
             entries: [],
             diagnostics: [`Native Git inventory unavailable: ${error instanceof Error ? error.message : String(error)}`],
             complete: false,
+            empty: true,
             nulPorcelain: false,
         };
     }
@@ -1115,11 +1117,16 @@ export async function listCommonGitWorktreeInventory(rootDirectory, options = {}
             state = "unmanaged-internal";
         else
             state = "unmanaged-external";
+        const ownership = proved
+            ? "proved"
+            : index === 0 || Boolean(record) || entry.locked || damaged || entry.prunable || entry.detached
+                ? "unknown"
+                : "unmanaged";
         entries.push({
             worktreeId: worktreeIdForPath(pathReal),
             state,
-            ownership: proved || index === 0 ? "proved" : "unmanaged",
-            bindingConfidence: proved ? "proved" : index === 0 ? "observed" : "none",
+            ownership,
+            bindingConfidence: proved ? "proved" : index === 0 || Boolean(record) ? "observed" : "none",
             reason: index === 0
                 ? "Primary worktree of this Git common store."
                 : proved
@@ -1195,6 +1202,7 @@ export async function listCommonGitWorktreeInventory(rootDirectory, options = {}
         entries: entries.sort((left, right) => left.worktreeId.localeCompare(right.worktreeId)),
         diagnostics,
         complete: diagnostics.length === 0,
+        empty: entries.length === 0,
         nulPorcelain,
     };
 }
@@ -1203,7 +1211,7 @@ export function renderWorktreeInventory(inventory, json = false) {
         return `${JSON.stringify(inventory, null, 2)}\n`;
     const lines = [
         `Worktree inventory: ${inventory.entries.length}`,
-        `Primary: ${inventory.primary.commonDir.slice(0, 16)} complete=${inventory.complete ? "yes" : "no"}`,
+        `Primary: ${inventory.primary.commonDir.slice(0, 16)} complete=${inventory.complete ? "yes" : "no"} empty=${inventory.empty ? "yes" : "no"}`,
     ];
     for (const entry of inventory.entries) {
         lines.push(`- ${entry.worktreeId.slice(0, 20)} state=${entry.state} ownership=${entry.ownership} confidence=${entry.bindingConfidence} reason=${entry.reason}${entry.path ? ` path=${entry.path}` : ""}`);
