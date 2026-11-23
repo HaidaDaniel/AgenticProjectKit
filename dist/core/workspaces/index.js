@@ -31,10 +31,10 @@ export class WorkspaceSafetyError extends Error {
         this.name = "WorkspaceSafetyError";
     }
 }
-function hashText(value) {
+export function hashText(value) {
     return createHash("sha256").update(value).digest("hex");
 }
-function normalizePathCase(value) {
+export function normalizePathCase(value) {
     return process.platform === "win32" ? value.toLowerCase() : value;
 }
 /** Resolve a path to a real absolute path, allowing the final segments to be absent. */
@@ -106,7 +106,7 @@ async function pathExists(path) {
         throw error;
     }
 }
-async function resolveRepositoryRoot(rootDirectory) {
+export async function resolveRepositoryRoot(rootDirectory) {
     try {
         const result = await git(rootDirectory, ["rev-parse", "--show-toplevel"]);
         const root = result.trim();
@@ -178,11 +178,11 @@ export async function listGitWorktrees(repoRoot) {
         return parseGitWorktreePorcelain(await git(repoRoot, ["worktree", "list", "--porcelain"]), false);
     }
 }
-function findWorktreeEntry(entries, targetReal) {
+export function findWorktreeEntry(entries, targetReal) {
     const normalized = normalizePathCase(resolve(targetReal));
     return entries.find((entry) => normalizePathCase(resolve(entry.path)) === normalized);
 }
-async function readWorkspaceMarker(gitDir) {
+export async function readWorkspaceMarker(gitDir) {
     try {
         const parsed = JSON.parse(await readFile(join(gitDir, WORKSPACE_MARKER_FILE), "utf8"));
         if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
@@ -197,7 +197,7 @@ async function readWorkspaceMarker(gitDir) {
         return undefined;
     }
 }
-async function worktreeGitDirectory(worktreePath) {
+export async function worktreeGitDirectory(worktreePath) {
     try {
         const result = (await git(worktreePath, ["rev-parse", "--absolute-git-dir"])).trim();
         return result || undefined;
@@ -600,7 +600,7 @@ export async function assessWorkspaceCleanup(rootDirectory, record, options = {}
         nextAction: `apk workspaces cleanup ${record.id} --apply`,
     };
 }
-function workspaceBaseDirectory(repoRoot, baseDirectory) {
+export function workspaceBaseDirectory(repoRoot, baseDirectory) {
     if (baseDirectory === undefined)
         return join(repoRoot, DEFAULT_WORKSPACE_BASE);
     return isAbsolute(baseDirectory) ? baseDirectory : resolve(repoRoot, baseDirectory);

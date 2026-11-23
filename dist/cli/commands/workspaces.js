@@ -1,5 +1,6 @@
 import { resolve } from "node:path";
 import { createWorkspace, listCommonGitWorktreeInventory, listWorkspaceStatuses, removeWorkspace, renderCreateWorkspaceResult, renderRemoveWorkspaceResult, renderWorkspaceStatuses, renderWorktreeInventory, } from "../../core/workspaces/index.js";
+import { adoptWorkspace, adoptionFactDigest, renderAdoptionResult } from "../../core/workspaces/adoption.js";
 const WORKSPACES_HELP_TEXT = [
     "Agentic Project Kit",
     "",
@@ -8,6 +9,7 @@ const WORKSPACES_HELP_TEXT = [
     "  apk workspaces list [--json]",
     "  apk workspaces status [--json]",
     "  apk workspaces inventory [--json] [--paths]",
+    "  apk workspaces adopt <workspace-id> --task <task-id> --owner <agent-id> --actor <operator-id> [--authorization <sha256>] [--apply] [--json]",
     "  apk workspaces cleanup <workspace-id> [--apply] [--target <local-branch>] [--json]",
     "",
     "Safe Git worktree lifecycle for parallel top-level workers.",
@@ -101,6 +103,43 @@ async function runListOrStatus(argv) {
     console.log(renderWorkspaceStatuses(entries, argv.includes("--json")));
     return 0;
 }
+async function runAdopt(argv) {
+    const known = ["--task", "--owner", "--actor", "--authorization", "--apply", "--json"];
+    rejectUnknown(argv, known);
+    const positional = positionalArgs(argv, ["--task", "--owner", "--actor", "--authorization"]);
+    if (positional.length !== 1) {
+        throw new Error("Usage: apk workspaces adopt <workspace-id> --task <task-id> --owner <agent-id> --actor <operator-id> [--authorization <sha256>] [--apply] [--json]");
+    }
+    const taskId = parseFlag(argv, "--task");
+    const owner = parseFlag(argv, "--owner");
+    const actor = parseFlag(argv, "--actor");
+    if (!taskId || !owner || !actor) {
+        throw new Error("workspaces adopt requires --task, --owner and --actor.");
+    }
+    const result = await adoptWorkspace({
+        rootDirectory: resolve(process.cwd()),
+        id: positional[0],
+        taskId,
+        owner,
+        actor,
+        authorization: parseFlag(argv, "--authorization"),
+        apply: argv.includes("--apply"),
+    });
+    const json = argv.includes("--json");
+    if (json && !result.applied) {
+        console.log(`${JSON.stringify({
+            protocol: "apk-workspace-adoption-proof-v1",
+            applied: false,
+            reason: result.reason,
+            preview: result.preview,
+            expectedDigest: adoptionFactDigest(result.preview),
+        }, null, 2)}\n`);
+    }
+    else {
+        console.log(renderAdoptionResult(result, json));
+    }
+    return 0;
+}
 async function runInventory(argv) {
     rejectUnknown(argv, ["--json", "--paths"]);
     const inventory = await listCommonGitWorktreeInventory(resolve(process.cwd()), {
@@ -141,6 +180,8 @@ export async function runWorkspacesCommand(argv) {
             return await runListOrStatus(subArgs);
         if (subcommand === "inventory")
             return await runInventory(subArgs);
+        if (subcommand === "adopt")
+            return await runAdopt(subArgs);
         if (subcommand === "cleanup")
             return await runCleanup(subArgs);
         console.error(`Unknown workspaces subcommand: ${subcommand}`);

@@ -49,7 +49,7 @@ export interface WorkspaceRecord {
   createdAt: string;
 }
 
-interface WorkspaceMarkerFile {
+export interface WorkspaceMarkerFile {
   protocol: typeof WORKSPACE_PROTOCOL;
   id: string;
   taskId: string;
@@ -150,11 +150,11 @@ export interface GitWorktreeEntry {
   prunable?: string;
 }
 
-function hashText(value: string): string {
+export function hashText(value: string): string {
   return createHash("sha256").update(value).digest("hex");
 }
 
-function normalizePathCase(value: string): string {
+export function normalizePathCase(value: string): string {
   return process.platform === "win32" ? value.toLowerCase() : value;
 }
 
@@ -231,7 +231,7 @@ async function pathExists(path: string): Promise<boolean> {
   }
 }
 
-async function resolveRepositoryRoot(rootDirectory: string): Promise<string> {
+export async function resolveRepositoryRoot(rootDirectory: string): Promise<string> {
   try {
     const result = await git(rootDirectory, ["rev-parse", "--show-toplevel"]);
     const root = result.trim();
@@ -298,12 +298,12 @@ export async function listGitWorktrees(repoRoot: string): Promise<GitWorktreeEnt
   }
 }
 
-function findWorktreeEntry(entries: readonly GitWorktreeEntry[], targetReal: string): GitWorktreeEntry | undefined {
+export function findWorktreeEntry(entries: readonly GitWorktreeEntry[], targetReal: string): GitWorktreeEntry | undefined {
   const normalized = normalizePathCase(resolve(targetReal));
   return entries.find((entry) => normalizePathCase(resolve(entry.path)) === normalized);
 }
 
-async function readWorkspaceMarker(gitDir: string): Promise<WorkspaceMarkerFile | undefined> {
+export async function readWorkspaceMarker(gitDir: string): Promise<WorkspaceMarkerFile | undefined> {
   try {
     const parsed: unknown = JSON.parse(await readFile(join(gitDir, WORKSPACE_MARKER_FILE), "utf8"));
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return undefined;
@@ -317,7 +317,7 @@ async function readWorkspaceMarker(gitDir: string): Promise<WorkspaceMarkerFile 
   }
 }
 
-async function worktreeGitDirectory(worktreePath: string): Promise<string | undefined> {
+export async function worktreeGitDirectory(worktreePath: string): Promise<string | undefined> {
   try {
     const result = (await git(worktreePath, ["rev-parse", "--absolute-git-dir"])).trim();
     return result || undefined;
@@ -735,7 +735,7 @@ export async function assessWorkspaceCleanup(
   };
 }
 
-function workspaceBaseDirectory(repoRoot: string, baseDirectory?: string): string {
+export function workspaceBaseDirectory(repoRoot: string, baseDirectory?: string): string {
   if (baseDirectory === undefined) return join(repoRoot, DEFAULT_WORKSPACE_BASE);
   return isAbsolute(baseDirectory) ? baseDirectory : resolve(repoRoot, baseDirectory);
 }

@@ -335,6 +335,7 @@ export const PUBLIC_COMMANDS = [
             { usage: "workspaces list [--json]", description: "list bounded APK-managed workspace state." },
             { usage: "workspaces status [--json]", description: "inspect one or all managed workspace states." },
             { usage: "workspaces inventory [--json] [--paths]", description: "read-only view of native Git common-store worktree registrations and proved APK ownership." },
+            { usage: "workspaces adopt <workspace-id> --task <task-id> --owner <agent-id> --actor <operator-id> [--authorization <sha256>] [--apply] [--json]", description: "preview or register exact in-base ownership only with independently verifiable operator proof." },
             { usage: "workspaces cleanup <workspace-id> [--apply] [--target <local-branch>] [--json]", description: "read-only preview by default; apply removes only an integrated, settled APK-owned worktree." },
         ],
     },

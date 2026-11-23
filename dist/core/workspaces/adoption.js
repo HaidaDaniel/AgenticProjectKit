@@ -1,0 +1,219 @@
+import { execFile } from "node:child_process";
+import { createHash, randomBytes } from "node:crypto";
+import { mkdir, realpath, stat, unlink, writeFile } from "node:fs/promises";
+import { join, relative, resolve } from "node:path";
+import { promisify } from "node:util";
+import { readAgenticConfigFile } from "../config/index.js";
+import { resolveContainedAgenticPath } from "../config/paths.js";
+import { findTaskFile, loadTaskFile, readTaskBaseline } from "../tasks/index.js";
+import { findWorktreeEntry, hashText, listGitWorktrees, normalizePathCase, readWorkspaceMarker, resolveRepositoryRoot, WORKSPACE_MARKER_FILE, WORKSPACE_PROTOCOL, WorkspaceSafetyError, worktreeGitDirectory, workspaceBaseDirectory, workspaceRecordPath, } from "./index.js";
+import { acquireTaskReservation, readTaskReservation, releaseTaskReservation, resolveReservationContext } from "./reservations.js";
+export const ADOPTION_PROOF_PROTOCOL = "apk-workspace-adoption-proof-v1";
+function hashValue(value) {
+    return createHash("sha256").update(value).digest("hex");
+}
+function adoptionFactText(preview) {
+    return [
+        ADOPTION_PROOF_PROTOCOL,
+        preview.commonId,
+        preview.repositoryId,
+        preview.workspaceId,
+        preview.taskId,
+        preview.owner,
+        preview.actor,
+        preview.branch,
+        preview.head,
+        preview.reservationCheckoutId,
+    ].join("\n");
+}
+async function pathExists(path) {
+    try {
+        await stat(path);
+        return true;
+    }
+    catch (error) {
+        if (error && typeof error === "object" && "code" in error && error.code === "ENOENT")
+            return false;
+        throw error;
+    }
+}
+async function prepareAdoption(options) {
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(options.id)) {
+        throw new WorkspaceSafetyError(`Unsafe workspace id: ${options.id}`);
+    }
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(options.owner) || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(options.actor)) {
+        throw new WorkspaceSafetyError("Owner and operator actor must be safe identifiers.");
+    }
+    if (options.authorization !== undefined && !/^[a-f0-9]{64}$/.test(options.authorization.toLowerCase())) {
+        throw new WorkspaceSafetyError("Operator authorization must be a 64-character SHA-256 digest of the adoption facts.");
+    }
+    const repoRoot = await resolveRepositoryRoot(options.rootDirectory);
+    const context = await resolveReservationContext(options.rootDirectory);
+    if (!context)
+        throw new WorkspaceSafetyError("Adoption requires a Git repository with a resolvable common directory.");
+    const repositoryId = `repository:${hashText(normalizePathCase(repoRoot))}`;
+    const base = await realpath(workspaceBaseDirectory(repoRoot));
+    const path = resolve(base, options.id);
+    const pathReal = await realpath(path);
+    if (normalizePathCase(pathReal) !== normalizePathCase(resolve(path))) {
+        throw new WorkspaceSafetyError("Refusing to adopt a workspace whose path resolves through a symlink.");
+    }
+    const rel = relative(base, pathReal);
+    if (!rel || rel.startsWith("..") || rel.includes("..")) {
+        throw new WorkspaceSafetyError("Adoption target must be an immediate child of the workspace base.");
+    }
+    if (!(await pathExists(path))) {
+        throw new WorkspaceSafetyError(`Adoption target does not exist: ${path}`);
+    }
+    const registration = findWorktreeEntry(await listGitWorktrees(repoRoot), pathReal);
+    if (!registration) {
+        throw new WorkspaceSafetyError("Adoption target has no exact native Git registration in this common store.");
+    }
+    if (registration.locked || registration.prunable || registration.bare) {
+        throw new WorkspaceSafetyError("Adoption target is locked, prunable or bare; ownership cannot be proven.");
+    }
+    if (registration.detached || !registration.branch) {
+        throw new WorkspaceSafetyError("Adoption target is detached; an attached branch is required.");
+    }
+    const branch = registration.branch.replace(/^refs\/heads\//, "");
+    if (!registration.head)
+        throw new WorkspaceSafetyError("Adoption target has no readable HEAD.");
+    try {
+        await promisify(execFile)("git", ["cat-file", "-e", `${registration.head}^{commit}`], { cwd: repoRoot, windowsHide: true });
+    }
+    catch {
+        throw new WorkspaceSafetyError("Adoption target HEAD object is unreadable or damaged.");
+    }
+    const gitDir = await worktreeGitDirectory(path);
+    if (!gitDir)
+        throw new WorkspaceSafetyError("Cannot resolve the adoption target Git administration directory.");
+    const gitDirReal = await realpath(gitDir);
+    const commonRoot = await realpath(context.commonDir);
+    const adminRel = relative(commonRoot, gitDirReal);
+    if (!adminRel || adminRel.startsWith("..") || adminRel.includes("..")) {
+        throw new WorkspaceSafetyError("Adoption target administration is outside the common Git directory.");
+    }
+    const marker = await readWorkspaceMarker(gitDirReal);
+    if (marker && (marker.id !== options.id || marker.taskId !== options.taskId || marker.worktreeId !== `worktree:${hashText(normalizePathCase(pathReal))}`)) {
+        throw new WorkspaceSafetyError("Adoption target carries an ownership marker that does not match the requested task and path.");
+    }
+    if (await pathExists(workspaceRecordPath(options.rootDirectory, options.id))) {
+        throw new WorkspaceSafetyError(`An APK workspace record already exists for ${options.id}.`);
+    }
+    const config = await readAgenticConfigFile(options.rootDirectory);
+    const taskPath = await findTaskFile(options.rootDirectory, options.taskId, config.taskDirectory);
+    const { task } = await loadTaskFile(taskPath);
+    if (task.state !== "doing" && task.state !== "review") {
+        throw new WorkspaceSafetyError(`Task ${options.taskId} is ${task.state}; an open claimed task with a baseline is required.`);
+    }
+    if (task.owner !== options.owner) {
+        throw new WorkspaceSafetyError(`Task ${options.taskId} is owned by ${task.owner}, not ${options.owner}.`);
+    }
+    const baseline = await readTaskBaseline(options.rootDirectory, options.taskId);
+    if (!baseline)
+        throw new WorkspaceSafetyError(`Task ${options.taskId} has no claim baseline; adoption cannot prove ownership.`);
+    const checkoutId = `checkout:${hashText(normalizePathCase(pathReal))}`;
+    const currentCheckoutId = `checkout:${hashText(normalizePathCase(await realpath(resolve(options.rootDirectory))))}`;
+    const reservation = await readTaskReservation(options.rootDirectory, options.taskId);
+    if (reservation
+        && (reservation.owner !== options.owner || (reservation.checkoutId !== checkoutId && reservation.checkoutId !== currentCheckoutId))) {
+        throw new WorkspaceSafetyError(`Conflicting shared reservation for task ${options.taskId}: ${reservation.owner} in ${reservation.checkoutId}.`);
+    }
+    const preview = {
+        protocol: ADOPTION_PROOF_PROTOCOL,
+        workspaceId: options.id,
+        taskId: options.taskId,
+        owner: options.owner,
+        actor: options.actor,
+        path: pathReal,
+        commonId: context.commonId,
+        repositoryId,
+        branch,
+        head: registration.head,
+        markerPresent: Boolean(marker),
+        ...(baseline.baselineId ? { baselineId: baseline.baselineId } : {}),
+        reservationCheckoutId: checkoutId,
+    };
+    if (options.authorization !== undefined && hashValue(adoptionFactText(preview)) !== options.authorization.toLowerCase()) {
+        throw new WorkspaceSafetyError("Operator authorization digest does not match the observed adoption facts.");
+    }
+    return preview;
+}
+export async function adoptWorkspace(options) {
+    if (options.apply && options.authorization === undefined) {
+        throw new WorkspaceSafetyError("Adoption --apply requires an independently computed --authorization digest.");
+    }
+    const preview = await prepareAdoption(options);
+    if (!options.apply) {
+        return { applied: false, reason: "Read-only adoption preview; no ownership was registered.", preview };
+    }
+    const gitDir = await worktreeGitDirectory(preview.path);
+    if (!gitDir)
+        throw new WorkspaceSafetyError("Cannot resolve the adoption target Git administration directory.");
+    const adminDir = await realpath(gitDir);
+    const marker = {
+        protocol: WORKSPACE_PROTOCOL,
+        id: preview.workspaceId,
+        taskId: preview.taskId,
+        worktreeId: `worktree:${hashText(normalizePathCase(preview.path))}`,
+        marker: randomBytes(16).toString("hex"),
+    };
+    const markerPath = join(adminDir, WORKSPACE_MARKER_FILE);
+    let markerWritten = false;
+    try {
+        if (!preview.markerPresent) {
+            await writeFile(markerPath, `${JSON.stringify(marker, null, 2)}\n`, { encoding: "utf8", flag: "wx" });
+            markerWritten = true;
+        }
+        const existingMarker = await readWorkspaceMarker(adminDir);
+        const markerValue = existingMarker?.marker ?? marker.marker;
+        const record = {
+            protocol: WORKSPACE_PROTOCOL,
+            id: preview.workspaceId,
+            taskId: preview.taskId,
+            owner: preview.owner,
+            branch: preview.branch,
+            worktreePath: preview.path,
+            worktreeId: `worktree:${hashText(normalizePathCase(preview.path))}`,
+            repositoryId: preview.repositoryId,
+            baselineHeadSha: preview.head,
+            candidateRevision: preview.head,
+            marker: markerValue,
+            createdAt: new Date().toISOString(),
+        };
+        const recordPath = workspaceRecordPath(options.rootDirectory, preview.workspaceId);
+        await resolveContainedAgenticPath(options.rootDirectory, relative(options.rootDirectory, recordPath).replace(/\\/g, "/"), "file");
+        await mkdir(join(options.rootDirectory, ".agentic", "workspaces"), { recursive: true });
+        await writeFile(recordPath, `${JSON.stringify(record, null, 2)}\n`, { encoding: "utf8", flag: "wx" });
+        const existing = await readTaskReservation(options.rootDirectory, preview.taskId);
+        if (existing && existing.checkoutId !== preview.reservationCheckoutId) {
+            await releaseTaskReservation(options.rootDirectory, preview.taskId, preview.owner);
+        }
+        await acquireTaskReservation(options.rootDirectory, preview.taskId, preview.owner, {
+            targetCheckoutId: preview.reservationCheckoutId,
+            branch: preview.branch,
+            workspaceId: preview.workspaceId,
+        });
+        return { applied: true, reason: "Registered exact in-base ownership from independently verified operator proof.", preview, record };
+    }
+    catch (error) {
+        if (markerWritten)
+            await unlink(markerPath).catch(() => undefined);
+        throw new WorkspaceSafetyError(`Adoption registration failed; Git refs, branch, checkout content and prior journals were left intact: ${error instanceof Error ? error.message : String(error)}`);
+    }
+}
+export function renderAdoptionResult(result, json = false) {
+    if (json)
+        return `${JSON.stringify({ protocol: ADOPTION_PROOF_PROTOCOL, applied: result.applied, reason: result.reason, preview: result.preview, ...(result.record ? { workspace: result.record } : {}) }, null, 2)}\n`;
+    return [
+        `Applied: ${result.applied}`,
+        `Workspace: ${result.preview.workspaceId}`,
+        `Task: ${result.preview.taskId}`,
+        `Path: ${result.preview.path}`,
+        `Reason: ${result.reason}`,
+        "",
+    ].join("\n");
+}
+export function adoptionFactDigest(preview) {
+    return hashValue(adoptionFactText(preview));
+}

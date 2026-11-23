@@ -122,6 +122,7 @@ The command synopsis and option list below are rendered from `src/cli/command-re
 - `apkit workspaces list [--json]` - list bounded APK-managed workspace state.
 - `apkit workspaces status [--json]` - inspect one or all managed workspace states.
 - `apkit workspaces inventory [--json] [--paths]` - read-only view of native Git common-store worktree registrations and proved APK ownership.
+- `apkit workspaces adopt <workspace-id> --task <task-id> --owner <agent-id> --actor <operator-id> [--authorization <sha256>] [--apply] [--json]` - preview or register exact in-base ownership only with independently verifiable operator proof.
 - `apkit workspaces cleanup <workspace-id> [--apply] [--target <local-branch>] [--json]` - read-only preview by default; apply removes only an integrated, settled APK-owned worktree.
 <!-- END GENERATED CLI COMMAND REFERENCE -->
 

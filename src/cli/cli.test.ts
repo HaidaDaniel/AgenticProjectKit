@@ -1097,6 +1097,100 @@ async function initReservationFixture(directory: string): Promise<void> {
   }
 }
 
+async function initAdoptionFixture(directory: string): Promise<void> {
+  await initReservationFixture(directory);
+  assert.equal((await runCli(["claim", "0001", "--owner", "owner-a"], directory)).exitCode, 0);
+}
+
+test("workspace adoption registers an exact in-base worktree only with verified operator proof", async () => {
+  await withTempDirectory(async (directory) => {
+    await initAdoptionFixture(directory);
+    const target = join(directory, ".apk-workspaces", "ws-existing");
+    await execFileAsync("git", ["worktree", "add", "-q", "-b", "adopted-branch", target, "HEAD"], { cwd: directory });
+
+    const preview = await runCli([
+      "workspaces", "adopt", "ws-existing", "--task", "0001", "--owner", "owner-a", "--actor", "operator-1", "--json",
+    ], directory);
+    assert.equal(preview.exitCode, 0, `${preview.stdout}${preview.stderr}`);
+    const facts = JSON.parse(preview.stdout) as { expectedDigest: string; preview: { branch: string; head: string; path: string } };
+    assert.equal(facts.preview.branch, "adopted-branch");
+    assert.match(facts.expectedDigest, /^[a-f0-9]{64}$/);
+
+    const wrongProof = await runCli([
+      "workspaces", "adopt", "ws-existing", "--task", "0001", "--owner", "owner-a", "--actor", "operator-1",
+      "--authorization", "0".repeat(64), "--apply", "--json",
+    ], directory);
+    assert.equal(wrongProof.exitCode, 1);
+    assert.match(wrongProof.stderr, /does not match the observed adoption facts/);
+    assert.equal(await pathExistsForTest(workspaceRecordPath(directory, "ws-existing")), false);
+
+    const applied = await runCli([
+      "workspaces", "adopt", "ws-existing", "--task", "0001", "--owner", "owner-a", "--actor", "operator-1",
+      "--authorization", facts.expectedDigest, "--apply", "--json",
+    ], directory);
+    assert.equal(applied.exitCode, 0, `${applied.stdout}${applied.stderr}`);
+    const record = (JSON.parse(applied.stdout) as { workspace: WorkspaceRecord }).workspace;
+    assert.equal(record.id, "ws-existing");
+    assert.equal(record.taskId, "0001");
+    assert.equal(record.owner, "owner-a");
+
+    const cleanup = await runCli(["workspaces", "cleanup", "ws-existing"], directory);
+    assert.equal(cleanup.exitCode, 1);
+    assert.match(cleanup.stderr, /terminal lifecycle proof/);
+  });
+});
+
+test("workspace adoption fails closed on detached locked changed and foreign registrations", async () => {
+  for (const scenario of ["wrong-owner", "detached", "locked", "unregistered"]) {
+    await withTempDirectory(async (directory) => {
+      await initAdoptionFixture(directory);
+      const target = join(directory, ".apk-workspaces", "ws-existing");
+      if (scenario === "unregistered") {
+        await mkdir(target, { recursive: true });
+      } else {
+        await execFileAsync("git", ["worktree", "add", "-q", "-b", "adopted-branch", target, "HEAD"], { cwd: directory });
+      }
+      if (scenario === "detached") {
+        await execFileAsync("git", ["checkout", "-q", "--detach", "HEAD"], { cwd: target });
+      }
+      if (scenario === "locked") {
+        await execFileAsync("git", ["worktree", "lock", target], { cwd: directory });
+      }
+      const owner = scenario === "wrong-owner" ? "owner-b" : "owner-a";
+      const result = await runCli([
+        "workspaces", "adopt", "ws-existing", "--task", "0001", "--owner", owner, "--actor", "operator-1", "--json",
+      ], directory);
+      assert.equal(result.exitCode, 1, `${scenario}: ${result.stdout}${result.stderr}`);
+      assert.match(result.stderr, /ownership|owned by|detached|locked|registration|authorization|does not match/i);
+      assert.equal(await pathExistsForTest(workspaceRecordPath(directory, "ws-existing")), false);
+    });
+  }
+});
+
+test("workspace adoption refuses a changed HEAD between preview and apply", async () => {
+  await withTempDirectory(async (directory) => {
+    await initAdoptionFixture(directory);
+    const target = join(directory, ".apk-workspaces", "ws-existing");
+    await execFileAsync("git", ["worktree", "add", "-q", "-b", "adopted-branch", target, "HEAD"], { cwd: directory });
+    const preview = await runCli([
+      "workspaces", "adopt", "ws-existing", "--task", "0001", "--owner", "owner-a", "--actor", "operator-1", "--json",
+    ], directory);
+    const digest = (JSON.parse(preview.stdout) as { expectedDigest: string }).expectedDigest;
+    await writeFile(join(target, "new.txt"), "changed\n", "utf8");
+    await execFileAsync("git", ["add", "new.txt"], { cwd: target });
+    await execFileAsync("git", ["commit", "-q", "-m", "advance"], { cwd: target });
+
+    const apply = await runCli([
+      "workspaces", "adopt", "ws-existing", "--task", "0001", "--owner", "owner-a", "--actor", "operator-1",
+      "--authorization", digest, "--apply", "--json",
+    ], directory);
+    assert.equal(apply.exitCode, 1);
+    assert.match(apply.stderr, /does not match the observed adoption facts/);
+    assert.equal(await pathExistsForTest(workspaceRecordPath(directory, "ws-existing")), false);
+    assert.equal((await execFileAsync("git", ["rev-parse", "HEAD"], { cwd: target })).stdout.trim() !== "", true);
+  });
+});
+
 test("workspace claim reserves a task across linked checkouts but not independent clones", async () => {
   await withTempDirectory(async (directory) => {
     await initReservationFixture(directory);
