@@ -50,7 +50,7 @@ Focused fixture-regression command:
 node --import tsx --test --test-name-pattern 'workspace cleanup|workspace safety|workspace stale|workspace run lifecycle' src/cli/cli.test.ts
 ```
 
-The broader workspace group (`workspace|CLI workspaces`) passed 28/28 after the correction, including all creation fixtures from 0307.
+The broader workspace group (`workspace|CLI workspaces`) passed in full after the correction, including all creation fixtures from 0307. The focused fixture-regression group passed 13/13 at the final candidate.
 
 ## Review cycle
 
