@@ -17,12 +17,16 @@ import {
   assessWorkspaceRun,
   assessWorkspaceSafety,
   createWorkspace,
+  listCommonGitWorktreeInventory,
   listWorkspaceStatuses,
+  parseGitWorktreePorcelain,
   removeWorkspace,
   workspaceRecordPath,
   WORKSPACE_MARKER_FILE,
+  WORKTREE_INVENTORY_PROTOCOL,
   type WorkspaceRecord,
 } from "../core/workspaces/index.js";
+import { acquireTaskReservation, releaseTaskReservation } from "../core/workspaces/reservations.js";
 import { captureTaskEvidenceSubject, parseTaskMarkdown } from "../core/tasks/index.js";
 import {
   PUBLIC_COMMANDS,
@@ -909,12 +913,13 @@ test("CLI workspaces creates lists idempotently and removes only an exact owned 
     const entries = (JSON.parse(first.stdout) as { workspaces: Array<{ id: string; state: string }> }).workspaces;
     assert.equal(entries[0]?.state, "active");
 
+    await writeTaskFile(directory, "0001", "done", "owner");
     const dry = await runCli(["workspaces", "cleanup", record.id], directory);
     assert.equal(dry.exitCode, 0, `${dry.stdout}${dry.stderr}`);
     assert.match(dry.stdout, /Applied: false/);
     assert.ok(await pathExistsForTest(record.worktreePath));
 
-    const applied = await runCli(["workspaces", "cleanup", record.id, "--apply"], directory);
+    const applied = await runCli(["workspaces", "cleanup", record.id, "--apply", "--target", "master"], directory);
     assert.equal(applied.exitCode, 0, `${applied.stdout}${applied.stderr}`);
     assert.match(applied.stdout, /Removed: true/);
     assert.equal(await pathExistsForTest(record.worktreePath), false);
@@ -1079,6 +1084,821 @@ test("workspace stale metadata reports recovery guidance and is removable only w
       () => removeWorkspace({ rootDirectory: directory, id: "ws-bad", apply: true }),
       /unreadable|malformed/i,
     );
+  });
+});
+
+async function initReservationFixture(directory: string): Promise<void> {
+  await initGitRepo(directory);
+  await writeTaskFile(directory, "0001", "todo", "none");
+  await writeTaskFile(directory, "0002", "todo", "none");
+  await execFileAsync("git", ["add", ".tasks"], { cwd: directory });
+  await execFileAsync("git", ["commit", "-q", "-m", "tasks"], { cwd: directory });
+  for (const id of ["owner-a", "owner-b", "owner-c"]) {
+    await runCli(["agent", "register", "--id", id, "--platform", "codex", "--model", "fixture"], directory);
+  }
+}
+
+async function initAdoptionFixture(directory: string): Promise<void> {
+  await initReservationFixture(directory);
+  assert.equal((await runCli(["claim", "0001", "--owner", "owner-a"], directory)).exitCode, 0);
+}
+
+test("workspace adoption registers an exact in-base worktree only with verified operator proof", async () => {
+  await withTempDirectory(async (directory) => {
+    await initAdoptionFixture(directory);
+    const target = join(directory, ".apk-workspaces", "ws-existing");
+    await execFileAsync("git", ["worktree", "add", "-q", "-b", "adopted-branch", target, "HEAD"], { cwd: directory });
+
+    const preview = await runCli([
+      "workspaces", "adopt", "ws-existing", "--task", "0001", "--owner", "owner-a", "--actor", "operator-1", "--json",
+    ], directory);
+    assert.equal(preview.exitCode, 0, `${preview.stdout}${preview.stderr}`);
+    const facts = JSON.parse(preview.stdout) as { expectedDigest: string; preview: { branch: string; head: string; path: string } };
+    assert.equal(facts.preview.branch, "adopted-branch");
+    assert.match(facts.expectedDigest, /^[a-f0-9]{64}$/);
+
+    const wrongProof = await runCli([
+      "workspaces", "adopt", "ws-existing", "--task", "0001", "--owner", "owner-a", "--actor", "operator-1",
+      "--authorization", "0".repeat(64), "--apply", "--json",
+    ], directory);
+    assert.equal(wrongProof.exitCode, 1);
+    assert.match(wrongProof.stderr, /does not match the observed adoption facts/);
+    assert.equal(await pathExistsForTest(workspaceRecordPath(directory, "ws-existing")), false);
+
+    const applied = await runCli([
+      "workspaces", "adopt", "ws-existing", "--task", "0001", "--owner", "owner-a", "--actor", "operator-1",
+      "--authorization", facts.expectedDigest, "--apply", "--json",
+    ], directory);
+    assert.equal(applied.exitCode, 0, `${applied.stdout}${applied.stderr}`);
+    const record = (JSON.parse(applied.stdout) as { workspace: WorkspaceRecord }).workspace;
+    assert.equal(record.id, "ws-existing");
+    assert.equal(record.taskId, "0001");
+    assert.equal(record.owner, "owner-a");
+
+    const cleanup = await runCli(["workspaces", "cleanup", "ws-existing"], directory);
+    assert.equal(cleanup.exitCode, 1);
+    assert.match(cleanup.stderr, /terminal lifecycle proof/);
+  });
+});
+
+test("workspace adoption fails closed on detached locked changed and foreign registrations", async () => {
+  for (const scenario of ["wrong-owner", "detached", "locked", "unregistered"]) {
+    await withTempDirectory(async (directory) => {
+      await initAdoptionFixture(directory);
+      const target = join(directory, ".apk-workspaces", "ws-existing");
+      if (scenario === "unregistered") {
+        await mkdir(target, { recursive: true });
+      } else {
+        await execFileAsync("git", ["worktree", "add", "-q", "-b", "adopted-branch", target, "HEAD"], { cwd: directory });
+      }
+      if (scenario === "detached") {
+        await execFileAsync("git", ["checkout", "-q", "--detach", "HEAD"], { cwd: target });
+      }
+      if (scenario === "locked") {
+        await execFileAsync("git", ["worktree", "lock", target], { cwd: directory });
+      }
+      const owner = scenario === "wrong-owner" ? "owner-b" : "owner-a";
+      const result = await runCli([
+        "workspaces", "adopt", "ws-existing", "--task", "0001", "--owner", owner, "--actor", "operator-1", "--json",
+      ], directory);
+      assert.equal(result.exitCode, 1, `${scenario}: ${result.stdout}${result.stderr}`);
+      assert.match(result.stderr, /ownership|owned by|detached|locked|registration|authorization|does not match/i);
+      assert.equal(await pathExistsForTest(workspaceRecordPath(directory, "ws-existing")), false);
+    });
+  }
+});
+
+test("workspace adoption refuses a changed HEAD between preview and apply", async () => {
+  await withTempDirectory(async (directory) => {
+    await initAdoptionFixture(directory);
+    const target = join(directory, ".apk-workspaces", "ws-existing");
+    await execFileAsync("git", ["worktree", "add", "-q", "-b", "adopted-branch", target, "HEAD"], { cwd: directory });
+    const preview = await runCli([
+      "workspaces", "adopt", "ws-existing", "--task", "0001", "--owner", "owner-a", "--actor", "operator-1", "--json",
+    ], directory);
+    const digest = (JSON.parse(preview.stdout) as { expectedDigest: string }).expectedDigest;
+    await writeFile(join(target, "new.txt"), "changed\n", "utf8");
+    await execFileAsync("git", ["add", "new.txt"], { cwd: target });
+    await execFileAsync("git", ["commit", "-q", "-m", "advance"], { cwd: target });
+
+    const apply = await runCli([
+      "workspaces", "adopt", "ws-existing", "--task", "0001", "--owner", "owner-a", "--actor", "operator-1",
+      "--authorization", digest, "--apply", "--json",
+    ], directory);
+    assert.equal(apply.exitCode, 1);
+    assert.match(apply.stderr, /does not match the observed adoption facts/);
+    assert.equal(await pathExistsForTest(workspaceRecordPath(directory, "ws-existing")), false);
+    assert.equal((await execFileAsync("git", ["rev-parse", "HEAD"], { cwd: target })).stdout.trim() !== "", true);
+  });
+});
+
+test("workspace adoption publishes nothing when reservation rebind fails and retries with the same proof", async () => {
+  await withTempDirectory(async (directory) => {
+    await initAdoptionFixture(directory);
+    const target = join(directory, ".apk-workspaces", "ws-existing");
+    await execFileAsync("git", ["worktree", "add", "-q", "-b", "adopted-branch", target, "HEAD"], { cwd: directory });
+    const preview = await runCli([
+      "workspaces", "adopt", "ws-existing", "--task", "0001", "--owner", "owner-a", "--actor", "operator-1", "--json",
+    ], directory);
+    const facts = JSON.parse(preview.stdout) as { expectedDigest: string; preview: { reservationCheckoutId: string } };
+    await releaseTaskReservation(directory, "0001", "owner-a");
+    await acquireTaskReservation(directory, "0001", "owner-a", {
+      targetCheckoutId: facts.preview.reservationCheckoutId,
+      workspaceId: "ws-conflicting",
+    });
+    const args = [
+      "workspaces", "adopt", "ws-existing", "--task", "0001", "--owner", "owner-a", "--actor", "operator-1",
+      "--authorization", facts.expectedDigest, "--apply", "--json",
+    ];
+    const failed = await runCli(args, directory);
+    assert.equal(failed.exitCode, 1);
+    assert.match(failed.stderr, /already reserved in the shared Git scope/);
+    assert.equal(await pathExistsForTest(workspaceRecordPath(directory, "ws-existing")), false);
+    assert.equal(await pathExistsForTest(join(await execFileAsync("git", ["rev-parse", "--absolute-git-dir"], { cwd: target }).then((r) => r.stdout.trim()), WORKSPACE_MARKER_FILE)), false);
+
+    await rm(join(directory, ".git", "apk-reservations", "0001.json"), { force: true });
+    const retried = await runCli(args, directory);
+    assert.equal(retried.exitCode, 0, `${retried.stdout}${retried.stderr}`);
+    assert.equal(await pathExistsForTest(workspaceRecordPath(directory, "ws-existing")), true);
+  });
+});
+
+test("workspace claim reserves a task across linked checkouts but not independent clones", async () => {
+  await withTempDirectory(async (directory) => {
+    await initReservationFixture(directory);
+    const external = await mkdtemp(join(tmpdir(), "apk-reservation-external-"));
+    try {
+    const linked = join(external, "linked");
+    await execFileAsync("git", ["worktree", "add", "-q", "-b", "linked-branch", linked, "HEAD"], { cwd: directory });
+    for (const id of ["owner-a", "owner-b"]) {
+      await runCli(["agent", "register", "--id", id, "--platform", "codex", "--model", "fixture"], linked);
+    }
+
+    const first = await runCli(["claim", "0001", "--owner", "owner-a"], directory);
+    assert.equal(first.exitCode, 0, `${first.stdout}${first.stderr}`);
+
+    const duplicate = await runCli(["claim", "0001", "--owner", "owner-b"], linked);
+    assert.equal(duplicate.exitCode, 1);
+    assert.match(duplicate.stderr, /already reserved in the shared Git scope/);
+
+    const sameOwnerOtherCheckout = await runCli(["claim", "0001", "--owner", "owner-a"], linked);
+    assert.equal(sameOwnerOtherCheckout.exitCode, 1);
+    assert.match(sameOwnerOtherCheckout.stderr, /already reserved in the shared Git scope/);
+
+    const distinct = await runCli(["claim", "0002", "--owner", "owner-b"], linked);
+    assert.equal(distinct.exitCode, 0, `${distinct.stdout}${distinct.stderr}`);
+
+    const clone = join(external, "clone");
+    await execFileAsync("git", ["clone", "-q", directory, clone]);
+    await runCli(["agent", "register", "--id", "owner-c", "--platform", "codex", "--model", "fixture"], clone);
+    const separate = await runCli(["claim", "0001", "--owner", "owner-c"], clone);
+    assert.equal(separate.exitCode, 0, `${separate.stdout}${separate.stderr}`);
+    } finally {
+      await rm(external, { recursive: true, force: true });
+    }
+  });
+});
+
+test("workspace claim release frees the common reservation and concurrent claims elect one owner", async () => {
+  await withTempDirectory(async (directory) => {
+    await initReservationFixture(directory);
+    const external = await mkdtemp(join(tmpdir(), "apk-reservation-race-"));
+    try {
+    const linked = join(external, "linked");
+    await execFileAsync("git", ["worktree", "add", "-q", "-b", "linked-branch", linked, "HEAD"], { cwd: directory });
+    for (const id of ["owner-a", "owner-b"]) {
+      await runCli(["agent", "register", "--id", id, "--platform", "codex", "--model", "fixture"], linked);
+    }
+
+    const [left, right] = await Promise.all([
+      runCli(["claim", "0001", "--owner", "owner-a"], directory),
+      runCli(["claim", "0001", "--owner", "owner-b"], linked),
+    ]);
+    const winners = [left, right].filter((result) => result.exitCode === 0);
+    const losers = [left, right].filter((result) => result.exitCode === 1);
+    assert.equal(winners.length, 1, "exactly one concurrent claim must win");
+    assert.equal(losers.length, 1);
+    assert.match(losers[0].stderr, /already reserved in the shared Git scope/);
+
+    const owner = left.exitCode === 0 ? "owner-a" : "owner-b";
+    const checkout = left.exitCode === 0 ? directory : linked;
+    const released = await runCli(["release", "0001", "--owner", owner], checkout);
+    assert.equal(released.exitCode, 0, `${released.stdout}${released.stderr}`);
+    const other = owner === "owner-a" ? "owner-b" : "owner-a";
+    const otherCheckout = owner === "owner-a" ? linked : directory;
+    const reclaimed = await runCli(["claim", "0001", "--owner", other], otherCheckout);
+    assert.equal(reclaimed.exitCode, 0, `${reclaimed.stdout}${reclaimed.stderr}`);
+    } finally {
+      await rm(external, { recursive: true, force: true });
+    }
+  });
+});
+
+test("workspace claim releases the shared reservation on terminal and blocked transitions", async () => {
+  await withTempDirectory(async (directory) => {
+    await initReservationFixture(directory);
+    const external = await mkdtemp(join(tmpdir(), "apk-reservation-terminal-"));
+    try {
+      await execFileAsync("git", ["worktree", "add", "-q", "-b", "linked-branch", join(external, "linked"), "HEAD"], { cwd: directory });
+      const linked = join(external, "linked");
+      await runCli(["agent", "register", "--id", "owner-b", "--platform", "codex", "--model", "fixture"], linked);
+      assert.equal((await runCli(["claim", "0001", "--owner", "owner-a"], directory)).exitCode, 0);
+      assert.equal((await runCli(["block", "0001", "--owner", "owner-a", "--reason", "hold"], directory)).exitCode, 0);
+      assert.equal((await runCli(["release", "0001", "--owner", "owner-b"], directory)).exitCode, 0);
+      const reclaimed = await runCli(["claim", "0001", "--owner", "owner-b"], linked);
+      assert.equal(reclaimed.exitCode, 0, `${reclaimed.stdout}${reclaimed.stderr}`);
+    } finally {
+      await rm(external, { recursive: true, force: true });
+    }
+  });
+});
+
+test("workspace branch reservation is released when creation fails before Git", async () => {
+  await withTempDirectory(async (directory) => {
+    await initGitRepo(directory);
+    await writeTaskFile(directory, "0001", "doing", "owner");
+    const failed = await runCli([
+      "workspaces", "create", "--task", "0001", "--owner", "owner", "--branch", "apk/workspace/explicit", "--baseline", "missing-ref",
+    ], directory);
+    assert.equal(failed.exitCode, 1);
+    const retry = await runCli([
+      "workspaces", "create", "--task", "0001", "--owner", "owner", "--branch", "apk/workspace/explicit", "--baseline", "HEAD", "--json",
+    ], directory);
+    assert.equal(retry.exitCode, 0, `${retry.stdout}${retry.stderr}`);
+    const record = (JSON.parse(retry.stdout) as { workspace: WorkspaceRecord }).workspace;
+    assert.equal(record.branch, "apk/workspace/explicit");
+  });
+});
+
+test("workspace run binding rejects a wrong canonical role or owner", async () => {
+  for (const tamper of ["role", "owner"]) {
+    await withTempDirectory(async (directory) => {
+      await initGitRepo(directory);
+      await writeTaskFile(directory, "0001", "doing", "owner");
+      const runDir = join(directory, ".agentic", "sessions", "work", "0001", "run-1");
+      await mkdir(runDir, { recursive: true });
+      await writeFile(join(runDir, "metadata.json"), JSON.stringify({
+        protocol: "apk-worker-v1",
+        taskId: "0001",
+        runId: "run-1",
+        owner: tamper === "owner" ? "someone-else" : "owner",
+        role: tamper === "role" ? "review" : "implement",
+        resourceId: "worker-a",
+      }), "utf8");
+      await writeFile(join(runDir, "activation.json"), "{}", "utf8");
+
+      await assert.rejects(
+        () => createWorkspace({ rootDirectory: directory, taskId: "0001", owner: "owner", runId: "run-1" }),
+        /Workspace run binding refused/,
+      );
+      assert.equal(await pathExistsForTest(join(directory, ".apk-workspaces")), false);
+    });
+  }
+});
+
+test("workspace CLI help, registry and reference agree with executable parsing", async () => {
+  const help = await runCli(["workspaces", "--help"]);
+  assert.equal(help.exitCode, 0);
+  assert.match(help.stdout, /workspaces create --task <task-id>/);
+  assert.match(help.stdout, /workspaces inventory \[--json\] \[--paths\]/);
+  assert.doesNotMatch(help.stdout.split("\n").find((line) => line.includes("workspaces create")) ?? "", /--base(?!line)/);
+  assert.match(help.stdout, /--baseline <ref>/);
+  assert.match(help.stdout, /--name <dir>/);
+
+  const registry = PUBLIC_COMMANDS.find((entry) => entry.command === "workspaces");
+  assert.ok(registry);
+  assert.ok(registry!.variants.some((variant) => variant.usage.includes("workspaces inventory")));
+  assert.equal(registry!.variants.some((variant) => /--base(?!line)/.test(variant.usage)), false);
+  const docs = await readFile(join(process.cwd(), "docs/cli-commands.md"), "utf8");
+  assert.deepEqual(validateCliReference(docs), []);
+
+  await withTempDirectory(async (directory) => {
+    await initGitRepo(directory);
+    await writeTaskFile(directory, "0001", "doing", "owner");
+    const unsupported = await runCli(["workspaces", "create", "--task", "0001", "--owner", "owner", "--base", ".."], directory);
+    assert.equal(unsupported.exitCode, 1);
+    assert.match(unsupported.stderr, /--base is not supported/);
+    const positionals = await runCli(["workspaces", "create", "--task", "0001", "--owner", "owner", "extra"], directory);
+    assert.equal(positionals.exitCode, 1);
+    assert.match(positionals.stderr, /no positional arguments/);
+    const listPositionals = await runCli(["workspaces", "list", "unexpected"], directory);
+    assert.equal(listPositionals.exitCode, 1);
+    assert.match(listPositionals.stderr, /no positional arguments/);
+  });
+});
+
+test("workspace CLI create returns a usable checkout path without a false failure receipt", async () => {
+  await withTempDirectory(async (directory) => {
+    await initGitRepo(directory);
+    await writeTaskFile(directory, "0001", "doing", "owner");
+    const text = await runCli(["workspaces", "create", "--task", "0001", "--owner", "owner", "--name", "named-checkout", "--baseline", "HEAD"], directory);
+    assert.equal(text.exitCode, 0, `${text.stdout}${text.stderr}`);
+    assert.match(text.stdout, /Workspace: /);
+    assert.match(text.stdout, /Checkout: /);
+    const checkoutLine = text.stdout.split("\n").find((line) => line.startsWith("Checkout: "));
+    assert.ok(checkoutLine?.includes(".apk-workspaces/named-checkout"));
+    assert.equal(await pathExistsForTest(checkoutLine!.slice("Checkout: ".length)), true);
+
+    await writeTaskFile(directory, "0002", "doing", "owner");
+    const failed = await runCli(["workspaces", "create", "--task", "0002", "--owner", "owner", "--baseline", "missing-ref"], directory);
+    assert.equal(failed.exitCode, 1);
+    assert.doesNotMatch(failed.stdout, /Workspace: |Checkout: /);
+    assert.match(failed.stderr, /Unknown baseline revision/);
+  });
+});
+
+test("workspace inventory shows the same common-store registrations from primary and linked cwd", async () => {
+  await withTempDirectory(async (directory) => {
+    await initGitRepo(directory);
+    await writeTaskFile(directory, "0001", "doing", "owner");
+    const created = await createWorkspace({ rootDirectory: directory, taskId: "0001", owner: "owner" });
+
+    const fromPrimary = await runCli(["workspaces", "inventory", "--json", "--paths"], directory);
+    assert.equal(fromPrimary.exitCode, 0, `${fromPrimary.stdout}${fromPrimary.stderr}`);
+    const primary = JSON.parse(fromPrimary.stdout) as { protocol: string; primary: { commonDir: string; path: string }; entries: Array<{ worktreeId: string; state: string; path?: string; workspaceId?: string }> };
+    assert.equal(primary.protocol, WORKTREE_INVENTORY_PROTOCOL);
+    const managed = primary.entries.find((entry) => entry.workspaceId === created.record.id);
+    assert.equal(managed?.state, "managed");
+    assert.equal(managed?.path, created.record.worktreePath);
+
+    const fromLinked = await runCli(["workspaces", "inventory", "--json"], created.record.worktreePath);
+    assert.equal(fromLinked.exitCode, 0, `${fromLinked.stdout}${fromLinked.stderr}`);
+    const linked = JSON.parse(fromLinked.stdout) as { primary: { commonDir: string; path: string }; entries: Array<{ worktreeId: string }> };
+    assert.equal(linked.primary.commonDir, primary.primary.commonDir);
+    assert.equal(linked.primary.path, primary.primary.path);
+    assert.deepEqual(
+      linked.entries.map((entry) => entry.worktreeId).sort(),
+      primary.entries.map((entry) => entry.worktreeId).sort(),
+      "linked cwd must not nest a new base or change the registration set",
+    );
+  });
+});
+
+test("workspace inventory preserves locked, stale, detached and damaged distinctions", async () => {
+  await withTempDirectory(async (directory) => {
+    await initGitRepo(directory);
+    const locked = join(directory, ".apk-workspaces", "locked");
+    await execFileAsync("git", ["worktree", "add", "-q", "-b", "locked-branch", locked, "HEAD"], { cwd: directory });
+    await execFileAsync("git", ["worktree", "lock", locked], { cwd: directory });
+
+    const stale = join(directory, ".apk-workspaces", "stale");
+    await execFileAsync("git", ["worktree", "add", "-q", "--detach", stale, "HEAD"], { cwd: directory });
+    const staleAdmin = (await execFileAsync("git", ["rev-parse", "--absolute-git-dir"], { cwd: stale })).stdout.trim();
+    await rm(stale, { recursive: true, force: true });
+    const past = new Date(Date.now() - 21 * 24 * 60 * 60 * 1000);
+    await execFileAsync("touch", ["-d", past.toISOString(), staleAdmin]);
+
+    const damaged = join(directory, ".apk-workspaces", "damaged");
+    await execFileAsync("git", ["worktree", "add", "-q", "-b", "damaged-branch", damaged, "HEAD"], { cwd: directory });
+    const damagedAdmin = (await execFileAsync("git", ["rev-parse", "--absolute-git-dir"], { cwd: damaged })).stdout.trim();
+    await writeFile(join(damagedAdmin, "HEAD"), "ref: refs/heads/damaged-branch\n0000000000000000000000000000000000000000\n", "utf8");
+
+    const inventory = await listCommonGitWorktreeInventory(directory, { includePaths: true });
+    const byPath = new Map(inventory.entries.map((entry) => [entry.path, entry]));
+    assert.equal(byPath.get(locked)?.state, "locked");
+    assert.equal(byPath.get(stale)?.state, "stale");
+    assert.equal(byPath.get(damaged)?.state, "damaged");
+    for (const path of [locked, stale, damaged]) {
+      assert.equal(byPath.get(path)?.ownership, "unknown", "uncertain state must report unknown ownership");
+    }
+
+  });
+});
+
+test("workspace inventory parses NUL paths and independent clones stay separate", async () => {
+  await withTempDirectory(async (directory) => {
+    await initGitRepo(directory);
+    const newlinePath = join(directory, ".apk-workspaces", `line-one\nline-two`);
+    await execFileAsync("git", ["worktree", "add", "-q", "-b", "newline-branch", newlinePath, "HEAD"], { cwd: directory });
+    const inventory = await listCommonGitWorktreeInventory(directory, { includePaths: true });
+    assert.equal(inventory.nulPorcelain, true);
+    assert.ok(inventory.entries.some((entry) => entry.path === newlinePath), "newline path must survive NUL parsing");
+
+    const clone = join(directory, "clone");
+    await execFileAsync("git", ["clone", "-q", directory, clone], { cwd: directory });
+    const cloneInventory = await listCommonGitWorktreeInventory(clone);
+    assert.notEqual(cloneInventory.primary.commonDir, inventory.primary.commonDir);
+    assert.notEqual(cloneInventory.primary.repositoryId, inventory.primary.repositoryId);
+    assert.ok(cloneInventory.entries.every((entry) => entry.ownership !== "proved" || entry.state === "primary"));
+  });
+});
+
+test("workspace inventory keeps trailing whitespace in native paths and marks empty inventories", async () => {
+  await withTempDirectory(async (directory) => {
+    await initGitRepo(directory);
+    const trailing = join(directory, ".apk-workspaces", "trail ");
+    await execFileAsync("git", ["worktree", "add", "-q", "-b", "trailing-branch", trailing, "HEAD"], { cwd: directory });
+    const inventory = await listCommonGitWorktreeInventory(directory, { includePaths: true });
+    assert.ok(inventory.entries.some((entry) => entry.path === trailing), "trailing whitespace must survive NUL parsing");
+    assert.equal(inventory.empty, false);
+
+    const nonGit = await mkdtemp(join(tmpdir(), "apk-not-git-"));
+    try {
+      const failed = await listCommonGitWorktreeInventory(nonGit);
+      assert.equal(failed.complete, false);
+      assert.equal(failed.empty, true);
+      assert.ok(failed.diagnostics.length > 0, "failed enumeration must not look like an empty healthy inventory");
+    } finally {
+      await rm(nonGit, { recursive: true, force: true });
+    }
+  });
+});
+
+test("workspace inventory reports an explicit degraded fallback for unsupported Git", async () => {
+  await withTempDirectory(async (directory) => {
+    await initGitRepo(directory);
+    const shim = await mkdtemp(join(tmpdir(), "apk-git-shim-"));
+    const realGit = (await execFileAsync("which", ["git"])).stdout.trim();
+    try {
+      await writeFile(join(shim, "git"), [
+        "#!/usr/bin/env bash",
+        `REAL_GIT="${realGit}"`,
+        'for arg in "$@"; do',
+        '  if [ "$arg" = "-z" ]; then exit 29; fi',
+        "done",
+        'exec "$REAL_GIT" "$@"',
+      ].join("\n"), "utf8");
+      await chmod(join(shim, "git"), 0o755);
+      const result = await runCli(["workspaces", "inventory", "--json"], directory, {
+        ...process.env,
+        PATH: `${shim}:${process.env.PATH ?? ""}`,
+      });
+      assert.equal(result.exitCode, 1);
+      const payload = JSON.parse(result.stdout) as { nulPorcelain: boolean; complete: boolean; diagnostics: string[] };
+      assert.equal(payload.nulPorcelain, false);
+      assert.equal(payload.complete, false);
+      assert.ok(payload.diagnostics.some((line) => /NUL-delimited|unsupported/i.test(line)));
+    } finally {
+      await rm(shim, { recursive: true, force: true });
+    }
+  });
+});
+
+test("workspace inventory is read-only and its line parser covers unsupported Git", async () => {
+  await withTempDirectory(async (directory) => {
+    await initGitRepo(directory);
+    await writeTaskFile(directory, "0001", "doing", "owner");
+    await createWorkspace({ rootDirectory: directory, taskId: "0001", owner: "owner" });
+    const before = await execFileAsync("git", ["worktree", "list", "--porcelain", "-z"], { cwd: directory });
+    const first = await listCommonGitWorktreeInventory(directory);
+    const second = await listCommonGitWorktreeInventory(directory, { includePaths: true });
+    const after = await execFileAsync("git", ["worktree", "list", "--porcelain", "-z"], { cwd: directory });
+    assert.equal(before.stdout, after.stdout, "inventory must not change native registration");
+    assert.deepEqual(first.entries.map((entry) => entry.worktreeId), second.entries.map((entry) => entry.worktreeId));
+
+    const parsed = parseGitWorktreePorcelain(
+      "worktree /tmp/example\nHEAD abc\nbranch refs/heads/main\nlocked reason kept\n\nworktree /tmp/other\nHEAD def\ndetached\nprunable stale\n\n",
+      false,
+    );
+    assert.equal(parsed.length, 2);
+    assert.equal(parsed[0]?.locked, "reason kept");
+    assert.equal(parsed[1]?.detached, true);
+    assert.equal(parsed[1]?.prunable, "stale");
+  });
+});
+
+test("workspace cleanup holds when Git status hides untracked data and preserves it", async () => {
+  await withTempDirectory(async (directory) => {
+    await initGitRepo(directory);
+    await writeTaskFile(directory, "0001", "doing", "owner");
+    const created = await createWorkspace({ rootDirectory: directory, taskId: "0001", owner: "owner" });
+    await writeFile(join(created.record.worktreePath, "secret.txt"), "precious hidden data\n", "utf8");
+    await execFileAsync("git", ["config", "status.showUntrackedFiles", "no"], { cwd: created.record.worktreePath });
+    assert.equal((await execFileAsync("git", ["status", "--porcelain"], { cwd: created.record.worktreePath })).stdout, "");
+    await writeTaskFile(directory, "0001", "done", "owner");
+
+    const result = await runCli(["workspaces", "cleanup", created.record.id, "--apply", "--json"], directory);
+    assert.equal(result.exitCode, 1, `${result.stdout}${result.stderr}`);
+    assert.match(result.stderr, /Complete Git status reports/);
+    assert.ok(await pathExistsForTest(join(created.record.worktreePath, "secret.txt")), "hidden untracked file must survive");
+    assert.ok(await pathExistsForTest(created.record.worktreePath), "checkout must survive");
+  });
+});
+
+test("workspace cleanup holds for skip-worktree and assume-unchanged tracked content", async () => {
+  for (const flag of ["skip-worktree", "assume-unchanged"]) {
+    await withTempDirectory(async (directory) => {
+      await initGitRepo(directory);
+      await writeTaskFile(directory, "0001", "doing", "owner");
+      const created = await createWorkspace({ rootDirectory: directory, taskId: "0001", owner: "owner" });
+      await writeFile(join(created.record.worktreePath, "README.md"), `unique ${flag} content\n`, "utf8");
+      await execFileAsync("git", ["update-index", `--${flag}`, "README.md"], { cwd: created.record.worktreePath });
+      await writeTaskFile(directory, "0001", "done", "owner");
+
+      const result = await runCli(["workspaces", "cleanup", created.record.id, "--apply", "--json"], directory);
+      assert.equal(result.exitCode, 1, `${flag}: ${result.stdout}${result.stderr}`);
+      assert.match(result.stderr, /index flag|uncommitted or unmerged/);
+      assert.ok(await pathExistsForTest(created.record.worktreePath), `${flag}: checkout must survive`);
+    });
+  }
+});
+
+test("workspace cleanup holds for an ignored nested repository and preserves its unique commit", async () => {
+  await withTempDirectory(async (directory) => {
+    await initGitRepo(directory);
+    await writeTaskFile(directory, "0001", "doing", "owner");
+    await writeFile(join(directory, ".gitignore"), ".apk-workspaces/\n.agentic/workspaces/\ntmp/\n", "utf8");
+    await execFileAsync("git", ["add", ".gitignore"], { cwd: directory });
+    await execFileAsync("git", ["commit", "-q", "-m", "ignore tmp"], { cwd: directory });
+    const created = await createWorkspace({ rootDirectory: directory, taskId: "0001", owner: "owner" });
+    const nested = join(created.record.worktreePath, "tmp", "apk", "nested");
+    await mkdir(nested, { recursive: true });
+    await execFileAsync("git", ["init", "-q"], { cwd: nested });
+    await execFileAsync("git", ["config", "user.email", "n@example.com"], { cwd: nested });
+    await execFileAsync("git", ["config", "user.name", "N"], { cwd: nested });
+    await writeFile(join(nested, "unique.txt"), "only copy\n", "utf8");
+    await execFileAsync("git", ["add", "unique.txt"], { cwd: nested });
+    await execFileAsync("git", ["commit", "-q", "-m", "unique"], { cwd: nested });
+    const tip = (await execFileAsync("git", ["rev-parse", "HEAD"], { cwd: nested })).stdout.trim();
+    await writeTaskFile(directory, "0001", "done", "owner");
+
+    const result = await runCli(["workspaces", "cleanup", created.record.id, "--apply", "--json"], directory);
+    assert.equal(result.exitCode, 1, `${result.stdout}${result.stderr}`);
+    assert.match(result.stderr, /Complete Git status reports|Independent content inventory found/);
+    assert.equal((await execFileAsync("git", ["cat-file", "-t", tip], { cwd: nested })).stdout.trim(), "commit");
+  });
+});
+
+test("workspace cleanup holds on an unintegrated branch tip and preserves the checkout", async () => {
+  await withTempDirectory(async (directory) => {
+    await initGitRepo(directory);
+    await writeTaskFile(directory, "0001", "doing", "owner");
+    const created = await createWorkspace({ rootDirectory: directory, taskId: "0001", owner: "owner" });
+    await writeFile(join(created.record.worktreePath, "branch-only.txt"), "unintegrated\n", "utf8");
+    await execFileAsync("git", ["add", "branch-only.txt"], { cwd: created.record.worktreePath });
+    await execFileAsync("git", ["commit", "-q", "-m", "branch-only"], { cwd: created.record.worktreePath });
+    const tip = (await execFileAsync("git", ["rev-parse", "HEAD"], { cwd: created.record.worktreePath })).stdout.trim();
+    await writeTaskFile(directory, "0001", "done", "owner");
+
+    const result = await runCli(["workspaces", "cleanup", created.record.id, "--apply", "--json"], directory);
+    assert.equal(result.exitCode, 1, `${result.stdout}${result.stderr}`);
+    assert.match(result.stderr, /not reachable from|not settlement proof/);
+    assert.ok(await pathExistsForTest(created.record.worktreePath));
+    assert.equal((await execFileAsync("git", ["rev-parse", "HEAD"], { cwd: directory })).stdout.trim() !== tip, true);
+  });
+});
+
+test("workspace cleanup does not prune unrelated Git registrations", async () => {
+  await withTempDirectory(async (directory) => {
+    await initGitRepo(directory);
+    await writeTaskFile(directory, "0001", "doing", "owner");
+    const unrelated = join(directory, ".apk-workspaces", "unrelated");
+    await execFileAsync("git", ["worktree", "add", "-q", "--detach", unrelated, "HEAD"], { cwd: directory });
+    const admin = (await execFileAsync("git", ["rev-parse", "--absolute-git-dir"], { cwd: unrelated })).stdout.trim();
+    await rm(unrelated, { recursive: true, force: true });
+    const past = new Date(Date.now() - 21 * 24 * 60 * 60 * 1000);
+    await execFileAsync("touch", ["-d", past.toISOString(), admin]);
+
+    const created = await createWorkspace({ rootDirectory: directory, taskId: "0001", owner: "owner" });
+    await writeTaskFile(directory, "0001", "done", "owner");
+    const result = await runCli(["workspaces", "cleanup", created.record.id, "--apply", "--json"], directory);
+    assert.equal(result.exitCode, 0, `${result.stdout}${result.stderr}`);
+    assert.match(result.stdout, /"removed": true/);
+    assert.ok(await pathExistsForTest(admin), "unrelated stale admin directory must survive byte-for-byte");
+  });
+});
+
+test("workspace cleanup preview is read-only and binds the requested id to the record", async () => {
+  await withTempDirectory(async (directory) => {
+    await initGitRepo(directory);
+    await rm(join(directory, ".agentic", "workspaces"), { recursive: true, force: true });
+    const missing = await runCli(["workspaces", "cleanup", "ws-does-not-exist"], directory);
+    assert.equal(missing.exitCode, 1);
+    assert.equal(await pathExistsForTest(join(directory, ".agentic", "workspaces")), false, "preview must not create the record directory");
+
+    await writeTaskFile(directory, "0001", "doing", "owner");
+    const created = await createWorkspace({ rootDirectory: directory, taskId: "0001", owner: "owner" });
+    const wrong = { ...created.record, id: "ws-embedded-other" };
+    await mkdir(join(directory, ".agentic", "workspaces"), { recursive: true });
+    await writeFile(workspaceRecordPath(directory, "ws-requested"), `${JSON.stringify(wrong, null, 2)}\n`, "utf8");
+    const result = await runCli(["workspaces", "cleanup", "ws-requested", "--apply"], directory);
+    assert.equal(result.exitCode, 1);
+    assert.match(result.stderr, /does not match the verified record/);
+  });
+});
+
+test("workspace cleanup holds on in-flight Git operation state", async () => {
+  await withTempDirectory(async (directory) => {
+    await initGitRepo(directory);
+    await writeTaskFile(directory, "0001", "doing", "owner");
+    const created = await createWorkspace({ rootDirectory: directory, taskId: "0001", owner: "owner" });
+    const admin = (await execFileAsync("git", ["rev-parse", "--absolute-git-dir"], { cwd: created.record.worktreePath })).stdout.trim();
+    await writeFile(join(admin, "index.lock"), "external writer\n", "utf8");
+    await writeTaskFile(directory, "0001", "done", "owner");
+
+    const result = await runCli(["workspaces", "cleanup", created.record.id, "--apply"], directory);
+    assert.equal(result.exitCode, 1, `${result.stdout}${result.stderr}`);
+    assert.match(result.stderr, /in-flight Git operation/);
+    assert.ok(await pathExistsForTest(created.record.worktreePath));
+  });
+});
+
+async function installCreationHook(directory: string, body: readonly string[]): Promise<string> {
+  const hookPath = join(directory, ".git", "hooks", "post-checkout");
+  await writeFile(hookPath, `#!/usr/bin/env bash\nset -u\n${body.join("\n")}\n`, "utf8");
+  await chmod(hookPath, 0o755);
+  return hookPath;
+}
+
+async function gitOutput(directory: string, args: readonly string[]): Promise<string> {
+  return (await execFileAsync("git", [...args], { cwd: directory })).stdout.trim();
+}
+
+test("workspace creation preserves data and the unique ref when receipt publication fails", async () => {
+  await withTempDirectory(async (directory) => {
+    await initGitRepo(directory);
+    await writeTaskFile(directory, "0001", "doing", "owner");
+    const tipFile = join(directory, "hook-tip.txt");
+    await installCreationHook(directory, [
+      `printf 'precious untracked\\n' > "$PWD/untracked.txt"`,
+      `mkdir -p "$PWD/tmp/apk"`,
+      `printf 'precious ignored\\n' > "$PWD/tmp/apk/ignored.txt"`,
+      "git commit -q --allow-empty -m hook-advance",
+      `git rev-parse HEAD > "${tipFile}"`,
+      `rm -rf "${directory}/.agentic/workspaces"`,
+      `printf 'not-a-dir' > "${directory}/.agentic/workspaces"`,
+    ]);
+
+    const result = await runCli(["workspaces", "create", "--task", "0001", "--owner", "owner", "--json"], directory);
+    assert.equal(result.exitCode, 1, `${result.stdout}${result.stderr}`);
+    assert.match(result.stderr, /Surviving creation state:/);
+    assert.match(result.stderr, /path=present registration=present branch=present marker=present/);
+    assert.doesNotMatch(result.stderr, /rolled back/i);
+
+    const tip = (await readFile(tipFile, "utf8")).trim();
+    const containing = await gitOutput(directory, ["for-each-ref", "--contains", tip, "--format=%(refname)"]);
+    assert.match(containing, /refs\/heads\/apk\/workspace\//, "the unique commit must retain a ref");
+    assert.match(await gitOutput(directory, ["worktree", "list", "--porcelain"]), /\.apk-workspaces/, "the checkout must survive");
+    assert.equal(await gitOutput(directory, ["cat-file", "-t", tip]), "commit");
+  });
+});
+
+test("workspace creation reconciles a failed add with a visible intent and refuses ambiguous retry", async () => {
+  await withTempDirectory(async (directory) => {
+    await initGitRepo(directory);
+    await writeTaskFile(directory, "0001", "doing", "owner");
+    await installCreationHook(directory, [
+      `printf 'precious untracked\\n' > "$PWD/untracked.txt"`,
+      `mkdir -p "$PWD/tmp/apk"`,
+      `printf 'precious ignored\\n' > "$PWD/tmp/apk/ignored.txt"`,
+      "git commit -q --allow-empty -m hook-advance",
+      "exit 42",
+    ]);
+
+    const failed = await runCli(["workspaces", "create", "--task", "0001", "--owner", "owner", "--json"], directory);
+    assert.equal(failed.exitCode, 1, `${failed.stdout}${failed.stderr}`);
+    assert.match(failed.stderr, /git worktree add failed/);
+    assert.match(failed.stderr, /path=present registration=present branch=present/);
+    assert.match(await gitOutput(directory, ["worktree", "list", "--porcelain"]), /\.apk-workspaces/);
+
+    const listed = await runCli(["workspaces", "list", "--json"], directory);
+    const payload = JSON.parse(listed.stdout) as { workspaces: Array<{ state: string; safeToCleanup: boolean; reason: string }> };
+    const pending = payload.workspaces.find((entry) => entry.reason.includes("creation intent"));
+    assert.ok(pending, "pending intent must be visible in the read-only inventory");
+    assert.equal(pending?.state, "ambiguous");
+    assert.equal(pending?.safeToCleanup, false);
+
+    const retry = await runCli(["workspaces", "create", "--task", "0001", "--owner", "owner", "--json"], directory);
+    assert.equal(retry.exitCode, 1, `${retry.stdout}${retry.stderr}`);
+    assert.match(retry.stderr, /Unresolved workspace creation intent/);
+  });
+});
+
+test("workspace creation safely retries a dead intent when nothing materialized", async () => {
+  await withTempDirectory(async (directory) => {
+    await initGitRepo(directory);
+    await writeTaskFile(directory, "0001", "doing", "owner");
+    const baseline = await gitOutput(directory, ["rev-parse", "HEAD"]);
+    const intentPath = join(directory, ".agentic", "workspaces", "intents", "ws-dead.json");
+    await mkdir(dirname(intentPath), { recursive: true });
+    await writeFile(intentPath, `${JSON.stringify({
+      protocol: "apk-workspace-intent-v1",
+      id: "ws-dead",
+      taskId: "0001",
+      owner: "owner",
+      branch: "apk/workspace/ws-dead",
+      baselineHeadSha: baseline,
+      base: join(directory, ".apk-workspaces"),
+      worktreePath: join(directory, ".apk-workspaces", "ws-dead"),
+      repositoryId: "repository:deadbeef",
+      worktreeId: "worktree:deadbeef",
+      createdAt: new Date().toISOString(),
+    }, null, 2)}\n`, "utf8");
+
+    const created = await runCli(["workspaces", "create", "--task", "0001", "--owner", "owner", "--json"], directory);
+    assert.equal(created.exitCode, 0, `${created.stdout}${created.stderr}`);
+    assert.equal(await pathExistsForTest(intentPath), false, "the dead intent must be retired");
+  });
+});
+
+test("workspace creation verifies exact Git administration links before taking ownership", async () => {
+  await withTempDirectory(async (directory) => {
+    await initGitRepo(directory);
+    await writeTaskFile(directory, "0001", "doing", "owner");
+    await installCreationHook(directory, [
+      "ADMIN_DIR=$(git rev-parse --absolute-git-dir)",
+      `printf '%s\\n' "${join(directory, "not-the-worktree")}" > "$ADMIN_DIR/gitdir"`,
+    ]);
+
+    const result = await runCli(["workspaces", "create", "--task", "0001", "--owner", "owner", "--json"], directory);
+    assert.equal(result.exitCode, 1, `${result.stdout}${result.stderr}`);
+    assert.match(result.stderr, /administration|gitdir|Cannot resolve/i);
+    assert.ok((await readdir(join(directory, ".apk-workspaces"))).length > 0, "surviving checkout directory must be preserved");
+    assert.match(
+      await gitOutput(directory, ["for-each-ref", "--format=%(refname)", "refs/heads/apk/workspace/"]),
+      /refs\/heads\/apk\/workspace\//,
+      "surviving branch must be preserved",
+    );
+  });
+});
+
+test("workspace creation keeps a bounded diagnostic when a probe is unreadable", async () => {
+  await withTempDirectory(async (directory) => {
+    await initGitRepo(directory);
+    await writeTaskFile(directory, "0001", "doing", "owner");
+    await installCreationHook(directory, [
+      `printf 'precious untracked\\n' > "$PWD/untracked.txt"`,
+      "git commit -q --allow-empty -m hook-advance",
+      `chmod 000 "${directory}/.apk-workspaces"`,
+      "exit 42",
+    ]);
+    try {
+      const result = await runCli(["workspaces", "create", "--task", "0001", "--owner", "owner", "--json"], directory);
+      assert.equal(result.exitCode, 1, `${result.stdout}${result.stderr}`);
+      assert.match(result.stderr, /Surviving creation state:/);
+      assert.match(result.stderr, /path=unreadable/);
+      assert.match(result.stderr, /registration=present branch=present/);
+    } finally {
+      await chmod(join(directory, ".apk-workspaces"), 0o755);
+    }
+  });
+});
+
+test("workspace creation fails closed on a malformed intent and surfaces it read-only", async () => {
+  await withTempDirectory(async (directory) => {
+    await initGitRepo(directory);
+    await writeTaskFile(directory, "0001", "doing", "owner");
+    const intentPath = join(directory, ".agentic", "workspaces", "intents", "ws-broken.json");
+    await mkdir(dirname(intentPath), { recursive: true });
+    await writeFile(intentPath, "{ not json", "utf8");
+
+    const result = await runCli(["workspaces", "create", "--task", "0001", "--owner", "owner", "--json"], directory);
+    assert.equal(result.exitCode, 1, `${result.stdout}${result.stderr}`);
+    assert.match(result.stderr, /Malformed workspace creation intent/);
+    const listed = await runCli(["workspaces", "list", "--json"], directory);
+    const payload = JSON.parse(listed.stdout) as { workspaces: Array<{ id: string; state: string; safeToCleanup: boolean }> };
+    const entry = payload.workspaces.find((workspace) => workspace.id === "ws-broken");
+    assert.equal(entry?.state, "ambiguous");
+    assert.equal(entry?.safeToCleanup, false);
+  });
+});
+
+test("workspace creation refuses a symlinked base without touching the target", async () => {
+  await withTempDirectory(async (directory) => {
+    await initGitRepo(directory);
+    await writeTaskFile(directory, "0001", "doing", "owner");
+    const outside = await mkdtemp(join(tmpdir(), "apk-outside-"));
+    try {
+      await symlink(outside, join(directory, ".apk-workspaces"), "dir");
+      const result = await runCli(["workspaces", "create", "--task", "0001", "--owner", "owner", "--json"], directory);
+      assert.equal(result.exitCode, 1, `${result.stdout}${result.stderr}`);
+      assert.match(result.stderr, /inside the repository|escapes the allowed area/i);
+      assert.equal((await readdir(outside)).filter((name) => name.startsWith("ws-")).length, 0, "outside target must stay untouched");
+    } finally {
+      await rm(outside, { recursive: true, force: true });
+    }
+  });
+});
+
+test("workspace creation refuses to reuse an existing branch and preserves its tip", async () => {
+  await withTempDirectory(async (directory) => {
+    await initGitRepo(directory);
+    await writeTaskFile(directory, "0001", "doing", "owner");
+    const existing = await gitOutput(directory, ["rev-parse", "HEAD"]);
+    await execFileAsync("git", ["branch", "apk/workspace/reused"], { cwd: directory });
+
+    const result = await runCli([
+      "workspaces", "create", "--task", "0001", "--owner", "owner", "--branch", "apk/workspace/reused", "--json",
+    ], directory);
+    assert.equal(result.exitCode, 1, `${result.stdout}${result.stderr}`);
+    assert.match(result.stderr, /git worktree add failed/);
+    assert.match(result.stderr, /Surviving creation state:/);
+    assert.equal(await gitOutput(directory, ["rev-parse", "refs/heads/apk/workspace/reused"]), existing, "existing branch tip must be unchanged");
+  });
+});
+
+test("workspace creation failure before Git leaves no durable intent", async () => {
+  await withTempDirectory(async (directory) => {
+    await initGitRepo(directory);
+    await writeTaskFile(directory, "0001", "doing", "owner");
+    const result = await runCli([
+      "workspaces", "create", "--task", "0001", "--owner", "owner", "--baseline", "does-not-exist", "--json",
+    ], directory);
+    assert.equal(result.exitCode, 1, `${result.stdout}${result.stderr}`);
+    assert.match(result.stderr, /Unknown baseline revision/);
+    const intentsDir = join(directory, ".agentic", "workspaces", "intents");
+    const intents = await pathExistsForTest(intentsDir) ? await readdir(intentsDir) : [];
+    assert.equal(intents.length, 0, "pre-add validation must not publish an intent");
   });
 });
 
@@ -1372,8 +2192,10 @@ test("workspace records bind distinct candidates across revisions", async () => 
 
     const first = await createWorkspace({ rootDirectory: directory, taskId: "0001", owner: "owner" });
     const subjectA = await captureTaskEvidenceSubject(first.record.worktreePath, task, ["README.md"]);
+    await writeTaskFile(directory, "0001", "done", "owner");
     await removeWorkspace({ rootDirectory: directory, id: first.record.id, apply: true });
 
+    await writeTaskFile(directory, "0001", "doing", "owner");
     await writeFile(join(directory, "README.md"), "second\n", "utf8");
     await execFileAsync("git", ["commit", "-qam", "second"], { cwd: directory });
 
@@ -1383,6 +2205,7 @@ test("workspace records bind distinct candidates across revisions", async () => 
     assert.notEqual(subjectA.candidateId, subjectB.candidateId);
     assert.notEqual(first.record.worktreeId, second.record.worktreeId);
     assert.notEqual(first.record.candidateRevision, second.record.candidateRevision);
+    await writeTaskFile(directory, "0001", "done", "owner");
     await removeWorkspace({ rootDirectory: directory, id: second.record.id, apply: true });
   });
 });
@@ -1395,8 +2218,10 @@ test("workspace records preserve candidate content across revision-only changes"
 
     const first = await createWorkspace({ rootDirectory: directory, taskId: "0001", owner: "owner" });
     const subjectA = await captureTaskEvidenceSubject(first.record.worktreePath, task, ["README.md"]);
+    await writeTaskFile(directory, "0001", "done", "owner");
     await removeWorkspace({ rootDirectory: directory, id: first.record.id, apply: true });
 
+    await writeTaskFile(directory, "0001", "doing", "owner");
     await writeFile(join(directory, "revision-only.txt"), "outside the declared candidate files\n", "utf8");
     await execFileAsync("git", ["add", "revision-only.txt"], { cwd: directory });
     await execFileAsync("git", ["commit", "-qm", "advance revision without changing README"], { cwd: directory });
@@ -1407,6 +2232,7 @@ test("workspace records preserve candidate content across revision-only changes"
     assert.equal(subjectA.candidateId, subjectB.candidateId);
     assert.notEqual(first.record.worktreeId, second.record.worktreeId);
     assert.notEqual(first.record.candidateRevision, second.record.candidateRevision);
+    await writeTaskFile(directory, "0001", "done", "owner");
     await removeWorkspace({ rootDirectory: directory, id: second.record.id, apply: true });
   });
 });

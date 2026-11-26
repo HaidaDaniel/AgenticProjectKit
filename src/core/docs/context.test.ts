@@ -160,6 +160,27 @@ test("explicitly required context wins over an ignore rule", async () => {
   });
 });
 
+test("context discovery excludes managed workspace subtrees in Git and fallback modes", async () => {
+  for (const useGit of [false, true]) {
+    const directory = await mkdtemp(join(tmpdir(), "apk-context-ws-"));
+    try {
+      if (useGit) await execFileAsync("git", ["init", "--quiet"], { cwd: directory });
+      await writeFiles(directory, {
+        "src/visible.ts": "visible\n",
+        ".apk-workspaces/ws-1/nested/hidden.ts": "hidden\n",
+      });
+      const selection = await discover(directory, CONTEXT_TASK);
+      assert.ok(selection.files.includes("src/visible.ts"));
+      assert.equal(selection.files.some((file) => file.startsWith(".apk-workspaces/")), false, `useGit=${useGit}: workspace context must stay hidden`);
+
+      const explicit = await discover(directory, { ...CONTEXT_TASK, contextFiles: [".apk-workspaces/ws-1/nested/hidden.ts"] });
+      assert.ok(explicit.files.includes(".apk-workspaces/ws-1/nested/hidden.ts"), "explicit required context remains available");
+    } finally {
+      await rm(directory, { force: true, recursive: true, maxRetries: 5, retryDelay: 20 });
+    }
+  }
+});
+
 test("configured contextExcludes remove additive candidates", async () => {
   await withTempRepo(async (directory) => {
     await writeFiles(directory, {

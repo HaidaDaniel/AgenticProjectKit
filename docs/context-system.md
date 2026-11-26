@@ -68,9 +68,12 @@ The following operational files are not prompt context by default:
 - `.agentic/evidence.jsonl`;
 - `.agentic/agents/**`;
 - `.agentic/runs/**`;
-- `tmp/apk/**`.
+- `tmp/apk/**`;
+- `.apk-workspaces/**` (managed child checkouts are not parent-project evidence).
 
 Agent registry, run logs, and archived tasks are analytics and history, not implementation context. Ignored `tmp/apk/` scratch is intermediate work, not canonical evidence or a durable handoff location; required reports and final artifacts belong in tracked repository paths.
+
+The canonical managed workspace base `.apk-workspaces/` is excluded from broad runtime scanning, quality test discovery and context fallback, including when Git enumeration fails. A legitimate monorepo package with a different path and explicitly required task context remain available; only the managed child checkout subtree is hidden from parent discovery. Downstream tools that index broad directory trees (IDE indexers, watchers, Python lint recursion, Docker build contexts) need their own project-specific exclusions where an actual tool requires them; APK does not mutate host or downstream configuration.
 
 Budgeted discovery prefers Git's canonical repository view (`git ls-files --cached --others --exclude-standard`) so root and nested `.gitignore` rules, negation patterns, and CRLF line endings are honored through Git-native semantics without a custom `.gitignore` parser. A bounded filesystem walk is the fallback when Git is unavailable, retaining the hardcoded heavy-directory exclusions (`node_modules`, `dist`, `build`, `.next`, `.turbo`, `.cache`, `coverage`, `.git`). Ignored/untracked runtime state therefore does not become a context candidate and a large ignored directory is not walked.
 

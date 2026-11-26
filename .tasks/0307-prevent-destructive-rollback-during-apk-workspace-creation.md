@@ -1,7 +1,7 @@
 # Task 0307 - Prevent destructive rollback during APK workspace creation
 
-State: todo
-Owner: none
+State: done
+Owner: opencode-corrective-impl
 Mode: maintenance
 Lane: workspace-governance
 Type: security

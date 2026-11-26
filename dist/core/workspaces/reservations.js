@@ -1,0 +1,151 @@
+import { createHash } from "node:crypto";
+import { mkdir, readFile, realpath, unlink, writeFile } from "node:fs/promises";
+import { isAbsolute, join, relative, resolve } from "node:path";
+import { observedExecFile } from "../perf/index.js";
+export const TASK_RESERVATION_PROTOCOL = "apk-task-reservation-v1";
+export const COMMON_RESERVATIONS_DIR = "apk-reservations";
+export class TaskReservationError extends Error {
+    constructor(message) {
+        super(message);
+        this.name = "TaskReservationError";
+    }
+}
+function hashText(value) {
+    return createHash("sha256").update(value).digest("hex");
+}
+function safeId(value) {
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(value)) {
+        throw new TaskReservationError(`Unsafe reservation identity: ${value}`);
+    }
+    return value;
+}
+async function gitText(rootDirectory, args) {
+    return (await observedExecFile("git", [...args], {
+        cwd: rootDirectory,
+        maxBuffer: 2 * 1024 * 1024,
+        windowsHide: true,
+    })).stdout.trim();
+}
+/** Resolve the shared Git common directory; returns undefined outside a Git store. */
+export async function resolveReservationContext(rootDirectory) {
+    let top;
+    let raw;
+    try {
+        top = await gitText(rootDirectory, ["rev-parse", "--show-toplevel"]);
+        raw = await gitText(rootDirectory, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
+    }
+    catch {
+        try {
+            raw = await gitText(rootDirectory, ["rev-parse", "--git-common-dir"]);
+        }
+        catch {
+            return undefined;
+        }
+        top = resolve(rootDirectory);
+    }
+    if (!raw || !top)
+        return undefined;
+    const resolved = isAbsolute(raw) ? raw : resolve(top, raw);
+    const commonDir = await realpath(resolved);
+    return { commonDir, commonId: `common:${hashText(commonDir)}` };
+}
+function reservationPath(context, taskId) {
+    safeId(taskId);
+    const directory = join(context.commonDir, COMMON_RESERVATIONS_DIR);
+    const path = join(directory, `${taskId}.json`);
+    const rel = relative(directory, path);
+    if (!rel || rel.startsWith("..") || isAbsolute(rel)) {
+        throw new TaskReservationError(`Reservation path escapes the Git common directory: ${taskId}`);
+    }
+    return path;
+}
+function isReservation(value) {
+    if (!value || typeof value !== "object" || Array.isArray(value))
+        return false;
+    const record = value;
+    return record.protocol === TASK_RESERVATION_PROTOCOL
+        && typeof record.taskId === "string"
+        && typeof record.owner === "string"
+        && typeof record.checkoutId === "string"
+        && typeof record.commonId === "string"
+        && typeof record.createdAt === "string"
+        && (record.branch === undefined || typeof record.branch === "string")
+        && (record.workspaceId === undefined || typeof record.workspaceId === "string");
+}
+export async function readTaskReservation(rootDirectory, taskId) {
+    const context = await resolveReservationContext(rootDirectory);
+    if (!context)
+        return undefined;
+    let parsed;
+    try {
+        parsed = JSON.parse(await readFile(reservationPath(context, taskId), "utf8"));
+    }
+    catch (error) {
+        if (error && typeof error === "object" && "code" in error && error.code === "ENOENT")
+            return undefined;
+        throw new TaskReservationError(`Task reservation ${taskId} is unreadable.`);
+    }
+    if (!isReservation(parsed) || parsed.taskId !== taskId || parsed.commonId !== context.commonId) {
+        throw new TaskReservationError(`Task reservation ${taskId} is malformed or belongs to another Git common store.`);
+    }
+    return parsed;
+}
+/**
+ * Reserve a logical task in the shared Git scope before acquiring the
+ * checkout-local task lock. When `targetCheckoutId` is supplied the reservation
+ * is scoped to that checkout so workspace-first orchestration can claim there.
+ * Idempotent for the exact same subject; conflicting subjects are refused.
+ */
+export async function acquireTaskReservation(rootDirectory, taskId, owner, options = {}) {
+    const context = await resolveReservationContext(rootDirectory);
+    if (!context)
+        return undefined;
+    const checkoutId = options.targetCheckoutId ?? `checkout:${hashText(await realpath(resolve(rootDirectory)))}`;
+    const path = reservationPath(context, taskId);
+    const directory = join(context.commonDir, COMMON_RESERVATIONS_DIR);
+    const reservation = {
+        protocol: TASK_RESERVATION_PROTOCOL,
+        taskId,
+        owner,
+        checkoutId,
+        commonId: context.commonId,
+        ...(options.branch ? { branch: options.branch } : {}),
+        ...(options.workspaceId ? { workspaceId: options.workspaceId } : {}),
+        createdAt: new Date().toISOString(),
+    };
+    await mkdir(directory, { recursive: true });
+    try {
+        await writeFile(path, `${JSON.stringify(reservation, null, 2)}\n`, { encoding: "utf8", flag: "wx" });
+        return reservation;
+    }
+    catch (error) {
+        if (!(error && typeof error === "object" && "code" in error && error.code === "EEXIST"))
+            throw error;
+    }
+    const existing = await readTaskReservation(rootDirectory, taskId);
+    if (!existing) {
+        throw new TaskReservationError(`Task reservation ${taskId} exists but cannot be verified.`);
+    }
+    if (existing.owner === owner
+        && existing.checkoutId === checkoutId
+        && (!options.branch || existing.branch === options.branch)
+        && (!options.workspaceId || existing.workspaceId === options.workspaceId))
+        return existing;
+    throw new TaskReservationError(`Task ${taskId} is already reserved in the shared Git scope by ${existing.owner} in ${existing.checkoutId}.`);
+}
+export function branchReservationId(branch) {
+    return `branch-${hashText(branch)}`;
+}
+export async function releaseTaskReservation(rootDirectory, taskId, owner) {
+    const existing = await readTaskReservation(rootDirectory, taskId);
+    if (!existing)
+        return;
+    const context = await resolveReservationContext(rootDirectory);
+    if (!context)
+        return;
+    const checkoutId = `checkout:${hashText(await realpath(resolve(rootDirectory)))}`;
+    if (existing.owner !== owner || existing.checkoutId !== checkoutId) {
+        throw new TaskReservationError(`Task ${taskId} is reserved by ${existing.owner} in ${existing.checkoutId}; ${owner} in ${checkoutId} cannot release it.`);
+    }
+    await unlink(reservationPath(context, taskId)).catch(() => undefined);
+}

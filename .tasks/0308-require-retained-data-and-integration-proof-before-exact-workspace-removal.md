@@ -1,7 +1,7 @@
 # Task 0308 - Require retained data and integration proof before exact workspace removal
 
-State: todo
-Owner: none
+State: done
+Owner: opencode-corrective-impl
 Mode: maintenance
 Lane: workspace-governance
 Type: security

@@ -279,6 +279,7 @@ function budgetedContext(task, level, options, docsDirectory, taskDirectory) {
     };
 }
 const CONTEXT_IGNORED_DIRECTORIES = new Set([
+    ".apk-workspaces",
     ".git",
     "node_modules",
     "dist",

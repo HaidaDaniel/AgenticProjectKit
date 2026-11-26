@@ -1,7 +1,7 @@
 # Task 0311 - Register existing APK worktrees only with explicit ownership proof
 
-State: todo
-Owner: none
+State: done
+Owner: opencode-corrective-impl
 Mode: maintenance
 Lane: workspace-governance
 Type: security

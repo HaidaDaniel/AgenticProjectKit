@@ -8,6 +8,7 @@ import test from "node:test";
 import { promisify } from "node:util";
 
 import { detectQualityCapabilities } from "./index.js";
+import { scanRepository } from "../scanners/index.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -261,6 +262,39 @@ test("quality detection counts nonignored untracked Go tests as repository conte
 
     const result = await detectQualityCapabilities(directory);
     assert.equal(statusOf(result, "tests")?.status, "detected");
+  });
+});
+
+test("quality Go discovery excludes managed workspace subtrees with and without Git", async () => {
+  for (const useGit of [false, true]) {
+    await withTempDirectory(async (directory) => {
+      await writeFile(join(directory, "go.mod"), "module example.com/db\n\ngo 1.22\n", "utf8");
+      await mkdir(join(directory, "internal", "db"), { recursive: true });
+      await writeFile(join(directory, "internal", "db", "db_test.go"), "package db\n", "utf8");
+      await mkdir(join(directory, ".apk-workspaces", "ws-1", "nested"), { recursive: true });
+      await writeFile(join(directory, ".apk-workspaces", "ws-1", "nested", "workspace_test.go"), "package nested\n", "utf8");
+      if (useGit) {
+        const git = await gitInit(directory);
+        await git("add", "--force", ".");
+        await git("commit", "--quiet", "-m", "initial");
+      }
+
+      const result = await detectQualityCapabilities(directory);
+      const tests = statusOf(result, "tests");
+      assert.equal(tests?.status, "detected");
+      assert.ok(tests?.evidence.some((entry) => entry.detail.includes("internal/db/db_test.go")));
+      assert.ok(tests?.evidence.every((entry) => !entry.detail.includes(".apk-workspaces")), `useGit=${useGit}: workspace tests must stay hidden`);
+    });
+  }
+});
+
+test("repository scanning excludes the managed workspace base from broad discovery", async () => {
+  await withTempDirectory(async (directory) => {
+    await writeFile(join(directory, "README.md"), "root\n", "utf8");
+    await mkdir(join(directory, ".apk-workspaces", "ws-1"), { recursive: true });
+    await writeFile(join(directory, ".apk-workspaces", "ws-1", "package.json"), "{\"name\":\"nested\"}\n", "utf8");
+    const scan = await scanRepository(directory);
+    assert.equal(scan.topLevelDirectories.includes(".apk-workspaces"), false);
   });
 });
 

@@ -1,6 +1,7 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 import { appendRunLog, durationSinceLastClaim, normalizeReasonText, REASON_STORAGE_LIMIT, requireAgent, } from "../agents/index.js";
+import { acquireTaskReservation, releaseTaskReservation, TaskReservationError } from "../workspaces/reservations.js";
 import { appendTaskEvidence } from "./evidence.js";
 import { captureTaskCompletionCandidate, evaluateTaskCompletionGate, TaskCompletionGateError, } from "./gate.js";
 import { allTaskFiles, findTaskFile, ensureTaskBaseline, loadTaskFile, recordTaskHandoff, startTaskVerificationEpoch, taskContractHash, taskContractSnapshot, withTaskMutationLock, writeTaskFile, } from "./index.js";
@@ -65,18 +66,48 @@ async function transition(options, event, update) {
             reason: options.reason,
             durationSec,
         });
+        if (event === "release" || event === "block" || event === "cancel") {
+            const releasingOwner = task.owner !== "none" ? task.owner : options.owner;
+            try {
+                await releaseTaskReservation(options.rootDirectory, task.id, releasingOwner);
+            }
+            catch (error) {
+                await appendRunLog(options.rootDirectory, {
+                    event: "work",
+                    agent,
+                    task: task.id,
+                    state: nextTask.state,
+                    outcome: "error",
+                    reason: normalizeReasonText(`shared-scope reservation release failed: ${error instanceof Error ? error.message : String(error)}`),
+                });
+            }
+        }
         return nextTask;
     });
 }
 export async function claimTask(options) {
-    return transition(options, "claim", (task) => {
-        requireState(task, ["todo"]);
-        return {
-            ...task,
-            state: "doing",
-            owner: options.owner,
-        };
-    });
+    // Lock order: common-scope reservation is acquired before the checkout-local
+    // task lock so concurrent claims through linked checkouts cannot both win.
+    let reserved = false;
+    try {
+        await acquireTaskReservation(options.rootDirectory, options.taskId, options.owner);
+        reserved = true;
+        return await transition(options, "claim", (task) => {
+            requireState(task, ["todo"]);
+            return {
+                ...task,
+                state: "doing",
+                owner: options.owner,
+            };
+        });
+    }
+    catch (error) {
+        if (reserved)
+            await releaseTaskReservation(options.rootDirectory, options.taskId, options.owner).catch(() => undefined);
+        if (error instanceof TaskReservationError)
+            throw new Error(error.message);
+        throw error;
+    }
 }
 export async function startTaskEpoch(options) {
     return withTaskLock(options.rootDirectory, options.taskDirectory, "epoch", options.taskId, async () => {
@@ -105,17 +136,18 @@ export async function startTaskEpoch(options) {
     });
 }
 export async function releaseTask(options) {
-    return transition(options, "release", (task) => {
-        requireState(task, ["doing", "review", "blocked"]);
-        if (task.owner !== "none") {
-            requireOwner(task, options.owner);
+    const task = await transition(options, "release", (current) => {
+        requireState(current, ["doing", "review", "blocked"]);
+        if (current.owner !== "none") {
+            requireOwner(current, options.owner);
         }
         return {
-            ...task,
+            ...current,
             state: "todo",
             owner: "none",
         };
     });
+    return task;
 }
 export async function blockTask(options) {
     return transition(options, "block", (task) => {
@@ -199,6 +231,19 @@ export async function doneTask(options) {
             reason: options.reason,
             durationSec,
         });
+        try {
+            await releaseTaskReservation(options.rootDirectory, task.id, agent.id);
+        }
+        catch (error) {
+            await appendRunLog(options.rootDirectory, {
+                event: "work",
+                agent,
+                task: task.id,
+                state: nextTask.state,
+                outcome: "error",
+                reason: normalizeReasonText(`shared-scope reservation release failed: ${error instanceof Error ? error.message : String(error)}`),
+            });
+        }
         return nextTask;
     });
 }

@@ -2,12 +2,15 @@ import { resolve } from "node:path";
 
 import {
   createWorkspace,
+  listCommonGitWorktreeInventory,
   listWorkspaceStatuses,
   removeWorkspace,
   renderCreateWorkspaceResult,
   renderRemoveWorkspaceResult,
   renderWorkspaceStatuses,
+  renderWorktreeInventory,
 } from "../../core/workspaces/index.js";
+import { adoptWorkspace, adoptionFactDigest, renderAdoptionResult } from "../../core/workspaces/adoption.js";
 
 const WORKSPACES_HELP_TEXT = [
   "Agentic Project Kit",
@@ -16,14 +19,18 @@ const WORKSPACES_HELP_TEXT = [
   "  apk workspaces create --task <task-id> --owner <agent-id> [--resource <worker-id>] [--run <run-id>] [--branch <name>] [--name <dir>] [--baseline <ref>] [--json]",
   "  apk workspaces list [--json]",
   "  apk workspaces status [--json]",
-  "  apk workspaces cleanup <workspace-id> [--apply] [--json]",
+  "  apk workspaces inventory [--json] [--paths]",
+  "  apk workspaces adopt <workspace-id> --task <task-id> --owner <agent-id> --actor <operator-id> [--authorization <sha256>] [--apply] [--json]",
+  "  apk workspaces cleanup <workspace-id> [--apply] [--target <local-branch>] [--json]",
   "",
   "Safe Git worktree lifecycle for parallel top-level workers.",
+  "Successful creation prints the usable checkout path; failures print bounded diagnostics and no success receipt.",
+  "list and status take no positional arguments. --baseline pins a ref; --base is not supported.",
   "Creation validates repository root, path containment, ownership, and collisions before mutation.",
   "--run proves the task/run binding against canonical session state before mutation and automatically captures that session's resource identity.",
   "--resource requires --run and must equal the canonical session resource exactly; omit it to inherit the canonical resource.",
-  "Cleanup is dry-run by default; --apply removes only an exact APK-owned, clean, registered worktree.",
-  "APK never deletes a repository root, foreign/user worktree, dirty worktree, or unmarked path.",
+  "Cleanup is dry-run and read-only by default; --apply removes only an exact APK-owned worktree after terminal task proof, retained candidate and integration into a named local target branch (default: the primary checkout's current branch).",
+  "APK never deletes a repository root, foreign/user worktree, dirty worktree, unmarked path, branch ref or unrelated Git registration, and never runs a global prune.",
 ].join("\n");
 
 function hasHelpFlag(argv: readonly string[]): boolean {
@@ -61,7 +68,13 @@ function rejectUnknown(argv: readonly string[], known: readonly string[]): void 
 
 async function runCreate(argv: string[]): Promise<number> {
   const known = ["--task", "--owner", "--resource", "--run", "--branch", "--name", "--baseline", "--json"];
+  if (argv.includes("--base")) {
+    throw new Error("--base is not supported; managed workspaces stay inside the configured repository base. Use --name for the directory name.");
+  }
   rejectUnknown(argv, known);
+  if (positionalArgs(argv, ["--task", "--owner", "--resource", "--run", "--branch", "--name", "--baseline"]).length > 0) {
+    throw new Error("workspaces create takes no positional arguments.");
+  }
   const taskId = parseFlag(argv, "--task");
   const owner = parseFlag(argv, "--owner");
   if (!taskId || !owner) {
@@ -77,27 +90,94 @@ async function runCreate(argv: string[]): Promise<number> {
     name: parseFlag(argv, "--name"),
     baseline: parseFlag(argv, "--baseline"),
   });
-  console.log(renderCreateWorkspaceResult(result, argv.includes("--json")));
+  if (argv.includes("--json")) {
+    console.log(renderCreateWorkspaceResult(result, true));
+  } else {
+    console.log([
+      `Workspace: ${result.record.id}`,
+      `Task: ${result.record.taskId}`,
+      `Branch: ${result.record.branch}`,
+      `Worktree id: ${result.record.worktreeId}`,
+      `Checkout: ${result.record.worktreePath}`,
+      `Baseline: ${result.record.baselineHeadSha ?? "unknown"}`,
+      `Candidate: ${result.record.candidateRevision ?? "unknown"}`,
+      "",
+    ].join("\n"));
+  }
   return 0;
 }
 
 async function runListOrStatus(argv: string[]): Promise<number> {
   rejectUnknown(argv, ["--json"]);
+  if (positionalArgs(argv, []).length > 0) {
+    throw new Error("workspaces list and status take no positional arguments.");
+  }
   const entries = await listWorkspaceStatuses(resolve(process.cwd()));
   console.log(renderWorkspaceStatuses(entries, argv.includes("--json")));
   return 0;
 }
 
-async function runCleanup(argv: string[]): Promise<number> {
-  rejectUnknown(argv, ["--apply", "--json"]);
-  const positional = positionalArgs(argv, []);
+async function runAdopt(argv: string[]): Promise<number> {
+  const known = ["--task", "--owner", "--actor", "--authorization", "--apply", "--json"];
+  rejectUnknown(argv, known);
+  const positional = positionalArgs(argv, ["--task", "--owner", "--actor", "--authorization"]);
   if (positional.length !== 1) {
-    throw new Error("Usage: apk workspaces cleanup <workspace-id> [--apply] [--json]");
+    throw new Error("Usage: apk workspaces adopt <workspace-id> --task <task-id> --owner <agent-id> --actor <operator-id> [--authorization <sha256>] [--apply] [--json]");
+  }
+  const taskId = parseFlag(argv, "--task");
+  const owner = parseFlag(argv, "--owner");
+  const actor = parseFlag(argv, "--actor");
+  if (!taskId || !owner || !actor) {
+    throw new Error("workspaces adopt requires --task, --owner and --actor.");
+  }
+  const result = await adoptWorkspace({
+    rootDirectory: resolve(process.cwd()),
+    id: positional[0],
+    taskId,
+    owner,
+    actor,
+    authorization: parseFlag(argv, "--authorization"),
+    apply: argv.includes("--apply"),
+  });
+  const json = argv.includes("--json");
+  if (json && !result.applied) {
+    console.log(`${JSON.stringify({
+      protocol: "apk-workspace-adoption-proof-v1",
+      applied: false,
+      reason: result.reason,
+      preview: result.preview,
+      expectedDigest: adoptionFactDigest(result.preview),
+    }, null, 2)}\n`);
+  } else {
+    console.log(renderAdoptionResult(result, json));
+  }
+  return 0;
+}
+
+async function runInventory(argv: string[]): Promise<number> {
+  rejectUnknown(argv, ["--json", "--paths"]);
+  const inventory = await listCommonGitWorktreeInventory(resolve(process.cwd()), {
+    includePaths: argv.includes("--paths"),
+  });
+  console.log(renderWorktreeInventory(inventory, argv.includes("--json")));
+  return inventory.complete ? 0 : 1;
+}
+
+async function runCleanup(argv: string[]): Promise<number> {
+  rejectUnknown(argv, ["--apply", "--target", "--json"]);
+  const positional = positionalArgs(argv, ["--target"]);
+  if (positional.length !== 1) {
+    throw new Error("Usage: apk workspaces cleanup <workspace-id> [--apply] [--target <local-branch>] [--json]");
+  }
+  const targetIndex = argv.indexOf("--target");
+  if (targetIndex !== -1 && (targetIndex === argv.length - 1 || argv[targetIndex + 1].startsWith("-"))) {
+    throw new Error("--target requires a local branch name.");
   }
   const result = await removeWorkspace({
     rootDirectory: resolve(process.cwd()),
     id: positional[0],
     apply: argv.includes("--apply"),
+    ...(targetIndex !== -1 ? { target: argv[targetIndex + 1] } : {}),
   });
   console.log(renderRemoveWorkspaceResult(result, argv.includes("--json")));
   return 0;
@@ -112,6 +192,8 @@ export async function runWorkspacesCommand(argv: string[]): Promise<number> {
     const [subcommand, ...subArgs] = argv;
     if (subcommand === "create") return await runCreate(subArgs);
     if (subcommand === "list" || subcommand === "status") return await runListOrStatus(subArgs);
+    if (subcommand === "inventory") return await runInventory(subArgs);
+    if (subcommand === "adopt") return await runAdopt(subArgs);
     if (subcommand === "cleanup") return await runCleanup(subArgs);
     console.error(`Unknown workspaces subcommand: ${subcommand}`);
     return 1;

@@ -1,7 +1,7 @@
 # Task 0310 - Reserve and claim APK parallel tasks in their managed worktrees
 
-State: todo
-Owner: none
+State: done
+Owner: opencode-corrective-impl
 Mode: maintenance
 Lane: workspace-governance
 Type: feature

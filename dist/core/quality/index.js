@@ -250,6 +250,7 @@ async function hasAny(rootDirectory, paths) {
     return undefined;
 }
 const GO_TEST_DISCOVERY_SKIP = new Set([
+    ".apk-workspaces",
     ".git",
     "vendor",
     "node_modules",

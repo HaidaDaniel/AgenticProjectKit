@@ -301,6 +301,7 @@ async function hasAny(rootDirectory: string, paths: readonly string[]): Promise<
 }
 
 const GO_TEST_DISCOVERY_SKIP = new Set([
+  ".apk-workspaces",
   ".git",
   "vendor",
   "node_modules",

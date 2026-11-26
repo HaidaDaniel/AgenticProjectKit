@@ -2169,3 +2169,22 @@ Writes remain local to the invoking checkout with the existing locks and append-
 
 Cross-worktree task state and its supporting metadata no longer disagree merely because the writing checkout is different. Foreign completed work can be proven and unrelated active tasks can be distinguished from unclaimed ones. Historical journals and per-checkout write authority are preserved. Read cost grows with the number of linked worktrees and is bounded. A worktree that is deleted still loses its local journals; operators must retain or back up the originating checkout, and a future shared-store or consolidation design must define its own locking, migration, and retention contract. This decision does not implement common-Git reservations or automatic stale-claim recovery; those remain separate workspace-governance work.
 
+## ADR-0106 - Shared Git-scope reservations coordinate APK task ownership
+
+Status: accepted
+
+Date: 2026-11-23
+
+### Context
+
+Task state, baselines and worker sessions are checkout-local. Two linked worktrees sharing one Git common store could therefore claim the same logical task, and a workspace id proved path identity but not candidate, run or checkout ownership. Independent clones legitimately remain separate coordination domains.
+
+### Decision
+
+APK publishes an exclusive `apk-task-reservation-v1` record in the shared Git common administration before acquiring the checkout-local task lock. The reservation binds task, owner, checkout identity, common identity, and optional branch/workspace identity. An idempotent match is allowed; any different owner or checkout is refused. Ordinary `claim` acquires and releases the reservation; `release` clears it; managed creation additionally reserves the branch by exact authority. Worker-run binding now also proves canonical role and owner in addition to task/run/resource. No baseline, session, evidence or review journal is copied across checkouts, and no claim is inferred from a name, branch or equal commit.
+
+Git-native ref collision and the pre-Git creation intent remain separate protections. The lock order is common reservation before checkout task lock; non-Git directories keep the legacy single-checkout path because they have no shared common store.
+
+### Consequences
+
+Concurrent claims through linked checkouts elect one owner, distinct tasks proceed independently, and independent clones do not contend. Reserved state is visible and preserved through interruption; recovery requires the same ownership proof. The reservation is a cooperative APK contract, not an OS or Git-enforced lock, and does not constrain arbitrary Git or external process writes. Generated instruction files remain unchanged because their single renderer also owns files outside this task's allowed scope; the existing policy already calls for separate worktrees for parallel mutable work.
