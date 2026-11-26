@@ -1,6 +1,6 @@
 # Task 0320 - Make stale-claim recovery crash-consistent with durable intent and completion records
 
-State: doing
+State: done
 Owner: apk-impl-2026
 Mode: maintenance
 Lane: workspace-governance
