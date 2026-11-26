@@ -1,7 +1,7 @@
 # Task 0316 - Add an explicit stale-claim inspection and operator recovery workflow
 
-State: todo
-Owner: none
+State: done
+Owner: apk-impl-2026
 Mode: maintenance
 Lane: workspace-governance
 Type: feature
@@ -37,9 +37,9 @@ Add an explicit stale-claim inspection and operator recovery workflow
 - docs/progress.md
 - .tasks/0316-*
 - dist/**
-
 - .tasks/0315-*
 - .tasks/0317-*
+
 ## Files forbidden to edit
 
 - .agentic/**
