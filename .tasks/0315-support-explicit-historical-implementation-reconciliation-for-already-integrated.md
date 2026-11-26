@@ -1,7 +1,7 @@
 # Task 0315 - Support explicit historical implementation reconciliation for already-integrated tasks
 
-State: doing
-Owner: apk-impl-2026
+State: todo
+Owner: none
 Mode: maintenance
 Lane: workspace-governance
 Type: feature
@@ -29,6 +29,7 @@ Support explicit historical implementation reconciliation for already-integrated
 
 - src/core/tasks/**
 - src/cli/commands/task.ts
+- src/cli/cli.test.ts
 - src/cli/command-registry.ts
 - docs/architecture.md
 - docs/task-system.md
@@ -101,3 +102,4 @@ Support explicit historical implementation reconciliation for already-integrated
 - Avoid unrelated refactors.
 - Scope amendment 2026-11-26: allowed the integrated workspace-governance files and sibling task contracts explicitly listed above so the combined corrective batch can be reconciled under one checkout. These are additive to the original scope and do not relax any safety or verification requirement.
 - Select runnable host-repository checks with --verification-json; template shell commands are examples. Prefer focused feedback and a non-overlapping final set; do not repeat a suite through test, coverage, quality, and release aggregates. Report checks must execute the relevant tests and produce the declared artifact in one host command. Preserve required domain evidence.
+- Implementation status 2026-11-26: code, tests, docs, and committed dist landed in candidate `d69ceec`. Formal per-task lifecycle completion is BLOCKED by a documented bootstrap condition: the implementation was written before the first claim in this checkout, so the claim baseline records it as pre-existing dirty content (`changedFiles: 0`), and historical reconciliation correctly refuses the combined 0315/0316/0317 commit as multi-task overlap. Completing 0315 requires a clean per-task candidate/baseline (separate worktree or split commit) rather than rewriting baseline history. The task remains open; do not mark it done by hand.
