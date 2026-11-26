@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { appendFile, lstat, mkdir, unlink, writeFile } from "node:fs/promises";
 import { hostname } from "node:os";
 import { dirname, join, relative } from "node:path";
@@ -40,6 +41,13 @@ function isRecoveryRecord(value, lineNumber) {
         return record[key];
     };
     const id = stringField("id");
+    const transactionId = typeof record.transactionId === "string" && record.transactionId.length > 0
+        ? record.transactionId
+        : id;
+    const status = record.status === undefined ? "committed" : record.status;
+    if (status !== "intent" && status !== "committed") {
+        issues.push(`Recovery line ${lineNumber}.status must be intent or committed.`);
+    }
     const taskId = stringField("taskId");
     const actor = stringField("actor");
     const reason = stringField("reason");
@@ -80,6 +88,8 @@ function isRecoveryRecord(value, lineNumber) {
     return {
         protocol: TASK_RECOVERY_PROTOCOL,
         id,
+        transactionId,
+        status: status,
         taskId,
         actor,
         reason,
@@ -92,6 +102,24 @@ function isRecoveryRecord(value, lineNumber) {
         ...(claimedBaselineId ? { claimedBaselineId } : {}),
         time,
     };
+}
+function recoveryTransactionId(options) {
+    return `recovery-tx:${createHash("sha256").update(JSON.stringify({
+        taskId: options.taskId,
+        actor: options.actor.trim(),
+        reason: options.reason.trim(),
+        fromOwner: options.fromOwner,
+        toOwner: options.toOwner,
+    })).digest("hex").slice(0, 40)}`;
+}
+function recoveryRecordId(transactionId, status) {
+    return `${transactionId}:${status}`;
+}
+async function appendRecoveryRecord(rootDirectory, record) {
+    const auditPath = join(rootDirectory, TASK_RECOVERIES_PATH);
+    await resolveContainedAgenticPath(rootDirectory, TASK_RECOVERIES_PATH, "file");
+    await mkdir(dirname(auditPath), { recursive: true });
+    await appendFile(auditPath, `${JSON.stringify(record)}\n`, "utf8");
 }
 export async function readTaskRecoveries(rootDirectory) {
     const merged = await readMergedLifecycleJsonl({
@@ -209,7 +237,13 @@ export async function inspectTaskClaim(options) {
         return { records: [], diagnostics: [] };
     });
     diagnostics.push(...recoveries.diagnostics);
-    const lastRecovery = recoveries.records.filter((record) => record.taskId === task.id).at(-1);
+    const taskRecoveries = recoveries.records.filter((record) => record.taskId === task.id);
+    const committedTransactions = new Set(taskRecoveries.filter((record) => record.status === "committed").map((record) => record.transactionId));
+    const pendingRecoveries = taskRecoveries.filter((record) => (record.status === "intent" && !committedTransactions.has(record.transactionId)));
+    const lastRecovery = [...taskRecoveries].reverse().find((record) => record.status === "committed");
+    for (const pending of pendingRecoveries) {
+        diagnostics.push(`Interrupted recovery intent ${pending.transactionId} by ${pending.actor} (${pending.previousState} -> ${pending.nextState}) has no completion record; re-apply the same actor/reason/from-owner/to-owner to complete it, or inspect the task and baselines.`);
+    }
     const activityTimes = [
         ...(latest ? [latest.time] : []),
         ...evidence.map((record) => record.time),
@@ -273,6 +307,7 @@ export async function inspectTaskClaim(options) {
         blockers,
         diagnostics,
         ...(lastRecovery ? { lastRecovery } : {}),
+        ...(pendingRecoveries.length > 0 ? { pendingRecoveries } : {}),
     };
 }
 async function findRegisteredAgent(rootDirectory, owner) {
@@ -286,28 +321,43 @@ export async function recoverTaskClaim(options) {
     if (options.reason.trim().length === 0)
         throw new TaskClaimRecoveryError(["An explicit --reason is required so the recovery stays auditable."]);
     const inspection = await inspectTaskClaim(options);
-    if (!inspection.recoverable)
-        throw new TaskClaimRecoveryError(inspection.blockers);
     const fromOwner = options.fromOwner ?? inspection.owner;
     const expectedOwner = options.toOwner ?? "none";
     const expectedNextState = options.toOwner !== undefined ? "doing" : "todo";
-    const priorRecords = (await readTaskRecoveries(options.rootDirectory).catch(() => ({ records: [], diagnostics: [] }))).records;
-    const previousRecovery = priorRecords.filter((record) => record.taskId === options.taskId).at(-1);
-    if (previousRecovery
-        && previousRecovery.actor === options.actor
-        && previousRecovery.toOwner === (options.toOwner ?? null)
-        && (options.fromOwner === undefined || previousRecovery.fromOwner === options.fromOwner)
-        && inspection.state === expectedNextState
-        && inspection.owner === expectedOwner) {
+    const transactionId = recoveryTransactionId({
+        taskId: options.taskId,
+        actor: options.actor,
+        reason: options.reason,
+        fromOwner,
+        toOwner: options.toOwner ?? null,
+    });
+    const priorRecords = (await readTaskRecoveries(options.rootDirectory)
+        .catch(() => ({ records: [], diagnostics: [] })))
+        .records.filter((record) => record.taskId === options.taskId);
+    const committedTransactions = new Set(priorRecords.filter((record) => record.status === "committed").map((record) => record.transactionId));
+    const committedForTransaction = priorRecords.find((record) => (record.transactionId === transactionId && record.status === "committed"));
+    const pendingForTransaction = priorRecords.find((record) => (record.transactionId === transactionId && record.status === "intent"));
+    const otherPending = priorRecords.find((record) => (record.status === "intent"
+        && !committedTransactions.has(record.transactionId)
+        && record.transactionId !== transactionId));
+    if (committedForTransaction && inspection.state === expectedNextState && inspection.owner === expectedOwner) {
         return {
             applied: false,
             alreadyApplied: true,
             inspection,
-            record: previousRecovery,
+            record: committedForTransaction,
             diagnostics: inspection.diagnostics,
         };
     }
-    if (inspection.owner !== "none" && fromOwner !== inspection.owner && options.fromOwner !== undefined) {
+    if (otherPending) {
+        throw new TaskClaimRecoveryError([
+            `Task ${options.taskId} has an interrupted recovery intent ${otherPending.transactionId} by ${otherPending.actor}; inspect or complete it with the same actor/reason/from-owner/to-owner before starting a different recovery.`,
+        ]);
+    }
+    if (!inspection.recoverable && !pendingForTransaction) {
+        throw new TaskClaimRecoveryError(inspection.blockers);
+    }
+    if (!pendingForTransaction && inspection.owner !== "none" && fromOwner !== inspection.owner && options.fromOwner !== undefined) {
         throw new TaskClaimRecoveryError([
             `Task ${options.taskId} is owned by ${inspection.owner}, not ${fromOwner}; refresh the inspection and retry.`,
         ]);
@@ -329,19 +379,45 @@ export async function recoverTaskClaim(options) {
         return await withTaskMutationLock(options.rootDirectory, taskDirectory === "." ? options.taskDirectory : taskDirectory, "recovery", options.taskId, async () => {
             const { task } = await loadTaskFile(taskPath);
             const current = await inspectTaskClaim(options);
-            if (!current.recoverable)
-                throw new TaskClaimRecoveryError(current.blockers);
-            const previousRecovery = (await readTaskRecoveries(options.rootDirectory)).records
-                .filter((record) => record.taskId === task.id).at(-1);
-            const expectedNextState = options.toOwner !== undefined ? "doing" : "todo";
-            const expectedOwner = options.toOwner ?? "none";
-            if (previousRecovery
-                && previousRecovery.actor === options.actor
-                && previousRecovery.fromOwner === (options.fromOwner ?? previousRecovery.fromOwner)
-                && previousRecovery.toOwner === (options.toOwner ?? null)
+            const records = (await readTaskRecoveries(options.rootDirectory)).records
+                .filter((record) => record.taskId === task.id);
+            const committedTx = new Set(records.filter((record) => record.status === "committed").map((record) => record.transactionId));
+            const committedNow = records.find((record) => (record.transactionId === transactionId && record.status === "committed"));
+            if (committedNow
                 && task.state === expectedNextState
                 && task.owner === expectedOwner) {
-                return { applied: false, alreadyApplied: true, inspection: current, record: previousRecovery, diagnostics: current.diagnostics };
+                return { applied: false, alreadyApplied: true, inspection: current, record: committedNow, diagnostics: current.diagnostics };
+            }
+            const foreignPending = records.find((record) => (record.status === "intent"
+                && !committedTx.has(record.transactionId)
+                && record.transactionId !== transactionId));
+            if (foreignPending) {
+                throw new TaskClaimRecoveryError([
+                    `Task ${task.id} has an interrupted recovery intent ${foreignPending.transactionId} by ${foreignPending.actor}; refuse to start a different recovery.`,
+                ]);
+            }
+            const pending = records.find((record) => (record.transactionId === transactionId && record.status === "intent"));
+            if (!current.recoverable && !pending)
+                throw new TaskClaimRecoveryError(current.blockers);
+            if (pending) {
+                if (task.state !== expectedNextState || task.owner !== expectedOwner) {
+                    throw new TaskClaimRecoveryError([
+                        `Interrupted recovery intent ${transactionId} exists but task ${task.id} is ${task.state}/${task.owner}, not ${expectedNextState}/${expectedOwner}; inspect the task, baselines, and reservation before retrying.`,
+                    ]);
+                }
+                const history = await readTaskBaselineHistory(options.rootDirectory, task.id);
+                const lastRelease = [...history].reverse().find((record) => record.phase === "release");
+                const lastClaim = [...history].reverse().find((record) => record.phase === "claim");
+                const completed = {
+                    ...pending,
+                    id: recoveryRecordId(transactionId, "committed"),
+                    status: "committed",
+                    ...(lastRelease ? { releasedBaselineId: lastRelease.baselineId } : {}),
+                    ...(lastClaim ? { claimedBaselineId: lastClaim.baselineId } : {}),
+                    time: new Date().toISOString(),
+                };
+                await appendRecoveryRecord(options.rootDirectory, completed);
+                return { applied: false, alreadyApplied: true, inspection: await inspectTaskClaim(options), record: completed, diagnostics: current.diagnostics };
             }
             if (options.fromOwner !== undefined && task.owner !== options.fromOwner) {
                 throw new TaskClaimRecoveryError([
@@ -351,14 +427,42 @@ export async function recoverTaskClaim(options) {
             if (task.state !== "doing" && task.state !== "review" && task.state !== "blocked") {
                 throw new TaskClaimRecoveryError([`Task ${task.id} is ${task.state}; recovery only applies to doing, review, or blocked tasks.`]);
             }
-            const taskRelativePath = normalizePath(relative(options.rootDirectory, taskPath));
+            const nextTask = options.toOwner !== undefined
+                ? { ...task, state: "doing", owner: options.toOwner }
+                : { ...task, state: "todo", owner: "none" };
             const recordOwner = task.owner !== "none"
                 ? task.owner
                 : (current.reservation?.owner ?? options.actor);
+            // Durable intent: the actor, reason, and intended transition are
+            // recorded before any mutation. A crash after this point is detectable
+            // and completable without fabricating the missing audit record.
+            const intent = {
+                protocol: TASK_RECOVERY_PROTOCOL,
+                id: recoveryRecordId(transactionId, "intent"),
+                transactionId,
+                status: "intent",
+                taskId: task.id,
+                actor: options.actor,
+                reason: options.reason,
+                fromOwner: task.owner === "none" ? fromOwner : task.owner,
+                toOwner: options.toOwner ?? null,
+                previousState: task.state,
+                nextState: nextTask.state,
+                ...(current.reservation ? {
+                    previousReservation: {
+                        owner: current.reservation.owner,
+                        checkoutId: current.reservation.checkoutId,
+                        ...(current.reservation.branch ? { branch: current.reservation.branch } : {}),
+                        ...(current.reservation.workspaceId ? { workspaceId: current.reservation.workspaceId } : {}),
+                    },
+                } : {}),
+                time: new Date().toISOString(),
+            };
+            await appendRecoveryRecord(options.rootDirectory, intent);
             // Bind the release to the exact reservation that was inspected. If a
             // third party replaced it in between, recovery fails closed instead of
             // deleting someone else's claim.
-            let previousReservation;
+            let previousReservation = intent.previousReservation;
             try {
                 const releasedReservation = await forceReleaseTaskReservation(options.rootDirectory, task.id, current.reservation?.owner);
                 if (releasedReservation) {
@@ -375,9 +479,6 @@ export async function recoverTaskClaim(options) {
                     `Shared-scope reservation could not be released (${error instanceof Error ? error.message : String(error)}); task state was not changed.`,
                 ]);
             }
-            const nextTask = options.toOwner !== undefined
-                ? { ...task, state: "doing", owner: options.toOwner }
-                : { ...task, state: "todo", owner: "none" };
             if (options.toOwner !== undefined) {
                 // Rebind the shared reservation to the new owner before publishing the
                 // task state so an old owner cannot re-acquire it in between.
@@ -393,31 +494,22 @@ export async function recoverTaskClaim(options) {
             // Append the release handoff only after the shared reservation is
             // settled, so a failed reservation replacement does not leave a
             // release boundary without a state change.
-            const released = await recordTaskHandoff(options.rootDirectory, task.id, recordOwner, taskRelativePath, "release", taskContractHash(task));
+            const released = await recordTaskHandoff(options.rootDirectory, task.id, recordOwner, normalizePath(relative(options.rootDirectory, taskPath)), "release", taskContractHash(task));
             let claimed;
             if (options.toOwner !== undefined) {
-                claimed = await ensureTaskBaseline(options.rootDirectory, task.id, options.toOwner, taskRelativePath, taskContractHash(task), taskContractSnapshot(task));
+                claimed = await ensureTaskBaseline(options.rootDirectory, task.id, options.toOwner, normalizePath(relative(options.rootDirectory, taskPath)), taskContractHash(task), taskContractSnapshot(task));
             }
             await writeTaskFile(taskPath, nextTask, options.rootDirectory);
-            const record = {
-                protocol: TASK_RECOVERY_PROTOCOL,
-                id: `recovery:${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`,
-                taskId: task.id,
-                actor: options.actor,
-                reason: options.reason,
-                fromOwner: task.owner === "none" ? fromOwner : task.owner,
-                toOwner: options.toOwner ?? null,
-                previousState: task.state,
-                nextState: nextTask.state,
+            const committed = {
+                ...intent,
+                id: recoveryRecordId(transactionId, "committed"),
+                status: "committed",
                 ...(previousReservation ? { previousReservation } : {}),
                 releasedBaselineId: released.baselineId,
                 ...(claimed ? { claimedBaselineId: claimed.baselineId } : {}),
                 time: new Date().toISOString(),
             };
-            const auditPath = join(options.rootDirectory, TASK_RECOVERIES_PATH);
-            await resolveContainedAgenticPath(options.rootDirectory, TASK_RECOVERIES_PATH, "file");
-            await mkdir(dirname(auditPath), { recursive: true });
-            await appendFile(auditPath, `${JSON.stringify(record)}\n`, "utf8");
+            await appendRecoveryRecord(options.rootDirectory, committed);
             const runAgent = (await findRegisteredAgent(options.rootDirectory, options.toOwner))
                 ?? (await findRegisteredAgent(options.rootDirectory, task.owner));
             if (runAgent) {
@@ -438,7 +530,7 @@ export async function recoverTaskClaim(options) {
                 applied: true,
                 alreadyApplied: false,
                 inspection: await inspectTaskClaim(options),
-                record,
+                record: committed,
                 diagnostics,
             };
         });
@@ -459,6 +551,7 @@ export function renderTaskClaimInspection(inspection) {
         `Worker sessions: ${inspection.workerSessions}`,
         `Linked claim records: ${inspection.linkedClaims}`,
         `Recovery lock: ${inspection.recoveryLockPresent ? "present" : "absent"}`,
+        `Interrupted recovery intents: ${inspection.pendingRecoveries?.map((record) => record.transactionId).join(",") || "none"}`,
         `Recoverable: ${inspection.recoverable ? "yes (explicit apply still required)" : "no"}`,
         ...(inspection.blockers.length > 0 ? ["Blockers:", ...inspection.blockers.map((blocker) => `  - ${blocker}`)] : []),
         ...(inspection.diagnostics.length > 0 ? ["Diagnostics:", ...inspection.diagnostics.map((entry) => `  - ${entry}`)] : []),

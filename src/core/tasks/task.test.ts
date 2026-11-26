@@ -12265,7 +12265,10 @@ test("operator claim recovery transfers ownership, invalidates the old owner, an
     assert.equal((await inspectTaskClaim({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007" })).reservation?.owner, "owner-b");
 
     const journal = await readFile(join(directory, TASK_RECOVERIES_PATH), "utf8");
-    assert.equal(journal.trim().split("\n").length, 1);
+    const journalRecords = journal.trim().split("\n").map((line) => JSON.parse(line));
+    assert.equal(journalRecords.length, 2);
+    assert.deepEqual(journalRecords.map((record) => record.status).sort(), ["committed", "intent"]);
+    assert.equal(journalRecords[0].transactionId, journalRecords[1].transactionId);
 
     await assert.rejects(
       () => releaseTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" }),
@@ -12283,7 +12286,7 @@ test("operator claim recovery transfers ownership, invalidates the old owner, an
     });
     assert.equal(again.alreadyApplied, true);
     assert.equal((await readFile(join(directory, TASK_RECOVERIES_PATH), "utf8")), journal);
-    assert.equal((await readTaskRecoveries(directory)).records.length, 1);
+    assert.equal((await readTaskRecoveries(directory)).records.length, 2);
   });
 });
 
@@ -12552,5 +12555,52 @@ test("claim recovery fails closed when a linked worktree lifecycle directory is 
     } finally {
       await execFileAsync("git", ["worktree", "remove", "--force", linked], { cwd: directory }).catch(() => undefined);
     }
+  });
+});
+
+test("interrupted recovery intent is detected and completed without duplicating the audit trail", async () => {
+  await withTempDirectory(async (directory) => {
+    const { taskPath } = await initClaimRepo(directory);
+    await registerAgent(directory, { id: "owner-a", platform: "generic", model: "fixture" });
+    await registerAgent(directory, { id: "owner-b", platform: "generic", model: "fixture" });
+    await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" });
+    const options = {
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+      actor: "operator-recovery",
+      reason: "Crash-consistency fixture.",
+      fromOwner: "owner-a",
+      toOwner: "owner-b",
+    };
+    await recoverTaskClaim(options);
+    const journalPath = join(directory, TASK_RECOVERIES_PATH);
+    const journal = (await readFile(journalPath, "utf8")).trim().split("\n");
+    assert.equal(journal.length, 2);
+
+    // Simulate a crash after the state change but before the commit record.
+    const intent = journal.find((line) => JSON.parse(line).status === "intent");
+    assert.ok(intent);
+    await writeFile(journalPath, `${intent}\n`, "utf8");
+    const interrupted = await inspectTaskClaim({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007" });
+    assert.equal(interrupted.pendingRecoveries?.length, 1);
+    assert.ok(interrupted.diagnostics.some((diagnostic) => /Interrupted recovery intent/.test(diagnostic)), interrupted.diagnostics.join("; "));
+
+    const resumed = await recoverTaskClaim(options);
+    assert.equal(resumed.alreadyApplied, true);
+    const repaired = (await readFile(journalPath, "utf8")).trim().split("\n").map((line) => JSON.parse(line));
+    assert.equal(repaired.length, 2);
+    assert.deepEqual(repaired.map((record) => record.status).sort(), ["committed", "intent"]);
+    assert.equal(new Set(repaired.map((record) => record.transactionId)).size, 1);
+
+    // A divergent state after an interrupted intent fails closed.
+    const repairIntent = repaired.find((record) => record.status === "intent");
+    await writeFile(journalPath, `${JSON.stringify(repairIntent)}\n`, "utf8");
+    const task = (await loadTaskFile(taskPath)).task;
+    await writeTaskFile(taskPath, { ...task, state: "doing", owner: "owner-a" }, directory);
+    await assert.rejects(
+      () => recoverTaskClaim(options),
+      /interrupted recovery|ownership changed|owned by owner-a/i,
+    );
   });
 });
