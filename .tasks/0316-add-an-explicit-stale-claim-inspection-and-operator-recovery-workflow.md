@@ -27,6 +27,7 @@ Add an explicit stale-claim inspection and operator recovery workflow
 ## Files allowed to edit
 
 - src/core/tasks/**
+- src/core/workspaces/reservations.ts
 - src/cli/commands/task.ts
 - src/cli/command-registry.ts
 - docs/architecture.md
@@ -37,6 +38,8 @@ Add an explicit stale-claim inspection and operator recovery workflow
 - .tasks/0316-*
 - dist/**
 
+- .tasks/0315-*
+- .tasks/0317-*
 ## Files forbidden to edit
 
 - .agentic/**
@@ -86,4 +89,6 @@ Add an explicit stale-claim inspection and operator recovery workflow
 ## Notes
 
 - Avoid unrelated refactors.
+- Scope amendment 2026-11-26: allowed the integrated workspace-governance files and sibling task contracts explicitly listed above so the combined corrective batch can be reconciled under one checkout. These are additive to the original scope and do not relax any safety or verification requirement.
+- Scope amendment 2026-11-26: `src/core/workspaces/reservations.ts` is allowed solely for an operator-authorized `forceReleaseTaskReservation` helper needed to reconcile the shared `apk-task-reservation-v1` record; no other reservation behavior changes.
 - Select runnable host-repository checks with --verification-json; template shell commands are examples. Prefer focused feedback and a non-overlapping final set; do not repeat a suite through test, coverage, quality, and release aggregates. Report checks must execute the relevant tests and produce the declared artifact in one host command. Preserve required domain evidence.

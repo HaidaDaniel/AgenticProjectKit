@@ -48,6 +48,11 @@ import {
 } from "./package-contract.js";
 import type { ResourceCostClass } from "../resources/index.js";
 import { listWorkerSessions, readActiveWorkerSession } from "../work/session.js";
+import {
+  readTaskReconciliation,
+  validateTaskReconciliationForGate,
+  type TaskReconciliationRecord,
+} from "./reconciliation.js";
 
 export interface TaskCompletionCandidate {
   task: ProjectTask;
@@ -457,6 +462,40 @@ export async function evaluateTaskCompletionGate(options: {
       );
     }
   }
+  const reconciliationRead = await readTaskReconciliation(options.rootDirectory, task.id);
+  const reconciliation: TaskReconciliationRecord | undefined = reconciliationRead.record;
+  diagnostics.push(...reconciliationRead.diagnostics);
+  let reconciliationTime: number | undefined;
+  if (reconciliation) {
+    const validation = await validateTaskReconciliationForGate({
+      rootDirectory: options.rootDirectory,
+      task,
+      reconciliation,
+      ...(subject.headSha ? { currentHeadSha: subject.headSha } : {}),
+    });
+    blockers.push(...validation.blockers);
+    diagnostics.push(...validation.diagnostics);
+    const parsed = Date.parse(reconciliation.time);
+    reconciliationTime = Number.isNaN(parsed) ? undefined : parsed;
+  } else if (!candidate.baseline) {
+    // A genuinely zero-diff candidate without a claim baseline is not proof
+    // that the task was implemented. Tasks with real working-tree changes are
+    // still evaluated normally; historical work must be explicitly reconciled.
+    const taskRelativePath = relative(options.rootDirectory, candidate.taskPath).replace(/\\/g, "/");
+    const nonBookkeeping = candidate.changedFiles.filter((file) => (
+      file !== taskRelativePath && file !== "docs/progress.md"
+    ));
+    if (nonBookkeeping.length === 0) {
+      blockers.push(
+        `Task ${task.id} has no claim baseline and no historical reconciliation; a zero-diff claim is not accepted as implementation proof.`,
+      );
+    }
+  }
+  const predatesReconciliation = (time: string | undefined): boolean => {
+    if (reconciliationTime === undefined || time === undefined) return false;
+    const parsed = Date.parse(time);
+    return Number.isNaN(parsed) || parsed < reconciliationTime;
+  };
   if (!candidate.comparisonKnown && !attributionApproved) {
     blockers.push("Baseline-aware Git comparison could not be established; gate-eligible evidence is blocked.");
   }
@@ -533,6 +572,11 @@ export async function evaluateTaskCompletionGate(options: {
     if (result !== "pass") {
       blockers.push(`Required verification check ${check.id} is ${result}; pass evidence is required.`);
     }
+    if (predatesReconciliation(selected.record.time)) {
+      blockers.push(
+        `Verification evidence for check ${check.id} predates the historical reconciliation ${reconciliation!.id}; fresh verification of the current candidate is required.`,
+      );
+    }
   }
 
   const requiredCategories = new Set(policy.requirements.evidenceCategories);
@@ -559,6 +603,11 @@ export async function evaluateTaskCompletionGate(options: {
     ));
     if (currentCategory) {
       appendUnique(evidenceIds, currentCategory.id);
+      if (predatesReconciliation(currentCategory.time)) {
+        blockers.push(
+          `Evidence category ${category} predates the historical reconciliation ${reconciliation!.id}; fresh evidence is required.`,
+        );
+      }
       continue;
     }
     const otherCandidate = categoryRecords.find((record) => isOtherCandidate(record, subject));
@@ -715,6 +764,11 @@ export async function evaluateTaskCompletionGate(options: {
       appendUnique(evidenceIds, selected.record.id);
       if (selected.record.reviewer === task.owner) {
         blockers.push("Implementation owner cannot satisfy independent review.");
+      }
+      if (reconciliation && predatesReconciliation(selected.record.time)) {
+        blockers.push(
+          `Independent review predates the historical reconciliation ${reconciliation.id}; fresh review of the current candidate is required.`,
+        );
       }
       if (selected.record.result !== "pass") {
         const message = `Independent review is ${selected.record.result}; pass review evidence is required.`;

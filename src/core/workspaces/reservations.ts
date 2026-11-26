@@ -180,3 +180,32 @@ export async function releaseTaskReservation(
   }
   await unlink(reservationPath(context, taskId)).catch(() => undefined);
 }
+
+/**
+ * Operator-authorized removal of a reservation for stale-claim recovery. The
+ * caller must present an explicit actor, reason, and cross-worktree recovery
+ * lock; this helper only performs the file removal after re-validating the
+ * record belongs to the current common store.
+ */
+export async function forceReleaseTaskReservation(
+  rootDirectory: string,
+  taskId: string,
+  expectedOwner?: string,
+): Promise<TaskReservation | undefined> {
+  const existing = await readTaskReservation(rootDirectory, taskId);
+  if (!existing) return undefined;
+  if (expectedOwner !== undefined && existing.owner !== expectedOwner) {
+    throw new TaskReservationError(
+      `Task ${taskId} reservation changed from ${expectedOwner} to ${existing.owner}; recovery fails closed.`,
+    );
+  }
+  const context = await resolveReservationContext(rootDirectory);
+  if (!context) {
+    throw new TaskReservationError(`Task ${taskId} has a reservation record but no resolvable Git common store.`);
+  }
+  if (existing.commonId !== context.commonId) {
+    throw new TaskReservationError(`Task ${taskId} reservation belongs to another Git common store.`);
+  }
+  await unlink(reservationPath(context, taskId));
+  return existing;
+}

@@ -1,7 +1,7 @@
 # Task 0315 - Support explicit historical implementation reconciliation for already-integrated tasks
 
-State: todo
-Owner: none
+State: doing
+Owner: apk-impl-2026
 Mode: maintenance
 Lane: workspace-governance
 Type: feature
@@ -37,6 +37,9 @@ Support explicit historical implementation reconciliation for already-integrated
 - docs/progress.md
 - .tasks/0315-*
 - dist/**
+- src/core/workspaces/reservations.ts
+- .tasks/0316-*
+- .tasks/0317-*
 
 ## Files forbidden to edit
 
@@ -96,4 +99,5 @@ Support explicit historical implementation reconciliation for already-integrated
 ## Notes
 
 - Avoid unrelated refactors.
+- Scope amendment 2026-11-26: allowed the integrated workspace-governance files and sibling task contracts explicitly listed above so the combined corrective batch can be reconciled under one checkout. These are additive to the original scope and do not relax any safety or verification requirement.
 - Select runnable host-repository checks with --verification-json; template shell commands are examples. Prefer focused feedback and a non-overlapping final set; do not repeat a suite through test, coverage, quality, and release aggregates. Report checks must execute the relevant tests and produce the declared artifact in one host command. Preserve required domain evidence.

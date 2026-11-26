@@ -2188,3 +2188,67 @@ Git-native ref collision and the pre-Git creation intent remain separate protect
 ### Consequences
 
 Concurrent claims through linked checkouts elect one owner, distinct tasks proceed independently, and independent clones do not contend. Reserved state is visible and preserved through interruption; recovery requires the same ownership proof. The reservation is a cooperative APK contract, not an OS or Git-enforced lock, and does not constrain arbitrary Git or external process writes. Generated instruction files remain unchanged because their single renderer also owns files outside this task's allowed scope; the existing policy already calls for separate worktrees for parallel mutable work.
+
+## ADR-0107 - Historical implementation reconciliation is explicit, linear, and cannot satisfy the gate alone
+
+Status: accepted
+
+Date: 2026-11-26
+
+### Context
+
+Some tasks were implemented and integrated before APK recorded a claim, baseline, verification, and independent review. Their task file may already be `done`, or the task may be open with no local baseline. A zero-diff working tree at current HEAD is indistinguishable from no implementation, so treating it as historical proof would let a task claim work it never proved. The existing lineage resolver can attribute commits through completed-task completion evidence, but it cannot invent evidence for work that was never tracked.
+
+### Decision
+
+APK adds `apk task reconcile <task-id> --base <ref> --head <ref> --actor <human-id> --reason <text> [--operator-confirm] [--apply] [--json]`. Preview is read-only and apply is explicit. The operator supplies both refs; APK resolves them to commit objects, requires the base to be an ancestor of the head, and walks a single-parent linear range within bounded commit and path limits. Merge commits, rewritten/cherry-picked chains, empty ranges, out-of-scope paths, forbidden paths, and ranges that touch another task's contract file fail closed. When the range does not touch the task's own contract file, the operator must also pass `--operator-confirm`; the record is then marked `operator-asserted` rather than `task-file`.
+
+The reconciliation is appended to `.agentic/task-reconciliations.jsonl` with the actor, reason, refs, resolved SHAs, per-commit file lists, a canonical range digest, the binding class, and the current time. Original timestamps are never backdated and no claim, baseline, verification, review, completion, or `done` state is fabricated. Re-applying the identical range is idempotent; a different range for the same task fails closed.
+
+The completion gate remains checkout-authoritative. When a reconciliation exists it validates that the recorded head is still an ancestor of current HEAD, that the recorded paths still satisfy the current task contract, and that no unrelated task contract is involved. It then requires verification, evidence-category, and independent-review records that are `current` for the evaluated candidate **and** newer than the reconciliation record. Without a claim baseline and without a reconciliation, a zero-diff candidate remains blocked.
+
+### Consequences
+
+Already-integrated work can resume a truthful lifecycle without forging original history. Operators cannot turn an unrelated commit range into implementation proof: scope, cross-task overlap, linearity, and ancestry are checked, and the current candidate still needs fresh verification and review. The reconciliation journal is additive and visible across linked worktrees through the existing read-only lifecycle merge. Squashed or merge-dependent integrations remain unsupported automatically and require a separate explicit range or follow-up; that is a deliberate fail-closed boundary rather than a silent guess.
+
+
+## ADR-0108 - Stale-claim recovery is an explicit operator workflow, never automatic
+
+Status: accepted
+
+Date: 2026-11-26
+
+### Context
+
+A crashed or interrupted agent can leave a task in `doing` or `review` with an owner that is no longer present, and a linked-worktree reservation that still names the old checkout. Missing local processes, heartbeats, or worker sessions are not reliable proof that an owner is gone, especially across machines. Automatically stealing such a claim would allow two agents to believe they own the same task, and a filesystem lock is a separate concern from task ownership.
+
+### Decision
+
+APK adds a read-only `apk task recover <task-id> [--json]` inspection and an explicit `apk task recover <task-id> --actor <human-id> --reason <text> [--from-owner <agent-id>] [--to-owner <agent-id>] --apply` recovery. Inspection reports the task state, owner, registered-agent presence, claim baseline and epoch, linked claim records, shared reservation, worker-session count, last recorded activity, and any held recovery lock. None of those facts authorize an automatic takeover.
+
+Apply requires an explicit actor and reason. It serializes through a shared recovery lock in the Git common directory (or a repository-local fallback outside Git), so concurrent recoveries cannot both proceed; an existing lock is surfaced and never replaced automatically. Under the existing task mutation lock it re-reads the task, requires the caller's `--from-owner` (or the observed owner) to match, records a release handoff baseline for the old owner, force-removes the shared reservation only after verifying it belongs to the current common store, and either releases the task to `todo` or binds a fresh claim baseline and reservation to the explicitly named registered `--to-owner` while setting state to `doing`. Every recovery appends an immutable `apk-task-recovery-v1` record with actor, reason, previous/next owner, state transition, reservation facts, and baseline ids. Identical re-application is idempotent. Recovery never records verification, review, or `done` state, and never deletes a worktree or Git ref.
+
+### Consequences
+
+Operators can recover an orphaned claim without guessing, and the old owner loses transition authority because task ownership and the reservation both change. Race conditions between recovery and normal claim/release/done are constrained by the shared recovery lock plus the existing common-reservation-before-task-lock order. A stale recovery lock after a crash requires explicit operator inspection, consistent with the rule that a missing process is not proof. Evidence remains append-only; recovery does not validate or invalidate historical evidence.
+
+
+## ADR-0109 - Lifecycle metadata stays checkout-local and cleanup must retain or refuse to delete it
+
+Status: accepted
+
+Date: 2026-11-26
+
+### Context
+
+Baselines, evidence, runs, reviews, sessions, reconciliations, and recoveries live under `.agentic/` inside each checkout. Cross-worktree visibility (ADR-0105) makes them observable but does not make them durable: removing the originating worktree removes its journals. A repository-scoped lifecycle store would improve durability but requires new locking, migration, crash-recovery, and backward-compatibility contracts that are larger than the current corrective cycle.
+
+### Decision
+
+APK keeps lifecycle metadata checkout-local for this cycle. Ordinary `apk workspaces cleanup` is not allowed to silently destroy it: exact removal requires a terminal task, a retained candidate, branch-tip integration into a named target, no in-flight Git state, and a complete Git status plus an independent filesystem inventory that must contain only tracked paths. Because `.agentic/` is ignored, any worktree that still holds lifecycle metadata is reported as a hold rather than removed. Missing-worktree retirement removes only the APK record after re-verification and never touches Git administration or branches.
+
+A full repository-scoped, common-Git-backed lifecycle store with transactional migration is recorded as a separate follow-up task. It is not implemented here because the minimal safety property — routine cleanup cannot silently delete unique lifecycle metadata — is already enforced by the cleanup hold, and a premature migration would add more concurrency and migration risk than it removes.
+
+### Consequences
+
+Operators must archive or intentionally retire a workspace's journals before cleanup if they want to reclaim the checkout, which is surfaced by the hold diagnostic rather than hidden. Cross-worktree reads remain bounded and read-only. Deletion outside APK, or deletion by a future migration, is a separate risk that the follow-up task must address explicitly.

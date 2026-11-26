@@ -62,6 +62,17 @@ import {
 } from "../../core/tasks/index.js";
 import { TASK_EVIDENCE_LOCK_PATH } from "../../core/tasks/evidence.js";
 import {
+  applyHistoricalReconciliation,
+  previewHistoricalReconciliation,
+  renderTaskReconciliation,
+} from "../../core/tasks/reconciliation.js";
+import {
+  inspectTaskClaim,
+  recoverTaskClaim,
+  renderTaskClaimInspection,
+  renderTaskClaimRecovery,
+} from "../../core/tasks/claim-recovery.js";
+import {
   inspectLocalMutationLock,
   recoverLocalLock,
   renderLocalLockInspection,
@@ -81,6 +92,8 @@ const TASK_HELP_TEXT = [
   "  apk task amendment preview <task-id> --actor <human-id> --reason <text> [--prior-snapshot <path>]",
   "  apk task epoch <task-id> --owner <agent-id> --reason <text> [--prior-snapshot <path> --actor <human-id> --approval-digest <sha256>]",
   "  apk task decision <task-id> --actor <human-id> --result <decision> --reason <text> [--passes <1-2>] [--commits <sha,sha,...>] [--owner <agent-id>]",
+  "  apk task reconcile <task-id> --base <ref> --head <ref> --actor <human-id> --reason <text> [--operator-confirm] [--apply] [--json]",
+  "  apk task recover <task-id> [--from-owner <agent-id>] [--to-owner <agent-id>] [--actor <human-id>] [--reason <text>] [--apply] [--json]",
   "  apk task provenance <task-id> [--json]",
   "  apk task dogfood start <task-id> --owner <agent-id> --tool <tool> --scenario <text>",
   "  apk task dogfood result <task-id> --owner <agent-id> --session <session-id> --outcome <pass|fail>",
@@ -97,6 +110,8 @@ const TASK_HELP_TEXT = [
   "  gate    Preview completion blockers for the current candidate.",
   "  epoch   Start an append-only verification epoch with carried-forward scope.",
   "  decision Record an operator-asserted human decision for review-budget exhaustion.",
+  "  reconcile Record a validated historical implementation range for already-integrated work.",
+  "  recover Inspect or explicitly recover a stale claim with an operator audit record.",
   "  provenance Show bounded task/run/evidence provenance.",
   "  dogfood Start a bounded agent usability session or record its result.",
   "  verify  Check files, resolve profiles, and record per-check evidence.",
@@ -1250,6 +1265,150 @@ async function runDecisionSubcommand(argv: string[]): Promise<number> {
   return 0;
 }
 
+async function runReconcileSubcommand(argv: string[]): Promise<number> {
+  if (hasHelpFlag(argv)) {
+    console.log([
+      "Usage: apk task reconcile <task-id> --base <ref> --head <ref> --actor <human-id> --reason <text> [--operator-confirm] [--apply] [--json]",
+      "",
+      "Preview is read-only. --apply records an immutable historical range after ancestry, linearity, scope, and cross-task checks.",
+    ].join("\n"));
+    return 0;
+  }
+  const allowedFlags = new Set(["--base", "--head", "--actor", "--reason", "--operator-confirm", "--apply", "--json"]);
+  const positional: string[] = [];
+  for (let index = 0; index < argv.length; index += 1) {
+    const arg = argv[index];
+    if (!arg.startsWith("-")) {
+      positional.push(arg);
+      continue;
+    }
+    if (arg === "--operator-confirm" || arg === "--apply" || arg === "--json") continue;
+    if (!allowedFlags.has(arg)) throw new Error(`Unknown option: ${arg}`);
+    if (index === argv.length - 1 || argv[index + 1].startsWith("-")) {
+      throw new Error(`${arg} requires a value.`);
+    }
+    index += 1;
+  }
+  if (positional.length !== 1) {
+    throw new Error("Usage: apk task reconcile <task-id> --base <ref> --head <ref> --actor <human-id> --reason <text> [--operator-confirm] [--apply] [--json]");
+  }
+  const baseRef = parseFlag(argv, "--base");
+  const headRef = parseFlag(argv, "--head");
+  const actor = parseFlag(argv, "--actor");
+  const reason = parseFlag(argv, "--reason");
+  if (!baseRef || !headRef || !actor || !reason) {
+    throw new Error("--base, --head, --actor, and --reason are required for historical reconciliation.");
+  }
+  const rootDirectory = resolve(process.cwd());
+  const config = await readAgenticConfigFile(rootDirectory);
+  const options = {
+    rootDirectory,
+    taskDirectory: config.taskDirectory,
+    taskId: positional[0],
+    baseRef,
+    headRef,
+    actor,
+    reason,
+    operatorConfirm: hasFlag(argv, "--operator-confirm"),
+  };
+  const apply = hasFlag(argv, "--apply");
+  const result = apply
+    ? await applyHistoricalReconciliation(options)
+    : await previewHistoricalReconciliation(options);
+  if (hasFlag(argv, "--json")) {
+    console.log(JSON.stringify({
+      taskId: result.taskId,
+      taskFile: result.taskFile,
+      state: result.state,
+      baseRef: result.baseRef,
+      headRef: result.headRef,
+      baseSha: result.baseSha,
+      headSha: result.headSha,
+      rangeDigest: result.rangeDigest,
+      binding: result.binding,
+      commits: result.commits.map((commit) => commit.sha),
+      files: result.files,
+      id: result.record.id,
+      actor: result.record.actor,
+      reason: result.record.reason,
+      applied: result.alreadyApplied,
+      blockers: result.blockers,
+      diagnostics: result.diagnostics,
+    }, null, 2));
+  } else {
+    console.log(renderTaskReconciliation(result));
+  }
+  return result.blockers.length > 0 ? 1 : 0;
+}
+
+async function runRecoverSubcommand(argv: string[]): Promise<number> {
+  if (hasHelpFlag(argv)) {
+    console.log([
+      "Usage: apk task recover <task-id> [--from-owner <agent-id>] [--to-owner <agent-id>] [--actor <human-id>] [--reason <text>] [--apply] [--json]",
+      "",
+      "Without --apply this is read-only inspection. --apply requires --actor and --reason and records an immutable recovery record.",
+      "A missing process, heartbeat, or session is never sufficient proof for automatic recovery.",
+    ].join("\n"));
+    return 0;
+  }
+  const allowedFlags = new Set(["--from-owner", "--to-owner", "--actor", "--reason", "--apply", "--json"]);
+  const positional: string[] = [];
+  for (let index = 0; index < argv.length; index += 1) {
+    const arg = argv[index];
+    if (!arg.startsWith("-")) {
+      positional.push(arg);
+      continue;
+    }
+    if (arg === "--apply" || arg === "--json") continue;
+    if (!allowedFlags.has(arg)) throw new Error(`Unknown option: ${arg}`);
+    if (index === argv.length - 1 || argv[index + 1].startsWith("-")) {
+      throw new Error(`${arg} requires a value.`);
+    }
+    index += 1;
+  }
+  if (positional.length !== 1) {
+    throw new Error("Usage: apk task recover <task-id> [--from-owner <agent-id>] [--to-owner <agent-id>] [--actor <human-id>] [--reason <text>] [--apply] [--json]");
+  }
+  const rootDirectory = resolve(process.cwd());
+  const config = await readAgenticConfigFile(rootDirectory);
+  const base = { rootDirectory, taskDirectory: config.taskDirectory, taskId: positional[0] };
+  if (!hasFlag(argv, "--apply")) {
+    const inspection = await inspectTaskClaim(base);
+    if (hasFlag(argv, "--json")) {
+      console.log(JSON.stringify(inspection, null, 2));
+    } else {
+      console.log(renderTaskClaimInspection(inspection));
+    }
+    return inspection.blockers.length > 0 ? 1 : 0;
+  }
+  const actor = parseFlag(argv, "--actor");
+  const reason = parseFlag(argv, "--reason");
+  if (!actor || !reason) {
+    throw new Error("--actor and --reason are required when applying a claim recovery.");
+  }
+  const fromOwner = parseFlag(argv, "--from-owner");
+  const toOwner = parseFlag(argv, "--to-owner");
+  const result = await recoverTaskClaim({
+    ...base,
+    actor,
+    reason,
+    ...(fromOwner ? { fromOwner } : {}),
+    ...(toOwner ? { toOwner } : {}),
+  });
+  if (hasFlag(argv, "--json")) {
+    console.log(JSON.stringify({
+      applied: result.applied,
+      alreadyApplied: result.alreadyApplied,
+      record: result.record ?? null,
+      inspection: result.inspection,
+      diagnostics: result.diagnostics,
+    }, null, 2));
+  } else {
+    console.log(renderTaskClaimRecovery(result));
+  }
+  return 0;
+}
+
 export async function runTaskCommand(argv: string[]): Promise<number> {
   try {
     if (argv.length === 0) {
@@ -1310,6 +1469,14 @@ export async function runTaskCommand(argv: string[]): Promise<number> {
 
     if (subcommand === "decision") {
       return await runDecisionSubcommand(subArgs);
+    }
+
+    if (subcommand === "reconcile") {
+      return await runReconcileSubcommand(subArgs);
+    }
+
+    if (subcommand === "recover") {
+      return await runRecoverSubcommand(subArgs);
     }
 
     if (subcommand === "create") {

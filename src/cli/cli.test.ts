@@ -1619,6 +1619,24 @@ test("workspace cleanup holds for an ignored nested repository and preserves its
   });
 });
 
+test("workspace cleanup holds rather than deleting unique lifecycle metadata", async () => {
+  await withTempDirectory(async (directory) => {
+    await initGitRepo(directory);
+    await writeTaskFile(directory, "0001", "doing", "owner");
+    const created = await createWorkspace({ rootDirectory: directory, taskId: "0001", owner: "owner" });
+    const metadata = join(created.record.worktreePath, ".agentic", "task-baselines.jsonl");
+    await mkdir(dirname(metadata), { recursive: true });
+    await writeFile(metadata, "{\"taskId\":\"0001\"}\n", "utf8");
+    await writeTaskFile(directory, "0001", "done", "owner");
+
+    const result = await runCli(["workspaces", "cleanup", created.record.id, "--apply", "--json"], directory);
+    assert.equal(result.exitCode, 1, `${result.stdout}${result.stderr}`);
+    assert.match(result.stderr, /Complete Git status reports|Independent content inventory found|uncommitted or unmerged changes/);
+    assert.ok(await pathExistsForTest(metadata), "unique lifecycle metadata must survive cleanup");
+    assert.ok(await pathExistsForTest(created.record.worktreePath), "checkout must survive");
+  });
+});
+
 test("workspace cleanup holds on an unintegrated branch tip and preserves the checkout", async () => {
   await withTempDirectory(async (directory) => {
     await initGitRepo(directory);

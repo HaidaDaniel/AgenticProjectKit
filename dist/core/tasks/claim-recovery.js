@@ -1,0 +1,434 @@
+import { appendFile, lstat, mkdir, unlink, writeFile } from "node:fs/promises";
+import { hostname } from "node:os";
+import { dirname, join, relative } from "node:path";
+import { appendRunLog, findAgent, listAgents, readRunLog, } from "../agents/index.js";
+import { resolveReservationContext } from "../workspaces/reservations.js";
+import { acquireTaskReservation, forceReleaseTaskReservation, readTaskReservation, } from "../workspaces/reservations.js";
+import { listWorkerSessions } from "../work/session.js";
+import { readMergedLifecycleJsonl } from "../repository/lifecycle-sources.js";
+import { resolveContainedAgenticPath } from "../config/paths.js";
+import { readTaskEvidence } from "./evidence.js";
+import { ensureTaskBaseline, findTaskFile, loadTaskFile, readTaskBaseline, readTaskBaselineHistory, readTaskBaselineLocations, recordTaskHandoff, taskContractHash, taskContractSnapshot, withTaskMutationLock, writeTaskFile, } from "./index.js";
+export const TASK_RECOVERIES_PATH = ".agentic/task-recoveries.jsonl";
+export const TASK_RECOVERY_PROTOCOL = "apk-task-recovery-v1";
+export const TASK_RECOVERY_LOCK_DIRECTORY = "apk-recovery-locks";
+export class TaskClaimRecoveryError extends Error {
+    issues;
+    constructor(issues) {
+        super(`Task claim recovery failed:\n- ${issues.join("\n- ")}`);
+        this.name = "TaskClaimRecoveryError";
+        this.issues = [...issues];
+    }
+}
+function normalizePath(path) {
+    return path.replace(/\\/g, "/");
+}
+function isRecoveryRecord(value, lineNumber) {
+    const issues = [];
+    const record = value && typeof value === "object" && !Array.isArray(value)
+        ? value
+        : undefined;
+    if (!record)
+        throw new TaskClaimRecoveryError([`Recovery line ${lineNumber} must be a JSON object.`]);
+    if (record.protocol !== TASK_RECOVERY_PROTOCOL)
+        issues.push(`Recovery line ${lineNumber}.protocol is unsupported.`);
+    const stringField = (key) => {
+        if (typeof record[key] !== "string" || record[key].length === 0) {
+            issues.push(`Recovery line ${lineNumber}.${key} must be a non-empty string.`);
+            return "";
+        }
+        return record[key];
+    };
+    const id = stringField("id");
+    const taskId = stringField("taskId");
+    const actor = stringField("actor");
+    const reason = stringField("reason");
+    const fromOwner = stringField("fromOwner");
+    const previousState = stringField("previousState");
+    const nextState = stringField("nextState");
+    const time = stringField("time");
+    if (Number.isNaN(Date.parse(time)))
+        issues.push(`Recovery line ${lineNumber}.time must be an ISO timestamp.`);
+    const toOwner = record.toOwner === null || typeof record.toOwner === "string" ? record.toOwner : undefined;
+    if (toOwner === undefined)
+        issues.push(`Recovery line ${lineNumber}.toOwner must be a string or null.`);
+    const releasedBaselineId = typeof record.releasedBaselineId === "string" ? record.releasedBaselineId : undefined;
+    const claimedBaselineId = typeof record.claimedBaselineId === "string" ? record.claimedBaselineId : undefined;
+    let previousReservation;
+    if (record.previousReservation !== undefined) {
+        const raw = record.previousReservation;
+        if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+            issues.push(`Recovery line ${lineNumber}.previousReservation must be an object.`);
+        }
+        else {
+            const candidate = raw;
+            if (typeof candidate.owner !== "string" || typeof candidate.checkoutId !== "string") {
+                issues.push(`Recovery line ${lineNumber}.previousReservation must carry owner and checkoutId.`);
+            }
+            else {
+                previousReservation = {
+                    owner: candidate.owner,
+                    checkoutId: candidate.checkoutId,
+                    ...(typeof candidate.branch === "string" ? { branch: candidate.branch } : {}),
+                    ...(typeof candidate.workspaceId === "string" ? { workspaceId: candidate.workspaceId } : {}),
+                };
+            }
+        }
+    }
+    if (issues.length > 0)
+        throw new TaskClaimRecoveryError(issues);
+    return {
+        protocol: TASK_RECOVERY_PROTOCOL,
+        id,
+        taskId,
+        actor,
+        reason,
+        fromOwner,
+        toOwner: toOwner,
+        previousState: previousState,
+        nextState: nextState,
+        ...(previousReservation ? { previousReservation } : {}),
+        ...(releasedBaselineId ? { releasedBaselineId } : {}),
+        ...(claimedBaselineId ? { claimedBaselineId } : {}),
+        time,
+    };
+}
+export async function readTaskRecoveries(rootDirectory) {
+    const merged = await readMergedLifecycleJsonl({
+        rootDirectory,
+        relativePath: TASK_RECOVERIES_PATH,
+        parse: (value, lineNumber) => isRecoveryRecord(value, lineNumber),
+        key: (record) => record.id,
+        order: (record) => [record.taskId, record.time],
+        onConflict: "error",
+        preserveSingleFileOrder: true,
+    });
+    return { records: merged.records, diagnostics: merged.diagnostics };
+}
+function recoveryLockPath(commonDir, rootDirectory, taskId) {
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(taskId)) {
+        throw new TaskClaimRecoveryError([`Unsafe task id for recovery lock: ${taskId}`]);
+    }
+    return commonDir
+        ? join(commonDir, TASK_RECOVERY_LOCK_DIRECTORY, `${taskId}.lock`)
+        : join(rootDirectory, ".agentic", "recovery-locks", `${taskId}.lock`);
+}
+async function inspectRecoveryLock(rootDirectory, taskId) {
+    const context = await resolveReservationContext(rootDirectory);
+    const path = recoveryLockPath(context?.commonDir, rootDirectory, taskId);
+    try {
+        await lstat(path);
+        return { path, present: true };
+    }
+    catch (error) {
+        if (error && typeof error === "object" && "code" in error && error.code === "ENOENT") {
+            return { path, present: false };
+        }
+        throw error;
+    }
+}
+async function acquireRecoveryLock(rootDirectory, taskId, actor) {
+    const context = await resolveReservationContext(rootDirectory);
+    const path = recoveryLockPath(context?.commonDir, rootDirectory, taskId);
+    await mkdir(dirname(path), { recursive: true });
+    try {
+        await writeFile(path, `${JSON.stringify({
+            protocol: TASK_RECOVERY_PROTOCOL,
+            taskId,
+            actor,
+            pid: process.pid,
+            hostname: hostname(),
+            created: new Date().toISOString(),
+        }, null, 2)}\n`, { encoding: "utf8", flag: "wx" });
+    }
+    catch (error) {
+        if (error && typeof error === "object" && "code" in error && error.code === "EEXIST") {
+            throw new TaskClaimRecoveryError([
+                `A recovery lock already exists for task ${taskId} at ${path}. Another recovery may be in progress; inspect it and remove it only after confirming no recovery is running.`,
+            ]);
+        }
+        throw error;
+    }
+    return { release: async () => { await unlink(path).catch(() => undefined); }, path };
+}
+function latestBaseline(records) {
+    return records.at(-1);
+}
+export async function inspectTaskClaim(options) {
+    const taskPath = await findTaskFile(options.rootDirectory, options.taskId, options.taskDirectory);
+    const { task } = await loadTaskFile(taskPath);
+    const baseline = await readTaskBaseline(options.rootDirectory, task.id);
+    const history = await readTaskBaselineHistory(options.rootDirectory, task.id);
+    const latest = latestBaseline(history);
+    const evidence = await readTaskEvidence(options.rootDirectory, task.id).catch(() => []);
+    const runEvents = await readRunLog(options.rootDirectory).catch(() => []);
+    const agents = await listAgents(options.rootDirectory).catch(() => []);
+    const agentRegistered = task.owner === "none" ? false : agents.some((agent) => agent.id === task.owner);
+    let reservation;
+    const diagnostics = [];
+    try {
+        reservation = await readTaskReservation(options.rootDirectory, task.id);
+    }
+    catch (error) {
+        diagnostics.push(`Shared-scope reservation is unreadable: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    const workerSessions = (await listWorkerSessions(options.rootDirectory).catch(() => []))
+        .filter((session) => session.taskId === task.id).length;
+    const locations = await readTaskBaselineLocations(options.rootDirectory, task.id);
+    const lock = await inspectRecoveryLock(options.rootDirectory, task.id);
+    const recoveries = await readTaskRecoveries(options.rootDirectory).catch(() => ({ records: [], diagnostics: [] }));
+    diagnostics.push(...recoveries.diagnostics);
+    const lastRecovery = recoveries.records.filter((record) => record.taskId === task.id).at(-1);
+    const activityTimes = [
+        ...(latest ? [latest.time] : []),
+        ...evidence.map((record) => record.time),
+        ...runEvents.filter((event) => event.task === task.id).map((event) => event.time),
+        ...(reservation ? [reservation.createdAt] : []),
+    ].filter((time) => !Number.isNaN(Date.parse(time))).sort();
+    const lastActivity = activityTimes.at(-1);
+    const blockers = [];
+    if (task.state !== "doing" && task.state !== "review" && task.state !== "blocked") {
+        blockers.push(`Task ${task.id} is ${task.state}; stale-claim recovery only applies to doing, review, or blocked tasks.`);
+    }
+    const hasClaim = task.state === "doing" || task.state === "review";
+    if (hasClaim && task.owner === "none") {
+        blockers.push(`Task ${task.id} is ${task.state} without an owner; use the normal transition or operator decision path instead.`);
+    }
+    if (!hasClaim && !reservation) {
+        blockers.push(`Task ${task.id} is ${task.state} and has no shared-scope reservation; there is no claim to recover.`);
+    }
+    const reservationOwnerMatches = !reservation || reservation.owner === task.owner;
+    if (reservation && !reservationOwnerMatches) {
+        diagnostics.push(`Reservation owner ${reservation.owner} in ${reservation.checkoutId} differs from task owner ${task.owner}; recovery would reconcile both authorities.`);
+    }
+    if (!agentRegistered && task.owner !== "none") {
+        diagnostics.push(`Task owner ${task.owner} is not present in the local agent registry; this is one signal, not proof that the owner is gone.`);
+    }
+    if (lock.present) {
+        diagnostics.push(`A shared recovery lock is present at ${lock.path}; another recovery may be interrupted or running.`);
+    }
+    return {
+        taskId: task.id,
+        title: task.title,
+        state: task.state,
+        owner: task.owner,
+        ...(baseline ? {
+            baseline: {
+                baselineId: baseline.baselineId,
+                phase: baseline.phase ?? "claim",
+                owner: baseline.owner,
+                time: baseline.time,
+                ...(baseline.headSha ? { headSha: baseline.headSha } : {}),
+                ...(baseline.epochId ? { epochId: baseline.epochId } : {}),
+            },
+        } : {}),
+        ...(baseline?.epochId ? { epochId: baseline.epochId } : {}),
+        ...(lastActivity ? { lastActivity } : {}),
+        agentRegistered,
+        ...(reservation ? { reservation } : {}),
+        reservationOwnerMatches,
+        workerSessions,
+        linkedClaims: locations.linked,
+        recoveryLockPresent: lock.present,
+        recoverable: blockers.length === 0,
+        blockers,
+        diagnostics,
+        ...(lastRecovery ? { lastRecovery } : {}),
+    };
+}
+async function findRegisteredAgent(rootDirectory, owner) {
+    if (!owner || owner === "none")
+        return undefined;
+    return findAgent(rootDirectory, owner).catch(() => undefined);
+}
+export async function recoverTaskClaim(options) {
+    if (options.actor.trim().length === 0)
+        throw new TaskClaimRecoveryError(["An explicit operator --actor is required."]);
+    if (options.reason.trim().length === 0)
+        throw new TaskClaimRecoveryError(["An explicit --reason is required so the recovery stays auditable."]);
+    const inspection = await inspectTaskClaim(options);
+    if (!inspection.recoverable)
+        throw new TaskClaimRecoveryError(inspection.blockers);
+    const fromOwner = options.fromOwner ?? inspection.owner;
+    const expectedOwner = options.toOwner ?? "none";
+    const expectedNextState = options.toOwner !== undefined ? "doing" : "todo";
+    const priorRecords = (await readTaskRecoveries(options.rootDirectory).catch(() => ({ records: [], diagnostics: [] }))).records;
+    const previousRecovery = priorRecords.filter((record) => record.taskId === options.taskId).at(-1);
+    if (previousRecovery
+        && previousRecovery.actor === options.actor
+        && previousRecovery.toOwner === (options.toOwner ?? null)
+        && (options.fromOwner === undefined || previousRecovery.fromOwner === options.fromOwner)
+        && inspection.state === expectedNextState
+        && inspection.owner === expectedOwner) {
+        return {
+            applied: false,
+            alreadyApplied: true,
+            inspection,
+            record: previousRecovery,
+            diagnostics: inspection.diagnostics,
+        };
+    }
+    if (inspection.owner !== "none" && fromOwner !== inspection.owner && options.fromOwner !== undefined) {
+        throw new TaskClaimRecoveryError([
+            `Task ${options.taskId} is owned by ${inspection.owner}, not ${fromOwner}; refresh the inspection and retry.`,
+        ]);
+    }
+    if (options.toOwner !== undefined && options.toOwner === "none") {
+        throw new TaskClaimRecoveryError(["--to-owner must name a registered agent id, or be omitted to release the claim."]);
+    }
+    if (options.toOwner !== undefined) {
+        const agent = await findRegisteredAgent(options.rootDirectory, options.toOwner);
+        if (!agent) {
+            throw new TaskClaimRecoveryError([`--to-owner ${options.toOwner} is not a registered agent.`]);
+        }
+    }
+    const registration = await acquireRecoveryLock(options.rootDirectory, options.taskId, options.actor);
+    try {
+        const taskPath = await findTaskFile(options.rootDirectory, options.taskId, options.taskDirectory);
+        const directory = dirname(taskPath);
+        const taskDirectory = relative(options.rootDirectory, directory).replace(/\\/g, "/");
+        return await withTaskMutationLock(options.rootDirectory, taskDirectory === "." ? options.taskDirectory : taskDirectory, "recovery", options.taskId, async () => {
+            const { task } = await loadTaskFile(taskPath);
+            const current = await inspectTaskClaim(options);
+            if (!current.recoverable)
+                throw new TaskClaimRecoveryError(current.blockers);
+            const previousRecovery = (await readTaskRecoveries(options.rootDirectory)).records
+                .filter((record) => record.taskId === task.id).at(-1);
+            const expectedNextState = options.toOwner !== undefined ? "doing" : "todo";
+            const expectedOwner = options.toOwner ?? "none";
+            if (previousRecovery
+                && previousRecovery.actor === options.actor
+                && previousRecovery.fromOwner === (options.fromOwner ?? previousRecovery.fromOwner)
+                && previousRecovery.toOwner === (options.toOwner ?? null)
+                && task.state === expectedNextState
+                && task.owner === expectedOwner) {
+                return { applied: false, alreadyApplied: true, inspection: current, record: previousRecovery, diagnostics: current.diagnostics };
+            }
+            if (options.fromOwner !== undefined && task.owner !== options.fromOwner) {
+                throw new TaskClaimRecoveryError([
+                    `Task ${task.id} ownership changed from the expected ${options.fromOwner} to ${task.owner}; recovery fails closed.`,
+                ]);
+            }
+            if (task.state !== "doing" && task.state !== "review" && task.state !== "blocked") {
+                throw new TaskClaimRecoveryError([`Task ${task.id} is ${task.state}; recovery only applies to doing, review, or blocked tasks.`]);
+            }
+            const taskRelativePath = normalizePath(relative(options.rootDirectory, taskPath));
+            const recordOwner = task.owner !== "none"
+                ? task.owner
+                : (current.reservation?.owner ?? options.actor);
+            const released = await recordTaskHandoff(options.rootDirectory, task.id, recordOwner, taskRelativePath, "release", taskContractHash(task));
+            let previousReservation;
+            try {
+                const releasedReservation = await forceReleaseTaskReservation(options.rootDirectory, task.id);
+                if (releasedReservation) {
+                    previousReservation = {
+                        owner: releasedReservation.owner,
+                        checkoutId: releasedReservation.checkoutId,
+                        ...(releasedReservation.branch ? { branch: releasedReservation.branch } : {}),
+                        ...(releasedReservation.workspaceId ? { workspaceId: releasedReservation.workspaceId } : {}),
+                    };
+                }
+            }
+            catch (error) {
+                throw new TaskClaimRecoveryError([
+                    `Shared-scope reservation could not be released (${error instanceof Error ? error.message : String(error)}); task state was not changed.`,
+                ]);
+            }
+            let claimed;
+            const nextTask = options.toOwner !== undefined
+                ? { ...task, state: "doing", owner: options.toOwner }
+                : { ...task, state: "todo", owner: "none" };
+            if (options.toOwner !== undefined) {
+                // Rebind the shared reservation to the new owner before publishing the
+                // task state so an old owner cannot re-acquire it in between.
+                try {
+                    await acquireTaskReservation(options.rootDirectory, task.id, options.toOwner);
+                }
+                catch (error) {
+                    throw new TaskClaimRecoveryError([
+                        `Could not reserve task ${task.id} for ${options.toOwner} (${error instanceof Error ? error.message : String(error)}); task state was not changed.`,
+                    ]);
+                }
+                claimed = await ensureTaskBaseline(options.rootDirectory, task.id, options.toOwner, taskRelativePath, taskContractHash(task), taskContractSnapshot(task));
+            }
+            await writeTaskFile(taskPath, nextTask, options.rootDirectory);
+            const record = {
+                protocol: TASK_RECOVERY_PROTOCOL,
+                id: `recovery:${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`,
+                taskId: task.id,
+                actor: options.actor,
+                reason: options.reason,
+                fromOwner: task.owner === "none" ? fromOwner : task.owner,
+                toOwner: options.toOwner ?? null,
+                previousState: task.state,
+                nextState: nextTask.state,
+                ...(previousReservation ? { previousReservation } : {}),
+                releasedBaselineId: released.baselineId,
+                ...(claimed ? { claimedBaselineId: claimed.baselineId } : {}),
+                time: new Date().toISOString(),
+            };
+            const auditPath = join(options.rootDirectory, TASK_RECOVERIES_PATH);
+            await resolveContainedAgenticPath(options.rootDirectory, TASK_RECOVERIES_PATH, "file");
+            await mkdir(dirname(auditPath), { recursive: true });
+            await appendFile(auditPath, `${JSON.stringify(record)}\n`, "utf8");
+            const runAgent = (await findRegisteredAgent(options.rootDirectory, options.toOwner))
+                ?? (await findRegisteredAgent(options.rootDirectory, task.owner));
+            if (runAgent) {
+                await appendRunLog(options.rootDirectory, {
+                    event: "work",
+                    agent: runAgent,
+                    task: task.id,
+                    state: nextTask.state,
+                    outcome: "ok",
+                    reason: `claim-recovery actor=${options.actor}: ${options.reason}`,
+                });
+            }
+            const diagnostics = [
+                ...current.diagnostics,
+                ...(runAgent ? [] : ["No registered owner agent was available to attach a run-log event; the recovery audit record is authoritative."]),
+            ];
+            return {
+                applied: true,
+                alreadyApplied: false,
+                inspection: await inspectTaskClaim(options),
+                record,
+                diagnostics,
+            };
+        });
+    }
+    finally {
+        await registration.release();
+    }
+}
+export function renderTaskClaimInspection(inspection) {
+    return [
+        `Task: ${inspection.taskId}`,
+        `State: ${inspection.state}`,
+        `Owner: ${inspection.owner}${inspection.agentRegistered ? " (registered)" : inspection.owner === "none" ? "" : " (not registered)"}`,
+        ...(inspection.baseline ? [`Baseline: ${inspection.baseline.baselineId} phase=${inspection.baseline.phase}`] : ["Baseline: none"]),
+        ...(inspection.epochId ? [`Epoch: ${inspection.epochId}`] : []),
+        `Last activity: ${inspection.lastActivity ?? "unknown"}`,
+        `Reservation: ${inspection.reservation ? `${inspection.reservation.owner} in ${inspection.reservation.checkoutId}${inspection.reservationOwnerMatches ? "" : " (owner mismatch)"}` : "none"}`,
+        `Worker sessions: ${inspection.workerSessions}`,
+        `Linked claim records: ${inspection.linkedClaims}`,
+        `Recovery lock: ${inspection.recoveryLockPresent ? "present" : "absent"}`,
+        `Recoverable: ${inspection.recoverable ? "yes (explicit apply still required)" : "no"}`,
+        ...(inspection.blockers.length > 0 ? ["Blockers:", ...inspection.blockers.map((blocker) => `  - ${blocker}`)] : []),
+        ...(inspection.diagnostics.length > 0 ? ["Diagnostics:", ...inspection.diagnostics.map((entry) => `  - ${entry}`)] : []),
+        "",
+    ].join("\n");
+}
+export function renderTaskClaimRecovery(result) {
+    return [
+        `Task: ${result.inspection.taskId}`,
+        `Recovery: ${result.record?.id ?? "none"}`,
+        `Status: ${result.alreadyApplied ? "already applied (idempotent)" : result.applied ? "applied" : "not applied"}`,
+        ...(result.record ? [
+            `From owner: ${result.record.fromOwner}`,
+            `To owner: ${result.record.toOwner ?? "none (released)"}`,
+            `Transition: ${result.record.previousState} -> ${result.record.nextState}`,
+        ] : []),
+        ...(result.diagnostics.length > 0 ? ["Diagnostics:", ...result.diagnostics.map((entry) => `  - ${entry}`)] : []),
+        "",
+    ].join("\n");
+}
