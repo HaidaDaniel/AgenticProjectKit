@@ -467,11 +467,16 @@ async function summarizeActiveTask(
     nextAction: nextTaskAction(file.task, gate, dependencies),
     humanDecisionRequired: requiresHumanDecision(gate),
     diagnostics: (() => {
-      const safetyPattern = /bound|truncat|stopped at|exceed(?:s|ed) the|conflict|was refused|is not a regular file|is unreadable|symbolic link/i;
+      const safetyPattern = /bound|truncat|stopped at|exceed(?:s|ed) the|conflict|was refused|is not a (?:regular file|directory)|is unreadable|symbolic link|omitted/i;
+      const priorityPattern = /bound|truncat|stopped at|exceed(?:s|ed) the|omitted/i;
       const combined = [...gate.diagnostics, ...(provenance?.diagnostics ?? [])];
       const safety = combined.filter((diagnostic) => safetyPattern.test(diagnostic));
       const rest = combined.filter((diagnostic) => !safetyPattern.test(diagnostic));
-      return [...safety, ...rest]
+      const prioritized = [
+        ...safety.filter((diagnostic) => priorityPattern.test(diagnostic)),
+        ...safety.filter((diagnostic) => !priorityPattern.test(diagnostic)),
+      ];
+      return [...new Set([...prioritized, ...rest])]
         .slice(0, MAX_STATUS_BLOCKERS)
         .map((diagnostic) => capStatusText(diagnostic));
     })(),
@@ -542,7 +547,7 @@ async function summarizeCapturedStatus(rootDirectory: string, diagnosticSnapshot
     // the always-rendered warnings list, bounded to avoid noise.
     const MAX_LIFECYCLE_WARNINGS = 16;
     const lifecycleWarnings = activeTaskStatuses.flatMap((status) => status.diagnostics
-      .filter((diagnostic) => /bound|truncat|exceeds|omitted|skipped|conflict|limit/i.test(diagnostic))
+      .filter((diagnostic) => /bound|truncat|exceed(?:s|ed)|omitted|conflict|limit/i.test(diagnostic))
       .map((diagnostic) => `task ${status.id}: ${diagnostic}`));
     for (const warning of lifecycleWarnings.slice(0, MAX_LIFECYCLE_WARNINGS)) warnings.push(warning);
     if (lifecycleWarnings.length > MAX_LIFECYCLE_WARNINGS) {

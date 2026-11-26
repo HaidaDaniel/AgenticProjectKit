@@ -133,9 +133,9 @@ function evidenceWithProvenance(records, currentSubject, completion) {
         recentByKey.set(key, recent);
     }
     if (capHit)
-        diagnostics.push(`Evidence supersession is capped at ${MAX_SUPERSEDED_BY} superseding records per item; further links are omitted.`);
+        diagnostics.push(`Evidence supersession is bounded to ${MAX_SUPERSEDED_BY} superseding records per item; further links are omitted.`);
     if (windowHit)
-        diagnostics.push(`Evidence supersession uses a ${SUPERSESSION_WINDOW}-record recent window per evidence key; older links are not reported.`);
+        diagnostics.push(`Evidence supersession window is bounded to ${SUPERSESSION_WINDOW} recent records per evidence key; older links are omitted.`);
     const evidence = records.map((record, index) => {
         const freshness = compareTaskEvidenceFreshness(record, currentSubject);
         const decisionFreshness = completion?.evidenceSet?.includes(record.id)

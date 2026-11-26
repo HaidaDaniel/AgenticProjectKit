@@ -12518,7 +12518,7 @@ test("provenance reports the bounded supersession window instead of silently tru
       });
     }
     const provenance = await buildTaskProvenance(directory, ".tasks", "0007");
-    assert.ok(provenance.diagnostics.some((diagnostic) => /recent window per evidence key/.test(diagnostic)), provenance.diagnostics.join("; "));
+    assert.ok(provenance.diagnostics.some((diagnostic) => /supersession window is bounded to 64/.test(diagnostic)), provenance.diagnostics.join("; "));
     assert.ok(provenance.evidence.every((record) => record.supersededBy.length <= 16));
   });
 });
@@ -12539,6 +12539,16 @@ test("claim recovery fails closed when a linked worktree lifecycle directory is 
         inspection.diagnostics.join("; "),
       );
       assert.ok(inspection.blockers.some((blocker) => /incomplete or ambiguous|symbolic link|refused/i.test(blocker)), inspection.blockers.join("; "));
+
+      // A non-directory .agentic path is also an unavailable linked source.
+      await rm(join(linked, ".agentic"), { force: true });
+      await writeFile(join(linked, ".agentic"), "not a directory\n", "utf8");
+      const fileInspection = await inspectTaskClaim({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007" });
+      assert.equal(fileInspection.recoverable, false);
+      assert.ok(
+        fileInspection.diagnostics.some((diagnostic) => /not a directory/i.test(diagnostic)),
+        fileInspection.diagnostics.join("; "),
+      );
     } finally {
       await execFileAsync("git", ["worktree", "remove", "--force", linked], { cwd: directory }).catch(() => undefined);
     }
