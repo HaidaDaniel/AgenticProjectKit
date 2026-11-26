@@ -64,6 +64,7 @@ async function withTempDirectory(run: (directory: string) => Promise<void>): Pro
   try {
     await run(directory);
   } finally {
+    await rm(`${directory}-linked`, { recursive: true, force: true, maxRetries: 5, retryDelay: 20 });
     await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 20 });
   }
 }

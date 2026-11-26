@@ -3620,7 +3620,11 @@ async function readMergedTaskBaselineRecords(rootDirectory: string, diagnosticSn
       ]),
     });
     validateTaskContractAmendmentHistory(merged.records);
-    return merged.records;
+    if (merged.diagnostics.length === 0) return merged.records;
+    return merged.records.map((record) => ({
+      ...record,
+      diagnostics: [...record.diagnostics, ...merged.diagnostics],
+    }));
   };
   return diagnosticSnapshot
     ? diagnosticSnapshot.memo(rootDirectory, "merged-baseline-records", load)

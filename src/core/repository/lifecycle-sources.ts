@@ -152,7 +152,8 @@ async function readContainedText(
     if (error && typeof error === "object" && "code" in error && error.code === "ENOENT") {
       return {};
     }
-    return { diagnostic: `Lifecycle metadata ${relativePath} is unreadable (${error instanceof Error ? error.message : String(error)}).` };
+    const code = error && typeof error === "object" && "code" in error ? String(error.code) : "unknown";
+    return { diagnostic: `Lifecycle metadata ${relativePath} is unreadable (${code}).` };
   }
   if (info.isSymbolicLink()) {
     return { diagnostic: `Lifecycle metadata ${relativePath} is a symbolic link and was refused.` };
@@ -322,7 +323,8 @@ export async function readLifecycleDirectoryFiles(
       entries = await readdir(directory, { withFileTypes: true });
     } catch (error: unknown) {
       if (error && typeof error === "object" && "code" in error && error.code === "ENOENT") continue;
-      diagnostics.push(`${source.label}: lifecycle directory ${relativeDirectory} is unreadable (${error instanceof Error ? error.message : String(error)}).`);
+      const code = error && typeof error === "object" && "code" in error ? String(error.code) : "unknown";
+      diagnostics.push(`${source.label}: lifecycle directory ${relativeDirectory} is unreadable (${code}).`);
       continue;
     }
     for (const entry of entries.sort((left, right) => left.name.localeCompare(right.name))) {
