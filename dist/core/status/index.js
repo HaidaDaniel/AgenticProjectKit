@@ -333,10 +333,15 @@ async function summarizeActiveTask(rootDirectory, taskDirectory, file, warnings,
         provenance: provenanceStatus(provenance, gate),
         nextAction: nextTaskAction(file.task, gate, dependencies),
         humanDecisionRequired: requiresHumanDecision(gate),
-        diagnostics: [
-            ...gate.diagnostics.slice(0, MAX_STATUS_BLOCKERS).map((diagnostic) => capStatusText(diagnostic)),
-            ...(provenance?.diagnostics ?? []).slice(0, MAX_STATUS_BLOCKERS).map((diagnostic) => capStatusText(diagnostic)),
-        ],
+        diagnostics: (() => {
+            const safetyPattern = /bound|truncat|stopped at|exceed(?:s|ed) the|conflict|was refused|is not a regular file|is unreadable|symbolic link/i;
+            const combined = [...gate.diagnostics, ...(provenance?.diagnostics ?? [])];
+            const safety = combined.filter((diagnostic) => safetyPattern.test(diagnostic));
+            const rest = combined.filter((diagnostic) => !safetyPattern.test(diagnostic));
+            return [...safety, ...rest]
+                .slice(0, MAX_STATUS_BLOCKERS)
+                .map((diagnostic) => capStatusText(diagnostic));
+        })(),
     };
 }
 export async function summarizeStatus(rootDirectory, diagnosticSnapshot) {

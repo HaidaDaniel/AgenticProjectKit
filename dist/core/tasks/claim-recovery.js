@@ -221,7 +221,7 @@ export async function inspectTaskClaim(options) {
     if (criticalUnreadable) {
         blockers.push(`${criticalUnreadable} Recovery fails closed until the journal is repaired.`);
     }
-    const unsafeMetadata = diagnostics.find((diagnostic) => (/conflict|truncat|exceeds the|is unreadable|malformed|invalid json/i.test(diagnostic)
+    const unsafeMetadata = diagnostics.find((diagnostic) => (/conflict|truncat|stopped at|exceed(?:s|ed) the|is unreadable|malformed|invalid json|was refused|is not a regular file|symbolic link/i.test(diagnostic)
         && !/Skipped an unavailable/i.test(diagnostic)));
     if (unsafeMetadata && !criticalUnreadable) {
         blockers.push(`Lifecycle metadata is incomplete or ambiguous (${unsafeMetadata}); recovery fails closed.`);

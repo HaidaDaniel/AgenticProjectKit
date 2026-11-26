@@ -12495,3 +12495,52 @@ test("claim recovery fails closed when lifecycle evidence is unreadable", async 
     );
   });
 });
+
+test("provenance reports the bounded supersession window instead of silently truncating", async () => {
+  await withTempDirectory(async (directory) => {
+    await initClaimRepo(directory);
+    await registerAgent(directory, { id: "owner-a", platform: "generic", model: "fixture" });
+    await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" });
+    for (let index = 0; index < 70; index += 1) {
+      await writeFile(join(directory, "src", "seed.ts"), `export const seed = ${index};\n`);
+      const subject = (await captureTaskCompletionCandidate({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007" })).subject;
+      await appendTaskEvidence(directory, {
+        taskId: "0007",
+        runId: `window-${index}`,
+        agent: "owner-a",
+        gateEligible: true,
+        type: "automated-test",
+        result: "pass",
+        subject,
+        checkId: "manual-check",
+        profile: "deterministic",
+        command: "true",
+      });
+    }
+    const provenance = await buildTaskProvenance(directory, ".tasks", "0007");
+    assert.ok(provenance.diagnostics.some((diagnostic) => /recent window per evidence key/.test(diagnostic)), provenance.diagnostics.join("; "));
+    assert.ok(provenance.evidence.every((record) => record.supersededBy.length <= 16));
+  });
+});
+
+test("claim recovery fails closed when a linked worktree lifecycle directory is a symlink", async () => {
+  await withTempDirectory(async (directory) => {
+    await initClaimRepo(directory);
+    await registerAgent(directory, { id: "owner-a", platform: "generic", model: "fixture" });
+    await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" });
+    const linked = join(directory, "linked-worktree");
+    await execFileAsync("git", ["worktree", "add", "--detach", linked, "HEAD"], { cwd: directory });
+    try {
+      await symlink(join(directory, ".agentic"), join(linked, ".agentic"));
+      const inspection = await inspectTaskClaim({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007" });
+      assert.equal(inspection.recoverable, false);
+      assert.ok(
+        inspection.diagnostics.some((diagnostic) => /symbolic link|was refused/i.test(diagnostic)),
+        inspection.diagnostics.join("; "),
+      );
+      assert.ok(inspection.blockers.some((blocker) => /incomplete or ambiguous|symbolic link|refused/i.test(blocker)), inspection.blockers.join("; "));
+    } finally {
+      await execFileAsync("git", ["worktree", "remove", "--force", linked], { cwd: directory }).catch(() => undefined);
+    }
+  });
+});

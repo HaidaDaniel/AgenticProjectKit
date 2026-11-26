@@ -251,9 +251,12 @@ function evidenceWithProvenance(
   records: readonly TaskEvidenceRecord[],
   currentSubject: TaskEvidenceCandidateSubject,
   completion: TaskEvidenceRecord | undefined,
-): TaskProvenanceEvidence[] {
+): { evidence: TaskProvenanceEvidence[]; diagnostics: string[] } {
+  const diagnostics: string[] = [];
   const supersessions = new Array<string[]>(records.length);
   const recentByKey = new Map<string, { id: string; candidateId: string }[]>();
+  let capHit = false;
+  let windowHit = false;
   for (let index = records.length - 1; index >= 0; index -= 1) {
     const record = records[index]!;
     const key = evidenceKey(record);
@@ -261,15 +264,23 @@ function evidenceWithProvenance(
     const supersededBy: string[] = [];
     for (const later of recent) {
       if (later.candidateId === record.subject.candidateId) continue;
+      if (supersededBy.length >= MAX_SUPERSEDED_BY) {
+        capHit = true;
+        break;
+      }
       supersededBy.push(later.id);
-      if (supersededBy.length >= MAX_SUPERSEDED_BY) break;
     }
     supersessions[index] = supersededBy;
     recent.unshift({ id: record.id, candidateId: record.subject.candidateId });
-    if (recent.length > SUPERSESSION_WINDOW) recent.pop();
+    if (recent.length > SUPERSESSION_WINDOW) {
+      windowHit = true;
+      recent.pop();
+    }
     recentByKey.set(key, recent);
   }
-  return records.map((record, index) => {
+  if (capHit) diagnostics.push(`Evidence supersession is capped at ${MAX_SUPERSEDED_BY} superseding records per item; further links are omitted.`);
+  if (windowHit) diagnostics.push(`Evidence supersession uses a ${SUPERSESSION_WINDOW}-record recent window per evidence key; older links are not reported.`);
+  const evidence: TaskProvenanceEvidence[] = records.map((record, index) => {
     const freshness = compareTaskEvidenceFreshness(record, currentSubject);
     const decisionFreshness = completion?.evidenceSet?.includes(record.id)
       ? compareTaskEvidenceFreshness(record, completion.subject)
@@ -282,6 +293,7 @@ function evidenceWithProvenance(
       supersededBy: supersessions[index] ?? [],
     };
   });
+  return { evidence, diagnostics };
 }
 
 function workerSubject(value: unknown, taskId: string): TaskEvidenceCandidateSubject | undefined {
@@ -454,7 +466,8 @@ export async function buildTaskProvenance(
   const allRecords = evidenceRead.records;
   const records = allRecords.slice(-MAX_EVIDENCE_RECORDS);
   const completion = completionRecord(allRecords);
-  const evidence = evidenceWithProvenance(records, candidate.subject, completion);
+  const provenanceEvidence = evidenceWithProvenance(records, candidate.subject, completion);
+  const evidence = provenanceEvidence.evidence;
   const rawRuns = (await readRunLog(rootDirectory, diagnosticSnapshot)).filter((run) => run.task === taskId);
   const runs = rawRuns.slice(-MAX_RUNS).map(provenanceRun);
   const runIds = new Set(runs.map((run) => run.runId).filter((runId): runId is string => Boolean(runId)));
@@ -513,6 +526,7 @@ export async function buildTaskProvenance(
     ...candidate.diagnostics,
     ...evidenceRead.diagnostics,
     ...(await readTaskBaselineDiagnostics(rootDirectory, diagnosticSnapshot)),
+    ...provenanceEvidence.diagnostics,
   ];
   if (allRecords.length > records.length) {
     diagnostics.push(

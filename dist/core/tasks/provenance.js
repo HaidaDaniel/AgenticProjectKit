@@ -105,8 +105,11 @@ function completionRecord(records) {
  * while keeping the work linear.
  */
 function evidenceWithProvenance(records, currentSubject, completion) {
+    const diagnostics = [];
     const supersessions = new Array(records.length);
     const recentByKey = new Map();
+    let capHit = false;
+    let windowHit = false;
     for (let index = records.length - 1; index >= 0; index -= 1) {
         const record = records[index];
         const key = evidenceKey(record);
@@ -115,17 +118,25 @@ function evidenceWithProvenance(records, currentSubject, completion) {
         for (const later of recent) {
             if (later.candidateId === record.subject.candidateId)
                 continue;
-            supersededBy.push(later.id);
-            if (supersededBy.length >= MAX_SUPERSEDED_BY)
+            if (supersededBy.length >= MAX_SUPERSEDED_BY) {
+                capHit = true;
                 break;
+            }
+            supersededBy.push(later.id);
         }
         supersessions[index] = supersededBy;
         recent.unshift({ id: record.id, candidateId: record.subject.candidateId });
-        if (recent.length > SUPERSESSION_WINDOW)
+        if (recent.length > SUPERSESSION_WINDOW) {
+            windowHit = true;
             recent.pop();
+        }
         recentByKey.set(key, recent);
     }
-    return records.map((record, index) => {
+    if (capHit)
+        diagnostics.push(`Evidence supersession is capped at ${MAX_SUPERSEDED_BY} superseding records per item; further links are omitted.`);
+    if (windowHit)
+        diagnostics.push(`Evidence supersession uses a ${SUPERSESSION_WINDOW}-record recent window per evidence key; older links are not reported.`);
+    const evidence = records.map((record, index) => {
         const freshness = compareTaskEvidenceFreshness(record, currentSubject);
         const decisionFreshness = completion?.evidenceSet?.includes(record.id)
             ? compareTaskEvidenceFreshness(record, completion.subject)
@@ -138,6 +149,7 @@ function evidenceWithProvenance(records, currentSubject, completion) {
             supersededBy: supersessions[index] ?? [],
         };
     });
+    return { evidence, diagnostics };
 }
 function workerSubject(value, taskId) {
     if (!value || typeof value !== "object" || Array.isArray(value))
@@ -297,7 +309,8 @@ export async function buildTaskProvenance(rootDirectory, taskDirectory, taskId, 
     const allRecords = evidenceRead.records;
     const records = allRecords.slice(-MAX_EVIDENCE_RECORDS);
     const completion = completionRecord(allRecords);
-    const evidence = evidenceWithProvenance(records, candidate.subject, completion);
+    const provenanceEvidence = evidenceWithProvenance(records, candidate.subject, completion);
+    const evidence = provenanceEvidence.evidence;
     const rawRuns = (await readRunLog(rootDirectory, diagnosticSnapshot)).filter((run) => run.task === taskId);
     const runs = rawRuns.slice(-MAX_RUNS).map(provenanceRun);
     const runIds = new Set(runs.map((run) => run.runId).filter((runId) => Boolean(runId)));
@@ -355,6 +368,7 @@ export async function buildTaskProvenance(rootDirectory, taskDirectory, taskId, 
         ...candidate.diagnostics,
         ...evidenceRead.diagnostics,
         ...(await readTaskBaselineDiagnostics(rootDirectory, diagnosticSnapshot)),
+        ...provenanceEvidence.diagnostics,
     ];
     if (allRecords.length > records.length) {
         diagnostics.push(`Evidence provenance truncated to the most recent ${MAX_EVIDENCE_RECORDS} of ${allRecords.length} records.`);
