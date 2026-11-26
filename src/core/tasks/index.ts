@@ -25,6 +25,7 @@ import {
   type TaskApkOperation,
   type TaskApkOperationRunner,
 } from "./apk-verification.js";
+import { readMergedLifecycleJsonl } from "../repository/lifecycle-sources.js";
 import { withLocalMutationLock } from "./lock.js";
 import { inspectArchiveGitSafety } from "./archive-git-safety.js";
 import { observedExec, observedExecFile, withPerfSpan } from "../perf/index.js";
@@ -3558,18 +3559,7 @@ function boundCommitAttributions(proofs: readonly TaskCommitAttribution[]): Task
   return bounded;
 }
 
-async function readAllTaskBaselineRecords(rootDirectory: string, diagnosticSnapshot?: TaskDiagnosticSnapshot): Promise<TaskClaimBaseline[]> {
-  if (diagnosticSnapshot) return diagnosticSnapshot.memo(rootDirectory, "baseline-records", () => readAllTaskBaselineRecords(rootDirectory));
-  let content: string;
-  try {
-    content = await readFile(join(rootDirectory, TASK_BASELINES_PATH), "utf8");
-  } catch (error: unknown) {
-    if (error && typeof error === "object" && "code" in error && error.code === "ENOENT") {
-      return [];
-    }
-    throw error;
-  }
-
+function parseTaskBaselineRecords(content: string): TaskClaimBaseline[] {
   const records: TaskClaimBaseline[] = [];
   for (const [index, line] of content.split("\n").entries()) {
     if (line.trim().length === 0) continue;
@@ -3585,6 +3575,56 @@ async function readAllTaskBaselineRecords(rootDirectory: string, diagnosticSnaps
   }
   validateTaskContractAmendmentHistory(records);
   return records;
+}
+
+async function readAllTaskBaselineRecords(rootDirectory: string, diagnosticSnapshot?: TaskDiagnosticSnapshot): Promise<TaskClaimBaseline[]> {
+  if (diagnosticSnapshot) {
+    return diagnosticSnapshot.memo(rootDirectory, "baseline-records", async () => {
+      const path = join(rootDirectory, TASK_BASELINES_PATH);
+      let content: string;
+      try {
+        content = (await diagnosticSnapshot.readBytes(rootDirectory, path)).toString("utf8");
+      } catch (error: unknown) {
+        if (error && typeof error === "object" && "code" in error && error.code === "ENOENT") return [];
+        throw error;
+      }
+      return parseTaskBaselineRecords(content);
+    });
+  }
+  let content: string;
+  try {
+    content = await readFile(join(rootDirectory, TASK_BASELINES_PATH), "utf8");
+  } catch (error: unknown) {
+    if (error && typeof error === "object" && "code" in error && error.code === "ENOENT") {
+      return [];
+    }
+    throw error;
+  }
+  return parseTaskBaselineRecords(content);
+}
+
+async function readMergedTaskBaselineRecords(rootDirectory: string, diagnosticSnapshot?: TaskDiagnosticSnapshot): Promise<TaskClaimBaseline[]> {
+  const load = async (): Promise<TaskClaimBaseline[]> => {
+    const merged = await readMergedLifecycleJsonl({
+      rootDirectory,
+      relativePath: TASK_BASELINES_PATH,
+      parse: (value, lineNumber) => normalizeBaseline(value, lineNumber),
+      key: (record) => record.baselineId,
+      order: (record) => [record.time, record.baselineId],
+      onConflict: "prefer-current",
+      snapshot: diagnosticSnapshot,
+      jsonError: (lineNumber, detail, current) => new TaskBaselineFormatError([
+        current
+          ? `Baseline line ${lineNumber} must be valid JSON (${detail}).`
+          : `Baseline line ${lineNumber} in a linked worktree must be valid JSON (${detail}).`,
+      ]),
+    });
+    validateTaskContractAmendmentHistory(merged.records);
+    return merged.records;
+  };
+  return diagnosticSnapshot
+    ? diagnosticSnapshot.memo(rootDirectory, "merged-baseline-records", load)
+    : load();
 }
 
 type TaskEpochIdentityFields = Pick<TaskClaimBaseline,
@@ -3713,6 +3753,16 @@ function latestTaskEpoch(records: readonly TaskClaimBaseline[]): TaskClaimBaseli
   return [...records]
     .reverse()
     .find((record) => record.phase === "epoch" && record.epochId);
+}
+
+export async function readTaskBaselineLocations(
+  rootDirectory: string,
+  taskId: string,
+  diagnosticSnapshot?: TaskDiagnosticSnapshot,
+): Promise<{ local: number; linked: number }> {
+  const local = (await readAllTaskBaselineRecords(rootDirectory, diagnosticSnapshot)).filter((record) => record.taskId === taskId).length;
+  const merged = (await readMergedTaskBaselineRecords(rootDirectory, diagnosticSnapshot)).filter((record) => record.taskId === taskId).length;
+  return { local, linked: Math.max(0, merged - local) };
 }
 
 export async function readTaskBaselineHistory(
@@ -4741,7 +4791,7 @@ async function resolveTaskBaselineLineage(
   let evidenceRecords: TaskEvidenceRecord[];
   let runEvents: Awaited<ReturnType<typeof readRunLog>>;
   try {
-    baselineRecords = await readAllTaskBaselineRecords(rootDirectory, diagnosticSnapshot);
+    baselineRecords = await readMergedTaskBaselineRecords(rootDirectory, diagnosticSnapshot);
     taskFiles = await allTaskFiles(rootDirectory, dirname(authoritative.taskFile), diagnosticSnapshot);
     evidenceRecords = await readTaskEvidence(rootDirectory, undefined, diagnosticSnapshot);
     runEvents = await readRunLog(rootDirectory, diagnosticSnapshot);

@@ -13,13 +13,14 @@ import {
   getTaskVerification,
   loadTaskFile,
   readTaskBaseline,
+  readTaskBaselineLocations,
   type ProjectTask,
   type TaskClaimBaseline,
   type TaskFileScopeResult,
 } from "./index.js";
 import {
   compareTaskEvidenceFreshness,
-  readTaskEvidence,
+  readTaskEvidenceWithSources,
   type TaskEvidenceCandidateSubject,
   type TaskEvidenceFreshness,
   type TaskEvidenceRecord,
@@ -410,13 +411,18 @@ export async function evaluateTaskCompletionGate(options: {
   const candidate = await captureTaskCompletionCandidate(options);
   const { task, scope, subject } = candidate;
   const policy = resolveTaskPolicy(task);
-  const records = await readTaskEvidence(options.rootDirectory, task.id, options.diagnosticSnapshot);
+  const evidenceRead = await readTaskEvidenceWithSources(options.rootDirectory, task.id, options.diagnosticSnapshot);
+  const records = evidenceRead.records;
   const registeredAgents = new Set((await listAgents(options.rootDirectory, options.diagnosticSnapshot)).map((agent) => agent.id));
   const blockers = [...policy.blockers];
   const diagnostics = [
     ...candidate.diagnostics,
     ...(scope.attribution?.diagnostics ?? []),
     ...policy.diagnostics,
+    ...evidenceRead.diagnostics,
+    ...(evidenceRead.sourceCount > 1
+      ? [`Lifecycle metadata was read from ${evidenceRead.sourceCount} linked Git worktrees; task identity remained bound to its canonical worktree, baseline, and candidate.`]
+      : []),
   ];
   const attributionApproval = await currentTaskAttributionApproval({
     rootDirectory: options.rootDirectory,
@@ -439,6 +445,14 @@ export async function evaluateTaskCompletionGate(options: {
       buildScriptAvailable: packagedDistContract.buildScriptAvailable,
       checkCommand: packagedDistContract.checkCommand,
     }));
+  }
+  if (!candidate.baseline) {
+    const locations = await readTaskBaselineLocations(options.rootDirectory, task.id, options.diagnosticSnapshot);
+    if (locations.linked > 0) {
+      diagnostics.push(
+        `No claim baseline exists in this checkout for task ${task.id}, but ${locations.linked} claim/epoch record(s) exist in linked Git worktrees. Evidence remains visible, but it cannot become current here; run the lifecycle command from the claiming checkout or start a new epoch there.`,
+      );
+    }
   }
   if (!candidate.comparisonKnown && !attributionApproved) {
     blockers.push("Baseline-aware Git comparison could not be established; gate-eligible evidence is blocked.");

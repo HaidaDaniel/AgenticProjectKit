@@ -3,6 +3,7 @@ import { mkdir, readFile, readdir } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { resolveContainedAgenticPath } from "../config/paths.js";
 import { withLocalMutationLock } from "../tasks/lock.js";
+import { listLifecycleSources } from "../repository/lifecycle-sources.js";
 import { parseWorkerPackage, serializeWorkerPackage, validateWorkerRunId, WORKER_PROTOCOL, } from "./contract.js";
 export const WORK_SESSION_DIRECTORY = ".agentic/sessions/work";
 export const DISCOVERED_SESSION_STATES = ["active", "unactivated", "malformed"];
@@ -23,12 +24,24 @@ function safeDirectoryNames(entries) {
         .map((entry) => entry.name)
         .sort();
 }
+export async function listWorkerSessions(rootDirectory) {
+    const discovery = await listLifecycleSources(rootDirectory);
+    const byKey = new Map();
+    for (const source of discovery.sources) {
+        for (const session of await listWorkerSessionsFrom(source.root)) {
+            const key = `${session.taskId}\0${session.runId}`;
+            if (source.current || !byKey.has(key))
+                byKey.set(key, session);
+        }
+    }
+    return [...byKey.values()].sort((left, right) => (left.taskId.localeCompare(right.taskId) || left.runId.localeCompare(right.runId)));
+}
 /**
  * Enumerate issued worker sessions across every task. Directories are bounded
  * and sorted; malformed or incomplete sessions are surfaced as diagnostics
  * inputs rather than silently treated as free capacity.
  */
-export async function listWorkerSessions(rootDirectory) {
+async function listWorkerSessionsFrom(rootDirectory) {
     const base = join(rootDirectory, WORK_SESSION_DIRECTORY);
     let taskEntries;
     try {
@@ -231,6 +244,22 @@ export async function withWorkerReviewLifecycleLock(rootDirectory, taskId, runId
     }, run);
 }
 export async function readActiveWorkerSession(rootDirectory, taskId, runId) {
+    const discovery = await listLifecycleSources(rootDirectory);
+    let firstError;
+    for (const source of discovery.sources) {
+        try {
+            return await readActiveWorkerSessionFrom(source.root, taskId, runId);
+        }
+        catch (error) {
+            if (firstError === undefined)
+                firstError = error;
+        }
+    }
+    throw firstError instanceof Error
+        ? firstError
+        : new Error(`Worker run ${runId} session is unavailable for task ${taskId}.`);
+}
+async function readActiveWorkerSessionFrom(rootDirectory, taskId, runId) {
     validateWorkerRunId(runId);
     const directory = sessionDirectory(rootDirectory, taskId, runId);
     let packageValue;

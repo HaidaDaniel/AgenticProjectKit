@@ -2,6 +2,7 @@ import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 import { resolveContainedAgenticPath } from "../config/paths.js";
 import { observedExecFile } from "../perf/index.js";
+import { listLifecycleSources } from "../repository/lifecycle-sources.js";
 export const AGENTS_PATH = ".agentic/agents.jsonl";
 export const RUNS_PATH = ".agentic/runs.jsonl";
 export const AGENTS_DIRECTORY = ".agentic/agents";
@@ -209,13 +210,22 @@ async function writeAgentShard(rootDirectory, agent, allowIdenticalExisting) {
     }
 }
 export async function listAgents(rootDirectory, diagnosticSnapshot) {
-    if (diagnosticSnapshot)
-        return diagnosticSnapshot.memo(rootDirectory, "agents", () => listAgents(rootDirectory));
-    const sharded = await readShardedAgents(rootDirectory);
-    const shardedIds = new Set(sharded.map((agent) => agent.id));
-    const legacy = (await readLegacyAgents(rootDirectory))
-        .filter((agent) => !shardedIds.has(agent.id));
-    return [...sharded, ...legacy].sort((left, right) => left.id.localeCompare(right.id));
+    const load = async () => {
+        const discovery = await listLifecycleSources(rootDirectory);
+        const byId = new Map();
+        for (const source of discovery.sources) {
+            const sharded = await readShardedAgents(source.root);
+            const shardedIds = new Set(sharded.map((agent) => agent.id));
+            const legacy = (await readLegacyAgents(source.root))
+                .filter((agent) => !shardedIds.has(agent.id));
+            for (const agent of [...sharded, ...legacy]) {
+                if (source.current || !byId.has(agent.id))
+                    byId.set(agent.id, agent);
+            }
+        }
+        return [...byId.values()].sort((left, right) => left.id.localeCompare(right.id));
+    };
+    return diagnosticSnapshot ? diagnosticSnapshot.memo(rootDirectory, "agents", load) : load();
 }
 export async function findAgent(rootDirectory, id, diagnosticSnapshot) {
     return (await listAgents(rootDirectory, diagnosticSnapshot)).find((agent) => agent.id === id);
@@ -233,8 +243,10 @@ export async function registerAgent(rootDirectory, input) {
     if (input.model.trim().length === 0) {
         throw new Error("Model must not be empty.");
     }
-    const existing = await findAgent(rootDirectory, input.id);
-    if (existing) {
+    const shardedExisting = await readShardedAgents(rootDirectory);
+    const legacyExisting = (await readLegacyAgents(rootDirectory))
+        .filter((agent) => !shardedExisting.some((candidate) => candidate.id === agent.id));
+    if ([...shardedExisting, ...legacyExisting].some((agent) => agent.id === input.id)) {
         throw new Error(`Agent already registered: ${input.id}`);
     }
     const agent = {
@@ -269,13 +281,25 @@ async function readLegacyRunLog(rootDirectory, agentsById) {
 }
 export async function readRunLog(rootDirectory, diagnosticSnapshot) {
     const load = async () => {
+        const discovery = await listLifecycleSources(rootDirectory);
         const agents = await listAgents(rootDirectory, diagnosticSnapshot);
         const agentsById = new Map(agents.map((agent) => [agent.id, agent]));
-        const events = [
-            ...(await readShardedRunLog(rootDirectory, agentsById)),
-            ...(await readLegacyRunLog(rootDirectory, agentsById)),
-        ];
-        return events.sort((left, right) => left.time.localeCompare(right.time));
+        const events = [];
+        const seen = new Set();
+        for (const source of discovery.sources) {
+            const sourceEvents = [
+                ...(await readShardedRunLog(source.root, agentsById)),
+                ...(await readLegacyRunLog(source.root, agentsById)),
+            ];
+            for (const event of sourceEvents) {
+                const identity = JSON.stringify(event);
+                if (seen.has(identity))
+                    continue;
+                seen.add(identity);
+                events.push(event);
+            }
+        }
+        return events.sort((left, right) => (left.time.localeCompare(right.time) || JSON.stringify(left).localeCompare(JSON.stringify(right))));
     };
     return diagnosticSnapshot ? diagnosticSnapshot.memo(rootDirectory, "run-log", load) : load();
 }

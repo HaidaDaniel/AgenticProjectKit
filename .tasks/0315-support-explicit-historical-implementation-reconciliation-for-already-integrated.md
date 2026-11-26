@@ -1,0 +1,99 @@
+# Task 0315 - Support explicit historical implementation reconciliation for already-integrated tasks
+
+State: todo
+Owner: none
+Mode: maintenance
+Lane: workspace-governance
+Type: feature
+Scope: tasks,git,reconciliation,evidence,docs
+Risk: high
+Parallel: true
+Depends on: 0314
+Tags: reconciliation,history,operator,audit
+
+## Goal
+
+Support explicit historical implementation reconciliation for already-integrated tasks
+
+## Context files
+
+- AGENTS.md
+- docs/architecture.md
+- docs/task-system.md
+- docs/decisions.md
+- src/core/tasks/index.ts
+- src/core/tasks/gate.ts
+- src/core/tasks/workflow.ts
+
+## Files allowed to edit
+
+- src/core/tasks/**
+- src/cli/commands/task.ts
+- src/cli/command-registry.ts
+- docs/architecture.md
+- docs/task-system.md
+- docs/decisions.md
+- docs/cli-commands.md
+- docs/progress.md
+- .tasks/0315-*
+- dist/**
+
+## Files forbidden to edit
+
+- .agentic/**
+- .apk-workspaces/**
+- .git/**
+- .github/**
+- tmp/apk/**
+- pnpm-lock.yaml
+- .tasks/archive/**
+- docs/releases/**
+
+## Steps
+
+1. Design an explicit operator reconciliation workflow for work implemented and integrated outside the normal claim lifecycle. Validate an operator-supplied historical base/head range for ancestry
+2. bounded linear or explicitly attributable history
+3. task-contract compatibility
+4. allowed/forbidden scope
+5. and overlap with proven other-task commits. Record actor
+6. reason
+7. range
+8. digest
+9. and retrospective intent without fabricating an original claim
+10. timestamp
+11. review
+12. or verification. Require fresh verification and independent review for the reconciled current candidate. Fail closed on squashed
+13. cherry-picked
+14. merge-dependent
+15. ambiguous
+16. or out-of-scope ranges. Document the distinction between original execution and retrospective validation.
+
+## Acceptance criteria
+
+- A validated historical range can resume lifecycle for already-integrated work without a false zero-diff claim. Invalid ancestry
+- unrelated histories
+- non-ancestor refs
+- merge ambiguity
+- scope violations
+- and multi-task overlaps fail closed. Operator identity
+- reason
+- range
+- and digest are auditable. Original evidence is preserved and fresh verification/review is required. No timestamp is backdated.
+
+## Verification
+
+- `{"id":"static","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"pnpm quality:static"}`
+- `{"id":"reconciliation-regression","type":"automated","required":true,"environment":"local","profile":"report","command":"node scripts/test-source.mjs src/core/tasks/task.test.ts","evidenceRef":"0315-reconciliation-regression"}`
+- `{"id":"build-current","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"rm -rf dist && pnpm build && test -z \"$(git status --porcelain --untracked-files=all --ignored=matching -- dist)\""}`
+
+## Documentation updates
+
+- docs/task-system.md
+- docs/decisions.md
+- docs/cli-commands.md
+- docs/progress.md
+
+## Notes
+
+- Avoid unrelated refactors.
+- Select runnable host-repository checks with --verification-json; template shell commands are examples. Prefer focused feedback and a non-overlapping final set; do not repeat a suite through test, coverage, quality, and release aggregates. Report checks must execute the relevant tests and produce the declared artifact in one host command. Preserve required domain evidence.

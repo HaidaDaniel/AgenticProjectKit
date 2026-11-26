@@ -8,6 +8,7 @@ import { appendRunLog, readRunLog, requireAgent } from "../agents/index.js";
 import { resolveContainedAgenticPath, resolveContainedRepositoryPath } from "../config/paths.js";
 import { appendTaskEvidence, compareTaskEvidenceFreshness, readTaskEvidence, TASK_EVIDENCE_REFERENCE_MAX_LENGTH, TASK_EVIDENCE_SUMMARY_MAX_LENGTH, } from "./evidence.js";
 import { TASK_APK_OPERATIONS, runTaskApkOperation, } from "./apk-verification.js";
+import { readMergedLifecycleJsonl } from "../repository/lifecycle-sources.js";
 import { withLocalMutationLock } from "./lock.js";
 import { inspectArchiveGitSafety } from "./archive-git-safety.js";
 import { observedExec, observedExecFile, withPerfSpan } from "../perf/index.js";
@@ -2667,19 +2668,7 @@ function boundCommitAttributions(proofs) {
     }
     return bounded;
 }
-async function readAllTaskBaselineRecords(rootDirectory, diagnosticSnapshot) {
-    if (diagnosticSnapshot)
-        return diagnosticSnapshot.memo(rootDirectory, "baseline-records", () => readAllTaskBaselineRecords(rootDirectory));
-    let content;
-    try {
-        content = await readFile(join(rootDirectory, TASK_BASELINES_PATH), "utf8");
-    }
-    catch (error) {
-        if (error && typeof error === "object" && "code" in error && error.code === "ENOENT") {
-            return [];
-        }
-        throw error;
-    }
+function parseTaskBaselineRecords(content) {
     const records = [];
     for (const [index, line] of content.split("\n").entries()) {
         if (line.trim().length === 0)
@@ -2697,6 +2686,57 @@ async function readAllTaskBaselineRecords(rootDirectory, diagnosticSnapshot) {
     }
     validateTaskContractAmendmentHistory(records);
     return records;
+}
+async function readAllTaskBaselineRecords(rootDirectory, diagnosticSnapshot) {
+    if (diagnosticSnapshot) {
+        return diagnosticSnapshot.memo(rootDirectory, "baseline-records", async () => {
+            const path = join(rootDirectory, TASK_BASELINES_PATH);
+            let content;
+            try {
+                content = (await diagnosticSnapshot.readBytes(rootDirectory, path)).toString("utf8");
+            }
+            catch (error) {
+                if (error && typeof error === "object" && "code" in error && error.code === "ENOENT")
+                    return [];
+                throw error;
+            }
+            return parseTaskBaselineRecords(content);
+        });
+    }
+    let content;
+    try {
+        content = await readFile(join(rootDirectory, TASK_BASELINES_PATH), "utf8");
+    }
+    catch (error) {
+        if (error && typeof error === "object" && "code" in error && error.code === "ENOENT") {
+            return [];
+        }
+        throw error;
+    }
+    return parseTaskBaselineRecords(content);
+}
+async function readMergedTaskBaselineRecords(rootDirectory, diagnosticSnapshot) {
+    const load = async () => {
+        const merged = await readMergedLifecycleJsonl({
+            rootDirectory,
+            relativePath: TASK_BASELINES_PATH,
+            parse: (value, lineNumber) => normalizeBaseline(value, lineNumber),
+            key: (record) => record.baselineId,
+            order: (record) => [record.time, record.baselineId],
+            onConflict: "prefer-current",
+            snapshot: diagnosticSnapshot,
+            jsonError: (lineNumber, detail, current) => new TaskBaselineFormatError([
+                current
+                    ? `Baseline line ${lineNumber} must be valid JSON (${detail}).`
+                    : `Baseline line ${lineNumber} in a linked worktree must be valid JSON (${detail}).`,
+            ]),
+        });
+        validateTaskContractAmendmentHistory(merged.records);
+        return merged.records;
+    };
+    return diagnosticSnapshot
+        ? diagnosticSnapshot.memo(rootDirectory, "merged-baseline-records", load)
+        : load();
 }
 function taskEpochIdentity(record, time = record.time) {
     return `epoch:${hashCandidatePart({
@@ -2818,6 +2858,11 @@ function latestTaskEpoch(records) {
     return [...records]
         .reverse()
         .find((record) => record.phase === "epoch" && record.epochId);
+}
+export async function readTaskBaselineLocations(rootDirectory, taskId, diagnosticSnapshot) {
+    const local = (await readAllTaskBaselineRecords(rootDirectory, diagnosticSnapshot)).filter((record) => record.taskId === taskId).length;
+    const merged = (await readMergedTaskBaselineRecords(rootDirectory, diagnosticSnapshot)).filter((record) => record.taskId === taskId).length;
+    return { local, linked: Math.max(0, merged - local) };
 }
 export async function readTaskBaselineHistory(rootDirectory, taskId, diagnosticSnapshot) {
     const records = await readAllTaskBaselineRecords(rootDirectory, diagnosticSnapshot);
@@ -3726,7 +3771,7 @@ async function resolveTaskBaselineLineage(rootDirectory, authoritative, taskReco
     let evidenceRecords;
     let runEvents;
     try {
-        baselineRecords = await readAllTaskBaselineRecords(rootDirectory, diagnosticSnapshot);
+        baselineRecords = await readMergedTaskBaselineRecords(rootDirectory, diagnosticSnapshot);
         taskFiles = await allTaskFiles(rootDirectory, dirname(authoritative.taskFile), diagnosticSnapshot);
         evidenceRecords = await readTaskEvidence(rootDirectory, undefined, diagnosticSnapshot);
         runEvents = await readRunLog(rootDirectory, diagnosticSnapshot);

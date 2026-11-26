@@ -113,6 +113,7 @@ One row corresponds to each retained ADR heading below. Status mirrors the expli
 | [ADR-0102](#adr-0102---proposal-lifecycle-transitions-are-serialized-and-decision-text-is-escaped) | accepted | Proposal lifecycle transitions are serialized and decision text is escaped | — |
 | [ADR-0103](#adr-0103---proposal-commits-check-stable-identity-in-the-prospective-tree) | accepted | Proposal commits check stable identity in the prospective tree | — |
 | [ADR-0104](#adr-0104---new-proposals-are-published-by-exclusive-hard-link) | accepted | New proposals are published by exclusive hard link | — |
+| [ADR-0105](#adr-0105---linked-worktree-lifecycle-visibility-is-read-only-and-checkout-authoritative) | accepted | Linked-worktree lifecycle visibility is read-only and checkout-authoritative | — |
 
 ### ADR index cross-check
 
@@ -2145,3 +2146,26 @@ The protocol does not fsync the parent directory entry and does not claim direct
 ### Consequences
 
 A failed creation cannot expose partial final Markdown, and an existing proposal is never replaced. Filesystems without hard-link support require a separate workflow rather than a silent unsafe fallback. A late cleanup failure is visible and leaves the published proposal intact for manual temporary-file cleanup.
+
+## ADR-0105 - Linked-worktree lifecycle visibility is read-only and checkout-authoritative
+
+Status: accepted
+
+Date: 2026-11-26
+
+### Context
+
+Task contracts are Git-tracked and therefore visible in every linked worktree, while `.agentic/` evidence, baselines, agents, run logs, sessions, and reviews are ignored runtime state and therefore exist only in the checkout that wrote them. A task that was claimed or completed in one worktree could consequently appear to another worktree as an active or stale task with no baseline, no completion proof, or no evidence. The global active-task lineage scan then failed closed for unrelated work, and evidence recorded for the same candidate could not be inspected from a sibling checkout. The existing architecture intentionally keeps journals checkout-local (ADR-0027), so copying or centrally relocating all journals would create new concurrency, backup, and ownership hazards.
+
+### Decision
+
+APK discovers the primary and linked worktrees of the same Git repository using native `git worktree list --porcelain` output and reads lifecycle journals from each available checkout. Discovery is read-only, bounded to 32 worktrees and 64 MiB, refuses symlinked `.agentic` directories and non-regular journal files, and reports unavailable or pruned worktrees as diagnostics instead of failing an unrelated task.
+
+The current checkout remains authoritative for the task it is evaluating. Its claim/epoch baseline, candidate subject, and gate comparability stay local. Linked-worktree baselines, evidence, agents, run events, and worker sessions are merged for inspection, foreign-active-task attribution, and historical completion proofs. Identical duplicate records are collapsed; conflicting records with the same evidence or baseline identity fail closed. A task with no local baseline but a linked-worktree claim receives an explicit diagnostic rather than silently adopting the other checkout's candidate.
+
+Writes remain local to the invoking checkout with the existing locks and append-only formats. APK does not move `.agentic/`, copy or rewrite journals, mutate another worktree, or let one checkout's evidence become current against another checkout's baseline. Repository-local `.gitignore` and containment contracts are unchanged.
+
+### Consequences
+
+Cross-worktree task state and its supporting metadata no longer disagree merely because the writing checkout is different. Foreign completed work can be proven and unrelated active tasks can be distinguished from unclaimed ones. Historical journals and per-checkout write authority are preserved. Read cost grows with the number of linked worktrees and is bounded. A worktree that is deleted still loses its local journals; operators must retain or back up the originating checkout, and a future shared-store or consolidation design must define its own locking, migration, and retention contract. This decision does not implement common-Git reservations or automatic stale-claim recovery; those remain separate workspace-governance work.
+

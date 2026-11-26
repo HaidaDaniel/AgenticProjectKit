@@ -1,8 +1,9 @@
 import type { TaskDiagnosticSnapshot } from "./diagnostics.js";
-import { appendFile, mkdir, readFile } from "node:fs/promises";
+import { appendFile, mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import { resolveContainedAgenticPath } from "../config/paths.js";
+import { readMergedLifecycleJsonl } from "../repository/lifecycle-sources.js";
 import { withLocalMutationLock } from "./lock.js";
 import type { ResourceCostClass } from "../resources/index.js";
 import { TASK_APK_OPERATIONS, type TaskApkOperation } from "./apk-verification.js";
@@ -201,15 +202,6 @@ export class TaskEvidenceFormatError extends Error {
     this.name = "TaskEvidenceFormatError";
     this.issues = issues;
   }
-}
-
-function isMissingFileError(error: unknown): boolean {
-  return (
-    error !== null &&
-    typeof error === "object" &&
-    "code" in error &&
-    error.code === "ENOENT"
-  );
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -585,42 +577,50 @@ export async function readTaskEvidence(
   taskId?: string,
   diagnosticSnapshot?: TaskDiagnosticSnapshot,
 ): Promise<TaskEvidenceRecord[]> {
+  const result = await readTaskEvidenceWithSources(rootDirectory, taskId, diagnosticSnapshot);
+  return result.records;
+}
+
+export async function readTaskEvidenceWithSources(
+  rootDirectory: string,
+  taskId?: string,
+  diagnosticSnapshot?: TaskDiagnosticSnapshot,
+): Promise<{
+  records: TaskEvidenceRecord[];
+  diagnostics: string[];
+  sourceCount: number;
+}> {
   if (diagnosticSnapshot) {
-    const records = await diagnosticSnapshot.memo(rootDirectory, "evidence", () => readTaskEvidence(rootDirectory));
-    return taskId === undefined ? records : filterTaskEvidence(records, taskId);
+    const merged = await diagnosticSnapshot.memo(
+      rootDirectory,
+      "evidence",
+      () => readTaskEvidenceWithSources(rootDirectory),
+    );
+    return {
+      ...merged,
+      records: taskId === undefined ? merged.records : filterTaskEvidence(merged.records, taskId),
+    };
   }
-  const path = join(rootDirectory, TASK_EVIDENCE_PATH);
-  let content: string;
-  try {
-    content = await readFile(path, "utf8");
-  } catch (error: unknown) {
-    if (isMissingFileError(error)) {
-      return [];
-    }
-    throw error;
-  }
-
-  const records: TaskEvidenceRecord[] = [];
-  for (const [index, line] of content.split("\n").entries()) {
-    const trimmed = line.trim();
-    if (trimmed.length === 0) {
-      continue;
-    }
-
-    let value: unknown;
-    try {
-      value = JSON.parse(trimmed);
-    } catch (error: unknown) {
-      throw new TaskEvidenceFormatError([
-        `Evidence line ${index + 1} must be valid JSON (${error instanceof Error ? error.message : String(error)}).`,
-      ]);
-    }
-    records.push(normalizeEvidenceRecord(value, index + 1));
-  }
-
-  return taskId === undefined
-    ? records
-    : filterTaskEvidence(records, taskId);
+  const merged = await readMergedLifecycleJsonl({
+    rootDirectory,
+    relativePath: TASK_EVIDENCE_PATH,
+    parse: (value, lineNumber) => normalizeEvidenceRecord(value, lineNumber),
+    key: (record) => record.id,
+    order: (record) => [record.time, record.id],
+    onConflict: "error",
+    snapshot: diagnosticSnapshot,
+    preserveSingleFileOrder: true,
+    jsonError: (lineNumber, detail, current) => new TaskEvidenceFormatError([
+      current
+        ? `Evidence line ${lineNumber} must be valid JSON (${detail}).`
+        : `Evidence line ${lineNumber} in a linked worktree must be valid JSON (${detail}).`,
+    ]),
+  });
+  return {
+    records: taskId === undefined ? merged.records : filterTaskEvidence(merged.records, taskId),
+    diagnostics: merged.diagnostics,
+    sourceCount: merged.sources.length,
+  };
 }
 
 export function filterTaskEvidence(
