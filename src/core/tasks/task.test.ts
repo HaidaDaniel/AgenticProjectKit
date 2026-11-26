@@ -12597,7 +12597,7 @@ test("interrupted recovery intent is detected and completed without duplicating 
     const repairIntent = repaired.find((record) => record.status === "intent");
     await writeFile(journalPath, `${JSON.stringify(repairIntent)}\n`, "utf8");
     const task = (await loadTaskFile(taskPath)).task;
-    await writeTaskFile(taskPath, { ...task, state: "doing", owner: "owner-a" }, directory);
+    await writeTaskFile(taskPath, { ...task, state: "review", owner: "owner-a" }, directory);
     await assert.rejects(
       () => recoverTaskClaim(options),
       /interrupted recovery|ownership changed|owned by owner-a|reservation changed/i,
@@ -12699,5 +12699,80 @@ test("release-type recovery committed record does not claim a new baseline", asy
     assert.ok(committed);
     assert.equal(committed.claimedBaselineId, undefined);
     assert.ok(committed.releasedBaselineId);
+  });
+});
+
+test("a partially applied recovery resumes without releasing the rebound reservation", async () => {
+  await withTempDirectory(async (directory) => {
+    const { taskPath } = await initClaimRepo(directory);
+    await registerAgent(directory, { id: "owner-a", platform: "generic", model: "fixture" });
+    await registerAgent(directory, { id: "owner-b", platform: "generic", model: "fixture" });
+    await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" });
+    const options = {
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+      actor: "operator-partial",
+      reason: "Partial mutation fixture.",
+      fromOwner: "owner-a",
+      toOwner: "owner-b",
+    };
+    await recoverTaskClaim(options);
+    const journalPath = join(directory, TASK_RECOVERIES_PATH);
+    const journal = (await readFile(journalPath, "utf8")).trim().split("\n");
+    const intent = journal.find((line) => JSON.parse(line).status === "intent");
+    assert.ok(intent);
+    // Simulate a crash after the target reservation was rebound but before the
+    // task file was written.
+    await writeFile(journalPath, `${intent}\n`, "utf8");
+    const task = (await loadTaskFile(taskPath)).task;
+    await writeTaskFile(taskPath, { ...task, state: "doing", owner: "owner-a" }, directory);
+
+    const resumed = await recoverTaskClaim(options);
+    assert.equal(resumed.applied, true);
+    assert.equal((await loadTaskFile(taskPath)).task.owner, "owner-b");
+    const repaired = (await readFile(journalPath, "utf8")).trim().split("\n").map((line) => JSON.parse(line));
+    assert.equal(repaired.length, 2);
+    assert.deepEqual(repaired.map((record) => record.status).sort(), ["committed", "intent"]);
+  });
+});
+
+test("a stale interrupted intent is abandoned and a fresh recovery can proceed", async () => {
+  await withTempDirectory(async (directory) => {
+    await initClaimRepo(directory);
+    await registerAgent(directory, { id: "owner-a", platform: "generic", model: "fixture" });
+    await registerAgent(directory, { id: "owner-b", platform: "generic", model: "fixture" });
+    await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" });
+    const options = {
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+      actor: "operator-stale",
+      reason: "Stale intent fixture.",
+      fromOwner: "owner-a",
+      toOwner: "owner-b",
+    };
+    await recoverTaskClaim(options);
+    const journalPath = join(directory, TASK_RECOVERIES_PATH);
+    const journal = (await readFile(journalPath, "utf8")).trim().split("\n");
+    const intent = journal.find((line) => JSON.parse(line).status === "intent");
+    assert.ok(intent);
+    await writeFile(journalPath, `${intent}\n`, "utf8");
+    await releaseTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-b" });
+    await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" });
+
+    await assert.rejects(
+      () => recoverTaskClaim(options),
+      /is stale|marked abandoned/i,
+    );
+    const afterAbandon = (await readFile(journalPath, "utf8")).trim().split("\n").map((line) => JSON.parse(line));
+    assert.ok(afterAbandon.some((record) => record.status === "abandoned"));
+
+    const fresh = await recoverTaskClaim({ ...options, reason: "Fresh recovery after stale intent." });
+    assert.equal(fresh.applied, true);
+    const finalRecords = (await readFile(journalPath, "utf8")).trim().split("\n").map((line) => JSON.parse(line));
+    assert.equal(finalRecords.length, 4);
+    assert.equal(finalRecords.filter((record) => record.status === "committed").length, 1);
+    assert.equal(finalRecords.filter((record) => record.status === "abandoned").length, 1);
   });
 });

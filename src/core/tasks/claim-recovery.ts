@@ -52,7 +52,7 @@ export class TaskClaimRecoveryError extends Error {
   }
 }
 
-export type TaskRecoveryStatus = "intent" | "committed";
+export type TaskRecoveryStatus = "intent" | "committed" | "abandoned";
 
 export interface TaskRecoveryRecord {
   protocol: typeof TASK_RECOVERY_PROTOCOL;
@@ -123,8 +123,8 @@ function isRecoveryRecord(value: unknown, lineNumber: number): TaskRecoveryRecor
     ? record.transactionId
     : id;
   const status = record.status === undefined ? "committed" : record.status;
-  if (status !== "intent" && status !== "committed") {
-    issues.push(`Recovery line ${lineNumber}.status must be intent or committed.`);
+  if (status !== "intent" && status !== "committed" && status !== "abandoned") {
+    issues.push(`Recovery line ${lineNumber}.status must be intent, committed, or abandoned.`);
   }
   const taskId = stringField("taskId");
   const actor = stringField("actor");
@@ -325,11 +325,13 @@ export async function inspectTaskClaim(options: {
   });
   diagnostics.push(...recoveries.diagnostics);
   const taskRecoveries = recoveries.records.filter((record) => record.taskId === task.id);
-  const committedTransactions = new Set(
-    taskRecoveries.filter((record) => record.status === "committed").map((record) => record.transactionId),
+  const settledTransactions = new Set(
+    taskRecoveries
+      .filter((record) => record.status === "committed" || record.status === "abandoned")
+      .map((record) => record.transactionId),
   );
   const pendingRecoveries = taskRecoveries.filter((record) => (
-    record.status === "intent" && !committedTransactions.has(record.transactionId)
+    record.status === "intent" && !settledTransactions.has(record.transactionId)
   ));
   const lastRecovery = [...taskRecoveries].reverse().find((record) => record.status === "committed");
   for (const pending of pendingRecoveries) {
@@ -456,7 +458,9 @@ export async function recoverTaskClaim(options: RecoverTaskClaimOptions): Promis
     .catch(() => ({ records: [] as TaskRecoveryRecord[], diagnostics: [] as string[] })))
     .records.filter((record) => record.taskId === options.taskId);
   const committedTransactions = new Set(
-    priorRecords.filter((record) => record.status === "committed").map((record) => record.transactionId),
+    priorRecords
+      .filter((record) => record.status === "committed" || record.status === "abandoned")
+      .map((record) => record.transactionId),
   );
   const pendingForBase = priorRecords.find((record) => (
     record.status === "intent"
@@ -532,7 +536,9 @@ export async function recoverTaskClaim(options: RecoverTaskClaimOptions): Promis
         const records = (await readTaskRecoveries(options.rootDirectory)).records
           .filter((record) => record.taskId === task.id);
         const committedTx = new Set(
-          records.filter((record) => record.status === "committed").map((record) => record.transactionId),
+          records
+            .filter((record) => record.status === "committed" || record.status === "abandoned")
+            .map((record) => record.transactionId),
         );
         const committedNow = records.find((record) => (
           record.transactionId === transactionId && record.status === "committed"
@@ -583,6 +589,29 @@ export async function recoverTaskClaim(options: RecoverTaskClaimOptions): Promis
               `Interrupted recovery intent ${transactionId} exists but task ${task.id} is ${task.state}/${task.owner}; the intent started from ${pending.previousState}/${pending.fromOwner} and targets ${pending.nextState}/${intendedOwner}. Inspect the task, baselines, and reservation before retrying.`,
             ]);
           }
+          const targetReleasedAfterIntent = pending.toOwner !== null && history.some((record) => (
+            record.phase === "release"
+            && record.owner === pending.toOwner
+            && happenedAfter(record.time)
+          ));
+          const sourceReclaimedAfterIntent = history.some((record) => (
+            ((record.phase ?? "claim") === "claim" || record.phase === "epoch")
+            && record.owner === pending.fromOwner
+            && happenedAfter(record.time)
+          ));
+          if (targetReleasedAfterIntent || sourceReclaimedAfterIntent) {
+            const abandoned: TaskRecoveryRecord = {
+              ...pending,
+              id: recoveryRecordId(transactionId, "abandoned"),
+              status: "abandoned",
+              reason: `${pending.reason} [abandoned: task moved through the intended next state and was released/reclaimed afterwards]`,
+              time: new Date().toISOString(),
+            };
+            await appendRecoveryRecord(options.rootDirectory, abandoned);
+            throw new TaskClaimRecoveryError([
+              `Interrupted recovery intent ${transactionId} is stale: the task moved through ${pending.nextState}/${pending.toOwner ?? "none"} and was released/reclaimed afterwards. The intent was marked abandoned; re-run with a new explicit reason to start a fresh recovery.`,
+            ]);
+          }
           // The mutation never completed: resume it idempotently below.
         }
 
@@ -628,32 +657,45 @@ export async function recoverTaskClaim(options: RecoverTaskClaimOptions): Promis
         };
         if (!pending) await appendRecoveryRecord(options.rootDirectory, intent);
 
-        // Bind the release to the reservation captured by the intent (or the
-        // inspected reservation for a new transaction). A third party replacing
-        // it in between fails closed instead of losing their claim.
-        const expectedReservationOwner = intent.previousReservation?.owner ?? current.reservation?.owner;
+        // A resumed attempt may find the reservation already rebound to the
+        // target owner; do not release that newer reservation. A third-party
+        // owner that is neither the previous nor the target fails closed.
+        const targetOwner = intent.toOwner;
         let previousReservation: TaskRecoveryRecord["previousReservation"] = intent.previousReservation;
-        try {
-          const releasedReservation = await forceReleaseTaskReservation(
-            options.rootDirectory,
-            task.id,
-            expectedReservationOwner,
-          );
-          if (releasedReservation) {
-            previousReservation = {
-              owner: releasedReservation.owner,
-              checkoutId: releasedReservation.checkoutId,
-              ...(releasedReservation.branch ? { branch: releasedReservation.branch } : {}),
-              ...(releasedReservation.workspaceId ? { workspaceId: releasedReservation.workspaceId } : {}),
-            };
+        const observedReservation = current.reservation;
+        if (observedReservation) {
+          const observedOwner = observedReservation.owner;
+          const isTarget = targetOwner !== null && observedOwner === targetOwner;
+          const isPrevious = observedOwner === intent.fromOwner
+            || observedOwner === intent.previousReservation?.owner;
+          if (!isTarget && !isPrevious) {
+            throw new TaskClaimRecoveryError([
+              `Task ${task.id} reservation is now owned by ${observedOwner}, which is neither the previous owner ${intent.fromOwner} nor the target ${targetOwner ?? "none"}; recovery fails closed.`,
+            ]);
           }
-        } catch (error: unknown) {
-          throw new TaskClaimRecoveryError([
-            `Shared-scope reservation could not be released (${error instanceof Error ? error.message : String(error)}); task state was not changed.`,
-          ]);
+          if (isPrevious) {
+            try {
+              const releasedReservation = await forceReleaseTaskReservation(
+                options.rootDirectory,
+                task.id,
+                observedOwner,
+              );
+              if (releasedReservation) {
+                previousReservation = {
+                  owner: releasedReservation.owner,
+                  checkoutId: releasedReservation.checkoutId,
+                  ...(releasedReservation.branch ? { branch: releasedReservation.branch } : {}),
+                  ...(releasedReservation.workspaceId ? { workspaceId: releasedReservation.workspaceId } : {}),
+                };
+              }
+            } catch (error: unknown) {
+              throw new TaskClaimRecoveryError([
+                `Shared-scope reservation could not be released (${error instanceof Error ? error.message : String(error)}); task state was not changed.`,
+              ]);
+            }
+          }
         }
 
-        const targetOwner = intent.toOwner;
         if (targetOwner !== null) {
           try {
             await acquireTaskReservation(options.rootDirectory, task.id, targetOwner);
