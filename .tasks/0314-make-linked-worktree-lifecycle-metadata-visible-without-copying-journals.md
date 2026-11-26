@@ -1,6 +1,6 @@
 # Task 0314 - Make linked-worktree lifecycle metadata visible without copying journals
 
-State: doing
+State: done
 Owner: opencode-deepseek-impl
 Mode: maintenance
 Lane: workspace-governance
