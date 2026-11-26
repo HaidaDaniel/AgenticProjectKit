@@ -1,7 +1,7 @@
 # Task 0315 - Support explicit historical implementation reconciliation for already-integrated tasks
 
-State: todo
-Owner: none
+State: done
+Owner: apk-impl-2026
 Mode: maintenance
 Lane: workspace-governance
 Type: feature
