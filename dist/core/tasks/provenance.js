@@ -2,8 +2,8 @@ import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { listAgents, readRunLog, } from "../agents/index.js";
 import { captureTaskCompletionCandidate, } from "./gate.js";
-import { readTaskBaselineHistory, } from "./index.js";
-import { compareTaskEvidenceFreshness, readTaskEvidence, } from "./evidence.js";
+import { readTaskBaselineDiagnostics, readTaskBaselineHistory, } from "./index.js";
+import { compareTaskEvidenceFreshness, readTaskEvidenceWithSources, } from "./evidence.js";
 import { isSafeRunId } from "../work/contract.js";
 import { observedExecFile } from "../perf/index.js";
 import { readActiveWorkerSession } from "../work/session.js";
@@ -12,6 +12,9 @@ const MAX_COMMITS = 64;
 const MAX_DIFF_FILES = 256;
 const MAX_RUNS = 128;
 const MAX_WORKER_RUNS = 128;
+const MAX_EVIDENCE_RECORDS = 512;
+const MAX_SUPERSEDED_BY = 16;
+const SUPERSESSION_WINDOW = 64;
 function normalizePath(path) {
     return path.replace(/\\/g, "/").replace(/^\.\//, "");
 }
@@ -93,13 +96,37 @@ function evidenceKey(record) {
 function completionRecord(records) {
     return [...records].reverse().find((record) => record.type === "completion");
 }
+/**
+ * Supersession is a bounded recent-window projection. The previous
+ * implementation scanned the entire remaining evidence array for every record,
+ * which is quadratic in the number of records and could exhaust memory on large
+ * merged journals. Only the most recent same-key records can supersede an older
+ * record, so a bounded per-key window preserves the meaningful relationship
+ * while keeping the work linear.
+ */
 function evidenceWithProvenance(records, currentSubject, completion) {
+    const supersessions = new Array(records.length);
+    const recentByKey = new Map();
+    for (let index = records.length - 1; index >= 0; index -= 1) {
+        const record = records[index];
+        const key = evidenceKey(record);
+        const recent = recentByKey.get(key) ?? [];
+        const supersededBy = [];
+        for (const later of recent) {
+            if (later.candidateId === record.subject.candidateId)
+                continue;
+            supersededBy.push(later.id);
+            if (supersededBy.length >= MAX_SUPERSEDED_BY)
+                break;
+        }
+        supersessions[index] = supersededBy;
+        recent.unshift({ id: record.id, candidateId: record.subject.candidateId });
+        if (recent.length > SUPERSESSION_WINDOW)
+            recent.pop();
+        recentByKey.set(key, recent);
+    }
     return records.map((record, index) => {
         const freshness = compareTaskEvidenceFreshness(record, currentSubject);
-        const supersededBy = records
-            .slice(index + 1)
-            .filter((later) => evidenceKey(later) === evidenceKey(record) && later.subject.candidateId !== record.subject.candidateId)
-            .map((later) => later.id);
         const decisionFreshness = completion?.evidenceSet?.includes(record.id)
             ? compareTaskEvidenceFreshness(record, completion.subject)
             : undefined;
@@ -108,7 +135,7 @@ function evidenceWithProvenance(records, currentSubject, completion) {
             freshness: freshness.freshness,
             freshnessReason: freshness.reason,
             freshnessAtDecision: decisionFreshness?.freshness ?? "not-selected",
-            supersededBy,
+            supersededBy: supersessions[index] ?? [],
         };
     });
 }
@@ -266,8 +293,10 @@ export async function buildTaskProvenance(rootDirectory, taskDirectory, taskId, 
         diagnosticSnapshot,
     });
     const baselineHistory = await readTaskBaselineHistory(rootDirectory, taskId, diagnosticSnapshot);
-    const records = await readTaskEvidence(rootDirectory, taskId, diagnosticSnapshot);
-    const completion = completionRecord(records);
+    const evidenceRead = await readTaskEvidenceWithSources(rootDirectory, taskId, diagnosticSnapshot);
+    const allRecords = evidenceRead.records;
+    const records = allRecords.slice(-MAX_EVIDENCE_RECORDS);
+    const completion = completionRecord(allRecords);
     const evidence = evidenceWithProvenance(records, candidate.subject, completion);
     const rawRuns = (await readRunLog(rootDirectory, diagnosticSnapshot)).filter((run) => run.task === taskId);
     const runs = rawRuns.slice(-MAX_RUNS).map(provenanceRun);
@@ -322,7 +351,14 @@ export async function buildTaskProvenance(rootDirectory, taskDirectory, taskId, 
         ...(record.carriedForwardCandidateId ? { carriedForwardCandidateId: record.carriedForwardCandidateId } : {}),
         current: record.epochId === currentEpochId,
     }));
-    const diagnostics = [...candidate.diagnostics];
+    const diagnostics = [
+        ...candidate.diagnostics,
+        ...evidenceRead.diagnostics,
+        ...(await readTaskBaselineDiagnostics(rootDirectory, diagnosticSnapshot)),
+    ];
+    if (allRecords.length > records.length) {
+        diagnostics.push(`Evidence provenance truncated to the most recent ${MAX_EVIDENCE_RECORDS} of ${allRecords.length} records.`);
+    }
     const workerRuns = await readWorkerRuns(rootDirectory, taskId, records, diagnostics);
     let workspaces = [];
     try {

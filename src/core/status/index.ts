@@ -532,6 +532,17 @@ async function summarizeCapturedStatus(rootDirectory: string, diagnosticSnapshot
     for (const file of selected) {
       activeTaskStatuses.push(await summarizeActiveTask(rootDirectory, config.taskDirectory, file, warnings, inventory.complete, diagnosticSnapshot));
     }
+    // Compact status must not hide lifecycle discovery bounds, truncation, or
+    // conflicts behind `--detail`; promote the safety-relevant diagnostics to
+    // the always-rendered warnings list, bounded to avoid noise.
+    const MAX_LIFECYCLE_WARNINGS = 16;
+    const lifecycleWarnings = activeTaskStatuses.flatMap((status) => status.diagnostics
+      .filter((diagnostic) => /bound|truncat|exceeds|omitted|skipped|conflict|limit/i.test(diagnostic))
+      .map((diagnostic) => `task ${status.id}: ${diagnostic}`));
+    for (const warning of lifecycleWarnings.slice(0, MAX_LIFECYCLE_WARNINGS)) warnings.push(warning);
+    if (lifecycleWarnings.length > MAX_LIFECYCLE_WARNINGS) {
+      warnings.push(`lifecycle diagnostics truncated at ${MAX_LIFECYCLE_WARNINGS}; ${lifecycleWarnings.length - MAX_LIFECYCLE_WARNINGS} more omitted from compact warnings`);
+    }
     if (omitted.length > 0) {
       warnings.push(`active task status truncated at ${MAX_ACTIVE_TASKS} tasks; detailed projection incomplete; omitted=${coverage.omitted}; omitted actionable=${coverage.omittedActionable}${inventory.complete ? "" : " (parsed inventory only)"}`);
     }

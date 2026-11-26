@@ -12443,3 +12443,55 @@ test("a released owner cannot complete a task whose shared reservation was trans
     );
   });
 });
+
+test("provenance bounds evidence and surfaces truncation in compact status", async () => {
+  await withTempDirectory(async (directory) => {
+    await initClaimRepo(directory);
+    await registerAgent(directory, { id: "owner-a", platform: "generic", model: "fixture" });
+    await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" });
+    const subject = (await captureTaskCompletionCandidate({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007" })).subject;
+    for (let index = 0; index < 520; index += 1) {
+      await appendTaskEvidence(directory, {
+        taskId: "0007",
+        runId: `bulk-${index}`,
+        agent: "owner-a",
+        gateEligible: true,
+        type: "automated-test",
+        result: "pass",
+        subject,
+        checkId: "manual-check",
+        profile: "deterministic",
+        command: "true",
+      });
+    }
+    const provenance = await buildTaskProvenance(directory, ".tasks", "0007");
+    assert.equal(provenance.evidence.length, 512);
+    assert.ok(provenance.diagnostics.some((diagnostic) => /truncated to the most recent 512/.test(diagnostic)), provenance.diagnostics.join("; "));
+
+    const summary = await summarizeStatus(directory);
+    assert.ok(summary.warnings.some((warning) => /truncated to the most recent 512/.test(warning)), summary.warnings.join("; "));
+  });
+});
+
+test("claim recovery fails closed when lifecycle evidence is unreadable", async () => {
+  await withTempDirectory(async (directory) => {
+    await initClaimRepo(directory);
+    await registerAgent(directory, { id: "owner-a", platform: "generic", model: "fixture" });
+    await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" });
+    await writeFile(join(directory, ".agentic", "evidence.jsonl"), "{not json\n", "utf8");
+    const inspection = await inspectTaskClaim({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007" });
+    assert.equal(inspection.recoverable, false);
+    assert.ok(inspection.blockers.some((blocker) => /unreadable|fails closed/i.test(blocker)), inspection.blockers.join("; "));
+    await assert.rejects(
+      () => recoverTaskClaim({
+        rootDirectory: directory,
+        taskDirectory: ".tasks",
+        taskId: "0007",
+        actor: "operator-recovery",
+        reason: "Should fail closed.",
+        fromOwner: "owner-a",
+      }),
+      /unreadable|fails closed/i,
+    );
+  });
+});

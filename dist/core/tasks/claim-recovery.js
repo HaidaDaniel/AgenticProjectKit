@@ -7,8 +7,8 @@ import { acquireTaskReservation, forceReleaseTaskReservation, readTaskReservatio
 import { listWorkerSessions } from "../work/session.js";
 import { readMergedLifecycleJsonl } from "../repository/lifecycle-sources.js";
 import { resolveContainedAgenticPath } from "../config/paths.js";
-import { readTaskEvidence } from "./evidence.js";
-import { ensureTaskBaseline, findTaskFile, loadTaskFile, readTaskBaseline, readTaskBaselineHistory, readTaskBaselineLocations, recordTaskHandoff, taskContractHash, taskContractSnapshot, withTaskMutationLock, writeTaskFile, } from "./index.js";
+import { readTaskEvidenceWithSources } from "./evidence.js";
+import { ensureTaskBaseline, findTaskFile, loadTaskFile, readTaskBaseline, readTaskBaselineDiagnostics, readTaskBaselineHistory, readTaskBaselineLocations, recordTaskHandoff, taskContractHash, taskContractSnapshot, withTaskMutationLock, writeTaskFile, } from "./index.js";
 export const TASK_RECOVERIES_PATH = ".agentic/task-recoveries.jsonl";
 export const TASK_RECOVERY_PROTOCOL = "apk-task-recovery-v1";
 export const TASK_RECOVERY_LOCK_DIRECTORY = "apk-recovery-locks";
@@ -160,23 +160,54 @@ export async function inspectTaskClaim(options) {
     const baseline = await readTaskBaseline(options.rootDirectory, task.id);
     const history = await readTaskBaselineHistory(options.rootDirectory, task.id);
     const latest = latestBaseline(history);
-    const evidence = await readTaskEvidence(options.rootDirectory, task.id).catch(() => []);
-    const runEvents = await readRunLog(options.rootDirectory).catch(() => []);
-    const agents = await listAgents(options.rootDirectory).catch(() => []);
+    const diagnostics = [];
+    let evidence = [];
+    let criticalUnreadable;
+    try {
+        const evidenceRead = await readTaskEvidenceWithSources(options.rootDirectory, task.id);
+        evidence = evidenceRead.records;
+        diagnostics.push(...evidenceRead.diagnostics);
+    }
+    catch (error) {
+        criticalUnreadable = `Lifecycle evidence is unreadable (${error instanceof Error ? error.message : String(error)}).`;
+        diagnostics.push(criticalUnreadable);
+    }
+    let runEvents = [];
+    try {
+        runEvents = await readRunLog(options.rootDirectory);
+    }
+    catch (error) {
+        diagnostics.push(`Run history is unreadable (${error instanceof Error ? error.message : String(error)}).`);
+    }
+    let agents = [];
+    try {
+        agents = await listAgents(options.rootDirectory);
+    }
+    catch (error) {
+        diagnostics.push(`Agent registry is unreadable (${error instanceof Error ? error.message : String(error)}).`);
+    }
     const agentRegistered = task.owner === "none" ? false : agents.some((agent) => agent.id === task.owner);
     let reservation;
-    const diagnostics = [];
     try {
         reservation = await readTaskReservation(options.rootDirectory, task.id);
     }
     catch (error) {
         diagnostics.push(`Shared-scope reservation is unreadable: ${error instanceof Error ? error.message : String(error)}`);
     }
-    const workerSessions = (await listWorkerSessions(options.rootDirectory).catch(() => []))
-        .filter((session) => session.taskId === task.id).length;
+    let workerSessions = 0;
+    try {
+        workerSessions = (await listWorkerSessions(options.rootDirectory)).filter((session) => session.taskId === task.id).length;
+    }
+    catch (error) {
+        diagnostics.push(`Worker-session history is unreadable (${error instanceof Error ? error.message : String(error)}).`);
+    }
     const locations = await readTaskBaselineLocations(options.rootDirectory, task.id);
+    diagnostics.push(...await readTaskBaselineDiagnostics(options.rootDirectory));
     const lock = await inspectRecoveryLock(options.rootDirectory, task.id);
-    const recoveries = await readTaskRecoveries(options.rootDirectory).catch(() => ({ records: [], diagnostics: [] }));
+    const recoveries = await readTaskRecoveries(options.rootDirectory).catch((error) => {
+        diagnostics.push(`Recovery audit history is unreadable (${error instanceof Error ? error.message : String(error)}).`);
+        return { records: [], diagnostics: [] };
+    });
     diagnostics.push(...recoveries.diagnostics);
     const lastRecovery = recoveries.records.filter((record) => record.taskId === task.id).at(-1);
     const activityTimes = [
@@ -187,6 +218,14 @@ export async function inspectTaskClaim(options) {
     ].filter((time) => !Number.isNaN(Date.parse(time))).sort();
     const lastActivity = activityTimes.at(-1);
     const blockers = [];
+    if (criticalUnreadable) {
+        blockers.push(`${criticalUnreadable} Recovery fails closed until the journal is repaired.`);
+    }
+    const unsafeMetadata = diagnostics.find((diagnostic) => (/conflict|truncat|exceeds the|is unreadable|malformed|invalid json/i.test(diagnostic)
+        && !/Skipped an unavailable/i.test(diagnostic)));
+    if (unsafeMetadata && !criticalUnreadable) {
+        blockers.push(`Lifecycle metadata is incomplete or ambiguous (${unsafeMetadata}); recovery fails closed.`);
+    }
     if (task.state !== "doing" && task.state !== "review" && task.state !== "blocked") {
         blockers.push(`Task ${task.id} is ${task.state}; stale-claim recovery only applies to doing, review, or blocked tasks.`);
     }

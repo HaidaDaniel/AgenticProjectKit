@@ -2256,3 +2256,23 @@ A full repository-scoped, common-Git-backed lifecycle store with transactional m
 ### Consequences
 
 Operators must archive or intentionally retire a workspace's journals before cleanup if they want to reclaim the checkout, which is surfaced by the hold diagnostic rather than hidden. Cross-worktree reads remain bounded and read-only. Deletion outside APK, or deletion by a future migration, is a separate risk that the follow-up task must address explicitly.
+
+## ADR-0110 - Lifecycle projections are bounded and must surface their bounds
+
+Status: accepted
+
+Date: 2026-11-26
+
+### Context
+
+Cross-worktree lifecycle reads merge task baselines, evidence, runs, agents, sessions, reconciliations, and recoveries. The merged evidence journal can grow large. Provenance previously computed `supersededBy` by scanning the entire remaining evidence array for every record, which is quadratic and produced multi-minute, multi-gigabyte runs on a 77 MiB aggregate journal. Compact status and some provenance/recovery paths also discarded lifecycle discovery diagnostics, so hitting the 32-worktree, 8 MiB-per-file, or 64 MiB-total bound could omit a critical baseline or ownership record without a visible warning.
+
+### Decision
+
+Provenance evidence is bounded to the most recent 512 records with an explicit truncation diagnostic, and supersession is computed with a bounded per-evidence-key recent window instead of a full remainder scan. Status promotes safety-relevant lifecycle diagnostics (bound, truncation, limit, conflict, omission) from the per-task detail into the always-rendered warnings list, bounded and with its own truncation warning. Provenance includes evidence-source and baseline-source diagnostics. Recovery inspection no longer swallows unreadable evidence, run, agent, or session metadata: unreadable critical evidence fails the inspection and recovery closed, and conflicts/truncation/limit diagnostics are surfaced.
+
+Bounds remain fail-closed: a hit is reported, never silently treated as complete. The projections stay read-only and do not change the underlying journals or ownership state.
+
+### Consequences
+
+Large journals no longer cause quadratic provenance work or unbounded output, and compact status cannot hide lifecycle truncation or conflicts. Recovery refuses to proceed when it cannot prove complete metadata. The exact configured limits (32 worktrees, 8 MiB per lifecycle file, 64 MiB total, 512 projected evidence records) remain visible in diagnostics; operators must retain or archive metadata before relying on an incomplete projection. This is a bounded projection change, not a repository-scoped storage migration.
