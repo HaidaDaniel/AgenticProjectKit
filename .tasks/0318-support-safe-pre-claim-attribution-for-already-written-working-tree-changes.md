@@ -70,3 +70,4 @@ Close the self-hosting bootstrap gap observed while integrating tasks 0315/0316:
 
 - Root cause observed 2026-11-26: claim captured the already-written implementation in baseline.dirtyFiles
 - so the gate attributed zero changed files; historical reconciliation failed closed because the same commit touched multiple task contracts. Prefer an explicit operator attribution record over baseline rewrites. Do not relax the multi-task reconciliation guard.
+- Disposition 2026-11-26: not required for this cycle. Tasks 0315 and 0316 were completed with the supported `accept-attribution` operator decision applied to an explicitly claimed historical baseline; no pre-claim attribution bypass was added. This remains an optional follow-up for the narrower case where no usable historical baseline exists.

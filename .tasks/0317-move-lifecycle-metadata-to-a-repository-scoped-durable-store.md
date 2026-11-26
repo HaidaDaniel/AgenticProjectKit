@@ -76,3 +76,4 @@ Design and implement a backward-compatible, transactional repository-scoped life
 ## Notes
 
 - Follow-up from ADR-0109. Current cleanup refuses to delete unretained metadata; this task makes retention durable and migration safe. Do not implement until the current workspace-governance batch is integrated.
+- Disposition 2026-11-26: remains an open architectural follow-up. This cycle proves the minimal protection: `apk workspaces cleanup` holds when unretained `.agentic` lifecycle metadata is present, and ADR-0109 defines the retention boundary. A repository-scoped transactional store is still required before cleanup can archive metadata automatically.
