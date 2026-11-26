@@ -459,23 +459,28 @@ export async function validateTaskReconciliationForGate(options) {
     }
     // Re-derive the range from Git instead of trusting the journal's file list.
     // A hand-edited record must not narrow scope or hide a forbidden path.
-    const range = await readLinearRange(options.rootDirectory, record.baseSha, record.headSha);
-    if (range.blockers.length > 0) {
-        blockers.push(...range.blockers.map((blocker) => `Historical reconciliation ${record.id}: ${blocker}`));
+    try {
+        const range = await readLinearRange(options.rootDirectory, record.baseSha, record.headSha);
+        if (range.blockers.length > 0) {
+            blockers.push(...range.blockers.map((blocker) => `Historical reconciliation ${record.id}: ${blocker}`));
+        }
+        else {
+            const commits = [];
+            for (const commit of range.commits) {
+                commits.push({ sha: commit.sha, parents: [...commit.parents], files: await readCommitFiles(options.rootDirectory, commit.sha) });
+            }
+            const derived = derivedFiles(commits);
+            const recordedCommits = JSON.stringify(record.commits.map((commit) => ({ sha: commit.sha, files: [...commit.files].map(normalizePath).sort() })));
+            const currentCommits = JSON.stringify(commits.map((commit) => ({ sha: commit.sha, files: [...commit.files].sort() })));
+            if (recordedCommits !== currentCommits
+                || JSON.stringify([...record.files].sort()) !== JSON.stringify(derived)
+                || record.rangeDigest !== rangeDigestFor(record.taskId, record.baseSha, record.headSha, commits, derived)) {
+                blockers.push(`Historical reconciliation ${record.id} does not match the actual Git range; the journal record is inconsistent or was edited.`);
+            }
+        }
     }
-    else {
-        const commits = [];
-        for (const commit of range.commits) {
-            commits.push({ sha: commit.sha, parents: [...commit.parents], files: await readCommitFiles(options.rootDirectory, commit.sha) });
-        }
-        const derived = derivedFiles(commits);
-        const recordedCommits = JSON.stringify(record.commits.map((commit) => ({ sha: commit.sha, files: [...commit.files].map(normalizePath).sort() })));
-        const currentCommits = JSON.stringify(commits.map((commit) => ({ sha: commit.sha, files: [...commit.files].sort() })));
-        if (recordedCommits !== currentCommits
-            || JSON.stringify([...record.files].sort()) !== JSON.stringify(derived)
-            || record.rangeDigest !== rangeDigestFor(record.taskId, record.baseSha, record.headSha, commits, derived)) {
-            blockers.push(`Historical reconciliation ${record.id} does not match the actual Git range; the journal record is inconsistent or was edited.`);
-        }
+    catch (error) {
+        blockers.push(`Historical reconciliation ${record.id} could not be re-verified against Git: ${error instanceof Error ? error.message : String(error)}`);
     }
     const implementationFiles = record.files.filter((file) => !taskFileMatches(file, options.task.id));
     if (implementationFiles.length === 0) {

@@ -12325,6 +12325,24 @@ test("operator claim recovery can release an orphaned claim and refuses a held r
     assert.equal(task.state, "todo");
     assert.equal(task.owner, "none");
     assert.equal((await inspectTaskClaim({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007" })).reservation, undefined);
+
+    // A stale sibling checkout that still shows the old owner and state cannot
+    // transition the task now that a release-type recovery removed the claim.
+    await writeTaskFile(taskPath, { ...task, owner: "owner-a", state: "doing" }, directory);
+    await assert.rejects(
+      () => releaseTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" }),
+      /ownership was recovered to none|no shared reservation/,
+    );
+    await assert.rejects(
+      () => startTaskEpoch({
+        rootDirectory: directory,
+        taskDirectory: ".tasks",
+        taskId: "0007",
+        owner: "owner-a",
+        reason: "stale epoch",
+      }),
+      /ownership was recovered to none|no shared reservation/,
+    );
   });
 });
 

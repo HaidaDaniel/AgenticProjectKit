@@ -10,7 +10,7 @@ import {
   type RegisteredAgent,
   type RunEventType,
 } from "../agents/index.js";
-import { acquireTaskReservation, readTaskReservation, releaseTaskReservation, TaskReservationError } from "../workspaces/reservations.js";
+import { acquireTaskReservation, readTaskReservation, releaseTaskReservation, resolveReservationContext, TaskReservationError } from "../workspaces/reservations.js";
 import { appendTaskEvidence } from "./evidence.js";
 import {
   captureTaskCompletionCandidate,
@@ -92,6 +92,30 @@ async function requireReservationOwner(
       `Task ${taskId} is reserved in the shared Git scope by ${reservation.owner} in ${reservation.checkoutId}; ${owner} no longer owns it. Use apk task recover after operator inspection.`,
     );
   }
+  if (reservation) return;
+  // Legacy tasks may predate shared reservations. Only fail closed when a
+  // recovery audit proves ownership was transferred or released: in that case
+  // a missing reservation is not evidence that the stale owner still owns it.
+  const context = await resolveReservationContext(rootDirectory);
+  if (!context) return;
+  let lastRecovery;
+  try {
+    const { readTaskRecoveries } = await import("./claim-recovery.js");
+    lastRecovery = (await readTaskRecoveries(rootDirectory)).records
+      .filter((record) => record.taskId === taskId)
+      .at(-1);
+  } catch {
+    return;
+  }
+  if (!lastRecovery) return;
+  if (lastRecovery.toOwner === owner) {
+    throw new Error(
+      `Task ${taskId} was recovered to ${owner} by ${lastRecovery.id} but no shared reservation exists; inspect the claim before transitioning.`,
+    );
+  }
+  throw new Error(
+    `Task ${taskId} ownership was recovered to ${lastRecovery.toOwner ?? "none (released)"} by ${lastRecovery.id}; ${owner} can no longer transition it.`,
+  );
 }
 
 function requireState(task: ProjectTask, allowed: readonly TaskState[]): void {
@@ -235,6 +259,7 @@ export async function startTaskEpoch(options: TaskEpochOptions): Promise<TaskCla
     const { task } = await loadTaskFile(taskPath);
     requireOwner(task, options.owner);
     requireState(task, ["doing", "review"]);
+    await requireReservationOwner(options.rootDirectory, task.id, options.owner);
     const baseline = await startTaskVerificationEpoch({
       rootDirectory: options.rootDirectory,
       task,
