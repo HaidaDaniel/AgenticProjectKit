@@ -1,6 +1,6 @@
 # Task 0319 - Eliminate quadratic provenance supersession and surface lifecycle bound diagnostics
 
-State: doing
+State: done
 Owner: apk-impl-2026
 Mode: maintenance
 Lane: workspace-governance
