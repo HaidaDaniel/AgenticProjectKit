@@ -13,6 +13,7 @@ import {
   getTaskVerification,
   loadTaskFile,
   readTaskBaseline,
+  readTaskBaselineDiagnostics,
   readTaskBaselineLocations,
   type ProjectTask,
   type TaskClaimBaseline,
@@ -415,11 +416,13 @@ export async function evaluateTaskCompletionGate(options: {
   const records = evidenceRead.records;
   const registeredAgents = new Set((await listAgents(options.rootDirectory, options.diagnosticSnapshot)).map((agent) => agent.id));
   const blockers = [...policy.blockers];
+  const baselineDiagnostics = await readTaskBaselineDiagnostics(options.rootDirectory, options.diagnosticSnapshot);
   const diagnostics = [
     ...candidate.diagnostics,
     ...(scope.attribution?.diagnostics ?? []),
     ...policy.diagnostics,
     ...evidenceRead.diagnostics,
+    ...baselineDiagnostics,
     ...(evidenceRead.sourceCount > 1
       ? [`Lifecycle metadata was read from ${evidenceRead.sourceCount} linked Git worktrees; task identity remained bound to its canonical worktree, baseline, and candidate.`]
       : []),

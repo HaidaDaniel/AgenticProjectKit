@@ -14,6 +14,7 @@ import {
   evaluateTaskCompletionGate,
   loadTaskFile,
   readTaskBaseline,
+  readTaskBaselineDiagnostics,
   readTaskBaselineLocations,
   readTaskEvidence,
   TASK_BASELINES_PATH,
@@ -266,6 +267,22 @@ test("conflicting baseline identity across linked worktrees fails closed", async
       () => readTaskBaselineLocations(directory, "0007"),
       /Lifecycle metadata conflict for baseline:/,
     );
+  });
+});
+
+test("unreadable linked baseline journals surface as bounded diagnostics", async () => {
+  await withTempDirectory(async (directory) => {
+    const { worktree } = await crossWorktreeSubject(directory);
+    await mkdir(join(worktree, ".agentic"), { recursive: true });
+    await writeFile(join(worktree, "linked-baselines-target.jsonl"), "{}\n", "utf8");
+    await (await import("node:fs/promises")).symlink(
+      join(worktree, "linked-baselines-target.jsonl"),
+      join(worktree, TASK_BASELINES_PATH),
+    );
+
+    const diagnostics = await readTaskBaselineDiagnostics(directory);
+    assert.ok(diagnostics.some((diagnostic) => /symbolic link/.test(diagnostic)), diagnostics.join("; "));
+    assert.ok(diagnostics.every((diagnostic) => !diagnostic.includes(worktree)), diagnostics.join("; "));
   });
 });
 

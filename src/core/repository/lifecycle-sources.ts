@@ -65,10 +65,11 @@ async function readWorktreeRegistrations(
       );
       return { entries: parsePorcelainEntries(String(result.stdout), false), diagnostics: [] };
     } catch {
+      const code = nulError && typeof nulError === "object" && "code" in nulError ? String(nulError.code) : "unknown";
       return {
         entries: [],
         diagnostics: [
-          `Git worktree discovery is unavailable; lifecycle metadata is read from the current checkout only (${nulError instanceof Error ? nulError.message : String(nulError)}).`,
+          `Git worktree discovery is unavailable; lifecycle metadata is read from the current checkout only (${code}).`,
         ],
       };
     }

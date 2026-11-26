@@ -3603,8 +3603,11 @@ async function readAllTaskBaselineRecords(rootDirectory: string, diagnosticSnaps
   return parseTaskBaselineRecords(content);
 }
 
-async function readMergedTaskBaselineRecords(rootDirectory: string, diagnosticSnapshot?: TaskDiagnosticSnapshot): Promise<TaskClaimBaseline[]> {
-  const load = async (): Promise<TaskClaimBaseline[]> => {
+async function readMergedTaskBaselineData(
+  rootDirectory: string,
+  diagnosticSnapshot?: TaskDiagnosticSnapshot,
+): Promise<{ records: TaskClaimBaseline[]; diagnostics: string[] }> {
+  const load = async (): Promise<{ records: TaskClaimBaseline[]; diagnostics: string[] }> => {
     const merged = await readMergedLifecycleJsonl({
       rootDirectory,
       relativePath: TASK_BASELINES_PATH,
@@ -3620,15 +3623,22 @@ async function readMergedTaskBaselineRecords(rootDirectory: string, diagnosticSn
       ]),
     });
     validateTaskContractAmendmentHistory(merged.records);
-    if (merged.diagnostics.length === 0) return merged.records;
-    return merged.records.map((record) => ({
-      ...record,
-      diagnostics: [...record.diagnostics, ...merged.diagnostics],
-    }));
+    return { records: merged.records, diagnostics: merged.diagnostics };
   };
   return diagnosticSnapshot
-    ? diagnosticSnapshot.memo(rootDirectory, "merged-baseline-records", load)
+    ? diagnosticSnapshot.memo(rootDirectory, "merged-baseline-data", load)
     : load();
+}
+
+async function readMergedTaskBaselineRecords(rootDirectory: string, diagnosticSnapshot?: TaskDiagnosticSnapshot): Promise<TaskClaimBaseline[]> {
+  return (await readMergedTaskBaselineData(rootDirectory, diagnosticSnapshot)).records;
+}
+
+export async function readTaskBaselineDiagnostics(
+  rootDirectory: string,
+  diagnosticSnapshot?: TaskDiagnosticSnapshot,
+): Promise<string[]> {
+  return (await readMergedTaskBaselineData(rootDirectory, diagnosticSnapshot)).diagnostics;
 }
 
 type TaskEpochIdentityFields = Pick<TaskClaimBaseline,

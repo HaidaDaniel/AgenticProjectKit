@@ -2159,7 +2159,7 @@ Task contracts are Git-tracked and therefore visible in every linked worktree, w
 
 ### Decision
 
-APK discovers the primary and linked worktrees of the same Git repository using native `git worktree list --porcelain` output and reads lifecycle journals from each available checkout. Discovery is read-only, bounded to 32 worktrees including the current checkout and 64 MiB of lifecycle text, refuses symlinked `.agentic` directories and non-regular journal files, and reports unavailable or pruned worktrees as diagnostics instead of failing an unrelated task.
+APK discovers the primary and linked worktrees of the same Git repository using native `git worktree list --porcelain` output and reads lifecycle journals from each available checkout. Discovery is read-only, bounded to 32 worktrees including the current checkout and 64 MiB of lifecycle text, refuses symlinked `.agentic` directories and non-regular journal files, and reports unavailable or pruned worktrees as diagnostics instead of failing an unrelated task. Malformed lifecycle records fail closed.
 
 The current checkout remains authoritative for the task it is evaluating. Its claim/epoch baseline, candidate subject, and gate comparability stay local. Linked-worktree baselines, evidence, agents, run events, and worker sessions are merged for inspection, foreign-active-task attribution, and historical completion proofs. Identical duplicate records are collapsed; conflicting records with the same evidence or baseline identity fail closed. A task with no local baseline but a linked-worktree claim receives an explicit diagnostic rather than silently adopting the other checkout's candidate.
 

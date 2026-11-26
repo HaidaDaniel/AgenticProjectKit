@@ -2715,7 +2715,7 @@ async function readAllTaskBaselineRecords(rootDirectory, diagnosticSnapshot) {
     }
     return parseTaskBaselineRecords(content);
 }
-async function readMergedTaskBaselineRecords(rootDirectory, diagnosticSnapshot) {
+async function readMergedTaskBaselineData(rootDirectory, diagnosticSnapshot) {
     const load = async () => {
         const merged = await readMergedLifecycleJsonl({
             rootDirectory,
@@ -2732,16 +2732,17 @@ async function readMergedTaskBaselineRecords(rootDirectory, diagnosticSnapshot) 
             ]),
         });
         validateTaskContractAmendmentHistory(merged.records);
-        if (merged.diagnostics.length === 0)
-            return merged.records;
-        return merged.records.map((record) => ({
-            ...record,
-            diagnostics: [...record.diagnostics, ...merged.diagnostics],
-        }));
+        return { records: merged.records, diagnostics: merged.diagnostics };
     };
     return diagnosticSnapshot
-        ? diagnosticSnapshot.memo(rootDirectory, "merged-baseline-records", load)
+        ? diagnosticSnapshot.memo(rootDirectory, "merged-baseline-data", load)
         : load();
+}
+async function readMergedTaskBaselineRecords(rootDirectory, diagnosticSnapshot) {
+    return (await readMergedTaskBaselineData(rootDirectory, diagnosticSnapshot)).records;
+}
+export async function readTaskBaselineDiagnostics(rootDirectory, diagnosticSnapshot) {
+    return (await readMergedTaskBaselineData(rootDirectory, diagnosticSnapshot)).diagnostics;
 }
 function taskEpochIdentity(record, time = record.time) {
     return `epoch:${hashCandidatePart({
