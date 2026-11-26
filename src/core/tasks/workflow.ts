@@ -10,7 +10,7 @@ import {
   type RegisteredAgent,
   type RunEventType,
 } from "../agents/index.js";
-import { acquireTaskReservation, readTaskReservation, releaseTaskReservation, resolveReservationContext, TaskReservationError } from "../workspaces/reservations.js";
+import { acquireTaskReservation, currentTaskCheckoutId, readTaskReservation, releaseTaskReservation, resolveReservationContext, TaskReservationError } from "../workspaces/reservations.js";
 import { appendTaskEvidence } from "./evidence.js";
 import {
   captureTaskCompletionCandidate,
@@ -87,12 +87,15 @@ async function requireReservationOwner(
     }
     throw error;
   }
-  if (reservation && reservation.owner !== owner) {
-    throw new Error(
-      `Task ${taskId} is reserved in the shared Git scope by ${reservation.owner} in ${reservation.checkoutId}; ${owner} no longer owns it. Use apk task recover after operator inspection.`,
-    );
+  if (reservation) {
+    const checkoutId = await currentTaskCheckoutId(rootDirectory);
+    if (reservation.owner !== owner || reservation.checkoutId !== checkoutId) {
+      throw new Error(
+        `Task ${taskId} is reserved in the shared Git scope by ${reservation.owner} in ${reservation.checkoutId}; ${owner} in ${checkoutId} cannot transition it. Use apk task recover after operator inspection.`,
+      );
+    }
+    return;
   }
-  if (reservation) return;
   // Legacy tasks may predate shared reservations. Only fail closed when a
   // recovery audit proves ownership was transferred or released: in that case
   // a missing reservation is not evidence that the stale owner still owns it.

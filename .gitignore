@@ -10,6 +10,8 @@ coverage/
 !.agentic/runs/.gitkeep
 .agentic/evidence.jsonl
 .agentic/task-baselines.jsonl
+.agentic/task-reconciliations.jsonl
+.agentic/task-recoveries.jsonl
 .agentic/evidence.append.lock
 .agentic/reviews/*
 .agentic/sessions/*

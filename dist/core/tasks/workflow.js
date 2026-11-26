@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 import { appendRunLog, durationSinceLastClaim, normalizeReasonText, REASON_STORAGE_LIMIT, requireAgent, } from "../agents/index.js";
-import { acquireTaskReservation, readTaskReservation, releaseTaskReservation, resolveReservationContext, TaskReservationError } from "../workspaces/reservations.js";
+import { acquireTaskReservation, currentTaskCheckoutId, readTaskReservation, releaseTaskReservation, resolveReservationContext, TaskReservationError } from "../workspaces/reservations.js";
 import { appendTaskEvidence } from "./evidence.js";
 import { captureTaskCompletionCandidate, evaluateTaskCompletionGate, TaskCompletionGateError, } from "./gate.js";
 import { allTaskFiles, findTaskFile, ensureTaskBaseline, loadTaskFile, recordTaskHandoff, startTaskVerificationEpoch, taskContractHash, taskContractSnapshot, withTaskMutationLock, writeTaskFile, } from "./index.js";
@@ -31,11 +31,13 @@ async function requireReservationOwner(rootDirectory, taskId, owner) {
         }
         throw error;
     }
-    if (reservation && reservation.owner !== owner) {
-        throw new Error(`Task ${taskId} is reserved in the shared Git scope by ${reservation.owner} in ${reservation.checkoutId}; ${owner} no longer owns it. Use apk task recover after operator inspection.`);
-    }
-    if (reservation)
+    if (reservation) {
+        const checkoutId = await currentTaskCheckoutId(rootDirectory);
+        if (reservation.owner !== owner || reservation.checkoutId !== checkoutId) {
+            throw new Error(`Task ${taskId} is reserved in the shared Git scope by ${reservation.owner} in ${reservation.checkoutId}; ${owner} in ${checkoutId} cannot transition it. Use apk task recover after operator inspection.`);
+        }
         return;
+    }
     // Legacy tasks may predate shared reservations. Only fail closed when a
     // recovery audit proves ownership was transferred or released: in that case
     // a missing reservation is not evidence that the stale owner still owns it.

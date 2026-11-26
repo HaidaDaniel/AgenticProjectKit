@@ -230,6 +230,9 @@ function recoveryLockPath(commonDir: string | undefined, rootDirectory: string, 
 
 async function inspectRecoveryLock(rootDirectory: string, taskId: string): Promise<{ path: string; present: boolean }> {
   const context = await resolveReservationContext(rootDirectory);
+  if (!context?.commonDir) {
+    await resolveContainedAgenticPath(rootDirectory, ".agentic/recovery-locks", "directory");
+  }
   const path = recoveryLockPath(context?.commonDir, rootDirectory, taskId);
   try {
     await lstat(path);
@@ -244,6 +247,9 @@ async function inspectRecoveryLock(rootDirectory: string, taskId: string): Promi
 
 async function acquireRecoveryLock(rootDirectory: string, taskId: string, actor: string): Promise<{ release: () => Promise<void>; path: string }> {
   const context = await resolveReservationContext(rootDirectory);
+  if (!context?.commonDir) {
+    await resolveContainedAgenticPath(rootDirectory, ".agentic/recovery-locks", "directory");
+  }
   const path = recoveryLockPath(context?.commonDir, rootDirectory, taskId);
   await mkdir(dirname(path), { recursive: true });
   try {
@@ -359,15 +365,21 @@ export async function inspectTaskClaim(options: {
   if (unsafeMetadata && !criticalUnreadable) {
     blockers.push(`Lifecycle metadata is incomplete or ambiguous (${unsafeMetadata}); recovery fails closed.`);
   }
-  if (task.state !== "doing" && task.state !== "review" && task.state !== "blocked") {
-    blockers.push(`Task ${task.id} is ${task.state}; stale-claim recovery only applies to doing, review, or blocked tasks.`);
-  }
   const hasClaim = task.state === "doing" || task.state === "review";
+  const orphanReservation = task.state === "todo" && task.owner === "none" && reservation !== undefined;
+  if (task.state !== "doing" && task.state !== "review" && task.state !== "blocked" && !orphanReservation) {
+    blockers.push(`Task ${task.id} is ${task.state}; stale-claim recovery only applies to doing, review, or blocked tasks, or an orphan reservation on a todo task.`);
+  }
   if (hasClaim && task.owner === "none") {
     blockers.push(`Task ${task.id} is ${task.state} without an owner; use the normal transition or operator decision path instead.`);
   }
-  if (!hasClaim && !reservation) {
+  if (!hasClaim && !reservation && !orphanReservation) {
     blockers.push(`Task ${task.id} is ${task.state} and has no shared-scope reservation; there is no claim to recover.`);
+  }
+  if (orphanReservation && reservation) {
+    diagnostics.push(
+      `Task ${task.id} is todo with no owner but still holds a reservation from ${reservation.owner}; an explicit recovery can clear the orphan reservation without inventing a claim.`,
+    );
   }
   const reservationOwnerMatches = !reservation || reservation.owner === task.owner;
   if (reservation && !reservationOwnerMatches) {
@@ -625,8 +637,9 @@ export async function recoverTaskClaim(options: RecoverTaskClaimOptions): Promis
             `Task ${task.id} ownership changed from the expected ${options.fromOwner} to ${task.owner}; recovery fails closed.`,
           ]);
         }
-        if (task.state !== "doing" && task.state !== "review" && task.state !== "blocked") {
-          throw new TaskClaimRecoveryError([`Task ${task.id} is ${task.state}; recovery only applies to doing, review, or blocked tasks.`]);
+        const orphanReservation = task.state === "todo" && task.owner === "none" && current.reservation !== undefined;
+        if (task.state !== "doing" && task.state !== "review" && task.state !== "blocked" && !orphanReservation) {
+          throw new TaskClaimRecoveryError([`Task ${task.id} is ${task.state}; recovery only applies to doing, review, or blocked tasks, or an orphan reservation on a todo task.`]);
         }
 
         const nextTask: ProjectTask = pending
@@ -723,14 +736,16 @@ export async function recoverTaskClaim(options: RecoverTaskClaimOptions): Promis
             && happenedAfter(record.time)
           ))
           : undefined;
-        const released = existingRelease ?? await recordTaskHandoff(
-          options.rootDirectory,
-          task.id,
-          recordOwner,
-          normalizePath(relative(options.rootDirectory, taskPath)),
-          "release",
-          taskContractHash(task),
-        );
+        const released = orphanReservation
+          ? existingRelease
+          : existingRelease ?? await recordTaskHandoff(
+            options.rootDirectory,
+            task.id,
+            recordOwner,
+            normalizePath(relative(options.rootDirectory, taskPath)),
+            "release",
+            taskContractHash(task),
+          );
         let claimed: TaskClaimBaseline | undefined = existingClaim;
         if (targetOwner !== null && !claimed) {
           claimed = await ensureTaskBaseline(
@@ -750,7 +765,7 @@ export async function recoverTaskClaim(options: RecoverTaskClaimOptions): Promis
           id: recoveryRecordId(transactionId, "committed"),
           status: "committed",
           ...(previousReservation ? { previousReservation } : {}),
-          releasedBaselineId: released.baselineId,
+          ...(released ? { releasedBaselineId: released.baselineId } : {}),
           ...(targetOwner !== null && claimed ? { claimedBaselineId: claimed.baselineId } : {}),
           time: new Date().toISOString(),
         };

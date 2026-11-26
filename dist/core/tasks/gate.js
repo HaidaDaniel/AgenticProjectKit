@@ -284,6 +284,7 @@ export async function evaluateTaskCompletionGate(options) {
             task,
             reconciliation,
             ...(subject.headSha ? { currentHeadSha: subject.headSha } : {}),
+            taskDirectory: options.taskDirectory,
         });
         blockers.push(...validation.blockers);
         diagnostics.push(...validation.diagnostics);

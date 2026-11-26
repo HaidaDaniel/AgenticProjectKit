@@ -13,6 +13,10 @@ export class TaskReservationError extends Error {
 function hashText(value) {
     return createHash("sha256").update(value).digest("hex");
 }
+/** Stable identity of the invoking checkout for shared reservation fencing. */
+export async function currentTaskCheckoutId(rootDirectory) {
+    return `checkout:${hashText(await realpath(resolve(rootDirectory)))}`;
+}
 function safeId(value) {
     if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(value)) {
         throw new TaskReservationError(`Unsafe reservation identity: ${value}`);
@@ -100,7 +104,7 @@ export async function acquireTaskReservation(rootDirectory, taskId, owner, optio
     const context = await resolveReservationContext(rootDirectory);
     if (!context)
         return undefined;
-    const checkoutId = options.targetCheckoutId ?? `checkout:${hashText(await realpath(resolve(rootDirectory)))}`;
+    const checkoutId = options.targetCheckoutId ?? await currentTaskCheckoutId(rootDirectory);
     const path = reservationPath(context, taskId);
     const directory = join(context.commonDir, COMMON_RESERVATIONS_DIR);
     const reservation = {
@@ -143,7 +147,7 @@ export async function releaseTaskReservation(rootDirectory, taskId, owner) {
     const context = await resolveReservationContext(rootDirectory);
     if (!context)
         return;
-    const checkoutId = `checkout:${hashText(await realpath(resolve(rootDirectory)))}`;
+    const checkoutId = await currentTaskCheckoutId(rootDirectory);
     if (existing.owner !== owner || existing.checkoutId !== checkoutId) {
         throw new TaskReservationError(`Task ${taskId} is reserved by ${existing.owner} in ${existing.checkoutId}; ${owner} in ${checkoutId} cannot release it.`);
     }

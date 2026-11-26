@@ -2278,3 +2278,21 @@ Bounds remain fail-closed: a hit is reported, never silently treated as complete
 ### Consequences
 
 Large journals no longer cause quadratic provenance work or unbounded output, and compact status cannot hide lifecycle truncation or conflicts. Recovery refuses to proceed when it cannot prove complete metadata. The exact configured limits (32 worktrees, 8 MiB per lifecycle file, 64 MiB total, 512 projected evidence records) remain visible in diagnostics; operators must retain or archive metadata before relying on an incomplete projection. This is a bounded projection change, not a repository-scoped storage migration.
+
+## ADR-0111 - Lifecycle integration invariants: ignored journals, checkout fencing, orphan reservation cleanup
+
+Status: accepted
+
+Date: 2026-11-26
+
+### Context
+
+The final integration review found four cross-feature regressions: the new reconciliation and recovery journals were not ignored/bookkeeping, so applying them could appear as out-of-scope candidate changes; reservation fencing compared only the owner, so a same-owner sibling checkout could release or complete another checkout's claim; an interrupted claim that published a reservation before writing the task state left a `todo` task with an orphan reservation that no supported command could clear; reconciliation recognized only `.tasks` and exactly four-digit task ids; and non-Git fallback lock creation bypassed the contained `.agentic` boundary.
+
+### Decision
+
+`.agentic/task-reconciliations.jsonl` and `.agentic/task-recoveries.jsonl` are canonical APK operational ignore entries and default bookkeeping paths, so they never change a task candidate or scope decision. Shared reservation fencing now requires both owner and the invoking checkout identity; a same-owner sibling checkout is refused and must use explicit recovery. Recovery inspection recognizes a `todo` task with no owner but a live reservation as an orphan-reservation case, and explicit recovery may force-release that reservation without writing a claim, release handoff, or audit record that implies work occurred. Reconciliation derives the task directory from the configured task directory and accepts any numeric task id length; overlap and own-contract checks use that directory and its `archive/` subdirectory. Non-Git recovery and reconciliation lock directories are validated through the same contained `.agentic` path helper as journal writes before any create.
+
+### Consequences
+
+Applying reconciliation or recovery no longer poisons the task's own scope or an unrelated active task in the same checkout. Cross-checkout ownership requires the exact checkout, not just a reused owner name. A crash that leaves a reservation without a claim can be repaired by an audited operator recovery without inventing ownership. Custom task directories and future multi-digit ids are handled by reconciliation. Non-Git fallback state stays inside the repository containment boundary. These are integration invariants, not a relaxation of any gate.

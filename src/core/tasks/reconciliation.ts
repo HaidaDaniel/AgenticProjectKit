@@ -220,21 +220,36 @@ function reconciliationId(taskId: string, digest: string): string {
   return `reconciliation:${hashText(`${taskId}\0${digest}`).slice(0, 40)}`;
 }
 
-function taskFileMatches(path: string, taskId: string): boolean {
-  const normalized = normalizePath(path);
-  const directory = normalized.includes("/") ? normalized.slice(0, normalized.lastIndexOf("/")) : "";
-  const basename = normalized.slice(normalized.lastIndexOf("/") + 1);
-  if (!basename.startsWith(`${taskId}-`) || !basename.endsWith(".md")) return false;
-  return directory === ".tasks" || directory === ".tasks/archive" || directory === "";
+function normalizedTaskDirectory(taskDirectory: string | undefined): string {
+  const normalized = normalizePath(taskDirectory ?? ".tasks").replace(/^\.\//, "").replace(/\/$/, "");
+  return normalized === "." ? "" : normalized;
 }
 
-function taskFilesOfOtherTasks(files: readonly string[], taskId: string): string[] {
+function taskFileDirectory(path: string): { directory: string; basename: string } {
+  const normalized = normalizePath(path);
+  const slash = normalized.lastIndexOf("/");
+  return slash === -1
+    ? { directory: "", basename: normalized }
+    : { directory: normalized.slice(0, slash), basename: normalized.slice(slash + 1) };
+}
+
+function taskFileMatches(path: string, taskId: string, taskDirectory?: string): boolean {
+  const { directory, basename } = taskFileDirectory(path);
+  const root = normalizedTaskDirectory(taskDirectory);
+  const directories = new Set(root ? [root, `${root}/archive`] : [""]);
+  return directories.has(directory) && basename.startsWith(`${taskId}-`) && basename.endsWith(".md");
+}
+
+function taskFilesOfOtherTasks(files: readonly string[], taskId: string, taskDirectory?: string): string[] {
+  const root = normalizedTaskDirectory(taskDirectory);
+  const directories = new Set(root ? [root, `${root}/archive`] : [""]);
   const foreign = new Map<string, string>();
   for (const file of files) {
     const normalized = normalizePath(file);
-    const match = /(?:^|\/)\.tasks\/(?:archive\/)?(\d{4})-[^/]*\.md$/.exec(normalized);
-    if (!match) continue;
-    if (match[1] === taskId) continue;
+    const { directory, basename } = taskFileDirectory(normalized);
+    if (!directories.has(directory)) continue;
+    const match = /^(\d+)-.*\.md$/.exec(basename);
+    if (!match || match[1] === taskId) continue;
     foreign.set(normalized, match[1]!);
   }
   return [...foreign.keys()].sort();
@@ -399,7 +414,7 @@ export async function previewHistoricalReconciliation(
   }
   const files = [...fileSet].sort();
 
-  const foreignTaskFiles = taskFilesOfOtherTasks(files, task.id);
+  const foreignTaskFiles = taskFilesOfOtherTasks(files, task.id, options.taskDirectory);
   if (foreignTaskFiles.length > 0) {
     blockers.push(
       `The historical range touches unrelated task contracts (${foreignTaskFiles.slice(0, 5).join(", ")}); multi-task attribution is ambiguous and fails closed.`,
@@ -407,7 +422,7 @@ export async function previewHistoricalReconciliation(
   }
 
   const taskRelativePath = normalizePath(relative(options.rootDirectory, taskPath));
-  const linkedToTaskFile = commits.some((commit) => commit.files.some((file) => taskFileMatches(file, task.id)));
+  const linkedToTaskFile = commits.some((commit) => commit.files.some((file) => taskFileMatches(file, task.id, options.taskDirectory)));
   const binding: TaskReconciliationRecord["binding"] = linkedToTaskFile ? "task-file" : "operator-asserted";
   if (!linkedToTaskFile && options.operatorConfirm !== true) {
     blockers.push(
@@ -415,7 +430,7 @@ export async function previewHistoricalReconciliation(
     );
   }
 
-  const implementationFiles = files.filter((file) => file !== taskRelativePath && !taskFileMatches(file, task.id));
+  const implementationFiles = files.filter((file) => file !== taskRelativePath && !taskFileMatches(file, task.id, options.taskDirectory));
   if (implementationFiles.length === 0) {
     blockers.push(
       "The historical range contains no implementation paths beyond this task's own contract file; a contract-only range is not implementation proof.",
@@ -482,6 +497,9 @@ async function acquireReconciliationLock(rootDirectory: string, taskId: string):
     throw new TaskReconciliationError([`Unsafe task id for reconciliation lock: ${taskId}`]);
   }
   const context = await resolveReservationContext(rootDirectory);
+  if (!context?.commonDir) {
+    await resolveContainedAgenticPath(rootDirectory, ".agentic/reconciliation-locks", "directory");
+  }
   const directory = context
     ? join(context.commonDir, "apk-reconciliation-locks")
     : join(rootDirectory, ".agentic", "reconciliation-locks");
@@ -562,6 +580,7 @@ export async function validateTaskReconciliationForGate(options: {
   task: ProjectTask;
   reconciliation: TaskReconciliationRecord;
   currentHeadSha?: string;
+  taskDirectory?: string;
 }): Promise<{ blockers: string[]; diagnostics: string[] }> {
   const blockers: string[] = [];
   const diagnostics: string[] = [];
@@ -604,14 +623,14 @@ export async function validateTaskReconciliationForGate(options: {
       `Historical reconciliation ${record.id} could not be re-verified against Git: ${error instanceof Error ? error.message : String(error)}`,
     );
   }
-  const implementationFiles = record.files.filter((file) => !taskFileMatches(file, options.task.id));
+  const implementationFiles = record.files.filter((file) => !taskFileMatches(file, options.task.id, options.taskDirectory));
   if (implementationFiles.length === 0) {
     blockers.push(`Historical reconciliation ${record.id} contains no implementation paths beyond the task contract file.`);
   }
   const scope = verifyTaskFileScope(options.task, implementationFiles);
   for (const file of scope.outOfScopeFiles) blockers.push(`Reconciled historical path is outside the current task scope: ${file}.`);
   for (const file of scope.forbiddenTouchedFiles) blockers.push(`Reconciled historical path is now forbidden: ${file}.`);
-  const foreign = taskFilesOfOtherTasks(record.files, options.task.id);
+  const foreign = taskFilesOfOtherTasks(record.files, options.task.id, options.taskDirectory);
   if (foreign.length > 0) {
     blockers.push(`Reconciliation ${record.id} overlaps unrelated task contracts: ${foreign.slice(0, 5).join(", ")}.`);
   }

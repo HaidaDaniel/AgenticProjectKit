@@ -2946,6 +2946,8 @@ async function fingerprintChangedFiles(
 const DEFAULT_BOOKKEEPING_PATHS = [
   ".tasks/.apk.lock",
   ".agentic/task-baselines.jsonl",
+  ".agentic/task-reconciliations.jsonl",
+  ".agentic/task-recoveries.jsonl",
   ".agentic/evidence.jsonl",
   ".agentic/evidence.append.lock",
   ".agentic/runs.jsonl",

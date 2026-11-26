@@ -14,7 +14,7 @@ import test from "node:test";
 import { promisify } from "node:util";
 
 import { DEFAULT_CONFIG, writeAgenticConfigFile } from "../config/index.js";
-import { initProject } from "../init/index.js";
+import { APK_OPERATIONAL_IGNORE_ENTRIES, initProject } from "../init/index.js";
 import { startPerfSession } from "../perf/index.js";
 import { withWorkerReviewLifecycleLock } from "../work/session.js";
 import {
@@ -12853,5 +12853,124 @@ test("a stale intent is abandoned after a third-party reclaim and a fresh recove
     });
     assert.equal(fresh.applied, true);
     assert.equal((await loadTaskFile(join(directory, ".tasks", "0007-recovery-fixture.md"))).task.owner, "owner-b");
+  });
+});
+
+test("reconciliation and recovery journals are canonical ignored bookkeeping", async () => {
+  assert.ok(APK_OPERATIONAL_IGNORE_ENTRIES.includes(".agentic/task-reconciliations.jsonl"));
+  assert.ok(APK_OPERATIONAL_IGNORE_ENTRIES.includes(".agentic/task-recoveries.jsonl"));
+  await withTempDirectory(async (directory) => {
+    await initClaimRepo(directory);
+    await registerAgent(directory, { id: "owner-a", platform: "generic", model: "fixture" });
+    await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" });
+    const taskPath = join(directory, ".tasks", "0007-recovery-fixture.md");
+    const { task } = await loadTaskFile(taskPath);
+    const baseline = (await readTaskBaseline(directory, "0007"))!;
+    const scope = await captureTaskScope({
+      rootDirectory: directory,
+      task,
+      taskPath,
+      baseline,
+      changedFiles: [".agentic/task-reconciliations.jsonl", ".agentic/task-recoveries.jsonl"],
+    });
+    assert.deepEqual(scope.outOfScopeFiles, []);
+    assert.deepEqual(scope.forbiddenTouchedFiles, []);
+  });
+});
+
+test("a same-owner sibling checkout cannot transition the reservation", async () => {
+  await withTempDirectory(async (directory) => {
+    await initClaimRepo(directory);
+    await registerAgent(directory, { id: "owner-a", platform: "generic", model: "fixture" });
+    await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" });
+    await execFileAsync("git", ["add", ".tasks"], { cwd: directory });
+    await execFileAsync("git", ["-c", "user.name=APK", "-c", "user.email=apk@example.test", "commit", "--quiet", "-m", "claim state"], { cwd: directory });
+    const linked = join(directory, "sibling-checkout");
+    await execFileAsync("git", ["worktree", "add", "--detach", linked, "HEAD"], { cwd: directory });
+    try {
+      await registerAgent(linked, { id: "owner-a", platform: "generic", model: "fixture" });
+      await assert.rejects(
+        () => releaseTask({ rootDirectory: linked, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" }),
+        /cannot transition it|reserved in the shared Git scope/i,
+      );
+      assert.equal((await loadTaskFile(join(directory, ".tasks", "0007-recovery-fixture.md"))).task.state, "doing");
+    } finally {
+      await execFileAsync("git", ["worktree", "remove", "--force", linked], { cwd: directory }).catch(() => undefined);
+    }
+  });
+});
+
+test("an orphan reservation on a todo task can be cleared without inventing a claim", async () => {
+  await withTempDirectory(async (directory) => {
+    await initClaimRepo(directory);
+    await registerAgent(directory, { id: "owner-a", platform: "generic", model: "fixture" });
+    await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" });
+    const taskPath = join(directory, ".tasks", "0007-recovery-fixture.md");
+    const task = (await loadTaskFile(taskPath)).task;
+    // Simulate a crash after the reservation was published but before the
+    // claim state was written: task is todo/none while the reservation remains.
+    await writeTaskFile(taskPath, { ...task, state: "todo", owner: "none" }, directory);
+    const inspection = await inspectTaskClaim({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007" });
+    assert.equal(inspection.recoverable, true);
+    assert.ok(inspection.reservation);
+    const recovered = await recoverTaskClaim({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+      actor: "operator-orphan",
+      reason: "Clear an orphan reservation left by an interrupted claim.",
+    });
+    assert.equal(recovered.applied, true);
+    const after = (await loadTaskFile(taskPath)).task;
+    assert.equal(after.state, "todo");
+    assert.equal(after.owner, "none");
+    const reservationPath = join(directory, ".git", "apk-reservations", "0007.json");
+    await assert.rejects(stat(reservationPath), { code: "ENOENT" });
+  });
+});
+
+test("reconciliation honors custom task directories and multi-digit task ids", async () => {
+  await withTempDirectory(async (directory) => {
+    const git = (...args: string[]) => execFileAsync("git", args, { cwd: directory });
+    await git("init", "--quiet");
+    await git("config", "user.email", "apk@example.test");
+    await git("config", "user.name", "APK");
+    await writeFile(join(directory, ".gitignore"), ".agentic/\n");
+    await mkdir(join(directory, "contracts"), { recursive: true });
+    await mkdir(join(directory, "src"), { recursive: true });
+    const taskPath = join(directory, "contracts", "10000-historical.md");
+    await writeTaskFile(taskPath, {
+      ...TASK,
+      id: "10000",
+      title: "Custom directory historical",
+      state: "todo",
+      owner: "none",
+      dependsOn: [],
+      allowedFiles: ["src/**", "contracts/10000-*"],
+      forbiddenFiles: [],
+      contextFiles: ["AGENTS.md"],
+      verification: [{ id: "manual-check", type: "manual", required: true, environment: "local", profile: "deterministic", instruction: "Observe." }],
+      verificationCommands: [],
+    }, directory);
+    const commit = async (message: string): Promise<string> => {
+      await git("add", "-A");
+      await git("commit", "--quiet", "-m", message);
+      return (await git("rev-parse", "HEAD")).stdout.trim();
+    };
+    const base = await commit("base");
+    await writeFile(join(directory, "contracts", "9999-other.md"), "# Task 9999 - other\n");
+    await writeFile(join(directory, "src", "feature.ts"), "export const feature = true;\n");
+    const head = await commit("custom range 10000");
+    const preview = await previewHistoricalReconciliation({
+      rootDirectory: directory,
+      taskDirectory: "contracts",
+      taskId: "10000",
+      baseRef: base,
+      headRef: head,
+      actor: "operator",
+      reason: "custom directory",
+    });
+    assert.ok(preview.blockers.some((blocker) => /unrelated task contracts/.test(blocker)), preview.blockers.join("; "));
+    assert.ok(preview.commits.some((commit) => commit.files.includes("contracts/9999-other.md")));
   });
 });
