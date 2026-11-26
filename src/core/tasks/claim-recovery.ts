@@ -442,48 +442,65 @@ export async function recoverTaskClaim(options: RecoverTaskClaimOptions): Promis
   const fromOwner = options.fromOwner ?? inspection.owner;
   const expectedOwner = options.toOwner ?? "none";
   const expectedNextState = options.toOwner !== undefined ? "doing" : "todo";
-  const transactionId = recoveryTransactionId({
+  const baseTransactionId = recoveryTransactionId({
     taskId: options.taskId,
     actor: options.actor,
     reason: options.reason,
     fromOwner,
     toOwner: options.toOwner ?? null,
   });
+  const matchesBase = (candidate: TaskRecoveryRecord): boolean => (
+    candidate.transactionId === baseTransactionId || candidate.transactionId.startsWith(`${baseTransactionId}#`)
+  );
   const priorRecords = (await readTaskRecoveries(options.rootDirectory)
     .catch(() => ({ records: [] as TaskRecoveryRecord[], diagnostics: [] as string[] })))
     .records.filter((record) => record.taskId === options.taskId);
   const committedTransactions = new Set(
     priorRecords.filter((record) => record.status === "committed").map((record) => record.transactionId),
   );
-  const committedForTransaction = priorRecords.find((record) => (
-    record.transactionId === transactionId && record.status === "committed"
+  const pendingForBase = priorRecords.find((record) => (
+    record.status === "intent"
+    && matchesBase(record)
+    && !committedTransactions.has(record.transactionId)
   ));
-  const pendingForTransaction = priorRecords.find((record) => (
-    record.transactionId === transactionId && record.status === "intent"
-  ));
+  const latestCommittedForBase = [...priorRecords]
+    .reverse()
+    .find((record) => record.status === "committed" && matchesBase(record));
   const otherPending = priorRecords.find((record) => (
     record.status === "intent"
     && !committedTransactions.has(record.transactionId)
-    && record.transactionId !== transactionId
+    && !matchesBase(record)
   ));
-  if (committedForTransaction && inspection.state === expectedNextState && inspection.owner === expectedOwner) {
+  let transactionId: string;
+  if (pendingForBase) {
+    transactionId = pendingForBase.transactionId;
+  } else if (
+    latestCommittedForBase
+    && inspection.state === latestCommittedForBase.nextState
+    && inspection.owner === (latestCommittedForBase.toOwner ?? "none")
+  ) {
     return {
       applied: false,
       alreadyApplied: true,
       inspection,
-      record: committedForTransaction,
+      record: latestCommittedForBase,
       diagnostics: inspection.diagnostics,
     };
+  } else {
+    // A new recovery of the same logical operation gets a distinct transaction
+    // so a later legitimate repeat does not collide with an earlier committed
+    // record. An interrupted transaction is resumed by its existing id.
+    transactionId = `${baseTransactionId}#${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
   }
   if (otherPending) {
     throw new TaskClaimRecoveryError([
       `Task ${options.taskId} has an interrupted recovery intent ${otherPending.transactionId} by ${otherPending.actor}; inspect or complete it with the same actor/reason/from-owner/to-owner before starting a different recovery.`,
     ]);
   }
-  if (!inspection.recoverable && !pendingForTransaction) {
+  if (!inspection.recoverable && !pendingForBase) {
     throw new TaskClaimRecoveryError(inspection.blockers);
   }
-  if (!pendingForTransaction && inspection.owner !== "none" && fromOwner !== inspection.owner && options.fromOwner !== undefined) {
+  if (!pendingForBase && inspection.owner !== "none" && fromOwner !== inspection.owner && options.fromOwner !== undefined) {
     throw new TaskClaimRecoveryError([
       `Task ${options.taskId} is owned by ${inspection.owner}, not ${fromOwner}; refresh the inspection and retry.`,
     ]);
@@ -509,9 +526,9 @@ export async function recoverTaskClaim(options: RecoverTaskClaimOptions): Promis
       "recovery",
       options.taskId,
       async () => {
+        const attemptTime = new Date().toISOString();
         const { task } = await loadTaskFile(taskPath);
         const current = await inspectTaskClaim(options);
-
         const records = (await readTaskRecoveries(options.rootDirectory)).records
           .filter((record) => record.taskId === task.id);
         const committedTx = new Set(
@@ -541,28 +558,35 @@ export async function recoverTaskClaim(options: RecoverTaskClaimOptions): Promis
           record.transactionId === transactionId && record.status === "intent"
         ));
         if (!current.recoverable && !pending) throw new TaskClaimRecoveryError(current.blockers);
+        const history = await readTaskBaselineHistory(options.rootDirectory, task.id);
+        const happenedAfter = (time: string): boolean => Date.parse(time) >= Date.parse(pending?.time ?? attemptTime);
         if (pending) {
-          if (task.state !== expectedNextState || task.owner !== expectedOwner) {
+          const intendedOwner = pending.toOwner ?? "none";
+          if (task.state === pending.nextState && task.owner === intendedOwner) {
+            const lastRelease = [...history].reverse().find((record) => record.phase === "release" && happenedAfter(record.time));
+            const lastClaim = pending.toOwner
+              ? [...history].reverse().find((record) => ((record.phase ?? "claim") === "claim" || record.phase === "epoch") && record.owner === pending.toOwner && happenedAfter(record.time))
+              : undefined;
+            const completed: TaskRecoveryRecord = {
+              ...pending,
+              id: recoveryRecordId(transactionId, "committed"),
+              status: "committed",
+              ...(lastRelease ? { releasedBaselineId: lastRelease.baselineId } : {}),
+              ...(lastClaim ? { claimedBaselineId: lastClaim.baselineId } : {}),
+              time: new Date().toISOString(),
+            };
+            await appendRecoveryRecord(options.rootDirectory, completed);
+            return { applied: false, alreadyApplied: true, inspection: await inspectTaskClaim(options), record: completed, diagnostics: current.diagnostics };
+          }
+          if (task.state !== pending.previousState || task.owner !== pending.fromOwner) {
             throw new TaskClaimRecoveryError([
-              `Interrupted recovery intent ${transactionId} exists but task ${task.id} is ${task.state}/${task.owner}, not ${expectedNextState}/${expectedOwner}; inspect the task, baselines, and reservation before retrying.`,
+              `Interrupted recovery intent ${transactionId} exists but task ${task.id} is ${task.state}/${task.owner}; the intent started from ${pending.previousState}/${pending.fromOwner} and targets ${pending.nextState}/${intendedOwner}. Inspect the task, baselines, and reservation before retrying.`,
             ]);
           }
-          const history = await readTaskBaselineHistory(options.rootDirectory, task.id);
-          const lastRelease = [...history].reverse().find((record) => record.phase === "release");
-          const lastClaim = [...history].reverse().find((record) => record.phase === "claim");
-          const completed: TaskRecoveryRecord = {
-            ...pending,
-            id: recoveryRecordId(transactionId, "committed"),
-            status: "committed",
-            ...(lastRelease ? { releasedBaselineId: lastRelease.baselineId } : {}),
-            ...(lastClaim ? { claimedBaselineId: lastClaim.baselineId } : {}),
-            time: new Date().toISOString(),
-          };
-          await appendRecoveryRecord(options.rootDirectory, completed);
-          return { applied: false, alreadyApplied: true, inspection: await inspectTaskClaim(options), record: completed, diagnostics: current.diagnostics };
+          // The mutation never completed: resume it idempotently below.
         }
 
-        if (options.fromOwner !== undefined && task.owner !== options.fromOwner) {
+        if (!pending && options.fromOwner !== undefined && task.owner !== options.fromOwner) {
           throw new TaskClaimRecoveryError([
             `Task ${task.id} ownership changed from the expected ${options.fromOwner} to ${task.owner}; recovery fails closed.`,
           ]);
@@ -571,17 +595,16 @@ export async function recoverTaskClaim(options: RecoverTaskClaimOptions): Promis
           throw new TaskClaimRecoveryError([`Task ${task.id} is ${task.state}; recovery only applies to doing, review, or blocked tasks.`]);
         }
 
-        const nextTask: ProjectTask = options.toOwner !== undefined
-          ? { ...task, state: "doing", owner: options.toOwner }
-          : { ...task, state: "todo", owner: "none" };
+        const nextTask: ProjectTask = pending
+          ? { ...task, state: pending.nextState, owner: pending.toOwner ?? "none" }
+          : options.toOwner !== undefined
+            ? { ...task, state: "doing", owner: options.toOwner }
+            : { ...task, state: "todo", owner: "none" };
         const recordOwner = task.owner !== "none"
           ? task.owner
           : (current.reservation?.owner ?? options.actor);
 
-        // Durable intent: the actor, reason, and intended transition are
-        // recorded before any mutation. A crash after this point is detectable
-        // and completable without fabricating the missing audit record.
-        const intent: TaskRecoveryRecord = {
+        const intent: TaskRecoveryRecord = pending ?? {
           protocol: TASK_RECOVERY_PROTOCOL,
           id: recoveryRecordId(transactionId, "intent"),
           transactionId,
@@ -603,17 +626,18 @@ export async function recoverTaskClaim(options: RecoverTaskClaimOptions): Promis
           } : {}),
           time: new Date().toISOString(),
         };
-        await appendRecoveryRecord(options.rootDirectory, intent);
+        if (!pending) await appendRecoveryRecord(options.rootDirectory, intent);
 
-        // Bind the release to the exact reservation that was inspected. If a
-        // third party replaced it in between, recovery fails closed instead of
-        // deleting someone else's claim.
+        // Bind the release to the reservation captured by the intent (or the
+        // inspected reservation for a new transaction). A third party replacing
+        // it in between fails closed instead of losing their claim.
+        const expectedReservationOwner = intent.previousReservation?.owner ?? current.reservation?.owner;
         let previousReservation: TaskRecoveryRecord["previousReservation"] = intent.previousReservation;
         try {
           const releasedReservation = await forceReleaseTaskReservation(
             options.rootDirectory,
             task.id,
-            current.reservation?.owner,
+            expectedReservationOwner,
           );
           if (releasedReservation) {
             previousReservation = {
@@ -629,22 +653,30 @@ export async function recoverTaskClaim(options: RecoverTaskClaimOptions): Promis
           ]);
         }
 
-        if (options.toOwner !== undefined) {
-          // Rebind the shared reservation to the new owner before publishing the
-          // task state so an old owner cannot re-acquire it in between.
+        const targetOwner = intent.toOwner;
+        if (targetOwner !== null) {
           try {
-            await acquireTaskReservation(options.rootDirectory, task.id, options.toOwner);
+            await acquireTaskReservation(options.rootDirectory, task.id, targetOwner);
           } catch (error: unknown) {
             throw new TaskClaimRecoveryError([
-              `Could not reserve task ${task.id} for ${options.toOwner} (${error instanceof Error ? error.message : String(error)}); task state was not changed.`,
+              `Could not reserve task ${task.id} for ${targetOwner} (${error instanceof Error ? error.message : String(error)}); task state was not changed.`,
             ]);
           }
         }
 
-        // Append the release handoff only after the shared reservation is
-        // settled, so a failed reservation replacement does not leave a
-        // release boundary without a state change.
-        const released = await recordTaskHandoff(
+        // Resuming must not duplicate a release/claim baseline that already
+        // settled after the intent was written.
+        const existingRelease = pending
+          ? [...history].reverse().find((record) => record.phase === "release" && happenedAfter(record.time))
+          : undefined;
+        const existingClaim = pending && targetOwner
+          ? [...history].reverse().find((record) => (
+            ((record.phase ?? "claim") === "claim" || record.phase === "epoch")
+            && record.owner === targetOwner
+            && happenedAfter(record.time)
+          ))
+          : undefined;
+        const released = existingRelease ?? await recordTaskHandoff(
           options.rootDirectory,
           task.id,
           recordOwner,
@@ -652,12 +684,12 @@ export async function recoverTaskClaim(options: RecoverTaskClaimOptions): Promis
           "release",
           taskContractHash(task),
         );
-        let claimed: TaskClaimBaseline | undefined;
-        if (options.toOwner !== undefined) {
+        let claimed: TaskClaimBaseline | undefined = existingClaim;
+        if (targetOwner !== null && !claimed) {
           claimed = await ensureTaskBaseline(
             options.rootDirectory,
             task.id,
-            options.toOwner,
+            targetOwner,
             normalizePath(relative(options.rootDirectory, taskPath)),
             taskContractHash(task),
             taskContractSnapshot(task),
@@ -672,12 +704,12 @@ export async function recoverTaskClaim(options: RecoverTaskClaimOptions): Promis
           status: "committed",
           ...(previousReservation ? { previousReservation } : {}),
           releasedBaselineId: released.baselineId,
-          ...(claimed ? { claimedBaselineId: claimed.baselineId } : {}),
+          ...(targetOwner !== null && claimed ? { claimedBaselineId: claimed.baselineId } : {}),
           time: new Date().toISOString(),
         };
         await appendRecoveryRecord(options.rootDirectory, committed);
 
-        const runAgent = (await findRegisteredAgent(options.rootDirectory, options.toOwner))
+        const runAgent = (await findRegisteredAgent(options.rootDirectory, targetOwner ?? undefined))
           ?? (await findRegisteredAgent(options.rootDirectory, task.owner));
         if (runAgent) {
           await appendRunLog(options.rootDirectory, {

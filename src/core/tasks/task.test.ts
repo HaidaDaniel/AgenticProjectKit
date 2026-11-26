@@ -12600,7 +12600,104 @@ test("interrupted recovery intent is detected and completed without duplicating 
     await writeTaskFile(taskPath, { ...task, state: "doing", owner: "owner-a" }, directory);
     await assert.rejects(
       () => recoverTaskClaim(options),
-      /interrupted recovery|ownership changed|owned by owner-a/i,
+      /interrupted recovery|ownership changed|owned by owner-a|reservation changed/i,
     );
+  });
+});
+
+test("an interrupted intent before mutation resumes instead of wedging recovery", async () => {
+  await withTempDirectory(async (directory) => {
+    const { taskPath } = await initClaimRepo(directory);
+    await registerAgent(directory, { id: "owner-a", platform: "generic", model: "fixture" });
+    await registerAgent(directory, { id: "owner-b", platform: "generic", model: "fixture" });
+    await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" });
+    const actor = "operator-crash";
+    const reason = "Interrupted before mutation.";
+    const base = `recovery-tx:${createHash("sha256").update(JSON.stringify({
+      taskId: "0007", actor, reason, fromOwner: "owner-a", toOwner: "owner-b",
+    })).digest("hex").slice(0, 40)}`;
+    const intent = {
+      protocol: "apk-task-recovery-v1",
+      id: `${base}#crashed:intent`,
+      transactionId: `${base}#crashed`,
+      status: "intent",
+      taskId: "0007",
+      actor,
+      reason,
+      fromOwner: "owner-a",
+      toOwner: "owner-b",
+      previousState: "doing",
+      nextState: "doing",
+      time: new Date().toISOString(),
+    };
+    await appendFile(join(directory, TASK_RECOVERIES_PATH), `${JSON.stringify(intent)}\n`, "utf8");
+
+    const resumed = await recoverTaskClaim({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+      actor,
+      reason,
+      fromOwner: "owner-a",
+      toOwner: "owner-b",
+    });
+    assert.equal(resumed.applied, true);
+    assert.equal(resumed.record?.transactionId, `${base}#crashed`);
+    assert.equal((await loadTaskFile(taskPath)).task.owner, "owner-b");
+    const records = (await readFile(join(directory, TASK_RECOVERIES_PATH), "utf8"))
+      .trim().split("\n").map((line) => JSON.parse(line));
+    assert.equal(records.length, 2);
+    assert.deepEqual(records.map((record) => record.status).sort(), ["committed", "intent"]);
+  });
+});
+
+test("a legitimate repeated recovery of the same operation gets a new transaction", async () => {
+  await withTempDirectory(async (directory) => {
+    await initClaimRepo(directory);
+    await registerAgent(directory, { id: "owner-a", platform: "generic", model: "fixture" });
+    await registerAgent(directory, { id: "owner-b", platform: "generic", model: "fixture" });
+    await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" });
+    const options = {
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+      actor: "operator-repeat",
+      reason: "Legitimate repeat recovery.",
+      fromOwner: "owner-a",
+      toOwner: "owner-b",
+    };
+    const first = await recoverTaskClaim(options);
+    assert.equal(first.applied, true);
+    await releaseTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-b" });
+    await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" });
+    const second = await recoverTaskClaim(options);
+    assert.equal(second.applied, true);
+    assert.notEqual(first.record?.transactionId, second.record?.transactionId);
+    const records = (await readFile(join(directory, TASK_RECOVERIES_PATH), "utf8"))
+      .trim().split("\n").map((line) => JSON.parse(line));
+    assert.equal(records.length, 4);
+    assert.equal(new Set(records.map((record) => record.transactionId)).size, 2);
+  });
+});
+
+test("release-type recovery committed record does not claim a new baseline", async () => {
+  await withTempDirectory(async (directory) => {
+    await initClaimRepo(directory);
+    await registerAgent(directory, { id: "owner-a", platform: "generic", model: "fixture" });
+    await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" });
+    await recoverTaskClaim({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+      actor: "operator-release",
+      reason: "Release-type recovery.",
+      fromOwner: "owner-a",
+    });
+    const committed = (await readFile(join(directory, TASK_RECOVERIES_PATH), "utf8"))
+      .trim().split("\n").map((line) => JSON.parse(line))
+      .find((record) => record.status === "committed");
+    assert.ok(committed);
+    assert.equal(committed.claimedBaselineId, undefined);
+    assert.ok(committed.releasedBaselineId);
   });
 });
