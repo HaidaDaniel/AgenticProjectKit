@@ -584,11 +584,6 @@ export async function recoverTaskClaim(options: RecoverTaskClaimOptions): Promis
             await appendRecoveryRecord(options.rootDirectory, completed);
             return { applied: false, alreadyApplied: true, inspection: await inspectTaskClaim(options), record: completed, diagnostics: current.diagnostics };
           }
-          if (task.state !== pending.previousState || task.owner !== pending.fromOwner) {
-            throw new TaskClaimRecoveryError([
-              `Interrupted recovery intent ${transactionId} exists but task ${task.id} is ${task.state}/${task.owner}; the intent started from ${pending.previousState}/${pending.fromOwner} and targets ${pending.nextState}/${intendedOwner}. Inspect the task, baselines, and reservation before retrying.`,
-            ]);
-          }
           const targetReleasedAfterIntent = pending.toOwner !== null && history.some((record) => (
             record.phase === "release"
             && record.owner === pending.toOwner
@@ -599,7 +594,12 @@ export async function recoverTaskClaim(options: RecoverTaskClaimOptions): Promis
             && record.owner === pending.fromOwner
             && happenedAfter(record.time)
           ));
-          if (targetReleasedAfterIntent || sourceReclaimedAfterIntent) {
+          const anyClaimAfterIntent = history.some((record) => (
+            ((record.phase ?? "claim") === "claim" || record.phase === "epoch")
+            && happenedAfter(record.time)
+          ));
+          const diverged = task.state !== pending.previousState || task.owner !== pending.fromOwner;
+          if (targetReleasedAfterIntent || sourceReclaimedAfterIntent || (diverged && anyClaimAfterIntent)) {
             const abandoned: TaskRecoveryRecord = {
               ...pending,
               id: recoveryRecordId(transactionId, "abandoned"),
@@ -610,6 +610,11 @@ export async function recoverTaskClaim(options: RecoverTaskClaimOptions): Promis
             await appendRecoveryRecord(options.rootDirectory, abandoned);
             throw new TaskClaimRecoveryError([
               `Interrupted recovery intent ${transactionId} is stale: the task moved through ${pending.nextState}/${pending.toOwner ?? "none"} and was released/reclaimed afterwards. The intent was marked abandoned; re-run with a new explicit reason to start a fresh recovery.`,
+            ]);
+          }
+          if (diverged) {
+            throw new TaskClaimRecoveryError([
+              `Interrupted recovery intent ${transactionId} exists but task ${task.id} is ${task.state}/${task.owner}; the intent started from ${pending.previousState}/${pending.fromOwner} and targets ${pending.nextState}/${intendedOwner}. Inspect the task, baselines, and reservation before retrying.`,
             ]);
           }
           // The mutation never completed: resume it idempotently below.

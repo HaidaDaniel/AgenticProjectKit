@@ -12776,3 +12776,82 @@ test("a stale interrupted intent is abandoned and a fresh recovery can proceed",
     assert.equal(finalRecords.filter((record) => record.status === "abandoned").length, 1);
   });
 });
+
+test("a stale intent is abandoned even when the task was only released", async () => {
+  await withTempDirectory(async (directory) => {
+    await initClaimRepo(directory);
+    await registerAgent(directory, { id: "owner-a", platform: "generic", model: "fixture" });
+    await registerAgent(directory, { id: "owner-b", platform: "generic", model: "fixture" });
+    await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" });
+    const options = {
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+      actor: "operator-released-stale",
+      reason: "Released stale intent fixture.",
+      fromOwner: "owner-a",
+      toOwner: "owner-b",
+    };
+    await recoverTaskClaim(options);
+    const journalPath = join(directory, TASK_RECOVERIES_PATH);
+    const journal = (await readFile(journalPath, "utf8")).trim().split("\n");
+    const intent = journal.find((line) => JSON.parse(line).status === "intent");
+    assert.ok(intent);
+    await writeFile(journalPath, `${intent}\n`, "utf8");
+    await releaseTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-b" });
+
+    await assert.rejects(
+      () => recoverTaskClaim(options),
+      /is stale|marked abandoned/i,
+    );
+    const records = (await readFile(journalPath, "utf8")).trim().split("\n").map((line) => JSON.parse(line));
+    assert.ok(records.some((record) => record.status === "abandoned"));
+    // After a released stale intent the task is a normal unclaimed task; the
+    // correct next step is a canonical claim, not another recovery.
+    await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-b" });
+    assert.equal((await loadTaskFile(join(directory, ".tasks", "0007-recovery-fixture.md"))).task.owner, "owner-b");
+  });
+});
+
+test("a stale intent is abandoned after a third-party reclaim and a fresh recovery applies", async () => {
+  await withTempDirectory(async (directory) => {
+    await initClaimRepo(directory);
+    await registerAgent(directory, { id: "owner-a", platform: "generic", model: "fixture" });
+    await registerAgent(directory, { id: "owner-b", platform: "generic", model: "fixture" });
+    await registerAgent(directory, { id: "owner-c", platform: "generic", model: "fixture" });
+    await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" });
+    const options = {
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+      actor: "operator-third-party",
+      reason: "Third-party stale intent fixture.",
+      fromOwner: "owner-a",
+      toOwner: "owner-b",
+    };
+    await recoverTaskClaim(options);
+    const journalPath = join(directory, TASK_RECOVERIES_PATH);
+    const journal = (await readFile(journalPath, "utf8")).trim().split("\n");
+    const intent = journal.find((line) => JSON.parse(line).status === "intent");
+    assert.ok(intent);
+    await writeFile(journalPath, `${intent}\n`, "utf8");
+    await releaseTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-b" });
+    await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-c" });
+
+    await assert.rejects(
+      () => recoverTaskClaim(options),
+      /is stale|marked abandoned/i,
+    );
+    const fresh = await recoverTaskClaim({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+      actor: "operator-third-party",
+      reason: "Fresh recovery after third-party reclaim.",
+      fromOwner: "owner-c",
+      toOwner: "owner-b",
+    });
+    assert.equal(fresh.applied, true);
+    assert.equal((await loadTaskFile(join(directory, ".tasks", "0007-recovery-fixture.md"))).task.owner, "owner-b");
+  });
+});
