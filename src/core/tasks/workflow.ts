@@ -10,7 +10,7 @@ import {
   type RegisteredAgent,
   type RunEventType,
 } from "../agents/index.js";
-import { acquireTaskReservation, releaseTaskReservation, TaskReservationError } from "../workspaces/reservations.js";
+import { acquireTaskReservation, readTaskReservation, releaseTaskReservation, TaskReservationError } from "../workspaces/reservations.js";
 import { appendTaskEvidence } from "./evidence.js";
 import {
   captureTaskCompletionCandidate,
@@ -67,6 +67,33 @@ function requireOwner(task: ProjectTask, owner: string): void {
   }
 }
 
+/**
+ * The shared Git-scope reservation is the cross-worktree ownership authority.
+ * A transition from an owner that no longer holds the reservation is refused,
+ * so a stale owner in a sibling checkout cannot release, review, block, cancel,
+ * or complete a task after an operator recovery transferred it.
+ */
+async function requireReservationOwner(
+  rootDirectory: string,
+  taskId: string,
+  owner: string,
+): Promise<void> {
+  let reservation;
+  try {
+    reservation = await readTaskReservation(rootDirectory, taskId);
+  } catch (error: unknown) {
+    if (error instanceof TaskReservationError) {
+      throw new Error(`Task ${taskId} reservation cannot be verified: ${error.message}`);
+    }
+    throw error;
+  }
+  if (reservation && reservation.owner !== owner) {
+    throw new Error(
+      `Task ${taskId} is reserved in the shared Git scope by ${reservation.owner} in ${reservation.checkoutId}; ${owner} no longer owns it. Use apk task recover after operator inspection.`,
+    );
+  }
+}
+
 function requireState(task: ProjectTask, allowed: readonly TaskState[]): void {
   if (!allowed.includes(task.state)) {
     throw new Error(`Task ${task.id} is ${task.state}; expected one of: ${allowed.join(", ")}.`);
@@ -115,6 +142,8 @@ async function transition(
     const { task } = await loadTaskFile(taskPath);
     if (event === "claim") {
       await requireNoOtherMutableTask(options.rootDirectory, options.taskDirectory, task.id);
+    } else if (task.owner !== "none") {
+      await requireReservationOwner(options.rootDirectory, task.id, options.owner);
     }
     const nextTask = await update(task, agent);
     const taskRelativePath = relative(options.rootDirectory, taskPath).replace(/\\/g, "/");
@@ -279,6 +308,7 @@ export async function doneTask(options: TaskTransitionOptions): Promise<ProjectT
     const { task } = await loadTaskFile(taskPath);
     requireState(task, ["doing", "review"]);
     requireOwner(task, options.owner);
+    await requireReservationOwner(options.rootDirectory, task.id, options.owner);
 
     const gate = await evaluateTaskCompletionGate({
       rootDirectory: options.rootDirectory,

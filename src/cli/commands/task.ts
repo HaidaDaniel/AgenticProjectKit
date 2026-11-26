@@ -1331,7 +1331,8 @@ async function runReconcileSubcommand(argv: string[]): Promise<number> {
       id: result.record.id,
       actor: result.record.actor,
       reason: result.record.reason,
-      applied: result.alreadyApplied,
+      applied: apply && !result.alreadyApplied,
+      alreadyApplied: result.alreadyApplied,
       blockers: result.blockers,
       diagnostics: result.diagnostics,
     }, null, 2));

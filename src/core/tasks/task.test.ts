@@ -12096,7 +12096,7 @@ test("historical reconciliation validates a linear in-scope range and is idempot
     const read = await readTaskReconciliation(directory, "0315");
     assert.equal(read.record?.rangeDigest, preview.rangeDigest);
     assert.equal(read.record?.actor, "operator-historical");
-    assert.ok(read.record!.time >= read.record!.time);
+    assert.ok(!Number.isNaN(Date.parse(read.record!.time)));
     assert.equal((await git("cat-file", "-t", head)).stdout.trim(), "commit");
   });
 });
@@ -12269,7 +12269,7 @@ test("operator claim recovery transfers ownership, invalidates the old owner, an
 
     await assert.rejects(
       () => releaseTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" }),
-      /owned by owner-b/,
+      /owned by owner-b|reserved in the shared Git scope by owner-b/,
     );
 
     const again = await recoverTaskClaim({
@@ -12325,5 +12325,103 @@ test("operator claim recovery can release an orphaned claim and refuses a held r
     assert.equal(task.state, "todo");
     assert.equal(task.owner, "none");
     assert.equal((await inspectTaskClaim({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007" })).reservation, undefined);
+  });
+});
+
+test("historical reconciliation rejects contract-only ranges and a held reconciliation lock", async () => {
+  await withTempDirectory(async (directory) => {
+    const { taskPath, commit } = await initHistoricalRepo(directory);
+    const base = await commit("base");
+    await writeFile(taskPath, (await readFile(taskPath, "utf8")).replace("State: todo", "State: todo\n"), "utf8");
+    const contractOnly = await commit("touch task contract only 0315");
+
+    const preview = await previewHistoricalReconciliation({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0315",
+      baseRef: base,
+      headRef: contractOnly,
+      actor: "operator",
+      reason: "contract only",
+    });
+    assert.ok(preview.blockers.some((blocker) => /no implementation paths/.test(blocker)), preview.blockers.join("; "));
+
+    await writeFile(join(directory, "src", "feature.ts"), "export const feature = true;\n");
+    const head = await commit("implement feature 0315");
+    const lockPath = join(directory, ".git", "apk-reconciliation-locks", "0315.lock");
+    await mkdir(dirname(lockPath), { recursive: true });
+    await writeFile(lockPath, "{}\n");
+    await assert.rejects(
+      () => applyHistoricalReconciliation({
+        rootDirectory: directory,
+        taskDirectory: ".tasks",
+        taskId: "0315",
+        baseRef: base,
+        headRef: head,
+        actor: "operator",
+        reason: "held lock",
+      }),
+      /reconciliation lock already exists/,
+    );
+    await rm(lockPath);
+  });
+});
+
+test("a tampered reconciliation record fails closed at the gate", async () => {
+  await withTempDirectory(async (directory) => {
+    const { taskPath, commit } = await initHistoricalRepo(directory);
+    const base = await commit("base");
+    await writeFile(join(directory, "src", "feature.ts"), "export const feature = true;\n");
+    await writeFile(taskPath, (await readFile(taskPath, "utf8")).replace("State: todo", "State: todo\n"), "utf8");
+    const head = await commit("implement feature 0315");
+    await applyHistoricalReconciliation({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0315",
+      baseRef: base,
+      headRef: head,
+      actor: "operator",
+      reason: "valid implementation",
+    });
+    const journalPath = join(directory, TASK_RECONCILIATIONS_PATH);
+    const original = await readFile(journalPath, "utf8");
+    const record = JSON.parse(original.trim());
+    record.files = [".tasks/0315-historical-fixture.md"];
+    await writeFile(journalPath, `${JSON.stringify(record)}\n`, "utf8");
+    const gate = await evaluateTaskCompletionGate({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0315" });
+    assert.ok(
+      gate.blockers.some((blocker) => /reconciliation metadata is unreadable|union of its commit files|does not match/.test(blocker)),
+      gate.blockers.join("; "),
+    );
+    await writeFile(journalPath, original, "utf8");
+  });
+});
+
+test("a released owner cannot complete a task whose shared reservation was transferred", async () => {
+  await withTempDirectory(async (directory) => {
+    const { taskPath } = await initClaimRepo(directory);
+    await registerAgent(directory, { id: "owner-a", platform: "generic", model: "fixture" });
+    await registerAgent(directory, { id: "owner-b", platform: "generic", model: "fixture" });
+    await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" });
+    await recoverTaskClaim({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+      actor: "operator-recovery",
+      reason: "Transfer after interrupted owner.",
+      fromOwner: "owner-a",
+      toOwner: "owner-b",
+    });
+    // Simulate a sibling checkout that still has the stale owner and state.
+    const task = (await loadTaskFile(taskPath)).task;
+    await writeTaskFile(taskPath, { ...task, owner: "owner-a", state: "doing" }, directory);
+    await assert.rejects(
+      () => doneTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" }),
+      /reserved in the shared Git scope by owner-b/,
+    );
+    await assert.rejects(
+      () => releaseTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" }),
+      /reserved in the shared Git scope by owner-b/,
+    );
   });
 });

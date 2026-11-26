@@ -1,10 +1,12 @@
 import { createHash } from "node:crypto";
-import { appendFile, mkdir } from "node:fs/promises";
+import { appendFile, mkdir, unlink, writeFile } from "node:fs/promises";
+import { hostname } from "node:os";
 import { dirname, join, relative } from "node:path";
 
 import { resolveContainedAgenticPath } from "../config/paths.js";
 import { observedExecFile } from "../perf/index.js";
 import { readMergedLifecycleJsonl } from "../repository/lifecycle-sources.js";
+import { resolveReservationContext } from "../workspaces/reservations.js";
 import {
   findTaskFile,
   loadTaskFile,
@@ -193,13 +195,24 @@ async function readCommitFiles(rootDirectory: string, sha: string): Promise<stri
     .map(normalizePath);
 }
 
-function rangeDigestFor(taskId: string, baseSha: string, headSha: string, commits: readonly TaskReconciliationCommit[]): string {
+function derivedFiles(commits: readonly TaskReconciliationCommit[]): string[] {
+  return [...new Set(commits.flatMap((commit) => commit.files.map(normalizePath)))].sort();
+}
+
+function rangeDigestFor(
+  taskId: string,
+  baseSha: string,
+  headSha: string,
+  commits: readonly TaskReconciliationCommit[],
+  files: readonly string[],
+): string {
   return hashText(JSON.stringify({
     protocol: TASK_RECONCILIATION_PROTOCOL,
     taskId,
     baseSha,
     headSha,
-    commits: commits.map((commit) => ({ sha: commit.sha, files: commit.files })),
+    commits: commits.map((commit) => ({ sha: commit.sha, files: commit.files.map(normalizePath) })),
+    files: [...files].map(normalizePath).sort(),
   }));
 }
 
@@ -275,11 +288,19 @@ function normalizeReconciliation(value: unknown, lineNumber: number): TaskReconc
     const files = Array.isArray(commit.files) ? commit.files.filter((file): file is string => typeof file === "string") : [];
     commits.push({ sha: commit.sha, parents, files });
   }
-  const files = Array.isArray(record.files) ? record.files.filter((file): file is string => typeof file === "string") : [];
-  if (issues.length > 0) throw new TaskReconciliationError(issues);
-  if (digest !== rangeDigestFor(taskId, baseSha, headSha, commits)) {
-    throw new TaskReconciliationError([`Reconciliation ${id} has a range digest that does not match its commits and refs.`]);
+  const files = Array.isArray(record.files) ? record.files.filter((file): file is string => typeof file === "string").map(normalizePath).sort() : [];
+  if (baseSha === headSha) issues.push(`Reconciliation line ${lineNumber} has an empty historical range.`);
+  if (commits.length === 0) issues.push(`Reconciliation line ${lineNumber} has no commits.`);
+  if (issues.length === 0) {
+    const expectedFiles = derivedFiles(commits);
+    if (JSON.stringify(files) !== JSON.stringify(expectedFiles)) {
+      issues.push(`Reconciliation line ${lineNumber}.files must equal the union of its commit files.`);
+    }
+    if (digest !== rangeDigestFor(taskId, baseSha, headSha, commits, expectedFiles)) {
+      issues.push(`Reconciliation line ${lineNumber} has a range digest that does not match its commits, files, and refs.`);
+    }
   }
+  if (issues.length > 0) throw new TaskReconciliationError(issues);
   return {
     protocol: TASK_RECONCILIATION_PROTOCOL,
     id,
@@ -394,14 +415,17 @@ export async function previewHistoricalReconciliation(
     );
   }
 
-  const scope = verifyTaskFileScope(
-    task,
-    files.filter((file) => file !== taskRelativePath && !taskFileMatches(file, task.id)),
-  );
+  const implementationFiles = files.filter((file) => file !== taskRelativePath && !taskFileMatches(file, task.id));
+  if (implementationFiles.length === 0) {
+    blockers.push(
+      "The historical range contains no implementation paths beyond this task's own contract file; a contract-only range is not implementation proof.",
+    );
+  }
+  const scope = verifyTaskFileScope(task, implementationFiles);
   for (const file of scope.outOfScopeFiles) blockers.push(`Historical range path is outside the current task scope: ${file}.`);
   for (const file of scope.forbiddenTouchedFiles) blockers.push(`Historical range touches a forbidden path: ${file}.`);
 
-  const rangeDigest = rangeDigestFor(task.id, baseSha, headSha, commits);
+  const rangeDigest = rangeDigestFor(task.id, baseSha, headSha, commits, files);
   const existingRead = await readTaskReconciliation(options.rootDirectory, task.id);
   diagnostics.push(...existingRead.diagnostics);
   const record: TaskReconciliationRecord = {
@@ -453,28 +477,62 @@ export async function previewHistoricalReconciliation(
   };
 }
 
+async function acquireReconciliationLock(rootDirectory: string, taskId: string): Promise<() => Promise<void>> {
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(taskId)) {
+    throw new TaskReconciliationError([`Unsafe task id for reconciliation lock: ${taskId}`]);
+  }
+  const context = await resolveReservationContext(rootDirectory);
+  const directory = context
+    ? join(context.commonDir, "apk-reconciliation-locks")
+    : join(rootDirectory, ".agentic", "reconciliation-locks");
+  const path = join(directory, `${taskId}.lock`);
+  await mkdir(directory, { recursive: true });
+  try {
+    await writeFile(path, `${JSON.stringify({
+      protocol: TASK_RECONCILIATION_PROTOCOL,
+      taskId,
+      pid: process.pid,
+      hostname: hostname(),
+      created: new Date().toISOString(),
+    }, null, 2)}\n`, { encoding: "utf8", flag: "wx" });
+  } catch (error: unknown) {
+    if (error && typeof error === "object" && "code" in error && error.code === "EEXIST") {
+      throw new TaskReconciliationError([
+        `A reconciliation lock already exists for task ${taskId} at ${path}. Another reconciliation may be in progress; inspect it and remove it only after confirming no reconciliation is running.`,
+      ]);
+    }
+    throw error;
+  }
+  return async () => { await unlink(path).catch(() => undefined); };
+}
+
 export async function applyHistoricalReconciliation(
   options: PreviewHistoricalReconciliationOptions,
 ): Promise<TaskReconciliationPreview> {
   const taskPath = await findTaskFile(options.rootDirectory, options.taskId, options.taskDirectory);
   const directory = dirname(taskPath);
   const taskDirectory = relative(options.rootDirectory, directory).replace(/\\/g, "/");
-  return withTaskMutationLock(
-    options.rootDirectory,
-    taskDirectory === "." ? options.taskDirectory : taskDirectory,
-    "reconcile",
-    options.taskId,
-    async () => {
-      const preview = await previewHistoricalReconciliation(options);
-      if (preview.blockers.length > 0) throw new TaskReconciliationError(preview.blockers);
-      if (preview.alreadyApplied) return preview;
-      await resolveContainedAgenticPath(options.rootDirectory, TASK_RECONCILIATIONS_PATH, "file");
-      const path = join(options.rootDirectory, TASK_RECONCILIATIONS_PATH);
-      await mkdir(dirname(path), { recursive: true });
-      await appendFile(path, `${JSON.stringify(preview.record)}\n`, "utf8");
-      return { ...preview, existing: preview.record, alreadyApplied: true };
-    },
-  );
+  const release = await acquireReconciliationLock(options.rootDirectory, options.taskId);
+  try {
+    return await withTaskMutationLock(
+      options.rootDirectory,
+      taskDirectory === "." ? options.taskDirectory : taskDirectory,
+      "reconcile",
+      options.taskId,
+      async () => {
+        const preview = await previewHistoricalReconciliation(options);
+        if (preview.blockers.length > 0) throw new TaskReconciliationError(preview.blockers);
+        if (preview.alreadyApplied) return preview;
+        await resolveContainedAgenticPath(options.rootDirectory, TASK_RECONCILIATIONS_PATH, "file");
+        const path = join(options.rootDirectory, TASK_RECONCILIATIONS_PATH);
+        await mkdir(dirname(path), { recursive: true });
+        await appendFile(path, `${JSON.stringify(preview.record)}\n`, "utf8");
+        return { ...preview, existing: preview.record, alreadyApplied: true };
+      },
+    );
+  } finally {
+    await release();
+  }
 }
 
 export function renderTaskReconciliation(preview: TaskReconciliationPreview): string {
@@ -512,16 +570,39 @@ export async function validateTaskReconciliationForGate(options: {
     blockers.push(`Historical reconciliation ${record.id} belongs to task ${record.taskId}, not ${options.task.id}.`);
     return { blockers, diagnostics };
   }
+  if (record.baseSha === record.headSha || record.commits.length === 0) {
+    blockers.push(`Historical reconciliation ${record.id} has an empty range and cannot prove implementation.`);
+  }
   if (!(await isAncestor(options.rootDirectory, record.baseSha, record.headSha))) {
     blockers.push(`Historical reconciliation ${record.id} base is no longer an ancestor of its recorded head.`);
   }
   if (options.currentHeadSha && !(await isAncestor(options.rootDirectory, record.headSha, options.currentHeadSha))) {
     blockers.push(`Historical reconciliation head ${record.headSha.slice(0, 12)} is not an ancestor of current HEAD; the recorded implementation is no longer integrated.`);
   }
-  const scope = verifyTaskFileScope(
-    options.task,
-    record.files.filter((file) => !taskFileMatches(file, options.task.id)),
-  );
+  // Re-derive the range from Git instead of trusting the journal's file list.
+  // A hand-edited record must not narrow scope or hide a forbidden path.
+  const range = await readLinearRange(options.rootDirectory, record.baseSha, record.headSha);
+  if (range.blockers.length > 0) {
+    blockers.push(...range.blockers.map((blocker) => `Historical reconciliation ${record.id}: ${blocker}`));
+  } else {
+    const commits: TaskReconciliationCommit[] = [];
+    for (const commit of range.commits) {
+      commits.push({ sha: commit.sha, parents: [...commit.parents], files: await readCommitFiles(options.rootDirectory, commit.sha) });
+    }
+    const derived = derivedFiles(commits);
+    const recordedCommits = JSON.stringify(record.commits.map((commit) => ({ sha: commit.sha, files: [...commit.files].map(normalizePath).sort() })));
+    const currentCommits = JSON.stringify(commits.map((commit) => ({ sha: commit.sha, files: [...commit.files].sort() })));
+    if (recordedCommits !== currentCommits
+      || JSON.stringify([...record.files].sort()) !== JSON.stringify(derived)
+      || record.rangeDigest !== rangeDigestFor(record.taskId, record.baseSha, record.headSha, commits, derived)) {
+      blockers.push(`Historical reconciliation ${record.id} does not match the actual Git range; the journal record is inconsistent or was edited.`);
+    }
+  }
+  const implementationFiles = record.files.filter((file) => !taskFileMatches(file, options.task.id));
+  if (implementationFiles.length === 0) {
+    blockers.push(`Historical reconciliation ${record.id} contains no implementation paths beyond the task contract file.`);
+  }
+  const scope = verifyTaskFileScope(options.task, implementationFiles);
   for (const file of scope.outOfScopeFiles) blockers.push(`Reconciled historical path is outside the current task scope: ${file}.`);
   for (const file of scope.forbiddenTouchedFiles) blockers.push(`Reconciled historical path is now forbidden: ${file}.`);
   const foreign = taskFilesOfOtherTasks(record.files, options.task.id);

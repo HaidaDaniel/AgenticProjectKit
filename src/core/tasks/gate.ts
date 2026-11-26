@@ -462,9 +462,18 @@ export async function evaluateTaskCompletionGate(options: {
       );
     }
   }
-  const reconciliationRead = await readTaskReconciliation(options.rootDirectory, task.id);
-  const reconciliation: TaskReconciliationRecord | undefined = reconciliationRead.record;
-  diagnostics.push(...reconciliationRead.diagnostics);
+  let reconciliation: TaskReconciliationRecord | undefined;
+  try {
+    const reconciliationRead = await readTaskReconciliation(options.rootDirectory, task.id);
+    reconciliation = reconciliationRead.record;
+    diagnostics.push(...reconciliationRead.diagnostics);
+  } catch (error: unknown) {
+    // Malformed or conflicting reconciliation journals fail closed instead of
+    // silently falling back to a zero-diff or baseline-only evaluation.
+    blockers.push(
+      `Historical reconciliation metadata is unreadable for task ${task.id}: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
   let reconciliationTime: number | undefined;
   if (reconciliation) {
     const validation = await validateTaskReconciliationForGate({

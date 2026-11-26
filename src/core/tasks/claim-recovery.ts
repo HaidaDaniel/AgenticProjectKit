@@ -426,18 +426,17 @@ export async function recoverTaskClaim(options: RecoverTaskClaimOptions): Promis
         const recordOwner = task.owner !== "none"
           ? task.owner
           : (current.reservation?.owner ?? options.actor);
-        const released = await recordTaskHandoff(
-          options.rootDirectory,
-          task.id,
-          recordOwner,
-          taskRelativePath,
-          "release",
-          taskContractHash(task),
-        );
 
+        // Bind the release to the exact reservation that was inspected. If a
+        // third party replaced it in between, recovery fails closed instead of
+        // deleting someone else's claim.
         let previousReservation: TaskRecoveryRecord["previousReservation"];
         try {
-          const releasedReservation = await forceReleaseTaskReservation(options.rootDirectory, task.id);
+          const releasedReservation = await forceReleaseTaskReservation(
+            options.rootDirectory,
+            task.id,
+            current.reservation?.owner,
+          );
           if (releasedReservation) {
             previousReservation = {
               owner: releasedReservation.owner,
@@ -452,7 +451,6 @@ export async function recoverTaskClaim(options: RecoverTaskClaimOptions): Promis
           ]);
         }
 
-        let claimed: TaskClaimBaseline | undefined;
         const nextTask: ProjectTask = options.toOwner !== undefined
           ? { ...task, state: "doing", owner: options.toOwner }
           : { ...task, state: "todo", owner: "none" };
@@ -466,6 +464,21 @@ export async function recoverTaskClaim(options: RecoverTaskClaimOptions): Promis
               `Could not reserve task ${task.id} for ${options.toOwner} (${error instanceof Error ? error.message : String(error)}); task state was not changed.`,
             ]);
           }
+        }
+
+        // Append the release handoff only after the shared reservation is
+        // settled, so a failed reservation replacement does not leave a
+        // release boundary without a state change.
+        const released = await recordTaskHandoff(
+          options.rootDirectory,
+          task.id,
+          recordOwner,
+          taskRelativePath,
+          "release",
+          taskContractHash(task),
+        );
+        let claimed: TaskClaimBaseline | undefined;
+        if (options.toOwner !== undefined) {
           claimed = await ensureTaskBaseline(
             options.rootDirectory,
             task.id,

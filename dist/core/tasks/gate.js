@@ -266,9 +266,17 @@ export async function evaluateTaskCompletionGate(options) {
             diagnostics.push(`No claim baseline exists in this checkout for task ${task.id}, but ${locations.linked} claim/epoch record(s) exist in linked Git worktrees. Evidence remains visible, but it cannot become current here; run the lifecycle command from the claiming checkout or start a new epoch there.`);
         }
     }
-    const reconciliationRead = await readTaskReconciliation(options.rootDirectory, task.id);
-    const reconciliation = reconciliationRead.record;
-    diagnostics.push(...reconciliationRead.diagnostics);
+    let reconciliation;
+    try {
+        const reconciliationRead = await readTaskReconciliation(options.rootDirectory, task.id);
+        reconciliation = reconciliationRead.record;
+        diagnostics.push(...reconciliationRead.diagnostics);
+    }
+    catch (error) {
+        // Malformed or conflicting reconciliation journals fail closed instead of
+        // silently falling back to a zero-diff or baseline-only evaluation.
+        blockers.push(`Historical reconciliation metadata is unreadable for task ${task.id}: ${error instanceof Error ? error.message : String(error)}`);
+    }
     let reconciliationTime;
     if (reconciliation) {
         const validation = await validateTaskReconciliationForGate({

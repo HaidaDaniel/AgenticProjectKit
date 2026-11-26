@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 import { appendRunLog, durationSinceLastClaim, normalizeReasonText, REASON_STORAGE_LIMIT, requireAgent, } from "../agents/index.js";
-import { acquireTaskReservation, releaseTaskReservation, TaskReservationError } from "../workspaces/reservations.js";
+import { acquireTaskReservation, readTaskReservation, releaseTaskReservation, TaskReservationError } from "../workspaces/reservations.js";
 import { appendTaskEvidence } from "./evidence.js";
 import { captureTaskCompletionCandidate, evaluateTaskCompletionGate, TaskCompletionGateError, } from "./gate.js";
 import { allTaskFiles, findTaskFile, ensureTaskBaseline, loadTaskFile, recordTaskHandoff, startTaskVerificationEpoch, taskContractHash, taskContractSnapshot, withTaskMutationLock, writeTaskFile, } from "./index.js";
@@ -12,6 +12,27 @@ async function withTaskLock(rootDirectory, taskDirectory, command, taskId, run) 
 function requireOwner(task, owner) {
     if (task.owner !== owner) {
         throw new Error(`Task ${task.id} is owned by ${task.owner}, not ${owner}.`);
+    }
+}
+/**
+ * The shared Git-scope reservation is the cross-worktree ownership authority.
+ * A transition from an owner that no longer holds the reservation is refused,
+ * so a stale owner in a sibling checkout cannot release, review, block, cancel,
+ * or complete a task after an operator recovery transferred it.
+ */
+async function requireReservationOwner(rootDirectory, taskId, owner) {
+    let reservation;
+    try {
+        reservation = await readTaskReservation(rootDirectory, taskId);
+    }
+    catch (error) {
+        if (error instanceof TaskReservationError) {
+            throw new Error(`Task ${taskId} reservation cannot be verified: ${error.message}`);
+        }
+        throw error;
+    }
+    if (reservation && reservation.owner !== owner) {
+        throw new Error(`Task ${taskId} is reserved in the shared Git scope by ${reservation.owner} in ${reservation.checkoutId}; ${owner} no longer owns it. Use apk task recover after operator inspection.`);
     }
 }
 function requireState(task, allowed) {
@@ -44,6 +65,9 @@ async function transition(options, event, update) {
         const { task } = await loadTaskFile(taskPath);
         if (event === "claim") {
             await requireNoOtherMutableTask(options.rootDirectory, options.taskDirectory, task.id);
+        }
+        else if (task.owner !== "none") {
+            await requireReservationOwner(options.rootDirectory, task.id, options.owner);
         }
         const nextTask = await update(task, agent);
         const taskRelativePath = relative(options.rootDirectory, taskPath).replace(/\\/g, "/");
@@ -179,6 +203,7 @@ export async function doneTask(options) {
         const { task } = await loadTaskFile(taskPath);
         requireState(task, ["doing", "review"]);
         requireOwner(task, options.owner);
+        await requireReservationOwner(options.rootDirectory, task.id, options.owner);
         const gate = await evaluateTaskCompletionGate({
             rootDirectory: options.rootDirectory,
             taskDirectory: options.taskDirectory,
