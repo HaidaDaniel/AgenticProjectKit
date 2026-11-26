@@ -90,19 +90,19 @@ export async function listLifecycleSources(rootDirectory) {
         }
         catch {
             seen.add(real);
-            sources.push({ root: real, label: sourceLabel(real), current: false });
-            if (sources.length > MAX_LIFECYCLE_WORKTREES) {
-                diagnostics.push(`Lifecycle metadata discovery stopped after ${MAX_LIFECYCLE_WORKTREES} linked worktrees.`);
-                return { sources, diagnostics };
+            if (sources.length >= MAX_LIFECYCLE_WORKTREES) {
+                diagnostics.push(`Lifecycle metadata discovery stopped at the ${MAX_LIFECYCLE_WORKTREES}-worktree bound.`);
+                break;
             }
+            sources.push({ root: real, label: sourceLabel(real), current: false });
             continue;
         }
         seen.add(real);
-        sources.push({ root: real, label: sourceLabel(real), current: false });
-        if (sources.length > MAX_LIFECYCLE_WORKTREES) {
-            diagnostics.push(`Lifecycle metadata discovery stopped after ${MAX_LIFECYCLE_WORKTREES} linked worktrees.`);
+        if (sources.length >= MAX_LIFECYCLE_WORKTREES) {
+            diagnostics.push(`Lifecycle metadata discovery stopped at the ${MAX_LIFECYCLE_WORKTREES}-worktree bound.`);
             break;
         }
+        sources.push({ root: real, label: sourceLabel(real), current: false });
     }
     return { sources, diagnostics };
 }
@@ -131,7 +131,8 @@ async function readContainedText(root, relativePath) {
         return { content: await readFile(path, "utf8") };
     }
     catch (error) {
-        return { diagnostic: `Lifecycle metadata ${relativePath} is unreadable (${error instanceof Error ? error.message : String(error)}).` };
+        const code = error && typeof error === "object" && "code" in error ? String(error.code) : "unknown";
+        return { diagnostic: `Lifecycle metadata ${relativePath} is unreadable (${code}).` };
     }
 }
 export async function readLifecycleTextFiles(rootDirectory, relativePath, snapshot) {

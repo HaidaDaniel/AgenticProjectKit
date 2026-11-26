@@ -3611,7 +3611,7 @@ async function readMergedTaskBaselineRecords(rootDirectory: string, diagnosticSn
       parse: (value, lineNumber) => normalizeBaseline(value, lineNumber),
       key: (record) => record.baselineId,
       order: (record) => [record.time, record.baselineId],
-      onConflict: "prefer-current",
+      onConflict: "error",
       snapshot: diagnosticSnapshot,
       jsonError: (lineNumber, detail, current) => new TaskBaselineFormatError([
         current

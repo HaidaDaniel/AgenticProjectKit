@@ -14,7 +14,9 @@ import {
   evaluateTaskCompletionGate,
   loadTaskFile,
   readTaskBaseline,
+  readTaskBaselineLocations,
   readTaskEvidence,
+  TASK_BASELINES_PATH,
   TASK_EVIDENCE_PATH,
   writeTaskFile,
   type ProjectTask,
@@ -244,6 +246,24 @@ test("conflicting evidence identity across linked worktrees fails closed", async
     await assert.rejects(
       () => readTaskEvidence(directory, "0007"),
       /Lifecycle metadata conflict for evidence-shared-id/,
+    );
+  });
+});
+
+test("conflicting baseline identity across linked worktrees fails closed", async () => {
+  await withTempDirectory(async (directory) => {
+    const { worktree } = await crossWorktreeSubject(directory);
+    const baseline = await readTaskBaseline(directory, "0007");
+    assert.ok(baseline);
+    await mkdir(join(worktree, ".agentic"), { recursive: true });
+    await writeFile(
+      join(worktree, TASK_BASELINES_PATH),
+      `${JSON.stringify({ ...baseline, owner: "different-owner" })}\n`,
+      "utf8",
+    );
+    await assert.rejects(
+      () => readTaskBaselineLocations(directory, "0007"),
+      /Lifecycle metadata conflict for baseline:/,
     );
   });
 });

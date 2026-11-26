@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdir, readFile, readdir } from "node:fs/promises";
+import { lstat, mkdir, readFile, readdir } from "node:fs/promises";
 import { join, relative } from "node:path";
 
 import { resolveContainedAgenticPath } from "../config/paths.js";
@@ -326,9 +326,20 @@ export async function readActiveWorkerSession(
   taskId: string,
   runId: string,
 ): Promise<ActiveWorkerSession> {
+  const local = sessionDirectory(rootDirectory, taskId, runId);
+  let localExists = false;
+  try {
+    localExists = (await lstat(local)).isDirectory();
+  } catch {
+    localExists = false;
+  }
+  if (localExists) {
+    return readActiveWorkerSessionFrom(rootDirectory, taskId, runId);
+  }
   const discovery = await listLifecycleSources(rootDirectory);
   let firstError: unknown;
   for (const source of discovery.sources) {
+    if (source.current) continue;
     try {
       return await readActiveWorkerSessionFrom(source.root, taskId, runId);
     } catch (error: unknown) {
