@@ -23,7 +23,7 @@ import {
   type WorkspaceMarkerFile,
   type WorkspaceRecord,
 } from "./index.js";
-import { acquireTaskReservation, readTaskReservation, releaseTaskReservation, resolveReservationContext } from "./reservations.js";
+import { acquireTaskReservation, readTaskReservation, releaseTaskReservation, resolveReservationContext, checkoutIdForPath } from "./reservations.js";
 
 export const ADOPTION_PROOF_PROTOCOL = "apk-workspace-adoption-proof-v1";
 
@@ -164,8 +164,8 @@ async function prepareAdoption(options: AdoptWorkspaceOptions): Promise<Adoption
   const baseline = await readTaskBaseline(options.rootDirectory, options.taskId);
   if (!baseline) throw new WorkspaceSafetyError(`Task ${options.taskId} has no claim baseline; adoption cannot prove ownership.`);
 
-  const checkoutId = `checkout:${hashText(normalizePathCase(pathReal))}`;
-  const currentCheckoutId = `checkout:${hashText(normalizePathCase(await realpath(resolve(options.rootDirectory))))}`;
+  const checkoutId = await checkoutIdForPath(pathReal);
+  const currentCheckoutId = await checkoutIdForPath(resolve(options.rootDirectory));
   const reservation = await readTaskReservation(options.rootDirectory, options.taskId);
   if (
     reservation

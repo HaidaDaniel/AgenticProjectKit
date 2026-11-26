@@ -13,9 +13,17 @@ export class TaskReservationError extends Error {
 function hashText(value) {
     return createHash("sha256").update(value).digest("hex");
 }
+function normalizeCheckoutPath(value) {
+    return process.platform === "win32" ? value.toLowerCase() : value;
+}
+/** Stable identity for an exact checkout path, case-normalized on Windows. */
+export async function checkoutIdForPath(path) {
+    const real = await realpath(path).catch(() => resolve(path));
+    return `checkout:${hashText(normalizeCheckoutPath(real))}`;
+}
 /** Stable identity of the invoking checkout for shared reservation fencing. */
 export async function currentTaskCheckoutId(rootDirectory) {
-    return `checkout:${hashText(await realpath(resolve(rootDirectory)))}`;
+    return checkoutIdForPath(resolve(rootDirectory));
 }
 function safeId(value) {
     if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(value)) {

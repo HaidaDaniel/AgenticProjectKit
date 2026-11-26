@@ -7,7 +7,7 @@ import { readAgenticConfigFile } from "../config/index.js";
 import { resolveContainedAgenticPath } from "../config/paths.js";
 import { findTaskFile, loadTaskFile, readTaskBaseline } from "../tasks/index.js";
 import { findWorktreeEntry, hashText, listGitWorktrees, normalizePathCase, readWorkspaceMarker, resolveRepositoryRoot, WORKSPACE_MARKER_FILE, WORKSPACE_PROTOCOL, WorkspaceSafetyError, worktreeGitDirectory, workspaceBaseDirectory, workspaceRecordPath, } from "./index.js";
-import { acquireTaskReservation, readTaskReservation, releaseTaskReservation, resolveReservationContext } from "./reservations.js";
+import { acquireTaskReservation, readTaskReservation, releaseTaskReservation, resolveReservationContext, checkoutIdForPath } from "./reservations.js";
 export const ADOPTION_PROOF_PROTOCOL = "apk-workspace-adoption-proof-v1";
 function hashValue(value) {
     return createHash("sha256").update(value).digest("hex");
@@ -112,8 +112,8 @@ async function prepareAdoption(options) {
     const baseline = await readTaskBaseline(options.rootDirectory, options.taskId);
     if (!baseline)
         throw new WorkspaceSafetyError(`Task ${options.taskId} has no claim baseline; adoption cannot prove ownership.`);
-    const checkoutId = `checkout:${hashText(normalizePathCase(pathReal))}`;
-    const currentCheckoutId = `checkout:${hashText(normalizePathCase(await realpath(resolve(options.rootDirectory))))}`;
+    const checkoutId = await checkoutIdForPath(pathReal);
+    const currentCheckoutId = await checkoutIdForPath(resolve(options.rootDirectory));
     const reservation = await readTaskReservation(options.rootDirectory, options.taskId);
     if (reservation
         && (reservation.owner !== options.owner || (reservation.checkoutId !== checkoutId && reservation.checkoutId !== currentCheckoutId))) {
