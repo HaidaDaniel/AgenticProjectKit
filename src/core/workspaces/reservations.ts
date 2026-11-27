@@ -44,9 +44,20 @@ export async function checkoutIdForPath(path: string): Promise<string> {
   return `checkout:${hashText(normalizeCheckoutPath(real))}`;
 }
 
+/** Legacy (pre-case-normalization) checkout identity for upgrade compatibility. */
+export async function legacyCheckoutIdForPath(path: string): Promise<string> {
+  const real = await realpath(path).catch(() => resolve(path));
+  return `checkout:${hashText(real)}`;
+}
+
 /** Stable identity of the invoking checkout for shared reservation fencing. */
 export async function currentTaskCheckoutId(rootDirectory: string): Promise<string> {
   return checkoutIdForPath(resolve(rootDirectory));
+}
+
+/** Legacy identity of the invoking checkout, accepted for pre-upgrade records. */
+export async function legacyTaskCheckoutId(rootDirectory: string): Promise<string> {
+  return legacyCheckoutIdForPath(resolve(rootDirectory));
 }
 
 function safeId(value: string): string {
@@ -188,7 +199,8 @@ export async function releaseTaskReservation(
   const context = await resolveReservationContext(rootDirectory);
   if (!context) return;
   const checkoutId = await currentTaskCheckoutId(rootDirectory);
-  if (existing.owner !== owner || existing.checkoutId !== checkoutId) {
+  const legacyCheckoutId = await legacyTaskCheckoutId(rootDirectory);
+  if (existing.owner !== owner || (existing.checkoutId !== checkoutId && existing.checkoutId !== legacyCheckoutId)) {
     throw new TaskReservationError(
       `Task ${taskId} is reserved by ${existing.owner} in ${existing.checkoutId}; ${owner} in ${checkoutId} cannot release it.`,
     );

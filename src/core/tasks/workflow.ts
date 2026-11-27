@@ -10,7 +10,7 @@ import {
   type RegisteredAgent,
   type RunEventType,
 } from "../agents/index.js";
-import { acquireTaskReservation, currentTaskCheckoutId, readTaskReservation, releaseTaskReservation, resolveReservationContext, TaskReservationError } from "../workspaces/reservations.js";
+import { acquireTaskReservation, currentTaskCheckoutId, legacyTaskCheckoutId, readTaskReservation, releaseTaskReservation, resolveReservationContext, TaskReservationError } from "../workspaces/reservations.js";
 import { appendTaskEvidence } from "./evidence.js";
 import {
   captureTaskCompletionCandidate,
@@ -89,7 +89,8 @@ async function requireReservationOwner(
   }
   if (reservation) {
     const checkoutId = await currentTaskCheckoutId(rootDirectory);
-    if (reservation.owner !== owner || reservation.checkoutId !== checkoutId) {
+    const legacyCheckoutId = await legacyTaskCheckoutId(rootDirectory);
+    if (reservation.owner !== owner || (reservation.checkoutId !== checkoutId && reservation.checkoutId !== legacyCheckoutId)) {
       throw new Error(
         `Task ${taskId} is reserved in the shared Git scope by ${reservation.owner} in ${reservation.checkoutId}; ${owner} in ${checkoutId} cannot transition it. Use apk task recover after operator inspection.`,
       );
