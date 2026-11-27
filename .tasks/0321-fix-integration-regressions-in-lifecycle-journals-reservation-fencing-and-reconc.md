@@ -1,6 +1,6 @@
 # Task 0321 - Fix integration regressions in lifecycle journals, reservation fencing, and reconciliation identity
 
-State: doing
+State: done
 Owner: apk-impl-2026
 Mode: maintenance
 Lane: workspace-governance
