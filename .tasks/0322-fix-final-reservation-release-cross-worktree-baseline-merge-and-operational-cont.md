@@ -1,6 +1,6 @@
 # Task 0322 - Fix final reservation-release, cross-worktree baseline merge, and operational-context regressions
 
-State: doing
+State: done
 Owner: apk-impl-2026
 Mode: maintenance
 Lane: workspace-governance
