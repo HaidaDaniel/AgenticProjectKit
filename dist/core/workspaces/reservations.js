@@ -147,8 +147,11 @@ export async function acquireTaskReservation(rootDirectory, taskId, owner, optio
     if (!existing) {
         throw new TaskReservationError(`Task reservation ${taskId} exists but cannot be verified.`);
     }
+    const legacyCheckoutId = options.targetCheckoutId === undefined
+        ? await legacyTaskCheckoutId(rootDirectory)
+        : undefined;
     if (existing.owner === owner
-        && existing.checkoutId === checkoutId
+        && (existing.checkoutId === checkoutId || existing.checkoutId === legacyCheckoutId)
         && (!options.branch || existing.branch === options.branch)
         && (!options.workspaceId || existing.workspaceId === options.workspaceId))
         return existing;
