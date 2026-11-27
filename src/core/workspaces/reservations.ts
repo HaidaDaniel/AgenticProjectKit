@@ -142,12 +142,17 @@ export async function readTaskReservation(rootDirectory: string, taskId: string)
  * is scoped to that checkout so workspace-first orchestration can claim there.
  * Idempotent for the exact same subject; conflicting subjects are refused.
  */
-export async function acquireTaskReservation(
+export interface AcquiredTaskReservation {
+  reservation: TaskReservation;
+  created: boolean;
+}
+
+export async function acquireTaskReservationDetailed(
   rootDirectory: string,
   taskId: string,
   owner: string,
   options: { checkoutId?: string; branch?: string; workspaceId?: string; targetCheckoutId?: string } = {},
-): Promise<TaskReservation | undefined> {
+): Promise<AcquiredTaskReservation | undefined> {
   const context = await resolveReservationContext(rootDirectory);
   if (!context) return undefined;
   const checkoutId = options.targetCheckoutId ?? await currentTaskCheckoutId(rootDirectory);
@@ -166,7 +171,7 @@ export async function acquireTaskReservation(
   await mkdir(directory, { recursive: true });
   try {
     await writeFile(path, `${JSON.stringify(reservation, null, 2)}\n`, { encoding: "utf8", flag: "wx" });
-    return reservation;
+    return { reservation, created: true };
   } catch (error: unknown) {
     if (!(error && typeof error === "object" && "code" in error && error.code === "EEXIST")) throw error;
   }
@@ -182,10 +187,19 @@ export async function acquireTaskReservation(
     && (existing.checkoutId === checkoutId || existing.checkoutId === legacyCheckoutId)
     && (!options.branch || existing.branch === options.branch)
     && (!options.workspaceId || existing.workspaceId === options.workspaceId)
-  ) return existing;
+  ) return { reservation: existing, created: false };
   throw new TaskReservationError(
     `Task ${taskId} is already reserved in the shared Git scope by ${existing.owner} in ${existing.checkoutId}.`,
   );
+}
+
+export async function acquireTaskReservation(
+  rootDirectory: string,
+  taskId: string,
+  owner: string,
+  options: { checkoutId?: string; branch?: string; workspaceId?: string; targetCheckoutId?: string } = {},
+): Promise<TaskReservation | undefined> {
+  return (await acquireTaskReservationDetailed(rootDirectory, taskId, owner, options))?.reservation;
 }
 
 export function branchReservationId(branch: string): string {

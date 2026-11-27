@@ -84,6 +84,7 @@ import {
   readTaskEvidence,
   readTaskBaseline,
   listTaskChangedFilesSinceBaseline,
+  readTaskBaselineDiagnostics,
   readTaskBaselineHistory,
   previewTaskContractAmendment,
   taskContractHash,
@@ -12972,5 +12973,44 @@ test("reconciliation honors custom task directories and multi-digit task ids", a
     });
     assert.ok(preview.blockers.some((blocker) => /unrelated task contracts/.test(blocker)), preview.blockers.join("; "));
     assert.ok(preview.commits.some((commit) => commit.files.includes("contracts/9999-other.md")));
+  });
+});
+
+test("a failed duplicate claim leaves the active shared reservation intact", async () => {
+  await withTempDirectory(async (directory) => {
+    await initClaimRepo(directory);
+    await registerAgent(directory, { id: "owner-a", platform: "generic", model: "fixture" });
+    await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" });
+    await assert.rejects(
+      () => claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" }),
+      /doing|expected/i,
+    );
+    const reservation = JSON.parse(await readFile(join(directory, ".git", "apk-reservations", "0007.json"), "utf8"));
+    assert.equal(reservation.owner, "owner-a");
+    assert.equal((await inspectTaskClaim({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007" })).reservation?.owner, "owner-a");
+  });
+});
+
+test("independent per-worktree baseline chains merge without a false format error", async () => {
+  await withTempDirectory(async (directory) => {
+    await initClaimRepo(directory);
+    await registerAgent(directory, { id: "owner-a", platform: "generic", model: "fixture" });
+    const linked = join(directory, "baseline-sibling");
+    await execFileAsync("git", ["worktree", "add", "--detach", linked, "HEAD"], { cwd: directory });
+    try {
+      await registerAgent(linked, { id: "owner-b", platform: "generic", model: "fixture" });
+      await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" });
+      await startTaskEpoch({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a", reason: "main epoch" });
+      await releaseTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" });
+
+      await claimTask({ rootDirectory: linked, taskDirectory: ".tasks", taskId: "0007", owner: "owner-b" });
+      await startTaskEpoch({ rootDirectory: linked, taskDirectory: ".tasks", taskId: "0007", owner: "owner-b", reason: "linked epoch" });
+      await releaseTask({ rootDirectory: linked, taskDirectory: ".tasks", taskId: "0007", owner: "owner-b" });
+
+      const diagnostics = await readTaskBaselineDiagnostics(directory);
+      assert.ok(Array.isArray(diagnostics));
+    } finally {
+      await execFileAsync("git", ["worktree", "remove", "--force", linked], { cwd: directory }).catch(() => undefined);
+    }
   });
 });

@@ -10,7 +10,7 @@ import {
   type RegisteredAgent,
   type RunEventType,
 } from "../agents/index.js";
-import { acquireTaskReservation, currentTaskCheckoutId, legacyTaskCheckoutId, readTaskReservation, releaseTaskReservation, resolveReservationContext, TaskReservationError } from "../workspaces/reservations.js";
+import { acquireTaskReservationDetailed, currentTaskCheckoutId, legacyTaskCheckoutId, readTaskReservation, releaseTaskReservation, resolveReservationContext, TaskReservationError } from "../workspaces/reservations.js";
 import { appendTaskEvidence } from "./evidence.js";
 import {
   captureTaskCompletionCandidate,
@@ -235,8 +235,11 @@ export async function claimTask(options: TaskTransitionOptions): Promise<Project
   // task lock so concurrent claims through linked checkouts cannot both win.
   let reserved = false;
   try {
-    await acquireTaskReservation(options.rootDirectory, options.taskId, options.owner);
-    reserved = true;
+    const acquired = await acquireTaskReservationDetailed(options.rootDirectory, options.taskId, options.owner);
+    // Only release a reservation that this attempt created. An idempotent
+    // existing reservation belongs to the active claim and must survive a
+    // failed duplicate transition.
+    reserved = acquired?.created === true;
     return await transition(options, "claim", (task) => {
       requireState(task, ["todo"]);
       return {

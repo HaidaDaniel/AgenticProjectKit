@@ -168,6 +168,8 @@ function isOperationalFile(path: string): boolean {
     normalized === ".agentic/runs.jsonl" ||
     normalized === ".agentic/evidence.jsonl" ||
     normalized === ".agentic/task-baselines.jsonl" ||
+    normalized === ".agentic/task-reconciliations.jsonl" ||
+    normalized === ".agentic/task-recoveries.jsonl" ||
     normalized === ".agentic/evidence.append.lock" ||
     normalized.startsWith(".agentic/reviews/") ||
     normalized.startsWith(".agentic/sessions/") ||

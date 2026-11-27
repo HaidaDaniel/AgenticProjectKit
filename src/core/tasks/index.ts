@@ -25,7 +25,7 @@ import {
   type TaskApkOperation,
   type TaskApkOperationRunner,
 } from "./apk-verification.js";
-import { readMergedLifecycleJsonl } from "../repository/lifecycle-sources.js";
+import { readLifecycleTextFiles } from "../repository/lifecycle-sources.js";
 import { withLocalMutationLock } from "./lock.js";
 import { inspectArchiveGitSafety } from "./archive-git-safety.js";
 import { observedExec, observedExecFile, withPerfSpan } from "../perf/index.js";
@@ -3610,22 +3610,38 @@ async function readMergedTaskBaselineData(
   diagnosticSnapshot?: TaskDiagnosticSnapshot,
 ): Promise<{ records: TaskClaimBaseline[]; diagnostics: string[] }> {
   const load = async (): Promise<{ records: TaskClaimBaseline[]; diagnostics: string[] }> => {
-    const merged = await readMergedLifecycleJsonl({
-      rootDirectory,
-      relativePath: TASK_BASELINES_PATH,
-      parse: (value, lineNumber) => normalizeBaseline(value, lineNumber),
-      key: (record) => record.baselineId,
-      order: (record) => [record.time, record.baselineId],
-      onConflict: "error",
-      snapshot: diagnosticSnapshot,
-      jsonError: (lineNumber, detail, current) => new TaskBaselineFormatError([
-        current
-          ? `Baseline line ${lineNumber} must be valid JSON (${detail}).`
-          : `Baseline line ${lineNumber} in a linked worktree must be valid JSON (${detail}).`,
-      ]),
-    });
-    validateTaskContractAmendmentHistory(merged.records);
-    return { records: merged.records, diagnostics: merged.diagnostics };
+    // Each checkout owns an independent baseline chain. Validate every source
+    // file as its own chain, then merge identical records and reject only a
+    // true same-id conflict. Validating the merged array as one chain falsely
+    // rejected legitimate multi-worktree claim/epoch histories.
+    const files = await readLifecycleTextFiles(rootDirectory, TASK_BASELINES_PATH, diagnosticSnapshot);
+    const byId = new Map<string, { record: TaskClaimBaseline; source: string }>();
+    for (const file of files.files) {
+      let records: TaskClaimBaseline[];
+      try {
+        records = parseTaskBaselineRecords(file.content);
+      } catch (error: unknown) {
+        if (error instanceof TaskBaselineFormatError) {
+          throw new TaskBaselineFormatError(error.issues.map((issue) => `${file.source.label}: ${issue}`));
+        }
+        throw error;
+      }
+      for (const record of records) {
+        const existing = byId.get(record.baselineId);
+        if (!existing) {
+          byId.set(record.baselineId, { record, source: file.source.label });
+          continue;
+        }
+        if (JSON.stringify(existing.record) === JSON.stringify(record)) continue;
+        throw new Error(
+          `Lifecycle metadata conflict for ${record.baselineId} between ${existing.source} and ${file.source.label}; refusing ambiguous shared state.`,
+        );
+      }
+    }
+    const records = [...byId.values()]
+      .map((entry) => entry.record)
+      .sort((left, right) => left.time.localeCompare(right.time) || left.baselineId.localeCompare(right.baselineId));
+    return { records, diagnostics: files.diagnostics };
   };
   return diagnosticSnapshot
     ? diagnosticSnapshot.memo(rootDirectory, "merged-baseline-data", load)

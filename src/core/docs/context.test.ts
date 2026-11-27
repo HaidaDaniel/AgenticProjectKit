@@ -208,3 +208,17 @@ test("configured context exclusions never drop explicitly required context", asy
     assert.equal(selection.entries?.find((entry) => entry.path === "src/required.ts")?.tier, "required");
   });
 });
+
+test("context discovery excludes reconciliation and recovery journals as operational state", async () => {
+  await withTempRepo(async (directory) => {
+    await writeFiles(directory, {
+      ".agentic/task-reconciliations.jsonl": "{\"actor\":\"operator\",\"reason\":\"secret\"}\n",
+      ".agentic/task-recoveries.jsonl": "{\"actor\":\"operator\",\"reason\":\"secret\"}\n",
+      ".agentic/evidence.jsonl": "{\"taskId\":\"0007\"}\n",
+      "src/visible.ts": "visible\n",
+    });
+    const selection = await discover(directory, CONTEXT_TASK);
+    assert.ok(selection.files.includes("src/visible.ts"));
+    assert.equal(selection.files.some((file) => file.startsWith(".agentic/")), false);
+  });
+});

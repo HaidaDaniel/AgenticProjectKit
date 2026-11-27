@@ -111,13 +111,7 @@ export async function readTaskReservation(rootDirectory, taskId) {
     }
     return parsed;
 }
-/**
- * Reserve a logical task in the shared Git scope before acquiring the
- * checkout-local task lock. When `targetCheckoutId` is supplied the reservation
- * is scoped to that checkout so workspace-first orchestration can claim there.
- * Idempotent for the exact same subject; conflicting subjects are refused.
- */
-export async function acquireTaskReservation(rootDirectory, taskId, owner, options = {}) {
+export async function acquireTaskReservationDetailed(rootDirectory, taskId, owner, options = {}) {
     const context = await resolveReservationContext(rootDirectory);
     if (!context)
         return undefined;
@@ -137,7 +131,7 @@ export async function acquireTaskReservation(rootDirectory, taskId, owner, optio
     await mkdir(directory, { recursive: true });
     try {
         await writeFile(path, `${JSON.stringify(reservation, null, 2)}\n`, { encoding: "utf8", flag: "wx" });
-        return reservation;
+        return { reservation, created: true };
     }
     catch (error) {
         if (!(error && typeof error === "object" && "code" in error && error.code === "EEXIST"))
@@ -154,8 +148,11 @@ export async function acquireTaskReservation(rootDirectory, taskId, owner, optio
         && (existing.checkoutId === checkoutId || existing.checkoutId === legacyCheckoutId)
         && (!options.branch || existing.branch === options.branch)
         && (!options.workspaceId || existing.workspaceId === options.workspaceId))
-        return existing;
+        return { reservation: existing, created: false };
     throw new TaskReservationError(`Task ${taskId} is already reserved in the shared Git scope by ${existing.owner} in ${existing.checkoutId}.`);
+}
+export async function acquireTaskReservation(rootDirectory, taskId, owner, options = {}) {
+    return (await acquireTaskReservationDetailed(rootDirectory, taskId, owner, options))?.reservation;
 }
 export function branchReservationId(branch) {
     return `branch-${hashText(branch)}`;

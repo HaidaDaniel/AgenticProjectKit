@@ -862,3 +862,7 @@ Status and provenance bound merged lifecycle projections and report the bound in
 ## Integration invariants
 
 `.agentic/task-reconciliations.jsonl` and `.agentic/task-recoveries.jsonl` are canonical ignored operational/bookkeeping paths. Shared reservations fence both owner and invoking checkout, so a same-owner sibling checkout cannot transition the claim. Recovery may clear an orphan reservation on a `todo` task without inventing a claim. See ADR-0111.
+
+## Operational context exclusions
+
+Reconciliation and recovery journals (`.agentic/task-reconciliations.jsonl`, `.agentic/task-recoveries.jsonl`) are operational state, like baselines and evidence. They are not selected as task prompt context, so operator actor/reason text does not leak into prompts; use the dedicated inspection commands instead.

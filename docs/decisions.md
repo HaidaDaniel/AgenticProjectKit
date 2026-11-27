@@ -2296,3 +2296,25 @@ The final integration review found four cross-feature regressions: the new recon
 ### Consequences
 
 Applying reconciliation or recovery no longer poisons the task's own scope or an unrelated active task in the same checkout. Cross-checkout ownership requires the exact checkout, not just a reused owner name. A crash that leaves a reservation without a claim can be repaired by an audited operator recovery without inventing ownership. Custom task directories and future multi-digit ids are handled by reconciliation. Non-Git fallback state stays inside the repository containment boundary. These are integration invariants, not a relaxation of any gate.
+
+## ADR-0112 - Reservation acquisition is create-vs-existing, and merged baselines validate per source
+
+Status: accepted
+
+Date: 2026-11-26
+
+### Context
+
+The final adversarial review found two integration holes. First, `claimTask` set its "reserved" flag even when `acquireTaskReservation` returned an idempotent existing reservation, so a failed duplicate claim released the active claim's reservation and left the task unfenced. Second, `readMergedTaskBaselineData` validated the merged cross-worktree baseline array as one per-task chain, so two legitimate independent worktree chains (for example a released claim+epoch in one checkout and another claim+epoch in another) threw `TaskBaselineFormatError` from the completion gate. The new reconciliation/recovery journals were also missing from the operational non-context list.
+
+### Decision
+
+Reservation acquisition exposes a detailed result distinguishing `created` from an idempotent existing reservation. `claimTask` releases a reservation on a failed transition only when this attempt created it; an active reservation survives a duplicate claim. Transitions still require the exact owner and checkout.
+
+Merged baseline data is read source-by-source with `readLifecycleTextFiles`. Each worktree file is parsed and validated as its own chain; identical records are collapsed and only a true same-`baselineId` content conflict fails closed. The merged records are then ordered for foreign-task attribution, without validating them as a single chain.
+
+`.agentic/task-reconciliations.jsonl` and `.agentic/task-recoveries.jsonl` are operational files in context selection and the documented exclusion list, so operator actor/reason text cannot leak into task prompts.
+
+### Consequences
+
+A failed duplicate claim cannot destroy the active claim's fencing. Valid independent per-worktree baseline histories no longer crash or falsely block the gate, while conflicting records still fail closed. Reconciliation/recovery journals remain inspectable by their dedicated commands but are not prompt context. Local-only baseline validation and the authoritative local claim baseline are unchanged.

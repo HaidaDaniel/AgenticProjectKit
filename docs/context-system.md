@@ -66,6 +66,9 @@ The following operational files are not prompt context by default:
 - `.agentic/agents.jsonl`;
 - `.agentic/runs.jsonl`;
 - `.agentic/evidence.jsonl`;
+- `.agentic/task-baselines.jsonl`;
+- `.agentic/task-reconciliations.jsonl`;
+- `.agentic/task-recoveries.jsonl`;
 - `.agentic/agents/**`;
 - `.agentic/runs/**`;
 - `tmp/apk/**`;
