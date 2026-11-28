@@ -155,7 +155,34 @@ The audit's pre-fix reproduction used the supported orphan state (task `todo/non
 
 ## Phase 3 — Workspace lifecycle handoff (Task 0331)
 
-_To be completed by Task 0331._
+### Confirmed pre-fix defect
+
+The independent audit reproduced the handoff failure: claim task `0007` in a checkout, create a managed workspace, then run `apk claim 0007 --owner owner-a` inside the workspace. The workspace task file at the pinned baseline is `todo/none`, but the shared reservation still belongs to the creator checkout, so the claim failed with `already reserved in the shared Git scope by owner-a in checkout:<creator>`. `release`/`epoch` failed for the same reason. The shipped `workspaces create` flow reserved only the branch and never rebound the task reservation.
+
+### Correction
+
+- Added `rebindTaskReservation` in `src/core/workspaces/reservations.ts`: under the caller-held shared coordination lock it re-validates owner and common identity, writes a temp reservation file in the common directory, and atomically renames it with the new `checkoutId`, branch, and `workspaceId`.
+- `createWorkspaceLocked` now, after the native `git worktree add` and administration verification and before marker/record publication, rebinds an existing task reservation to the new checkout under `withCommonTaskLock`. Legacy claims without a shared reservation are unchanged; the workspace claim creates its own reservation.
+- A failure before record publication rebinds the reservation back to the creator checkout, removes only the marker written by that attempt, releases the branch reservation, and leaves the worktree intact for inspection. No duplicate owner, lost baseline, or orphan reservation is introduced.
+- The creator checkout is fenced out after handoff by the existing reservation owner/checkout checks; no owner or checkout check was weakened.
+
+### Post-fix evidence
+
+New native linked-worktree test `a created managed workspace can claim and transition its own task`:
+
+1. claim `0007` in the primary checkout;
+2. `createWorkspace` creates a real `git worktree` under `.apk-workspaces/` and rebinds the reservation;
+3. an epoch in the creator is refused by the reservation checkout fence;
+4. `claimTask` in the workspace succeeds and the workspace task becomes `doing/owner-a`;
+5. `startTaskEpoch` in the workspace succeeds;
+6. `releaseTask` in the workspace returns the task to `todo` and removes the shared reservation.
+
+```text
+$ node --import tsx --test --test-name-pattern 'created managed workspace can claim' src/core/tasks/task.test.ts
+# tests 1, pass 1, fail 0
+```
+
+ADR-0115 records the decision. Cleanup/cross-checkout branch-reservation release remains scheduled for Task 0326.
 
 ---
 

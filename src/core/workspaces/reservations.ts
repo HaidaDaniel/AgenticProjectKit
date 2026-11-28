@@ -1,5 +1,5 @@
-import { createHash } from "node:crypto";
-import { lstat, mkdir, readFile, realpath, unlink, writeFile } from "node:fs/promises";
+import { createHash, randomBytes } from "node:crypto";
+import { lstat, mkdir, readFile, realpath, rename, unlink, writeFile } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve } from "node:path";
 
 import { observedExecFile } from "../perf/index.js";
@@ -266,6 +266,70 @@ export async function acquireTaskReservation(
   options: { checkoutId?: string; branch?: string; workspaceId?: string; targetCheckoutId?: string } = {},
 ): Promise<TaskReservation | undefined> {
   return (await acquireTaskReservationDetailed(rootDirectory, taskId, owner, options))?.reservation;
+}
+
+export interface RebindTaskReservationTarget {
+  checkoutPath: string;
+  branch?: string | null;
+  workspaceId?: string | null;
+}
+
+/**
+ * Atomically move a reservation to a new checkout while preserving its owner
+ * and common-store identity. Callers must hold the shared task coordination
+ * lock so no claim or recovery observes an intermediate binding.
+ */
+export async function rebindTaskReservation(
+  rootDirectory: string,
+  taskId: string,
+  owner: string,
+  target: RebindTaskReservationTarget,
+): Promise<TaskReservation> {
+  const existing = await readTaskReservation(rootDirectory, taskId);
+  if (!existing) throw new TaskReservationError(`Task ${taskId} has no shared reservation to rebind.`);
+  if (existing.owner !== owner) {
+    throw new TaskReservationError(`Task ${taskId} is reserved by ${existing.owner}, not ${owner}.`);
+  }
+  const context = await resolveReservationContext(rootDirectory);
+  if (!context) throw new TaskReservationError(`Task ${taskId} has a reservation but no resolvable Git common store.`);
+  if (existing.commonId !== context.commonId) {
+    throw new TaskReservationError(`Task ${taskId} reservation belongs to another Git common store.`);
+  }
+  const checkoutId = await checkoutIdForPath(target.checkoutPath);
+  const next: TaskReservation = {
+    protocol: TASK_RESERVATION_PROTOCOL,
+    taskId: existing.taskId,
+    owner: existing.owner,
+    checkoutId,
+    commonId: existing.commonId,
+    createdAt: new Date().toISOString(),
+  };
+  if (target.branch !== undefined) {
+    if (target.branch !== null) next.branch = target.branch;
+  } else if (existing.branch !== undefined) {
+    next.branch = existing.branch;
+  }
+  if (target.workspaceId !== undefined) {
+    if (target.workspaceId !== null) next.workspaceId = target.workspaceId;
+  } else if (existing.workspaceId !== undefined) {
+    next.workspaceId = existing.workspaceId;
+  }
+  if (
+    next.checkoutId === existing.checkoutId
+    && next.branch === existing.branch
+    && next.workspaceId === existing.workspaceId
+  ) return existing;
+
+  const path = reservationPath(context, taskId);
+  const temporary = `${path}.${randomBytes(6).toString("hex")}.tmp`;
+  await writeFile(temporary, `${JSON.stringify(next, null, 2)}\n`, { encoding: "utf8", flag: "wx" });
+  try {
+    await rename(temporary, path);
+  } catch (error) {
+    await unlink(temporary).catch(() => undefined);
+    throw error;
+  }
+  return next;
 }
 
 export function branchReservationId(branch: string): string {

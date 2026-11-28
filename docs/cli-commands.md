@@ -128,6 +128,8 @@ The command synopsis and option list below are rendered from `src/cli/command-re
 - `apkit workspaces cleanup <workspace-id> [--apply] [--target <local-branch>] [--json]` - read-only preview by default; apply removes only an integrated, settled APK-owned worktree.
 <!-- END GENERATED CLI COMMAND REFERENCE -->
 
+When `workspaces create` succeeds for a task that already holds a shared reservation, the reservation is atomically handed to the new checkout so that checkout can claim and transition the task. The creator checkout is fenced out. See [task-system.md](task-system.md) and ADR-0115.
+
 Structured task verification may use `apkOperation` with `lint`, `doctor`, `sync-check`, or `status` for a local read-only APK self-check. This resolves the currently running repository APK implementation and records its package/version identity; use an ordinary explicit shell command for host-project tools or mutating APK commands such as `audit`.
 
 ### Doctor ignore-entry diagnostic

@@ -133,6 +133,7 @@ import {
 } from "./claim-recovery.js";
 import { withCommonTaskLock } from "./common-lock.js";
 import { acquireTaskReservation, readTaskReservation } from "../workspaces/reservations.js";
+import { createWorkspace } from "../workspaces/index.js";
 import {
   claimTask,
   blockTask,
@@ -12615,6 +12616,44 @@ test("recovery clears an orphan reservation after the claiming checkout becomes 
     });
     assert.equal(recovered.applied, true);
     assert.equal(recovered.record?.toOwner, null);
+    assert.equal(await readTaskReservation(directory, "0007"), undefined);
+  });
+});
+
+test("a created managed workspace can claim and transition its own task", { timeout: 30_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    await initClaimRepo(directory);
+    await registerAgent(directory, { id: "owner-a", platform: "generic", model: "fixture" });
+    await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" });
+    const created = await createWorkspace({ rootDirectory: directory, taskId: "0007", owner: "owner-a", name: "handoff" });
+    const workspace = created.record.worktreePath;
+    assert.equal((await readTaskReservation(directory, "0007"))?.owner, "owner-a");
+
+    // The creator checkout is fenced out after the handoff.
+    await assert.rejects(
+      () => startTaskEpoch({
+        rootDirectory: directory,
+        taskDirectory: ".tasks",
+        taskId: "0007",
+        owner: "owner-a",
+        reason: "pre-handoff epoch",
+      }),
+      /reserved in the shared Git scope by owner-a/,
+    );
+
+    const claimed = await claimTask({ rootDirectory: workspace, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" });
+    assert.equal(claimed.state, "doing");
+    assert.equal(claimed.owner, "owner-a");
+    const epoch = await startTaskEpoch({
+      rootDirectory: workspace,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+      owner: "owner-a",
+      reason: "handoff epoch",
+    });
+    assert.ok(epoch.baselineId);
+    const released = await releaseTask({ rootDirectory: workspace, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" });
+    assert.equal(released.state, "todo");
     assert.equal(await readTaskReservation(directory, "0007"), undefined);
   });
 });

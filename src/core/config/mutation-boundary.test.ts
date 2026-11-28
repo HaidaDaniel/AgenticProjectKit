@@ -7,7 +7,7 @@ import test from "node:test";
 
 import { resolveContainedAgenticPath, resolveContainedDeleteBatch, resolveContainedWriteBatch } from "./paths.js";
 
-const EXPECTED_CALL_SITE_FINGERPRINT = "460a052465d32f62996f9483a572d3f23865a61fa13e298c174566864541c4e2";
+const EXPECTED_CALL_SITE_FINGERPRINT = "b3aec824188fbe164a6096e2bfd37c24aa270653486b71a39b5b6ff41090ec77";
 
 const SITE_BOUNDARIES: Record<string, string> = {
   "src/core/agents/index.ts::migrateAgentLogs::rm": "repository-contained",
@@ -119,6 +119,9 @@ const SITE_BOUNDARIES: Record<string, string> = {
   "src/core/workspaces/adoption.ts::adoptWorkspace::unlink": "external-owned",
   "src/core/workspaces/reservations.ts::acquireTaskReservationDetailed::mkdir": "repository-contained",
   "src/core/workspaces/reservations.ts::acquireTaskReservationDetailed::writeFile": "repository-contained",
+  "src/core/workspaces/reservations.ts::rebindTaskReservation::writeFile": "repository-contained",
+  "src/core/workspaces/reservations.ts::rebindTaskReservation::rename": "repository-contained",
+  "src/core/workspaces/reservations.ts::rebindTaskReservation::unlink": "repository-contained",
   "src/core/workspaces/reservations.ts::releaseTaskReservation::unlink": "repository-contained",
   "src/core/workspaces/reservations.ts::forceReleaseTaskReservation::unlink": "repository-contained",
 };

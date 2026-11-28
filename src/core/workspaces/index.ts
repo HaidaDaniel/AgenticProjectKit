@@ -7,9 +7,10 @@ import { resolveContainedAgenticPath } from "../config/paths.js";
 import { observedExecFile } from "../perf/index.js";
 import { findTaskFile, loadTaskFile, type TaskState } from "../tasks/index.js";
 import { withLocalMutationLock } from "../tasks/lock.js";
+import { withCommonTaskLock } from "../tasks/common-lock.js";
 import { isSafeRunId } from "../work/contract.js";
 import { resolveCanonicalRunBinding } from "../work/session.js";
-import { acquireTaskReservation, branchReservationId, readTaskReservation, releaseTaskReservation, TaskReservationError } from "./reservations.js";
+import { acquireTaskReservation, branchReservationId, readTaskReservation, rebindTaskReservation, releaseTaskReservation, TaskReservationError } from "./reservations.js";
 
 export const WORKSPACE_PROTOCOL = "apk-workspace-v1";
 export const WORKSPACE_RECORDS_DIR = ".agentic/workspaces";
@@ -979,6 +980,8 @@ async function createWorkspaceLocked(
     throw new WorkspaceSafetyError(`git worktree add failed: ${detail}`);
   }
 
+  let handedOff = false;
+  let recordPublished = false;
   try {
     const worktreeRealAfter = await realpath(worktreePath);
     const gitDir = await worktreeGitDirectory(worktreePath);
@@ -986,6 +989,15 @@ async function createWorkspaceLocked(
       throw new WorkspaceSafetyError("Cannot resolve the new worktree Git directory.");
     }
     const adminDir = await verifyWorktreeAdministration(repoRoot, worktreePath, worktreeRealAfter, gitDir, worktreeId);
+    if (reservation) {
+      await withCommonTaskLock(options.rootDirectory, task.id, "workspace-handoff", () => rebindTaskReservation(
+        options.rootDirectory,
+        task.id,
+        options.owner,
+        { checkoutPath: worktreeRealAfter, branch, workspaceId: id },
+      ), { timeoutMs: 5_000 });
+      handedOff = true;
+    }
     const marker = randomBytes(16).toString("hex");
     const candidateRevision = (await git(worktreePath, ["rev-parse", "HEAD"])).trim();
     const markerFile: WorkspaceMarkerFile = {
@@ -1019,10 +1031,23 @@ async function createWorkspaceLocked(
     await resolveContainedAgenticPath(options.rootDirectory, relative(options.rootDirectory, recordPath).replace(/\\/g, "/"), "file");
     await mkdir(join(options.rootDirectory, WORKSPACE_RECORDS_DIR), { recursive: true });
     await writeFile(recordPath, `${JSON.stringify(record, null, 2)}\n`, { encoding: "utf8", flag: "wx" });
+    recordPublished = true;
     await removeWorkspaceIntent(options.rootDirectory, id);
     return { record };
   } catch (error: unknown) {
     const detail = error instanceof Error ? error.message : String(error);
+    if (handedOff && !recordPublished) {
+      await withCommonTaskLock(options.rootDirectory, task.id, "workspace-handoff-restore", () => rebindTaskReservation(
+        options.rootDirectory,
+        task.id,
+        options.owner,
+        {
+          checkoutPath: options.rootDirectory,
+          branch: reservation?.branch ?? null,
+          workspaceId: reservation?.workspaceId ?? null,
+        },
+      )).catch(() => undefined);
+    }
     await releaseBranchReservation(options.rootDirectory, branch, options.owner);
     onError?.(`Workspace creation did not complete: ${detail}`);
     throw new WorkspaceSafetyError(`Workspace creation did not complete: ${detail}`);

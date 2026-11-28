@@ -2354,3 +2354,21 @@ One shared per-task coordination lock is published under the Git common director
 ### Consequences
 
 A claim and a recovery can no longer both win: they converge to one valid owner or a safe refusal, and the interrupted-operation recovery records remain authoritative. Because task Markdown is checkout-local, recovery also resolves the reservation's checkout identity against the live `git worktree list`; a reservation bound to another registered checkout is refused with an instruction to run recovery there, while a reservation whose owning checkout is no longer present or is marked prunable may be cleared as an orphan. Independent clones keep separate common stores and remain separate coordination domains. Local ownership and checkout fencing are unchanged. Recovery locks left by older releases are transient and are not promoted to ownership evidence.
+
+## ADR-0115 - Workspace creation hands the shared task reservation to the new checkout
+
+Status: accepted
+
+Date: 2026-11-28
+
+### Context
+
+The independent P1 audit found that a managed workspace created by the shipped release could not claim or transition its own task. Creation required the task to be `doing` for the caller in the invoking checkout and reserved only the branch; the task reservation stayed bound to the creator checkout, so the workspace's claim, epoch, review, release, and done all failed the reservation checkout fence. The documented "reserve, create from a pinned SHA, claim in the target checkout" handoff was not executable.
+
+### Decision
+
+After the native `git worktree add` and worktree-administration verification, workspace creation atomically rebinds an existing shared task reservation to the new checkout (`checkoutId`, branch, `workspaceId`) under the shared task coordination lock. The rebind is a temp-file write plus rename under the validated Git common directory; the reservation owner and common identity are preserved. A failure before record publication rebinds the reservation back to the creator checkout, removes only the marker written by that attempt, and preserves the worktree and branch for inspection. Legacy claims without a shared reservation are unchanged; the workspace claim creates the reservation in its own checkout. The reservation remains the ownership authority and the creator checkout is fenced out after a successful handoff.
+
+### Consequences
+
+A created workspace can claim and transition its own task from its own checkout, including epoch, review, release, and done. The creator checkout observes the task Markdown it already had, but transitions there fail the reservation checkout fence, which is the intended handoff boundary. A failed handoff leaves the creator's binding and does not create a second owner or an orphan reservation. Branch cleanup remains the creator's responsibility; cross-checkout branch-reservation release remains part of the canonical workspace-base work (Task 0326).
