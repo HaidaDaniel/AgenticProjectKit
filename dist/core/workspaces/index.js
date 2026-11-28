@@ -385,7 +385,9 @@ async function verifyWorktreeAdministration(repoRoot, worktreeLexical, worktreeR
     catch {
         throw new WorkspaceSafetyError("Cannot verify the worktree administration link files.");
     }
-    const normalizeAdminPath = (value) => normalizePathCase(value.replace(/\\/g, "/").replace(/\/+$/, ""));
+    const normalizeAdminPath = (value) => process.platform === "win32"
+        ? normalizePathCase(value.replace(/\\/g, "/").replace(/\/+$/, ""))
+        : value;
     const declaredGitDir = dotGit.startsWith("gitdir: ") ? dotGit.slice("gitdir: ".length).trim() : dotGit;
     if (normalizeAdminPath(declaredGitDir) !== normalizeAdminPath(gitDirReal)) {
         throw new WorkspaceSafetyError("Worktree .git pointer does not match its resolved Git administration directory.");

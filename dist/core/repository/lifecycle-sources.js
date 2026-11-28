@@ -145,8 +145,17 @@ export async function readLifecycleTextFiles(rootDirectory, relativePath, snapsh
     for (const source of discovery.sources) {
         if (source.current) {
             // The invoking checkout is normally trusted for writes, but a symlinked
-            // or non-regular lifecycle journal could inject external records. Refuse
-            // it with the same containment rule used for linked worktrees.
+            // .agentic directory or journal could inject external records. Refuse it
+            // with the same containment rule used for linked worktrees.
+            const agentic = join(source.root, ".agentic");
+            const agenticInfo = await lstat(agentic).catch((error) => {
+                if (error && typeof error === "object" && "code" in error && error.code === "ENOENT")
+                    return undefined;
+                throw error;
+            });
+            if (agenticInfo && (agenticInfo.isSymbolicLink() || !agenticInfo.isDirectory())) {
+                throw new Error(`Lifecycle metadata directory .agentic in the current checkout is a symbolic link or non-directory and was refused.`);
+            }
             const path = join(source.root, relativePath);
             let info;
             try {

@@ -2693,6 +2693,14 @@ async function readAllTaskBaselineRecords(rootDirectory, diagnosticSnapshot) {
     if (diagnosticSnapshot) {
         return diagnosticSnapshot.memo(rootDirectory, "baseline-records", async () => {
             const path = join(rootDirectory, TASK_BASELINES_PATH);
+            const agenticInfo = await lstat(join(rootDirectory, ".agentic")).catch((error) => {
+                if (error && typeof error === "object" && "code" in error && error.code === "ENOENT")
+                    return undefined;
+                throw error;
+            });
+            if (agenticInfo && (agenticInfo.isSymbolicLink() || !agenticInfo.isDirectory())) {
+                throw new TaskBaselineFormatError([`Baseline directory .agentic is a symbolic link or non-directory and was refused.`]);
+            }
             const info = await lstat(path).catch((error) => {
                 if (error && typeof error === "object" && "code" in error && error.code === "ENOENT")
                     return undefined;
@@ -2715,6 +2723,14 @@ async function readAllTaskBaselineRecords(rootDirectory, diagnosticSnapshot) {
     }
     let content;
     const localPath = join(rootDirectory, TASK_BASELINES_PATH);
+    const localAgenticInfo = await lstat(join(rootDirectory, ".agentic")).catch((error) => {
+        if (error && typeof error === "object" && "code" in error && error.code === "ENOENT")
+            return undefined;
+        throw error;
+    });
+    if (localAgenticInfo && (localAgenticInfo.isSymbolicLink() || !localAgenticInfo.isDirectory())) {
+        throw new TaskBaselineFormatError([`Baseline directory .agentic is a symbolic link or non-directory and was refused.`]);
+    }
     const localInfo = await lstat(localPath).catch((error) => {
         if (error && typeof error === "object" && "code" in error && error.code === "ENOENT")
             return undefined;

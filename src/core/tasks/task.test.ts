@@ -13059,3 +13059,20 @@ test("the current checkout refuses a symlinked lifecycle journal", async () => {
     );
   });
 });
+
+test("the current checkout refuses a symlinked .agentic ancestor", async () => {
+  await withTempDirectory(async (directory) => {
+    const external = join(directory, "external-agentic");
+    await mkdir(external, { recursive: true });
+    await writeFile(join(external, "evidence.jsonl"), "{\"id\":\"injected\"}\n", "utf8");
+    await symlink(external, join(directory, ".agentic"));
+    await assert.rejects(
+      () => readTaskEvidenceWithSources(directory),
+      /\.agentic.*symbolic link|non-directory/i,
+    );
+    await assert.rejects(
+      () => readTaskBaseline(directory, "0007"),
+      /\.agentic.*symbolic link|non-directory/i,
+    );
+  });
+});

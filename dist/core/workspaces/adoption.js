@@ -185,7 +185,14 @@ export async function adoptWorkspace(options) {
             || existing.branch !== preview.branch
             || existing.workspaceId !== preview.workspaceId));
         if (existing && needsRebind) {
-            await forceReleaseTaskReservation(options.rootDirectory, preview.taskId, existing.owner);
+            if (existing.owner !== preview.owner) {
+                throw new WorkspaceSafetyError(`Task ${preview.taskId} reservation owner changed from ${preview.owner} to ${existing.owner} during adoption; refresh and retry.`);
+            }
+            if ((existing.branch !== undefined && existing.branch !== preview.branch)
+                || (existing.workspaceId !== undefined && existing.workspaceId !== preview.workspaceId)) {
+                throw new WorkspaceSafetyError(`Task ${preview.taskId} reservation gained conflicting branch/workspace metadata during adoption; inspect and retry.`);
+            }
+            await forceReleaseTaskReservation(options.rootDirectory, preview.taskId, preview.owner);
             reservationChanged = true;
         }
         const acquired = await acquireTaskReservation(options.rootDirectory, preview.taskId, preview.owner, {
