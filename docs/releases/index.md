@@ -2,7 +2,7 @@
 
 <!-- APK_VALIDATED_RELEASE: v0.6.1 -->
 
-The current package/candidate version is `0.6.1`.
+The current package/candidate version is `0.6.2`.
 The latest validated tagged release is [v0.6.1](v0.6.1.md), with the separate
 [post-tag validation record](../delivery/workflow-v0.6.1-post-release.md).
 Its annotated tag object is `afc6f0f82058af1235918a9a1f2926736655aa2b` and peels to candidate
