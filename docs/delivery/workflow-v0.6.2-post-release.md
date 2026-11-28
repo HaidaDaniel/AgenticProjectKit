@@ -10,7 +10,7 @@ Status: published and validated.
 | Peeled commit | `b4df405205e6ea66ae88c1093ea9bd6ae28080a0` |
 | Package version | `0.6.2` |
 | Hosted Quality | [run 46094922012](https://github.com/HaidaDaniel/AgenticProjectKit/actions/runs/46094922012), success on the exact candidate |
-| Local candidate gates | `pnpm release:check` exit 0 in a clean checkout; 1006 source tests and 31 docs tests passed |
+| Local candidate gates | `pnpm release:check` exit 0 in a clean checkout; 1007 source tests and 31 docs tests passed, with 91.24% line/statement, 98.01% function, and 81.74% branch coverage |
 
 The tag is immutable. Post-tag results are recorded only in this file; the tagged release note is not backfilled.
 
