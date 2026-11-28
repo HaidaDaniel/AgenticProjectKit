@@ -164,6 +164,16 @@ export async function adoptWorkspace(options) {
         return { applied: false, reason: "Read-only adoption preview; no ownership was registered.", preview };
     }
     return withCommonTaskLock(options.rootDirectory, preview.taskId, "adopt", async () => {
+        const config = await readAgenticConfigFile(options.rootDirectory);
+        const taskPath = await findTaskFile(options.rootDirectory, options.taskId, config.taskDirectory);
+        const { task } = await loadTaskFile(taskPath);
+        if ((task.state !== "doing" && task.state !== "review") || task.owner !== preview.owner) {
+            throw new WorkspaceSafetyError(`Task ${options.taskId} changed during adoption (${task.state}/${task.owner}); refresh and recompute the authorization digest.`);
+        }
+        const currentBaseline = await readTaskBaseline(options.rootDirectory, options.taskId);
+        if (!currentBaseline || (preview.baselineId !== undefined && currentBaseline.baselineId !== preview.baselineId)) {
+            throw new WorkspaceSafetyError(`Task ${options.taskId} claim baseline changed during adoption; refresh and recompute the authorization digest.`);
+        }
         const gitDir = await worktreeGitDirectory(preview.path);
         if (!gitDir)
             throw new WorkspaceSafetyError("Cannot resolve the adoption target Git administration directory.");

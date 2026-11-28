@@ -12603,12 +12603,8 @@ test("recovery clears an orphan reservation after the claiming checkout becomes 
     await registerAgent(linked, { id: "owner-a", platform: "generic", model: "fixture" });
     await claimTask({ rootDirectory: linked, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" });
     assert.equal((await readTaskReservation(directory, "0007"))?.owner, "owner-a");
-    // Break the administration gitdir while keeping the checkout directory so Git reports it as prunable.
-    await writeFile(
-      join(directory, ".git", "worktrees", basename(linked), "gitdir"),
-      "/nonexistent/apk-worktree-admin/.git\n",
-      "utf8",
-    );
+    // Remove the linked gitdir file while keeping the checkout directory so Git reports it as prunable.
+    await rm(join(linked, ".git"));
 
     const recovered = await recoverTaskClaim({
       rootDirectory: directory,

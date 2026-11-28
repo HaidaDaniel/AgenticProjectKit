@@ -104,7 +104,7 @@ The baseline source under test is byte-identical to `v0.6.2` (`git diff v0.6.2 H
 ### Correction
 
 - Added `src/core/tasks/common-lock.ts`: one shared per-task coordination lock at `<git-common-dir>/apk-task-locks/<task>.lock`, or `.agentic/task-locks/<task>.lock` outside Git, using the existing local-lock metadata, stale/liveness inspection and recovery.
-- Documented and enforced one lock order: shared task coordination lock, task reservation (claim only), checkout-local task mutation lock.
+- Documented and enforced the shared-lock-first protocol: the common coordination lock is always acquired first; claim then acquires the reservation before the checkout-local lock, recovery holds the checkout-local lock while rebinding, and adoption mutates the reservation under the shared lock. No operation acquires the shared lock while holding the reservation or a local lock.
 - `claim`, every ownership transition, `done`, `epoch` and operator recovery now acquire the shared lock. Claim waits up to 5 s for a concurrent recovery; recovery refuses immediately (`timeoutMs: 0`) with a clear `Task coordination lock exists` diagnostic when another owner is active.
 - Every operation re-reads task state, owner and reservation after acquiring the complete lock set. Claim acquires the reservation only inside the shared lock, so a recovery cannot delete a freshly published claim reservation between the read and the task write.
 - The reservation remains the ownership authority; the coordination lock is serialization only. Independent clones keep separate Git common stores and remain separate coordination domains.
@@ -145,7 +145,7 @@ The re-review accepted the P1 fix and asked for four proportional corrections, a
 - Adoption now performs its reservation rebind/restore under the same shared task coordination lock (`src/core/workspaces/adoption.ts`), so an operator adoption cannot interleave with a claim's reservation/state publication.
 - A malformed or foreign-host shared coordination lock now fails with the exact lock path and explicit manual-recovery guidance instead of pointing at `apk task lock recover`, which manages only the task and evidence locks. Dead shared locks still auto-recover. A regression test asserts the message and successful recovery after manual removal.
 - The reservation-binding check now ignores prunable worktree entries and paths that no longer exist, so a deleted-but-still-listed checkout is treated as an unknown binding and can be recovered from the primary. A real linked-worktree test deletes the claiming checkout and verifies the orphan reservation is cleared.
-- Documentation now says claim and recovery-to-owner acquire the reservation inside the shared lock, distinguishes present/prunable from registered, and states the manual path for malformed coordination locks.
+- Documentation now says claim, recovery-to-owner and adoption acquire the reservation inside the shared lock, distinguishes present/prunable from registered, states the manual path for malformed coordination locks, and describes the shared-lock-first protocol rather than a false total order.
 
 ### Pre-fix reproduction recipe
 
