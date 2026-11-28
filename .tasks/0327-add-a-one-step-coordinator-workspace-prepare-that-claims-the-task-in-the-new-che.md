@@ -27,11 +27,9 @@ Let a coordinator turn an unclaimed todo task into a ready managed checkout in o
 - docs/audits/2026-11-28-p1-corrective-sprint.md
 - src/core/workspaces/index.ts
 - src/core/workspaces/reservations.ts
-- src/core/workspaces/adoption.ts
 - src/core/tasks/workflow.ts
 - src/core/tasks/common-lock.ts
 - src/core/tasks/lock.ts
-- src/core/tasks/claim-recovery.ts
 - src/cli/commands/workspaces.ts
 - src/cli/command-registry.ts
 - src/cli/cli.test.ts
@@ -65,7 +63,7 @@ Let a coordinator turn an unclaimed todo task into a ready managed checkout in o
 
 ## Files forbidden to edit
 
-- .agentic/**
+- .agentic/** (no tracked edits; runtime writes to ignored APK state are expected)
 - .apk-workspaces/**
 - .git/**
 - .github/**
@@ -82,8 +80,8 @@ Let a coordinator turn an unclaimed todo task into a ready managed checkout in o
 
 ## Steps
 
-1. Define an explicit prepare pipeline and one lock order. Hold the shared task coordination lock for the whole ownership transaction; then reserve the logical task for the target checkout (or reserve in the coordinator and atomically rebind to the target); then create the managed worktree from an explicitly pinned commit in the canonical primary base; then publish the claim and claim baseline in the target checkout; then publish the workspace marker/record and clear the durable prepare intent. Re-read the task, reservation and target snapshot after acquiring the lock.
-2. Validate the pinned snapshot explicitly. The target task contract must exist at the pinned commit; the task must be todo and unreserved; no other mutably owned task may be committed in that snapshot. Distinguish this committed occupancy from an uncommitted active task in the coordinator checkout, which prepare may coexist with. Fail closed with a named diagnostic for both.
+1. Define an explicit prepare pipeline and one lock order. Acquire the canonical workspace mutation lock first, then the shared task coordination lock; validate the todo/unreserved (or own interrupted) task; reserve the logical task in the coordinator checkout; create the managed worktree from an explicitly pinned commit in the canonical primary base; atomically rebind the reservation to the new checkout; publish the claim and claim baseline in the target checkout; publish the workspace marker/record; clear the durable prepare intent. Re-read the task, reservation and target snapshot after acquiring both locks. The documented order is: canonical workspace mutation lock, shared task coordination lock, task reservation, checkout-local task mutation lock. Do not call `workspaces create` or `cleanup` while holding the shared task lock in the opposite order; those commands must use the same workspace-lock-first order after 0326.
+2. Validate the pinned snapshot explicitly. The target task contract must exist at the pinned commit; no other mutably owned task may be committed in that snapshot. Distinguish a foreign/other-owner reservation or foreign workspace (fail closed with a named diagnostic) from the coordinator's own interrupted prepare intent, same-owner orphan reservation and existing workspace (resume/adopt, never duplicate). Distinguish committed occupancy from an uncommitted active task in the coordinator checkout, which prepare may coexist with.
 3. Make retry idempotent and recoverable. Use deterministic task-derived identity where needed; preflight target branch/path collisions; publish a durable prepare intent with phases before mutation; resume an interrupted prepare by adopting the existing worktree rather than creating a second; define recovery for failure after worktree add, after rebind, after claim, and after record publication. Never leave two owners, two worktrees, an orphan reservation or a lost/duplicated claim baseline.
 4. Add a fault-injection seam (env- or callback-controlled crash points) so tests can stop at each phase deterministically. Add fixtures for success, occupied committed snapshot, occupied uncommitted primary, concurrent prepare, both interruption orders, already-owned/already-reserved/blocked/review tasks, existing workspace/path/branch, independent clone, and retry.
 5. Keep `workspaces create` semantics for already-claimed tasks unchanged, reuse the atomic reservation rebind and shared lock rather than adding a second ownership store, and preserve the same-checkout mutable claim guard.
@@ -94,7 +92,7 @@ Let a coordinator turn an unclaimed todo task into a ready managed checkout in o
 - One documented command prepares a task from any checkout and returns the exact target cwd; it succeeds while the coordinator checkout holds an uncommitted mutable task and fails closed, naming the blocker, when the pinned snapshot contains a committed mutable task.
 - After success the target checkout owns the task and claim baseline, the shared reservation is bound to the target checkout, and the canonical inventory proves the workspace managed.
 - Interruption or failure at any phase yields an actionable recoverable intent with at most one owner, at most one worktree and no lost or duplicated baseline; concurrent prepares cannot both win; retry adopts the same worktree.
-- Already-claimed, already-reserved, blocked, review, existing-workspace and existing-branch inputs have explicit fail-closed behavior; independent clones remain separate domains.
+- A foreign/other-owner reservation or workspace, already-claimed by another owner, blocked or review task, or foreign existing branch fails closed with a named diagnostic; the coordinator's own interrupted prepare intent, same-owner orphan reservation and existing prepared workspace resume or adopt without a duplicate. Independent clones remain separate domains.
 - Existing create, claim, release, review and cleanup behavior remains compatible; no scheduler, PTY, remote execution or second ownership store is introduced.
 
 ## Correctness assumptions
@@ -103,7 +101,7 @@ Let a coordinator turn an unclaimed todo task into a ready managed checkout in o
 - "Occupied primary" means an uncommitted doing/review task in the coordinator checkout; a committed doing/review task in the pinned snapshot blocks the target claim and must be detected before mutation.
 - Prepare composes the implemented common lock, atomic reservation rebind, workspace creation and claim primitives; it does not add a parallel ownership ledger.
 - A durable prepare intent is advisory recovery state and never overrides the reservation or the task file.
-- Same-owner orphan reservations from an interrupted prepare may be resumed; a different owner or a changed task state fails closed.
+- Same-owner orphan reservations and prepare intents from an interrupted prepare may be resumed; a different owner, a foreign workspace, or a changed task state fails closed.
 
 ## Invariants
 
@@ -127,7 +125,6 @@ Let a coordinator turn an unclaimed todo task into a ready managed checkout in o
 ## Verification
 
 - `{"id":"static","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"pnpm quality:static"}`
-- `{"id":"prepare-fixtures","type":"automated","required":true,"environment":"local","profile":"report","command":"node --import tsx --test --test-name-pattern 'prepare|workspace|Workspace|claim|interrupt' src/cli/cli.test.ts src/core/tasks/task.test.ts src/core/tasks/lifecycle-worktree.test.ts","evidenceRef":"0327-prepare-matrix"}`
 - `{"id":"apk-contract","type":"automated","required":true,"environment":"local","profile":"deterministic","apkOperation":"lint"}`
 - `{"id":"durable-evidence","type":"automated","required":true,"environment":"local","profile":"report","command":"node scripts/workspace-prepare-0327-report.mjs","artifact":"docs/audits/workspace-prepare-0327-verification.md","evidenceRef":"0327-prepare-verification"}`
 - `{"id":"build-current","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"rm -rf dist && pnpm build && test -z \"$(git status --porcelain --untracked-files=all --ignored=matching -- dist)\""}`

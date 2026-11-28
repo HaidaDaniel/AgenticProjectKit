@@ -193,18 +193,18 @@ Task 0332 corrects the three planning contracts against the audit and the implem
 ### Task 0326 corrections
 
 - Removed the false universal "first porcelain entry is the primary checkout" assumption. The contract now requires a native-Git-backed canonical primary resolver from the shared common store and explicitly fails closed for bare and separate-git-dir layouts; the Git administration directory can never be a workspace base.
-- Added the canonical workspace record store, one repository identity and one common-scope workspace lock; create, inventory, status, adoption, cleanup and intent reconciliation must use the same root and re-read after locking.
+- Added the canonical workspace record store (the primary checkout's contained `.agentic/workspaces`), one repository identity (`hash(normalizePathCase(canonical primary path))`, preserving existing primary records while legacy linked-checkout records remain read-only) and one common-scope workspace lock; create, inventory, status, adoption, cleanup and intent reconciliation must use the same root and re-read after locking.
 - Added the one-managed-workspace-per-task invariant across the common store, including concurrent creation.
 - Added cross-checkout branch-reservation release-or-fail-closed semantics and explicit authoritative lifecycle/baseline resolution.
 - Corrected the acceptance wording: the worktree lives under the primary `.apk-workspaces` base and the record lives in the canonical record store, not both under `.apk-workspaces`.
-- Added native-Git two-worktree, bare/separate-git-dir, legacy side-checkout, symlink, missing-primary and deleted-linked counterexamples; the durable-evidence check now runs a report script that writes the declared artifact.
+- Added native-Git two-worktree, bare/separate-git-dir, legacy side-checkout, symlink, missing-primary and deleted-linked counterexamples; the report script is the single report check and writes the declared artifact (the separate overlapping matrix check was removed). The task also allows `src/core/tasks/task.test.ts` for the matrix.
 
 ### Task 0327 corrections
 
 - Distinguished committed mutable-task occupancy in the pinned snapshot (fail closed) from an uncommitted active task in the coordinator checkout (prepare may coexist).
-- Specified the exact pipeline and shared-lock-first order: validate and reserve, create from a pinned commit in the canonical base, atomically rebind, claim and publish the baseline in the target, publish marker/record, clear the durable intent.
+- Specified the exact pipeline and lock order: canonical workspace lock, shared task coordination lock, reservation, checkout-local task lock; validate, reserve in the coordinator, create the worktree from a pinned commit, atomically rebind to the new checkout, claim and publish the baseline in the target, publish marker/record, clear the durable intent. This matches the implemented rebind-after-worktree-add primitive and avoids inversion with `workspaces create`/cleanup.
 - Required deterministic/idempotent retry, adoption of an existing worktree instead of a duplicate, recovery after every phase, and a fault-injection seam for deterministic interruption tests.
-- Enumerated already-claimed, already-reserved, blocked, review, branch/path collision, independent-clone and retry behavior; added dependencies on the implemented 0330/0331 primitives and a report script for durable evidence.
+- Enumerated foreign/other-owner reservations and workspaces, already-claimed, blocked, review and branch/path collisions as fail-closed, while the coordinator's own interrupted intent/orphan reservation/prepared workspace resumes or adopts without duplication. Added dependencies on 0330/0331 and a report script as the single report check.
 
 ### Task 0328 corrections
 

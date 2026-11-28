@@ -48,6 +48,7 @@ Resolve one canonical primary-checkout root, workspace base, record store, repos
 - src/cli/cli.test.ts
 - src/core/tasks/lifecycle-worktree.test.ts
 - src/core/config/mutation-boundary.test.ts
+- src/core/tasks/task.test.ts
 - scripts/workspace-canonical-base-report.mjs
 - docs/architecture.md
 - docs/task-system.md
@@ -60,7 +61,7 @@ Resolve one canonical primary-checkout root, workspace base, record store, repos
 
 ## Files forbidden to edit
 
-- .agentic/**
+- .agentic/** (no tracked edits; runtime writes to ignored APK state are expected)
 - .apk-workspaces/**
 - .git/**
 - .github/**
@@ -78,8 +79,8 @@ Resolve one canonical primary-checkout root, workspace base, record store, repos
 
 ## Steps
 
-1. Define one canonical repository-root resolver from the shared Git common store and the native worktree registrations. In a conventional repository the primary checkout is the non-bare, non-prunable registered worktree whose path contains the invoking checkout's common store; do not treat the first porcelain entry as universally primary. If the primary checkout cannot be proven (bare repository, separate-git-dir, ambiguous or unreadable registrations), fail closed with an actionable `unsupported-layout` diagnostic and never use the Git administration directory as a workspace base.
-2. Define one canonical workspace record store, one repository identity and one common-scope workspace mutation lock, and use them for create, inventory, status, adoption, cleanup and intent reconciliation. Keep compatibility with existing records: read legacy checkout-local records read-only, report them as legacy side-checkout workspaces with bounded migration guidance, and never silently treat them as canonical or cleanup-eligible.
+1. Define one canonical repository-root resolver from the shared Git common store and the native worktree registrations, and pin the repository identity as `hash(normalizePathCase(canonical primary checkout path))` so existing primary-checkout records stay valid. Legacy checkout-local records whose `repositoryId` hashed a linked checkout remain readable as legacy side-checkout records and are never rewritten automatically. In a conventional repository the primary checkout is the non-bare, non-prunable registered worktree whose path contains the invoking checkout's common store; do not treat the first porcelain entry as universally primary. If the primary checkout cannot be proven (bare repository, separate-git-dir, ambiguous or unreadable registrations), fail closed with an actionable `unsupported-layout` diagnostic and never use the Git administration directory as a workspace base.
+2. Define the canonical workspace record store as the primary checkout's contained `.agentic/workspaces` directory, with one common-scope workspace mutation lock, and use them for create, inventory, status, adoption, cleanup and intent reconciliation. Keep compatibility with existing records: read legacy checkout-local records read-only, report them as legacy side-checkout workspaces with bounded migration guidance, and never silently treat them as canonical or cleanup-eligible.
 3. Enforce one managed workspace per task across the common store, including concurrent creation from two checkouts. Serialize create/adopt/cleanup/intent reconciliation with the common-scope lock and re-read the canonical records after locking.
 4. Define cross-checkout branch-reservation release: cleanup invoked from any checkout either releases the branch reservation with the canonical owner/checkout identity or fails closed with a bounded diagnostic; never leave a silently wedged branch reservation.
 5. Define authoritative lifecycle/baseline semantics: creation and cleanup resolve the task Markdown and claim baseline from an explicitly named checkout, and `--baseline HEAD` is resolved in a documented checkout (the invoking checkout unless the operator supplies an explicit ref).
@@ -124,7 +125,6 @@ Resolve one canonical primary-checkout root, workspace base, record store, repos
 ## Verification
 
 - `{"id":"static","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"pnpm quality:static"}`
-- `{"id":"canonical-base-matrix","type":"automated","required":true,"environment":"local","profile":"report","command":"node --import tsx --test --test-name-pattern 'workspace|Workspace|canonical|primary' src/cli/cli.test.ts src/core/tasks/task.test.ts src/core/tasks/lifecycle-worktree.test.ts","evidenceRef":"0326-canonical-base-matrix"}`
 - `{"id":"apk-contract","type":"automated","required":true,"environment":"local","profile":"deterministic","apkOperation":"lint"}`
 - `{"id":"durable-evidence","type":"automated","required":true,"environment":"local","profile":"report","command":"node scripts/workspace-canonical-base-report.mjs","artifact":"docs/audits/workspace-canonical-base-0326-verification.md","evidenceRef":"0326-workspace-verification"}`
 - `{"id":"build-current","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"rm -rf dist && pnpm build && test -z \"$(git status --porcelain --untracked-files=all --ignored=matching -- dist)\""}`
