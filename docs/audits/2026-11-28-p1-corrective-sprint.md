@@ -252,7 +252,75 @@ Findings:
 
 ## Phase 7 — Final verification
 
-Final gate results are recorded below after the full canonical release check at the final commit.
+### Canonical release gate (main tree)
+
+At `fa3c88b8f4eaa4807281c4096d8955171e89dd38`:
+
+```text
+$ NODE_OPTIONS=--max-old-space-size=4096 pnpm release:check
+EXIT=0
+tests 1050, pass 1050, fail 0
+All files | 91.23 % Stmts | 82.09 % Branch | 98.09 % Funcs | 91.23 % Lines
+Generated files are in sync.
+Audit: warnings; Findings: 1; Quality policy: pass
+```
+
+The single audit finding is the pre-existing `repo-readiness: .env.example not detected` info. No tracked `dist` change.
+
+### Clean checkout
+
+A fresh `git clone --no-hardlinks` at `fa3c88b` in `/tmp/opencode/final-clean`:
+
+```text
+$ pnpm install --frozen-lockfile
+EXIT=0
+$ NODE_OPTIONS=--max-old-space-size=4096 pnpm release:check
+EXIT=0
+tests 1050, pass 1050, fail 0
+All files | 91.23 % Stmts | 82.05 % Branch | 98.09 % Funcs | 91.23 % Lines
+Generated files are in sync.
+Audit: warnings; Quality policy: pass
+```
+
+The clean checkout had no tracked drift after the build.
+
+### Focused and regression evidence
+
+- Release-gate inventory: 25 source suites selected in `test:source` (1050 tests) plus 34 `test:docs` checks; `scripts/check-test-discovery.test.mjs` fails on any unselected tracked `src/**/*.test.ts`; mutation-boundary runs in the canonical gate.
+- Recovery/claim: 6 deterministic barrier/linked-worktree tests cover claim-first, recovery-first, sibling refusal, deleted owner, prunable owner and malformed coordination locks; the focused `recovery|claim|concurrent` pattern passes 60/60.
+- Workspace handoff: native linked-worktree tests cover create, workspace claim, epoch, review, release, creator fencing and same-owner sibling refusal; the workspace/adoption focused set passes 54/54 and the full task/cli/lifecycle/mutation-boundary set passes 601/601 before the final docs-only commits.
+- Independent review: Tasks 0329-0332 each passed an independent reviewer identity; the remaining findings are P3 only (recorded in Phase 5).
+
+### Task and commit map
+
+| Task | Claim/bookkeeping | Implementation candidate | Completion |
+|---|---|---|---|
+| 0329 release gate | `be7513c` | `bbd504e` | `50c0328` |
+| 0330 recovery/claim | `82fc7c4` | `aec39a2`, `f6dbf61`; operator reconciliation `9e94e174`; fixes `e0b3e9d`, `c33d94d`, `7f69164`, `e2ec6d1`, `2709614` | `7a6a9bc` |
+| 0331 workspace handoff | `5f7269a` | `cfef323`, `8a8ab0c` | `04ea962` |
+| 0332 contracts | `3689fed` | `3c287f7`, `706ffd1`, `9d2166b`, `b80213e`, `85f3c5e` | `6e7c447` |
+| Sprint reports | — | `fa3c88b` and the Phase 7 docs commit | — |
+
+Task 0330's source implementation was committed before its claim; the operator explicitly authorized `apk task reconcile 0330 --base 50c0328 --head f6dbf61 --actor user --apply` to attribute the range. This is recorded in `.agentic/task-reconciliations.jsonl` and in the task gate evidence.
+
+### Remaining residuals (explicit, not P1)
+
+- P2/P3: Cross-worktree task visibility is still checkout-local (`nuts-garden` primary shows `0071` todo while the linked ux-sprint shows doing). This is the known 0314/0317 limitation, outside this P1 sprint.
+- P2: Task 0317 (durable repository-scoped lifecycle store) remains `todo`; cleanup still refuses to delete unretained metadata and 0307-0313 candidate journals are not retained.
+- P2: Missing-workspace cleanup can still leave a branch reservation (WS-8); cross-checkout branch-reservation release is assigned to 0326.
+- P2: A failed claim after baseline append can still leave an orphan baseline authoritative for the next owner (WS-6), and a post-write done/cancel run-log failure can still leave an unrecoverable reservation (WS-7). These are not part of the three confirmed P1s and have no task in this sprint; they should be corrected before or alongside 0326.
+- P2: 0319 bounds tests (>32 worktrees, >8 MiB lifecycle file) and the 0322 multi-source baseline assertion remain weak; 0307-0313 candidate evidence is not retained.
+- P3: A committed restore-after-publication-failure test and a `done`-from-workspace case are not included in 0331; restore was independently reproduced and the same reservation fence covers done.
+- P3: Historical ADR-0108 still uses present-tense recovery-lock wording; ADR-0114/0116 supersede the behavior.
+- Downstream consumption: the fixes are on `main` after `v0.6.2`; downstream repositories pin `#v0.6.2` and cannot consume the fixes until a future release is published. No release was published or tag changed in this sprint.
+
+## Final decision
+
+**P1_CORRECTIONS_COMPLETE_READY_FOR_0326**
+
+All confirmed P1 defects are resolved and independently reviewed: the canonical release gate executes every tracked suite and the mutation-boundary guard is green; claim and recovery share a common-scope serialization protocol with checkout-bound revalidation; a created workspace can claim/transition its own task through an atomic rebind; and a sibling checkout can no longer steal a handed-off reservation. Tasks 0326-0328 are corrected, parse, lint, and have a valid dependency graph.
+
+The next implementation sequence is strictly **0326 -> 0327 -> 0328**. Do not run 0326 and 0327 in parallel (same workspace files). The P2 residuals above are explicit and should be scheduled separately; none is a confirmed P1.
 
 ### 0332 contract corrections — diff and dependency output
 
