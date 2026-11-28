@@ -1,6 +1,6 @@
 # Task 0329 - Restore canonical release-gate test discovery and mutation-boundary review
 
-State: doing
+State: done
 Owner: opencode-p1-corrective
 Mode: maintenance
 Lane: quality
