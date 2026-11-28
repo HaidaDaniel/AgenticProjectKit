@@ -125,7 +125,22 @@ $ node scripts/test-source.mjs src/core/tasks/task.test.ts src/cli/cli.test.ts s
 # tests 588, pass 588, fail 0
 ```
 
-ADR-0114 records the decision. No owner or checkout fencing was weakened.
+### Independent-review finding and correction
+
+The first independent review found a remaining P1 that the lock alone did not close: task Markdown is checkout-local, so a recovery invoked from a sibling checkout still read `todo/none` while the primary checkout held a live `doing/owner-a` claim and its reservation. After the shared lock serialized the two, the sibling recovery could still classify the live reservation as an orphan and force-release it, leaving `doing/owner-a` without a reservation and allowing a later sibling claim to create a second owner. The reviewer reproduced this with real linked worktrees.
+
+Correction: `reservationCheckoutBinding` in `src/core/workspaces/reservations.ts` resolves a reservation's `checkoutId` against the invoking checkout and every live `git worktree list --porcelain -z` path. Recovery now fails closed with the owning checkout path when the reservation is still bound to another registered checkout, and only treats a different-checkout reservation as an orphan when that checkout is no longer registered (for example deleted). This preserves recoverability for a deleted owner while refusing a stale sibling read.
+
+Additional deterministic tests:
+
+- `sibling recovery cannot release a live claim in another checkout` — claim in primary; recovery from a linked worktree is refused with `run recovery from that checkout`; the reservation and `doing/owner-a` survive; a linked `owner-b` claim is refused.
+- `recovery may clear a reservation whose owning checkout is gone` — a reservation bound to an unregistered checkout id is cleared as an orphan.
+
+The four concurrency tests pass (`tests 4, pass 4`), and the reviewer's reproduction no longer produces two owners. ADR-0114 records the decision. No owner or checkout fencing was weakened.
+
+### Pre-fix reproduction recipe
+
+The audit's pre-fix reproduction used the supported orphan state (task `todo/none`, shared reservation present) and ran `claimTask` and `recoverTaskClaim` concurrently from different checkouts. The deterministic tests now encode the same state and use the `afterAcquire` barrier to force each interleaving; the pre-fix code had no shared lock, so the recovery force-release could follow the claim write. To reproduce the old behavior, run the same fixtures at baseline `4b9025ca`/`v0.6.2`, where the audit recorded 40/40 direct-API and 6/8 CLI two-owner outcomes.
 
 ---
 

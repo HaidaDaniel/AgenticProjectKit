@@ -13,6 +13,7 @@ import {
   acquireTaskReservation,
   forceReleaseTaskReservation,
   readTaskReservation,
+  reservationCheckoutBinding,
   type TaskReservation,
 } from "../workspaces/reservations.js";
 import { resolveCommonTaskLockPath, withCommonTaskLock, type TaskCoordinationOptions } from "./common-lock.js";
@@ -503,6 +504,14 @@ export async function recoverTaskClaim(options: RecoverTaskClaimOptions): Promis
         const attemptTime = new Date().toISOString();
         const { task } = await loadTaskFile(taskPath);
         const current = await inspectTaskClaim(options);
+        if (current.reservation) {
+          const binding = await reservationCheckoutBinding(options.rootDirectory, current.reservation);
+          if (!binding.invoking && binding.known) {
+            throw new TaskClaimRecoveryError([
+              `Task ${task.id} is reserved by ${current.reservation.owner} in ${binding.checkoutPath}; run recovery from that checkout. A sibling checkout cannot safely release a live claim.`,
+            ]);
+          }
+        }
         const records = (await readTaskRecoveries(options.rootDirectory)).records
           .filter((record) => record.taskId === task.id);
         const committedTx = new Set(

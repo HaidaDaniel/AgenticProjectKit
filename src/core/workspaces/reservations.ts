@@ -60,6 +60,57 @@ export async function legacyTaskCheckoutId(rootDirectory: string): Promise<strin
   return legacyCheckoutIdForPath(resolve(rootDirectory));
 }
 
+export interface ReservationCheckoutBinding {
+  invoking: boolean;
+  known: boolean;
+  checkoutPath?: string;
+}
+
+async function listWorktreePaths(rootDirectory: string): Promise<string[]> {
+  const output = (await observedExecFile("git", ["worktree", "list", "--porcelain", "-z"], {
+    cwd: rootDirectory,
+    maxBuffer: 2 * 1024 * 1024,
+    windowsHide: true,
+  })).stdout;
+  return output
+    .split("\0")
+    .filter((token) => token.startsWith("worktree "))
+    .map((token) => token.slice("worktree ".length));
+}
+
+/**
+ * Resolve whether a reservation belongs to the invoking checkout. A live
+ * reservation in a different, still-registered checkout must not be treated as
+ * an orphan by a sibling recovery. If the registered checkout is gone, the
+ * binding is unknown and recovery may proceed after its normal revalidation.
+ */
+export async function reservationCheckoutBinding(
+  rootDirectory: string,
+  reservation: TaskReservation,
+): Promise<ReservationCheckoutBinding> {
+  const invoking = await currentTaskCheckoutId(rootDirectory);
+  const legacyInvoking = await legacyTaskCheckoutId(rootDirectory);
+  if (reservation.checkoutId === invoking || reservation.checkoutId === legacyInvoking) {
+    return { invoking: true, known: true };
+  }
+  let paths: string[];
+  try {
+    paths = await listWorktreePaths(rootDirectory);
+  } catch {
+    throw new TaskReservationError(
+      "Cannot enumerate linked checkouts to validate the reservation owner; inspect the shared reservation before recovery.",
+    );
+  }
+  for (const path of paths) {
+    const currentId = await checkoutIdForPath(path);
+    const legacyId = await legacyCheckoutIdForPath(path);
+    if (reservation.checkoutId === currentId || reservation.checkoutId === legacyId) {
+      return { invoking: false, known: true, checkoutPath: path };
+    }
+  }
+  return { invoking: false, known: false };
+}
+
 function safeId(value: string): string {
   if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(value)) {
     throw new TaskReservationError(`Unsafe reservation identity: ${value}`);

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { appendFile, lstat, mkdir } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 import { appendRunLog, findAgent, listAgents, readRunLog, } from "../agents/index.js";
-import { acquireTaskReservation, forceReleaseTaskReservation, readTaskReservation, } from "../workspaces/reservations.js";
+import { acquireTaskReservation, forceReleaseTaskReservation, readTaskReservation, reservationCheckoutBinding, } from "../workspaces/reservations.js";
 import { resolveCommonTaskLockPath, withCommonTaskLock } from "./common-lock.js";
 import { listWorkerSessions } from "../work/session.js";
 import { readMergedLifecycleJsonl } from "../repository/lifecycle-sources.js";
@@ -369,6 +369,14 @@ export async function recoverTaskClaim(options) {
             const attemptTime = new Date().toISOString();
             const { task } = await loadTaskFile(taskPath);
             const current = await inspectTaskClaim(options);
+            if (current.reservation) {
+                const binding = await reservationCheckoutBinding(options.rootDirectory, current.reservation);
+                if (!binding.invoking && binding.known) {
+                    throw new TaskClaimRecoveryError([
+                        `Task ${task.id} is reserved by ${current.reservation.owner} in ${binding.checkoutPath}; run recovery from that checkout. A sibling checkout cannot safely release a live claim.`,
+                    ]);
+                }
+            }
             const records = (await readTaskRecoveries(options.rootDirectory)).records
                 .filter((record) => record.taskId === task.id);
             const committedTx = new Set(records

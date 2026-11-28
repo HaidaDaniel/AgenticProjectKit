@@ -12504,6 +12504,56 @@ test("recovery and claim serialize when recovery wins and never leave two owners
   });
 });
 
+test("sibling recovery cannot release a live claim in another checkout", { timeout: 30_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    const { taskPath } = await initClaimRepo(directory);
+    await registerAgent(directory, { id: "owner-a", platform: "generic", model: "fixture" });
+    await registerAgent(directory, { id: "owner-b", platform: "generic", model: "fixture" });
+    await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" });
+    const linked = await createLinkedClaimCheckout(directory);
+
+    await assert.rejects(
+      () => recoverTaskClaim({
+        rootDirectory: linked,
+        taskDirectory: ".tasks",
+        taskId: "0007",
+        actor: "operator-recovery",
+        reason: "Sibling recovery must not release a live claim.",
+      }),
+      /run recovery from that checkout/,
+    );
+
+    const task = (await loadTaskFile(taskPath)).task;
+    assert.equal(task.state, "doing");
+    assert.equal(task.owner, "owner-a");
+    assert.equal((await readTaskReservation(directory, "0007"))?.owner, "owner-a");
+    await assert.rejects(
+      () => claimTask({ rootDirectory: linked, taskDirectory: ".tasks", taskId: "0007", owner: "owner-b" }),
+      /reserved in the shared Git scope by owner-a/,
+    );
+    const linkedTask = (await loadTaskFile(join(linked, ".tasks", basename(taskPath)))).task;
+    assert.notEqual(linkedTask.state, "doing");
+  });
+});
+
+test("recovery may clear a reservation whose owning checkout is gone", { timeout: 30_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    await initClaimRepo(directory);
+    await registerAgent(directory, { id: "owner-a", platform: "generic", model: "fixture" });
+    await acquireTaskReservation(directory, "0007", "owner-a", { targetCheckoutId: "checkout:deleted-owner" });
+    const recovered = await recoverTaskClaim({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+      actor: "operator-recovery",
+      reason: "The claiming checkout was deleted; clear the orphan reservation.",
+    });
+    assert.equal(recovered.applied, true);
+    assert.equal(recovered.record?.toOwner, null);
+    assert.equal(await readTaskReservation(directory, "0007"), undefined);
+  });
+});
+
 test("historical reconciliation rejects contract-only ranges and a held reconciliation lock", async () => {
   await withTempDirectory(async (directory) => {
     const { taskPath, commit } = await initHistoricalRepo(directory);
