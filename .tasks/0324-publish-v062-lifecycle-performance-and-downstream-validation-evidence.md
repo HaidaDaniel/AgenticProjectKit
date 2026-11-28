@@ -1,6 +1,6 @@
 # Task 0324 - Publish v0.6.2 lifecycle performance and downstream validation evidence
 
-State: doing
+State: done
 Owner: apk-impl-2026
 Mode: maintenance
 Lane: workspace-governance
@@ -58,6 +58,7 @@ Preserve a reproducible cross-worktree lifecycle benchmark script and a compact 
 - `{"id":"docs","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"pnpm test:docs"}`
 - `{"id":"docs-consistency","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"node scripts/check-docs-consistency.mjs"}`
 - `{"id":"benchmark-syntax","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"node --check scripts/benchmarks/lifecycle-benchmark.mjs"}`
+- `{"id":"benchmark-report","type":"automated","required":true,"environment":"local","profile":"report","evidenceType":"benchmark","command":"test -s docs/benchmarks/2026-11-28-lifecycle-performance.md && node --check scripts/benchmarks/lifecycle-benchmark.mjs","artifact":"docs/benchmarks/2026-11-28-lifecycle-performance.md"}`
 
 ## Documentation updates
 
