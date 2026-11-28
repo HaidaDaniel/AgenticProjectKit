@@ -1,7 +1,7 @@
 # Task 0331 - Make managed workspace ownership usable from its own checkout
 
-State: todo
-Owner: none
+State: doing
+Owner: opencode-p1-corrective
 Mode: maintenance
 Lane: workspace-governance
 Type: bugfix
