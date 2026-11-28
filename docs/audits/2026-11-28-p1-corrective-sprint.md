@@ -219,19 +219,40 @@ ADR-0116 records the contract decision. The corrected sequence is strictly 0326 
 
 ## Phase 5 — Independent review
 
-_To be completed after implementation._
+Each implementation task was reviewed by a separate registered reviewer identity in a fresh read-only context; the reviewers inspected the committed candidate diff and current gate evidence, not the implementation conversation.
+
+- Task 0329 (release gate): pass after one review. P3 residual: a few generic-helper per-site owner labels in the mutation-boundary matrix are imprecise; the fingerprint and categories still pin the sites, so there is no containment gap.
+- Task 0330 (recovery/claim): pass after four review rounds. Round 1 found the remaining sibling-recovery P1 (stale checkout-local task Markdown could release a live claim); fixed by reservation checkout binding, prunable/missing-owner handling and cross-checkout tests. Later rounds found and fixed P2 adoption locking, malformed-coordination-lock guidance, and contradictory lock-order docs. P3 residual: a historical ADR still uses the old recovery-lock wording; ADR-0114 supersedes the behavior.
+- Task 0331 (workspace handoff): pass after two review rounds. Round 1 found a P1 source-checkout hijack (a same-owner sibling could steal a reservation); fixed by requiring the source checkout and adding a sibling-refusal test. P3 residual: a committed restore-after-publication-failure test and a `done`-from-workspace case are not included; restore was independently reproduced and the gate shares the same reservation fence.
+- Task 0332 (contracts): pass after three review rounds. Corrections covered the canonical primary resolver, bare/separate-git-dir fail-closed, canonical record store/identity/lock, workspace-lock-first order, committed vs uncommitted occupancy, rebind-after-worktree-add, foreign-vs-own resume, retired adapters, thin adapters, negative policy assertions, and evidence content.
+
+No reviewer approved its own implementation, and no owner/checkout fencing was weakened to obtain a pass.
 
 ---
 
 ## Phase 6 — Downstream compatibility
 
-_To be completed after implementation._
+Read-only inspection used the local post-v0.6.2 build; the downstream repositories were not modified.
+
+| Repository | APK pin | HEAD | Worktrees | Workspace state | Generated policy |
+|---|---|---|---|---|---|
+| `translator-agent` | `github:...#v0.6.2` | `d833f651f9ca` | 18 | no `.apk-workspaces`; new inventory reports 18 registrations, primary + unmanaged external; status 0 | `AGENTS.md` hash `a0fe1f8e...`, one vague "separate Git worktree" rule, no `.apk-workspaces` |
+| `media-core` | `github:...#v0.6.2` | `9acf48c1c385` | 2 | no `.apk-workspaces`; inventory primary + one detached external; status 0 | same generic policy |
+| `nuts-garden` | `github:...#v0.6.2` | `36f14a2cfb88` | 30 | legacy side-checkout `nuts-garden-ux-sprint/.apk-workspaces/{0100,0101}` present; status from that linked checkout reports both `active`/`safeToCleanup`; inventory from the primary reports them `unmanaged-external`; status from primary 0 | same generic policy |
+
+Findings:
+
+- The legacy `nuts-garden` side-checkout workspace set is exactly the pre-0326 defect: creation and inventory still resolve different roots, the records live in the linked checkout, and the primary cannot prove or clean them. Task 0326 addresses this real downstream state; no downstream data was deleted or reclassified.
+- Task 0327 addresses the operational gap visible as many raw sibling worktrees and a primary checkout occupied by another task; no `workspaces prepare` exists yet.
+- Task 0328 addresses all three repositories' identical generic `AGENTS.md`; none mentions the canonical base, ready cwd, or outside-path approval.
+- Cross-checkout task visibility remains a P2 residual: `nuts-garden` primary shows task `0071` as `todo/none` while `nuts-garden-ux-sprint` shows `0071` as `doing/sprint-r1-impl`. This is the known checkout-local task-Markdown limitation, not a two-owner claim; it is outside this P1 sprint and remains a follow-up.
+- Upgrade compatibility: reservation and workspace-record schemas are unchanged; the new shared coordination lock is additive; the old transient `apk-recovery-locks` path is no longer used but is harmless if left behind; the new handoff is backward-compatible with records that have no shared reservation. Downstream repositories pin the released `v0.6.2`; the P1 fixes are on `main` after the tag and require a future release to be consumed. No release was published in this sprint.
 
 ---
 
 ## Phase 7 — Final verification
 
-_To be completed after implementation._
+Final gate results are recorded below after the full canonical release check at the final commit.
 
 ### 0332 contract corrections — diff and dependency output
 
