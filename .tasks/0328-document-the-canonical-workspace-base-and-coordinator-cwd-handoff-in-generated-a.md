@@ -13,7 +13,7 @@ Tags: agent-instructions,workspace-base,operator-approval,rendering,docs
 
 ## Goal
 
-Replace the vague separate-worktree rule with an explicit coordinator contract in the single neutral policy: managed worktrees live under the canonical primary checkout's `.apk-workspaces` base, the executing agent receives a ready cwd, scratch stays under that cwd's `tmp/apk`, and any path outside the assigned checkout or canonical base requires explicit operator approval. Generated `AGENTS.md` carries the rule and `CLAUDE.md`/`GEMINI.md` remain thin imports. Policy is advisory, not filesystem isolation.
+Replace the vague separate-worktree rule with an explicit coordinator contract in the single neutral policy: managed worktrees live under the canonical primary checkout's `.apk-workspaces` base, the executing agent receives a ready cwd, scratch stays under that cwd's `tmp/apk`, and any path outside both the assigned checkout and the canonical base requires explicit operator approval. Generated `AGENTS.md` carries the rule and `CLAUDE.md`/`GEMINI.md` remain thin imports. Policy is advisory, not filesystem isolation.
 
 ## Context files
 

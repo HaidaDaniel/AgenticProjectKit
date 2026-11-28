@@ -193,7 +193,7 @@ Task 0332 corrects the three planning contracts against the audit and the implem
 ### Task 0326 corrections
 
 - Removed the false universal "first porcelain entry is the primary checkout" assumption. The contract now requires a native-Git-backed canonical primary resolver from the shared common store and explicitly fails closed for bare and separate-git-dir layouts; the Git administration directory can never be a workspace base.
-- Added the canonical workspace record store (the primary checkout's contained `.agentic/workspaces`), one repository identity (`hash(normalizePathCase(canonical primary path))`, preserving existing primary records while legacy linked-checkout records remain read-only) and one common-scope workspace lock; create, inventory, status, adoption, cleanup and intent reconciliation must use the same root and re-read after locking.
+- Added the canonical workspace record store (the primary checkout's contained `.agentic/workspaces`), one repository identity (`repository:${sha256(normalizePathCase(realpath(canonical primary path)))}`, preserving existing primary records while legacy linked-checkout records remain read-only) and one common-scope workspace lock; create, inventory, status, adoption, cleanup and intent reconciliation must use the same root and re-read after locking.
 - Added the one-managed-workspace-per-task invariant across the common store, including concurrent creation.
 - Added cross-checkout branch-reservation release-or-fail-closed semantics and explicit authoritative lifecycle/baseline resolution.
 - Corrected the acceptance wording: the worktree lives under the primary `.apk-workspaces` base and the record lives in the canonical record store, not both under `.apk-workspaces`.
@@ -239,10 +239,10 @@ Corrected contracts relative to the pre-sprint baseline:
 
 ```text
 $ git diff --stat 4b9025c..HEAD -- .tasks/0326-* .tasks/0327-* .tasks/0328-*
- ...y-identity-from-the-canonical-primary-checko.md | 73 +++++++++++++++-------
- ...-prepare-that-claims-the-task-in-the-new-che.md | 65 ++++++++++++-------
+ ...y-identity-from-the-canonical-primary-checko.md | 77 +++++++++++++++-------
+ ...-prepare-that-claims-the-task-in-the-new-che.md | 69 ++++++++++++-------
  ...e-and-coordinator-cwd-handoff-in-generated-a.md | 62 ++++++++++++-------
- 3 files changed, 129 insertions(+), 71 deletions(-)
+ 3 files changed, 135 insertions(+), 73 deletions(-)
 ```
 
 Dependency graph:
@@ -266,4 +266,4 @@ Prerequisites:
 Dependents: none
 ```
 
-Second contract review corrections applied: 0326 now states the exact `repository:${sha256(normalizePathCase(realpath(primary)))}` identity and the workspace-lock-first order; 0327 removes the unused adoption/recovery allowances, requires lower-level primitives that do not reacquire the shared lock, and distinguishes foreign failure from own interrupted resume; 0328 is unchanged. The report script is the single report check in 0326/0327, and 0332's durable check now asserts this section exists.
+Second contract review corrections applied: 0326 now states the exact `repository:${sha256(normalizePathCase(realpath(primary)))}` identity and the workspace-lock-first order; 0327 removes the unused adoption/recovery allowances, requires lower-level primitives that do not reacquire the shared lock, and distinguishes foreign failure from own interrupted resume; 0328 is unchanged. The report script is the single report check in 0326/0327, and 0332's durable check now asserts both this section and the dependency graph. 0328 clarifies that approval is required outside both the assigned checkout and the canonical base.
