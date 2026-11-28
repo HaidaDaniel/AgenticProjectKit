@@ -7,7 +7,7 @@ import test from "node:test";
 
 import { resolveContainedAgenticPath, resolveContainedDeleteBatch, resolveContainedWriteBatch } from "./paths.js";
 
-const EXPECTED_CALL_SITE_FINGERPRINT = "e2d269f4408c7afb6d2b1512f34be08cff913b32cc05be3276133719bc1c3455";
+const EXPECTED_CALL_SITE_FINGERPRINT = "2087b0c0ef1159d176c12710511975809df497a97a067bb905939d36b2e15c36";
 
 const SITE_BOUNDARIES: Record<string, string> = {
   "src/core/agents/index.ts::migrateAgentLogs::rm": "repository-contained",
@@ -100,10 +100,30 @@ const SITE_BOUNDARIES: Record<string, string> = {
   "src/core/work/index.ts::persistIssuedWorkerRun::rm": "repository-contained",
   "src/core/work/index.ts::persistIssuedWorkerRun::writeFile": "repository-contained",
   "src/core/work/session.ts::sessionDirectory::mkdir": "repository-contained",
-  "src/core/workspaces/index.ts::cleanupCreatedWorktree::mkdir": "external-owned",
+  "src/core/workspaces/index.ts::newWorkspaceId::mkdir": "repository-contained",
+  "src/core/workspaces/index.ts::removeWorkspaceIntent::unlink": "repository-contained",
+  "src/core/workspaces/index.ts::writeWorkspaceIntent::mkdir": "repository-contained",
+  "src/core/workspaces/index.ts::writeWorkspaceIntent::writeFile": "repository-contained",
   "src/core/workspaces/index.ts::createWorkspaceLocked::mkdir": "external-owned",
   "src/core/workspaces/index.ts::createWorkspaceLocked::writeFile": "external-owned",
   "src/core/workspaces/index.ts::removeWorkspaceLocked::rm": "external-owned",
+  "src/core/tasks/claim-recovery.ts::appendRecoveryRecord::mkdir": "repository-contained",
+  "src/core/tasks/claim-recovery.ts::appendRecoveryRecord::appendFile": "repository-contained",
+  "src/core/tasks/claim-recovery.ts::acquireRecoveryLock::mkdir": "repository-contained",
+  "src/core/tasks/claim-recovery.ts::acquireRecoveryLock::writeFile": "repository-contained",
+  "src/core/tasks/claim-recovery.ts::acquireRecoveryLock::unlink": "repository-contained",
+  "src/core/tasks/reconciliation.ts::acquireReconciliationLock::mkdir": "repository-contained",
+  "src/core/tasks/reconciliation.ts::acquireReconciliationLock::writeFile": "repository-contained",
+  "src/core/tasks/reconciliation.ts::acquireReconciliationLock::unlink": "repository-contained",
+  "src/core/tasks/reconciliation.ts::applyHistoricalReconciliation::mkdir": "repository-contained",
+  "src/core/tasks/reconciliation.ts::applyHistoricalReconciliation::appendFile": "repository-contained",
+  "src/core/workspaces/adoption.ts::adoptWorkspace::mkdir": "external-owned",
+  "src/core/workspaces/adoption.ts::adoptWorkspace::writeFile": "external-owned",
+  "src/core/workspaces/adoption.ts::adoptWorkspace::unlink": "external-owned",
+  "src/core/workspaces/reservations.ts::acquireTaskReservationDetailed::mkdir": "repository-contained",
+  "src/core/workspaces/reservations.ts::acquireTaskReservationDetailed::writeFile": "repository-contained",
+  "src/core/workspaces/reservations.ts::releaseTaskReservation::unlink": "repository-contained",
+  "src/core/workspaces/reservations.ts::forceReleaseTaskReservation::unlink": "repository-contained",
 };
 
 const MUTATION_CALL = /\b(rm|unlink|rename|rmdir|writeFile|appendFile|mkdir|copyFile|symlink|link)\s*\(/g;
@@ -144,6 +164,10 @@ const MUTATION_DECISIONS: Record<string, MutationDecision> = {
   "src/core/work/index.ts": { category: "repository-contained", reason: "Worker packages are staged in a temporary directory and published into the contained session directory." },
   "src/core/work/session.ts": { category: "repository-contained", reason: "Work session locks live under the contained .agentic runtime directory." },
   "src/core/workspaces/index.ts": { category: "external-owned", reason: "Git worktrees are created outside the repository only with ownership marker, path containment and clean-state proof before destructive cleanup." },
+  "src/core/tasks/claim-recovery.ts": { category: "repository-contained", reason: "Recovery audit records are written under the contained .agentic runtime directory and recovery locks use a validated task id in the shared Git common directory or the contained fallback." },
+  "src/core/tasks/reconciliation.ts": { category: "repository-contained", reason: "Reconciliation audit records are written under the contained .agentic runtime directory and reconciliation locks use a validated task id in the shared Git common directory or the contained fallback." },
+  "src/core/workspaces/adoption.ts": { category: "external-owned", reason: "Adoption writes only to the Git administration directory of an operator-proven managed worktree plus the contained .agentic record store; rollback removes only the just-written marker." },
+  "src/core/workspaces/reservations.ts": { category: "repository-contained", reason: "Exclusive reservation records are published under the shared Git common directory with validated task ids and a containment check on the derived path." },
 };
 
 async function sourceFiles(root: string): Promise<string[]> {
