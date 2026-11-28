@@ -254,7 +254,10 @@ export async function adoptWorkspace(options: AdoptWorkspaceOptions): Promise<Ad
           `Task ${preview.taskId} reservation gained conflicting branch/workspace metadata during adoption; inspect and retry.`,
         );
       }
-      await forceReleaseTaskReservation(options.rootDirectory, preview.taskId, preview.owner);
+      await forceReleaseTaskReservation(options.rootDirectory, preview.taskId, preview.owner, {
+        branch: existing.branch,
+        workspaceId: existing.workspaceId,
+      });
       reservationChanged = true;
     }
     const acquired = await acquireTaskReservation(options.rootDirectory, preview.taskId, preview.owner, {
@@ -297,7 +300,10 @@ export async function adoptWorkspace(options: AdoptWorkspaceOptions): Promise<Ad
   } catch (error: unknown) {
     if (!recordPublished && markerWritten) await unlink(markerPath).catch(() => undefined);
     if (!recordPublished && reservationChanged) {
-      await forceReleaseTaskReservation(options.rootDirectory, preview.taskId, preview.owner).catch(() => undefined);
+      await forceReleaseTaskReservation(options.rootDirectory, preview.taskId, preview.owner, {
+        branch: preview.branch,
+        workspaceId: preview.workspaceId,
+      }).catch(() => undefined);
       if (previousReservation) {
         try {
           await acquireTaskReservation(options.rootDirectory, preview.taskId, previousReservation.owner, {

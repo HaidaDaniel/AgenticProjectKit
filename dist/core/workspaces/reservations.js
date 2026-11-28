@@ -177,12 +177,15 @@ export async function releaseTaskReservation(rootDirectory, taskId, owner) {
  * lock; this helper only performs the file removal after re-validating the
  * record belongs to the current common store.
  */
-export async function forceReleaseTaskReservation(rootDirectory, taskId, expectedOwner) {
+export async function forceReleaseTaskReservation(rootDirectory, taskId, expectedOwner, expected) {
     const existing = await readTaskReservation(rootDirectory, taskId);
     if (!existing)
         return undefined;
     if (expectedOwner !== undefined && existing.owner !== expectedOwner) {
         throw new TaskReservationError(`Task ${taskId} reservation changed from ${expectedOwner} to ${existing.owner}; recovery fails closed.`);
+    }
+    if (expected && (existing.branch !== expected.branch || existing.workspaceId !== expected.workspaceId)) {
+        throw new TaskReservationError(`Task ${taskId} reservation branch/workspace changed; refusing to release a concurrently updated reservation.`);
     }
     const context = await resolveReservationContext(rootDirectory);
     if (!context) {

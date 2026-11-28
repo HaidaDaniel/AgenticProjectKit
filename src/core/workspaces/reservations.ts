@@ -235,12 +235,18 @@ export async function forceReleaseTaskReservation(
   rootDirectory: string,
   taskId: string,
   expectedOwner?: string,
+  expected?: { branch?: string; workspaceId?: string },
 ): Promise<TaskReservation | undefined> {
   const existing = await readTaskReservation(rootDirectory, taskId);
   if (!existing) return undefined;
   if (expectedOwner !== undefined && existing.owner !== expectedOwner) {
     throw new TaskReservationError(
       `Task ${taskId} reservation changed from ${expectedOwner} to ${existing.owner}; recovery fails closed.`,
+    );
+  }
+  if (expected && (existing.branch !== expected.branch || existing.workspaceId !== expected.workspaceId)) {
+    throw new TaskReservationError(
+      `Task ${taskId} reservation branch/workspace changed; refusing to release a concurrently updated reservation.`,
     );
   }
   const context = await resolveReservationContext(rootDirectory);
