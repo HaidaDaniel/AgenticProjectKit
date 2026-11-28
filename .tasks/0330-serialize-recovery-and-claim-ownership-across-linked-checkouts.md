@@ -1,7 +1,7 @@
 # Task 0330 - Serialize recovery and claim ownership across linked checkouts
 
-State: todo
-Owner: none
+State: doing
+Owner: opencode-p1-corrective
 Mode: maintenance
 Lane: workspace-governance
 Type: bugfix
