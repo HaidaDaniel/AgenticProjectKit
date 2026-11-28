@@ -143,6 +143,28 @@ export async function readLifecycleTextFiles(rootDirectory, relativePath, snapsh
     const diagnostics = [...discovery.diagnostics];
     let totalBytes = 0;
     for (const source of discovery.sources) {
+        if (source.current) {
+            // The invoking checkout is normally trusted for writes, but a symlinked
+            // or non-regular lifecycle journal could inject external records. Refuse
+            // it with the same containment rule used for linked worktrees.
+            const path = join(source.root, relativePath);
+            let info;
+            try {
+                info = await lstat(path);
+            }
+            catch (error) {
+                if (error && typeof error === "object" && "code" in error && error.code === "ENOENT")
+                    continue;
+                const code = error && typeof error === "object" && "code" in error ? String(error.code) : "unknown";
+                throw new Error(`Lifecycle metadata ${relativePath} is unreadable in the current checkout (${code}).`);
+            }
+            if (info.isSymbolicLink()) {
+                throw new Error(`Lifecycle metadata ${relativePath} is a symbolic link in the current checkout and was refused.`);
+            }
+            if (!info.isFile()) {
+                throw new Error(`Lifecycle metadata ${relativePath} is not a regular file in the current checkout and was refused.`);
+            }
+        }
         let content;
         if (source.current && snapshot) {
             const path = join(source.root, relativePath);

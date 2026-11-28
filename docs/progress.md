@@ -199,6 +199,8 @@ Task 0178 was created after preflight confirmed HEAD `8b21762a1feccec11db1225fd7
 
 ## Recently completed
 
+- Task 0323 closes the independent v0.6.2 release-audit findings: claim failure keeps a consistent reservation; adoption restores the prior reservation on publication failure and agrees between preview/apply for same-checkout and legacy identities; current-checkout lifecycle/baseline journals refuse symlinks and non-regular files; aborted workspace preparation releases its branch reservation; and Windows admin path comparisons normalize separators. ADR-0113 records the invariants.
+
 - Task 0322 fixes the final review regressions: a failed duplicate claim no longer releases an active idempotent reservation; merged cross-worktree baseline chains validate per source and only same-id conflicts fail closed; and reconciliation/recovery journals are excluded from task context as operational state. ADR-0112 records the decisions.
 
 - Task 0321 closes the final integration-review regressions: reconciliation and recovery journals are canonical ignored bookkeeping, shared reservation fencing binds the invoking checkout (not just the owner), an orphan reservation on a todo task can be cleared by audited recovery without inventing a claim, reconciliation honors custom task directories and multi-digit ids, and non-Git fallback locks honor `.agentic` containment. ADR-0111 records the invariants.

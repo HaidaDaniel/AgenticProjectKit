@@ -2318,3 +2318,21 @@ Merged baseline data is read source-by-source with `readLifecycleTextFiles`. Eac
 ### Consequences
 
 A failed duplicate claim cannot destroy the active claim's fencing. Valid independent per-worktree baseline histories no longer crash or falsely block the gate, while conflicting records still fail closed. Reconciliation/recovery journals remain inspectable by their dedicated commands but are not prompt context. Local-only baseline validation and the authoritative local claim baseline are unchanged.
+
+## ADR-0113 - Claim, adoption, workspace-prep, and current-journal failure atomicity
+
+Status: accepted
+
+Date: 2026-11-26
+
+### Context
+
+The independent v0.6.2 release audit found failure-atomicity gaps. A claim writes the task state before the run log; a later run-log failure released the self-created reservation and could leave a doing task unfenced. Adoption rebound the shared reservation before publishing the marker/record; a publication failure left the reservation on the target checkout. Current-checkout lifecycle journals were read through symlinks. Workspace preparation acquired a branch reservation and then threw on malformed/materialized intents or intent-write failure without releasing it. Adoption preview/apply disagreed for a same-checkout reservation lacking branch/workspace, and Windows worktree administration comparisons used raw separators.
+
+### Decision
+
+A failed claim inspects the written task before releasing a self-created reservation: it keeps the reservation when the task is already doing for that owner, keeps it on uncertainty, and releases only when the task state was not published. Adoption captures the prior reservation, rebinds only when needed (checkout, branch, or workspace differ), and on publication failure force-releases the new binding and restores the exact prior owner/checkout/branch/workspace; an unrecoverable restore names the `apk task recover` command. Adoption accepts legacy checkout identities for the same path and rejects genuine branch/workspace conflicts with an explicit diagnostic. Workspace preparation releases a self-created branch reservation on every pre-Git failure. Current-checkout lifecycle journals and local baseline journals must be regular files; symlinks, directories, and unreadable paths fail closed with an error rather than being silently read or skipped. Windows `.git`/`gitdir` comparisons normalize separators and case.
+
+### Consequences
+
+A failed claim no longer permits two owners. A failed adoption cannot leave ownership on the target checkout and publishes neither marker nor record. Symlinked current journals cannot inject external evidence or baselines; affected status/gate surfaces report unavailable/blocked rather than a false pass. Aborted workspace preparation does not accumulate branch reservations. Same-checkout adoption and legacy Windows reservations have a consistent, fail-closed path. Native Windows filesystem behavior remains statically verified only.

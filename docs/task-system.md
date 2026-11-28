@@ -866,3 +866,7 @@ Status and provenance bound merged lifecycle projections and report the bound in
 ## Operational context exclusions
 
 Reconciliation and recovery journals (`.agentic/task-reconciliations.jsonl`, `.agentic/task-recoveries.jsonl`) are operational state, like baselines and evidence. They are not selected as task prompt context, so operator actor/reason text does not leak into prompts; use the dedicated inspection commands instead.
+
+## Failure atomicity
+
+Claim, adoption, and workspace preparation are failure-atomic: a failed claim keeps a consistent doing reservation when the state was published; adoption restores the exact prior reservation if marker/record publication fails; aborted workspace preparation releases its branch reservation; and current-checkout lifecycle/baseline journals must be regular files (symlinks and directories fail closed). See ADR-0113.

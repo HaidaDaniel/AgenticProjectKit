@@ -5,7 +5,7 @@ import { buildAttentionView } from "../status/attention.js";
 import type { ConfigReader } from "../config/file.js";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import fsPromises, { appendFile, chmod, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
+import fsPromises, { appendFile, chmod, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, symlink, unlink, writeFile } from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -82,6 +82,7 @@ import {
   previewArchiveTask,
   previewArchiveTasks,
   readTaskEvidence,
+  readTaskEvidenceWithSources,
   readTaskBaseline,
   listTaskChangedFilesSinceBaseline,
   readTaskBaselineDiagnostics,
@@ -11147,7 +11148,11 @@ test("diagnostic snapshots reject transient passing journals through dangling sy
         await symlink("journal", link);
         await symlink(link, journal);
       } else if (kind !== "ordinary" && kind !== "ancestor-link") await symlink(target, journal);
-      assert.equal((await evaluateTaskCompletionGate(fixture.options)).passed, false, kind);
+      if (kind === "ordinary") {
+        assert.equal((await evaluateTaskCompletionGate(fixture.options)).passed, false, kind);
+      } else {
+        await assert.rejects(() => evaluateTaskCompletionGate(fixture.options), /symbolic link in the current checkout|not a regular file/i, kind);
+      }
       await assert.rejects(withDiagnosticSnapshot(repository, ".tasks", async (snapshot) => {
         if (kind === "missing-parents") await mkdir(join(external, "missing/deep"), { recursive: true });
         if (kind === "ancestor-link") await mkdir(join(external, "missing"));
@@ -11156,8 +11161,12 @@ test("diagnostic snapshots reject transient passing journals through dangling sy
         await rm(cleanup, { recursive: true });
         assert.equal(gate.passed, true, `${kind}: incomplete witness would expose a false pass`);
         return gate;
-      }), /Diagnostic snapshot unavailable/, kind);
-      assert.equal((await evaluateTaskCompletionGate(fixture.options)).passed, false, kind);
+      }), /Diagnostic snapshot unavailable|symbolic link in the current checkout|not a regular file/i, kind);
+      if (kind === "ordinary") {
+        assert.equal((await evaluateTaskCompletionGate(fixture.options)).passed, false, kind);
+      } else {
+        await assert.rejects(() => evaluateTaskCompletionGate(fixture.options), /symbolic link in the current checkout|not a regular file/i, kind);
+      }
     });
   }
 });
@@ -11224,7 +11233,7 @@ test("diagnostic snapshots reject restored non-immediate symlink and directory a
       if (kind === "symlink") await symlink(original, active);
       else await rename(original, active);
       await symlink(join(active, "nested/evidence.jsonl"), journal);
-      assert.equal((await evaluateTaskCompletionGate(fixture.options)).passed, false);
+      await assert.rejects(() => evaluateTaskCompletionGate(fixture.options), /symbolic link in the current checkout|not a regular file/i);
       await assert.rejects(withDiagnosticSnapshot(repository, ".tasks", async (snapshot) => {
         await rename(active, saved);
         if (kind === "symlink") await symlink(passing, active);
@@ -11235,11 +11244,11 @@ test("diagnostic snapshots reject restored non-immediate symlink and directory a
         await rename(saved, active);
         assert.equal(gate.passed, true, `${kind}: unchecked ancestor replacement would mix inputs`);
         return gate;
-      }), /Diagnostic snapshot unavailable/, kind);
-      assert.equal((await evaluateTaskCompletionGate(fixture.options)).passed, false);
-      const stable = await withDiagnosticSnapshot(repository, ".tasks", async (snapshot) => {
-        // Unrelated children of remote ancestors must not masquerade as an
-        // input rename: the ancestor's own parent entry remains unchanged.
+      }), /Diagnostic snapshot unavailable|symbolic link in the current checkout|not a regular file/i, kind);
+      await assert.rejects(() => evaluateTaskCompletionGate(fixture.options), /symbolic link in the current checkout|not a regular file/i);
+      await assert.rejects(() => withDiagnosticSnapshot(repository, ".tasks", async (snapshot) => {
+        // Unrelated children of remote ancestors cannot make a refused
+        // symlinked journal readable; the gate still fails closed.
         if (kind === "directory") {
           await mkdir(join(active, "unrelated"));
           await rm(join(active, "unrelated"), { recursive: true });
@@ -11247,8 +11256,7 @@ test("diagnostic snapshots reject restored non-immediate symlink and directory a
         const sibling = await mkdtemp(join(tmpdir(), "apk-unrelated-sibling-"));
         await rm(sibling, { recursive: true });
         return evaluateTaskCompletionGate({ ...fixture.options, diagnosticSnapshot: snapshot });
-      });
-      assert.equal(stable.passed, false);
+      }), /symbolic link in the current checkout|not a regular file/i);
     });
   }
 });
@@ -13012,5 +13020,42 @@ test("independent per-worktree baseline chains merge without a false format erro
     } finally {
       await execFileAsync("git", ["worktree", "remove", "--force", linked], { cwd: directory }).catch(() => undefined);
     }
+  });
+});
+
+test("a post-write claim failure keeps a consistent doing reservation", async () => {
+  await withTempDirectory(async (directory) => {
+    await initClaimRepo(directory);
+    await registerAgent(directory, { id: "owner-a", platform: "generic", model: "fixture" });
+    const external = await mkdtemp(join(tmpdir(), "apk-runs-external-"));
+    try {
+      await mkdir(join(directory, ".agentic"), { recursive: true });
+      await rm(join(directory, ".agentic", "runs"), { force: true, recursive: true });
+      await symlink(external, join(directory, ".agentic", "runs"));
+      await assert.rejects(
+        () => claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" }),
+      );
+      const task = (await loadTaskFile(join(directory, ".tasks", "0007-recovery-fixture.md"))).task;
+      assert.equal(task.state, "doing");
+      assert.equal(task.owner, "owner-a");
+      const reservation = JSON.parse(await readFile(join(directory, ".git", "apk-reservations", "0007.json"), "utf8"));
+      assert.equal(reservation.owner, "owner-a");
+    } finally {
+      await unlink(join(directory, ".agentic", "runs")).catch(() => undefined);
+      await rm(external, { force: true, recursive: true });
+    }
+  });
+});
+
+test("the current checkout refuses a symlinked lifecycle journal", async () => {
+  await withTempDirectory(async (directory) => {
+    await mkdir(join(directory, ".agentic"), { recursive: true });
+    const external = join(directory, "external-evidence.jsonl");
+    await writeFile(external, "{\"id\":\"external\"}\n", "utf8");
+    await symlink(external, join(directory, ".agentic", "evidence.jsonl"));
+    await assert.rejects(
+      () => readTaskEvidenceWithSources(directory),
+      /symbolic link.*current checkout/i,
+    );
   });
 });

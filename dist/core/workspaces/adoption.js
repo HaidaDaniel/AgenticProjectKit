@@ -7,7 +7,7 @@ import { readAgenticConfigFile } from "../config/index.js";
 import { resolveContainedAgenticPath } from "../config/paths.js";
 import { findTaskFile, loadTaskFile, readTaskBaseline } from "../tasks/index.js";
 import { findWorktreeEntry, hashText, listGitWorktrees, normalizePathCase, readWorkspaceMarker, resolveRepositoryRoot, WORKSPACE_MARKER_FILE, WORKSPACE_PROTOCOL, WorkspaceSafetyError, worktreeGitDirectory, workspaceBaseDirectory, workspaceRecordPath, } from "./index.js";
-import { acquireTaskReservation, readTaskReservation, releaseTaskReservation, resolveReservationContext, checkoutIdForPath } from "./reservations.js";
+import { acquireTaskReservation, checkoutIdForPath, forceReleaseTaskReservation, legacyCheckoutIdForPath, readTaskReservation, resolveReservationContext } from "./reservations.js";
 export const ADOPTION_PROOF_PROTOCOL = "apk-workspace-adoption-proof-v1";
 function hashValue(value) {
     return createHash("sha256").update(value).digest("hex");
@@ -114,10 +114,25 @@ async function prepareAdoption(options) {
         throw new WorkspaceSafetyError(`Task ${options.taskId} has no claim baseline; adoption cannot prove ownership.`);
     const checkoutId = await checkoutIdForPath(pathReal);
     const currentCheckoutId = await checkoutIdForPath(resolve(options.rootDirectory));
+    // Accept pre-upgrade (case-preserved) checkout identities for the same path.
+    const legacyCheckoutId = await legacyCheckoutIdForPath(pathReal);
+    const legacyCurrentCheckoutId = await legacyCheckoutIdForPath(resolve(options.rootDirectory));
     const reservation = await readTaskReservation(options.rootDirectory, options.taskId);
-    if (reservation
-        && (reservation.owner !== options.owner || (reservation.checkoutId !== checkoutId && reservation.checkoutId !== currentCheckoutId))) {
-        throw new WorkspaceSafetyError(`Conflicting shared reservation for task ${options.taskId}: ${reservation.owner} in ${reservation.checkoutId}.`);
+    if (reservation) {
+        const checkoutMatches = reservation.checkoutId === checkoutId
+            || reservation.checkoutId === currentCheckoutId
+            || reservation.checkoutId === legacyCheckoutId
+            || reservation.checkoutId === legacyCurrentCheckoutId;
+        const branchConflict = reservation.branch !== undefined && reservation.branch !== branch;
+        const workspaceConflict = reservation.workspaceId !== undefined && reservation.workspaceId !== options.id;
+        if (reservation.owner !== options.owner || !checkoutMatches || branchConflict || workspaceConflict) {
+            const detail = branchConflict
+                ? `branch ${reservation.branch} conflicts with ${branch}`
+                : workspaceConflict
+                    ? `workspace ${reservation.workspaceId} conflicts with ${options.id}`
+                    : `checkout ${reservation.checkoutId} does not match the adoption target or invoking checkout`;
+            throw new WorkspaceSafetyError(`Conflicting shared reservation for task ${options.taskId}: ${reservation.owner}; ${detail}.`);
+        }
     }
     const preview = {
         protocol: ADOPTION_PROOF_PROTOCOL,
@@ -161,16 +176,25 @@ export async function adoptWorkspace(options) {
     const markerPath = join(adminDir, WORKSPACE_MARKER_FILE);
     let markerWritten = false;
     let recordPublished = false;
+    let reservationChanged = false;
+    let previousReservation;
     try {
         const existing = await readTaskReservation(options.rootDirectory, preview.taskId);
-        if (existing && existing.checkoutId !== preview.reservationCheckoutId) {
-            await releaseTaskReservation(options.rootDirectory, preview.taskId, preview.owner);
+        previousReservation = existing;
+        const needsRebind = Boolean(existing && (existing.checkoutId !== preview.reservationCheckoutId
+            || existing.branch !== preview.branch
+            || existing.workspaceId !== preview.workspaceId));
+        if (existing && needsRebind) {
+            await forceReleaseTaskReservation(options.rootDirectory, preview.taskId, existing.owner);
+            reservationChanged = true;
         }
-        await acquireTaskReservation(options.rootDirectory, preview.taskId, preview.owner, {
+        const acquired = await acquireTaskReservation(options.rootDirectory, preview.taskId, preview.owner, {
             targetCheckoutId: preview.reservationCheckoutId,
             branch: preview.branch,
             workspaceId: preview.workspaceId,
         });
+        if (!existing && acquired)
+            reservationChanged = true;
         if (!preview.markerPresent) {
             await writeFile(markerPath, `${JSON.stringify(marker, null, 2)}\n`, { encoding: "utf8", flag: "wx" });
             markerWritten = true;
@@ -201,9 +225,24 @@ export async function adoptWorkspace(options) {
     catch (error) {
         if (!recordPublished && markerWritten)
             await unlink(markerPath).catch(() => undefined);
+        if (!recordPublished && reservationChanged) {
+            await forceReleaseTaskReservation(options.rootDirectory, preview.taskId, preview.owner).catch(() => undefined);
+            if (previousReservation) {
+                try {
+                    await acquireTaskReservation(options.rootDirectory, preview.taskId, previousReservation.owner, {
+                        targetCheckoutId: previousReservation.checkoutId,
+                        ...(previousReservation.branch ? { branch: previousReservation.branch } : {}),
+                        ...(previousReservation.workspaceId ? { workspaceId: previousReservation.workspaceId } : {}),
+                    });
+                }
+                catch (restoreError) {
+                    throw new WorkspaceSafetyError(`Adoption registration failed and the prior reservation could not be restored; task ${preview.taskId} was previously reserved by ${previousReservation.owner} in ${previousReservation.checkoutId}. Confirm no writer is active, then run: apk task recover ${preview.taskId} --actor <operator> --reason "<reason>" --to-owner ${previousReservation.owner} --apply. Cause: ${error instanceof Error ? error.message : String(error)}; restore: ${restoreError instanceof Error ? restoreError.message : String(restoreError)}`);
+                }
+            }
+        }
         throw new WorkspaceSafetyError(recordPublished
             ? `Adoption record was published but a follow-up step failed; inspect the marker and record manually: ${error instanceof Error ? error.message : String(error)}`
-            : `Adoption registration failed; Git refs, branch, checkout content and prior journals were left intact: ${error instanceof Error ? error.message : String(error)}`);
+            : `Adoption registration failed; ${reservationChanged ? "the prior reservation was restored" : "prior journals were left intact"}: ${error instanceof Error ? error.message : String(error)}`);
     }
 }
 export function renderAdoptionResult(result, json = false) {

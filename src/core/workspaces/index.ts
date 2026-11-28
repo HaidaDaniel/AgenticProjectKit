@@ -518,10 +518,12 @@ async function verifyWorktreeAdministration(
   } catch {
     throw new WorkspaceSafetyError("Cannot verify the worktree administration link files.");
   }
-  if (dotGit !== `gitdir: ${gitDirReal}`) {
+  const normalizeAdminPath = (value: string): string => normalizePathCase(value.replace(/\\/g, "/").replace(/\/+$/, ""));
+  const declaredGitDir = dotGit.startsWith("gitdir: ") ? dotGit.slice("gitdir: ".length).trim() : dotGit;
+  if (normalizeAdminPath(declaredGitDir) !== normalizeAdminPath(gitDirReal)) {
     throw new WorkspaceSafetyError("Worktree .git pointer does not match its resolved Git administration directory.");
   }
-  if (resolve(backPointer) !== resolve(join(worktreeReal, ".git"))) {
+  if (normalizeAdminPath(resolve(backPointer)) !== normalizeAdminPath(resolve(join(worktreeReal, ".git")))) {
     throw new WorkspaceSafetyError("Git administration gitdir pointer does not match the worktree path.");
   }
   const currentWorktreeId = `worktree:${hashText(normalizePathCase(worktreeReal))}`;
@@ -912,52 +914,58 @@ async function createWorkspaceLocked(
     throw new WorkspaceSafetyError(`Ref reservation refused for branch ${branch}: ${error instanceof Error ? error.message : String(error)}`);
   }
   const baseline = options.baseline ?? "HEAD";
+  const worktreeId = `worktree:${hashText(normalizePathCase(worktreeReal))}`;
   let baselineHeadSha: string;
   try {
-    baselineHeadSha = (await git(repoRoot, ["rev-parse", "--verify", `${baseline}^{commit}`])).trim();
-  } catch {
-    await releaseBranchReservation(options.rootDirectory, branch, options.owner);
-    throw new WorkspaceSafetyError(`Unknown baseline revision: ${baseline}`);
-  }
+    try {
+      baselineHeadSha = (await git(repoRoot, ["rev-parse", "--verify", `${baseline}^{commit}`])).trim();
+    } catch {
+      throw new WorkspaceSafetyError(`Unknown baseline revision: ${baseline}`);
+    }
 
-  const worktreeId = `worktree:${hashText(normalizePathCase(worktreeReal))}`;
-  const intent: WorkspaceCreationIntent = {
-    protocol: WORKSPACE_INTENT_PROTOCOL,
-    id,
-    taskId: task.id,
-    owner: options.owner,
-    branch,
-    baselineHeadSha,
-    base: baseReal,
-    worktreePath: worktreeReal,
-    repositoryId,
-    worktreeId,
-    createdAt: new Date().toISOString(),
-  };
-  onIntent?.(intent);
+    const intent: WorkspaceCreationIntent = {
+      protocol: WORKSPACE_INTENT_PROTOCOL,
+      id,
+      taskId: task.id,
+      owner: options.owner,
+      branch,
+      baselineHeadSha,
+      base: baseReal,
+      worktreePath: worktreeReal,
+      repositoryId,
+      worktreeId,
+      createdAt: new Date().toISOString(),
+    };
+    onIntent?.(intent);
 
-  // Reconcile durable intent before any Git mutation. A prior intent whose
-  // blueprint never materialized is safe to retire; one with surviving state
-  // is held for explicit inspection. APK never removes surviving data here.
-  const priorIntents = await readAllWorkspaceIntents(options.rootDirectory);
-  if (priorIntents.malformed.length > 0) {
-    throw new WorkspaceSafetyError(
-      `Malformed workspace creation intent(s): ${priorIntents.malformed.join(", ")}. Inspect manually before creating another workspace.`,
-    );
-  }
-  for (const prior of priorIntents.intents) {
-    if (prior.taskId !== task.id && prior.branch !== branch && prior.worktreePath !== worktreeReal) continue;
-    const diagnostic = await reconcileCreationFailure(options.rootDirectory, prior, repoRoot);
-    if (diagnostic.materialized) {
+    // Reconcile durable intent before any Git mutation. A prior intent whose
+    // blueprint never materialized is safe to retire; one with surviving state
+    // is held for explicit inspection. APK never removes surviving data here.
+    const priorIntents = await readAllWorkspaceIntents(options.rootDirectory);
+    if (priorIntents.malformed.length > 0) {
       throw new WorkspaceSafetyError(
-        `Unresolved workspace creation intent ${prior.id}: ${diagnostic.summary}. Inspect and resume manually; APK refuses to remove or overwrite surviving creation data.`,
+        `Malformed workspace creation intent(s): ${priorIntents.malformed.join(", ")}. Inspect manually before creating another workspace.`,
       );
     }
-    await removeWorkspaceIntent(options.rootDirectory, prior.id);
-  }
-  await writeWorkspaceIntent(options.rootDirectory, intent);
+    for (const prior of priorIntents.intents) {
+      if (prior.taskId !== task.id && prior.branch !== branch && prior.worktreePath !== worktreeReal) continue;
+      const diagnostic = await reconcileCreationFailure(options.rootDirectory, prior, repoRoot);
+      if (diagnostic.materialized) {
+        throw new WorkspaceSafetyError(
+          `Unresolved workspace creation intent ${prior.id}: ${diagnostic.summary}. Inspect and resume manually; APK refuses to remove or overwrite surviving creation data.`,
+        );
+      }
+      await removeWorkspaceIntent(options.rootDirectory, prior.id);
+    }
+    await writeWorkspaceIntent(options.rootDirectory, intent);
 
-  await mkdir(base, { recursive: true });
+    await mkdir(base, { recursive: true });
+  } catch (error: unknown) {
+    // No Git worktree was created yet, so a self-created branch reservation
+    // must not survive an aborted preparation.
+    await releaseBranchReservation(options.rootDirectory, branch, options.owner);
+    throw error;
+  }
   try {
     await git(repoRoot, ["worktree", "add", "-b", branch, worktreePath, baselineHeadSha]);
   } catch (error: unknown) {

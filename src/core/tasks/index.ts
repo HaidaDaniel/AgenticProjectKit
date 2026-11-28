@@ -3583,6 +3583,13 @@ async function readAllTaskBaselineRecords(rootDirectory: string, diagnosticSnaps
   if (diagnosticSnapshot) {
     return diagnosticSnapshot.memo(rootDirectory, "baseline-records", async () => {
       const path = join(rootDirectory, TASK_BASELINES_PATH);
+      const info = await lstat(path).catch((error: unknown) => {
+        if (error && typeof error === "object" && "code" in error && error.code === "ENOENT") return undefined;
+        throw error;
+      });
+      if (info && (info.isSymbolicLink() || !info.isFile())) {
+        throw new TaskBaselineFormatError([`Baseline journal ${TASK_BASELINES_PATH} is a symbolic link or non-regular file and was refused.`]);
+      }
       let content: string;
       try {
         content = (await diagnosticSnapshot.readBytes(rootDirectory, path)).toString("utf8");
@@ -3594,8 +3601,16 @@ async function readAllTaskBaselineRecords(rootDirectory: string, diagnosticSnaps
     });
   }
   let content: string;
+  const localPath = join(rootDirectory, TASK_BASELINES_PATH);
+  const localInfo = await lstat(localPath).catch((error: unknown) => {
+    if (error && typeof error === "object" && "code" in error && error.code === "ENOENT") return undefined;
+    throw error;
+  });
+  if (localInfo && (localInfo.isSymbolicLink() || !localInfo.isFile())) {
+    throw new TaskBaselineFormatError([`Baseline journal ${TASK_BASELINES_PATH} is a symbolic link or non-regular file and was refused.`]);
+  }
   try {
-    content = await readFile(join(rootDirectory, TASK_BASELINES_PATH), "utf8");
+    content = await readFile(localPath, "utf8");
   } catch (error: unknown) {
     if (error && typeof error === "object" && "code" in error && error.code === "ENOENT") {
       return [];

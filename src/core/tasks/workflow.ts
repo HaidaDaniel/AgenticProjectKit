@@ -249,7 +249,23 @@ export async function claimTask(options: TaskTransitionOptions): Promise<Project
       };
     });
   } catch (error: unknown) {
-    if (reserved) await releaseTaskReservation(options.rootDirectory, options.taskId, options.owner).catch(() => undefined);
+    if (reserved) {
+      // The task state may already have been published before a later failure.
+      // Keep the reservation when the task is doing for this owner; releasing
+      // it would let a sibling checkout claim the same logical task. When the
+      // state cannot be read, fail closed by keeping the reservation.
+      let keepReservation = true;
+      try {
+        const taskPath = await findTaskFile(options.rootDirectory, options.taskId, options.taskDirectory);
+        const { task } = await loadTaskFile(taskPath);
+        keepReservation = task.state === "doing" && task.owner === options.owner;
+      } catch {
+        keepReservation = true;
+      }
+      if (!keepReservation) {
+        await releaseTaskReservation(options.rootDirectory, options.taskId, options.owner).catch(() => undefined);
+      }
+    }
     if (error instanceof TaskReservationError) throw new Error(error.message);
     throw error;
   }
