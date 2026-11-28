@@ -12652,9 +12652,42 @@ test("a created managed workspace can claim and transition its own task", { time
       reason: "handoff epoch",
     });
     assert.ok(epoch.baselineId);
+    const reviewed = await reviewTask({ rootDirectory: workspace, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" });
+    assert.equal(reviewed.state, "review");
     const released = await releaseTask({ rootDirectory: workspace, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" });
     assert.equal(released.state, "todo");
     assert.equal(await readTaskReservation(directory, "0007"), undefined);
+  });
+});
+
+test("a sibling checkout cannot steal a handed-off reservation", { timeout: 30_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    const { taskPath } = await initClaimRepo(directory);
+    await registerAgent(directory, { id: "owner-a", platform: "generic", model: "fixture" });
+    await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" });
+    const created = await createWorkspace({ rootDirectory: directory, taskId: "0007", owner: "owner-a", name: "first" });
+    const workspace = created.record.worktreePath;
+    await claimTask({ rootDirectory: workspace, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" });
+
+    const sibling = await createLinkedClaimCheckout(directory);
+    await registerAgent(sibling, { id: "owner-a", platform: "generic", model: "fixture" });
+    const siblingTaskPath = join(sibling, ".tasks", basename(taskPath));
+    const { task } = await loadTaskFile(siblingTaskPath);
+    await writeTaskFile(siblingTaskPath, { ...task, state: "doing", owner: "owner-a" }, sibling);
+
+    await assert.rejects(
+      () => createWorkspace({ rootDirectory: sibling, taskId: "0007", owner: "owner-a", name: "hijack" }),
+      /bound to another checkout|run the handoff from its current checkout/,
+    );
+    assert.equal((await readTaskReservation(directory, "0007"))?.owner, "owner-a");
+    const epoch = await startTaskEpoch({
+      rootDirectory: workspace,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+      owner: "owner-a",
+      reason: "workspace still owns the reservation",
+    });
+    assert.ok(epoch.baselineId);
   });
 });
 

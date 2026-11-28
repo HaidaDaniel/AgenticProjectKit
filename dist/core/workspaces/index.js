@@ -809,6 +809,8 @@ async function createWorkspaceLocked(options, onIntent, onError) {
         throw new WorkspaceSafetyError(`git worktree add failed: ${detail}`);
     }
     let handedOff = false;
+    let handoffPath;
+    let previousReservation;
     let recordPublished = false;
     try {
         const worktreeRealAfter = await realpath(worktreePath);
@@ -817,10 +819,23 @@ async function createWorkspaceLocked(options, onIntent, onError) {
             throw new WorkspaceSafetyError("Cannot resolve the new worktree Git directory.");
         }
         const adminDir = await verifyWorktreeAdministration(repoRoot, worktreePath, worktreeRealAfter, gitDir, worktreeId);
-        if (reservation) {
-            await withCommonTaskLock(options.rootDirectory, task.id, "workspace-handoff", () => rebindTaskReservation(options.rootDirectory, task.id, options.owner, { checkoutPath: worktreeRealAfter, branch, workspaceId: id }), { timeoutMs: 5_000 });
+        await withCommonTaskLock(options.rootDirectory, task.id, "workspace-handoff", async () => {
+            const currentReservation = await readTaskReservation(options.rootDirectory, task.id);
+            if (!currentReservation)
+                return;
+            if (currentReservation.owner !== options.owner) {
+                throw new WorkspaceSafetyError(`Task ${task.id} is reserved in the shared Git scope by ${currentReservation.owner}; the caller ${options.owner} cannot hand it off.`);
+            }
+            previousReservation = currentReservation;
+            await rebindTaskReservation(options.rootDirectory, task.id, options.owner, {
+                checkoutPath: worktreeRealAfter,
+                sourceCheckoutPath: options.rootDirectory,
+                branch,
+                workspaceId: id,
+            });
             handedOff = true;
-        }
+            handoffPath = worktreeRealAfter;
+        }, { timeoutMs: 5_000 });
         const marker = randomBytes(16).toString("hex");
         const candidateRevision = (await git(worktreePath, ["rev-parse", "HEAD"])).trim();
         const markerFile = {
@@ -858,13 +873,19 @@ async function createWorkspaceLocked(options, onIntent, onError) {
         return { record };
     }
     catch (error) {
-        const detail = error instanceof Error ? error.message : String(error);
-        if (handedOff && !recordPublished) {
-            await withCommonTaskLock(options.rootDirectory, task.id, "workspace-handoff-restore", () => rebindTaskReservation(options.rootDirectory, task.id, options.owner, {
-                checkoutPath: options.rootDirectory,
-                branch: reservation?.branch ?? null,
-                workspaceId: reservation?.workspaceId ?? null,
-            })).catch(() => undefined);
+        let detail = error instanceof Error ? error.message : String(error);
+        if (handedOff && !recordPublished && previousReservation && handoffPath) {
+            try {
+                await withCommonTaskLock(options.rootDirectory, task.id, "workspace-handoff-restore", () => rebindTaskReservation(options.rootDirectory, task.id, options.owner, {
+                    checkoutPath: options.rootDirectory,
+                    sourceCheckoutPath: handoffPath,
+                    branch: previousReservation?.branch ?? null,
+                    workspaceId: previousReservation?.workspaceId ?? null,
+                }));
+            }
+            catch (restoreError) {
+                detail += `; reservation restore failed: ${restoreError instanceof Error ? restoreError.message : String(restoreError)}. Run apk task recover ${task.id} --actor <operator> --reason "<reason>" --apply after inspection.`;
+            }
         }
         await releaseBranchReservation(options.rootDirectory, branch, options.owner);
         onError?.(`Workspace creation did not complete: ${detail}`);

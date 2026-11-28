@@ -163,7 +163,7 @@ The independent audit reproduced the handoff failure: claim task `0007` in a che
 
 - Added `rebindTaskReservation` in `src/core/workspaces/reservations.ts`: under the caller-held shared coordination lock it re-validates owner and common identity, writes a temp reservation file in the common directory, and atomically renames it with the new `checkoutId`, branch, and `workspaceId`.
 - `createWorkspaceLocked` now, after the native `git worktree add` and administration verification and before marker/record publication, rebinds an existing task reservation to the new checkout under `withCommonTaskLock`. Legacy claims without a shared reservation are unchanged; the workspace claim creates its own reservation.
-- A failure before record publication rebinds the reservation back to the creator checkout, removes only the marker written by that attempt, releases the branch reservation, and leaves the worktree intact for inspection. No duplicate owner, lost baseline, or orphan reservation is introduced.
+- A handoff is refused unless the invoking checkout currently owns the reservation, so a same-owner sibling cannot steal a live workspace. A failure before record publication rebinds the reservation back to the creator checkout, releases the branch reservation, and leaves the worktree and marker intact for inspection with any restore failure surfaced. No duplicate owner, lost baseline, or orphan reservation is introduced.
 - The creator checkout is fenced out after handoff by the existing reservation owner/checkout checks; no owner or checkout check was weakened.
 
 ### Post-fix evidence

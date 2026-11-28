@@ -270,6 +270,8 @@ export async function acquireTaskReservation(
 
 export interface RebindTaskReservationTarget {
   checkoutPath: string;
+  /** Checkout that currently owns the reservation; defaults to the invoking checkout. */
+  sourceCheckoutPath?: string;
   branch?: string | null;
   workspaceId?: string | null;
 }
@@ -294,6 +296,17 @@ export async function rebindTaskReservation(
   if (!context) throw new TaskReservationError(`Task ${taskId} has a reservation but no resolvable Git common store.`);
   if (existing.commonId !== context.commonId) {
     throw new TaskReservationError(`Task ${taskId} reservation belongs to another Git common store.`);
+  }
+  const sourceCheckoutId = target.sourceCheckoutPath === undefined
+    ? await currentTaskCheckoutId(rootDirectory)
+    : await checkoutIdForPath(target.sourceCheckoutPath);
+  const legacySourceCheckoutId = target.sourceCheckoutPath === undefined
+    ? await legacyTaskCheckoutId(rootDirectory)
+    : await legacyCheckoutIdForPath(target.sourceCheckoutPath);
+  if (existing.checkoutId !== sourceCheckoutId && existing.checkoutId !== legacySourceCheckoutId) {
+    throw new TaskReservationError(
+      `Task ${taskId} reservation is bound to another checkout; run the handoff from its current checkout.`,
+    );
   }
   const checkoutId = await checkoutIdForPath(target.checkoutPath);
   const next: TaskReservation = {
