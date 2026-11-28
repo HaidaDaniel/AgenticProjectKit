@@ -11,6 +11,7 @@ import {
   type RunEventType,
 } from "../agents/index.js";
 import { acquireTaskReservationDetailed, currentTaskCheckoutId, legacyTaskCheckoutId, readTaskReservation, releaseTaskReservation, resolveReservationContext, TaskReservationError } from "../workspaces/reservations.js";
+import { withCommonTaskLock, type TaskCoordinationOptions } from "./common-lock.js";
 import { appendTaskEvidence } from "./evidence.js";
 import {
   captureTaskCompletionCandidate,
@@ -40,6 +41,7 @@ export interface TaskTransitionOptions {
   taskId: string;
   owner: string;
   reason?: string;
+  coordination?: TaskCoordinationOptions;
 }
 
 export interface TaskEpochOptions extends TaskTransitionOptions {
@@ -155,7 +157,7 @@ async function requireNoOtherMutableTask(
   }
 }
 
-async function transition(
+async function transitionLocked(
   options: TaskTransitionOptions,
   event: RunEventType,
   update: (task: ProjectTask, agent: RegisteredAgent) => Promise<ProjectTask> | ProjectTask,
@@ -230,49 +232,66 @@ async function transition(
   });
 }
 
+async function transition(
+  options: TaskTransitionOptions,
+  event: RunEventType,
+  update: (task: ProjectTask, agent: RegisteredAgent) => Promise<ProjectTask> | ProjectTask,
+): Promise<ProjectTask> {
+  return withCommonTaskLock(
+    options.rootDirectory,
+    options.taskId,
+    event,
+    () => transitionLocked(options, event, update),
+    options.coordination,
+  );
+}
+
 export async function claimTask(options: TaskTransitionOptions): Promise<ProjectTask> {
-  // Lock order: common-scope reservation is acquired before the checkout-local
-  // task lock so concurrent claims through linked checkouts cannot both win.
+  // Lock order: the shared task coordination lock serializes claim against
+  // recovery and sibling checkouts, then the shared reservation is acquired,
+  // then the checkout-local task mutation lock guards the file write.
   let reserved = false;
-  try {
-    const acquired = await acquireTaskReservationDetailed(options.rootDirectory, options.taskId, options.owner);
-    // Only release a reservation that this attempt created. An idempotent
-    // existing reservation belongs to the active claim and must survive a
-    // failed duplicate transition.
-    reserved = acquired?.created === true;
-    return await transition(options, "claim", (task) => {
-      requireState(task, ["todo"]);
-      return {
-        ...task,
-        state: "doing",
-        owner: options.owner,
-      };
-    });
-  } catch (error: unknown) {
-    if (reserved) {
-      // The task state may already have been published before a later failure.
-      // Keep the reservation when the task is doing for this owner; releasing
-      // it would let a sibling checkout claim the same logical task. When the
-      // state cannot be read, fail closed by keeping the reservation.
-      let keepReservation = true;
-      try {
-        const taskPath = await findTaskFile(options.rootDirectory, options.taskId, options.taskDirectory);
-        const { task } = await loadTaskFile(taskPath);
-        keepReservation = task.state === "doing" && task.owner === options.owner;
-      } catch {
-        keepReservation = true;
+  return withCommonTaskLock(options.rootDirectory, options.taskId, "claim", async () => {
+    try {
+      const acquired = await acquireTaskReservationDetailed(options.rootDirectory, options.taskId, options.owner);
+      // Only release a reservation that this attempt created. An idempotent
+      // existing reservation belongs to the active claim and must survive a
+      // failed duplicate transition.
+      reserved = acquired?.created === true;
+      return await transitionLocked(options, "claim", (task) => {
+        requireState(task, ["todo"]);
+        return {
+          ...task,
+          state: "doing",
+          owner: options.owner,
+        };
+      });
+    } catch (error: unknown) {
+      if (reserved) {
+        // The task state may already have been published before a later failure.
+        // Keep the reservation when the task is doing for this owner; releasing
+        // it would let a sibling checkout claim the same logical task. When the
+        // state cannot be read, fail closed by keeping the reservation.
+        let keepReservation = true;
+        try {
+          const taskPath = await findTaskFile(options.rootDirectory, options.taskId, options.taskDirectory);
+          const { task } = await loadTaskFile(taskPath);
+          keepReservation = task.state === "doing" && task.owner === options.owner;
+        } catch {
+          keepReservation = true;
+        }
+        if (!keepReservation) {
+          await releaseTaskReservation(options.rootDirectory, options.taskId, options.owner).catch(() => undefined);
+        }
       }
-      if (!keepReservation) {
-        await releaseTaskReservation(options.rootDirectory, options.taskId, options.owner).catch(() => undefined);
-      }
+      if (error instanceof TaskReservationError) throw new Error(error.message);
+      throw error;
     }
-    if (error instanceof TaskReservationError) throw new Error(error.message);
-    throw error;
-  }
+  }, options.coordination);
 }
 
 export async function startTaskEpoch(options: TaskEpochOptions): Promise<TaskClaimBaseline> {
-  return withTaskLock(options.rootDirectory, options.taskDirectory, "epoch", options.taskId, async () => {
+  return withCommonTaskLock(options.rootDirectory, options.taskId, "epoch", () => withTaskLock(options.rootDirectory, options.taskDirectory, "epoch", options.taskId, async () => {
     const agent = await requireAgent(options.rootDirectory, options.owner);
     const taskPath = await findTaskFile(
       options.rootDirectory,
@@ -300,7 +319,7 @@ export async function startTaskEpoch(options: TaskEpochOptions): Promise<TaskCla
       reason: normalizeReasonText(`verification epoch ${baseline.epochId ?? baseline.baselineId}: ${options.reason}`),
     });
     return baseline;
-  });
+  }), options.coordination);
 }
 
 export async function releaseTask(options: TaskTransitionOptions): Promise<ProjectTask> {
@@ -346,7 +365,7 @@ export async function reviewTask(options: TaskTransitionOptions): Promise<Projec
 }
 
 export async function doneTask(options: TaskTransitionOptions): Promise<ProjectTask> {
-  return withTaskLock(options.rootDirectory, options.taskDirectory, "done", options.taskId, async () => {
+  return withCommonTaskLock(options.rootDirectory, options.taskId, "done", () => withTaskLock(options.rootDirectory, options.taskDirectory, "done", options.taskId, async () => {
     const agent = await requireAgent(options.rootDirectory, options.owner);
     const taskPath = await findTaskFile(
       options.rootDirectory,
@@ -430,7 +449,7 @@ export async function doneTask(options: TaskTransitionOptions): Promise<ProjectT
     }
 
     return nextTask;
-  });
+  }), options.coordination);
 }
 
 export async function cancelTask(options: TaskTransitionOptions): Promise<ProjectTask> {

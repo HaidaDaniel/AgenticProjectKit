@@ -7,7 +7,7 @@ import test from "node:test";
 
 import { resolveContainedAgenticPath, resolveContainedDeleteBatch, resolveContainedWriteBatch } from "./paths.js";
 
-const EXPECTED_CALL_SITE_FINGERPRINT = "2087b0c0ef1159d176c12710511975809df497a97a067bb905939d36b2e15c36";
+const EXPECTED_CALL_SITE_FINGERPRINT = "460a052465d32f62996f9483a572d3f23865a61fa13e298c174566864541c4e2";
 
 const SITE_BOUNDARIES: Record<string, string> = {
   "src/core/agents/index.ts::migrateAgentLogs::rm": "repository-contained",
@@ -109,9 +109,6 @@ const SITE_BOUNDARIES: Record<string, string> = {
   "src/core/workspaces/index.ts::removeWorkspaceLocked::rm": "external-owned",
   "src/core/tasks/claim-recovery.ts::appendRecoveryRecord::mkdir": "repository-contained",
   "src/core/tasks/claim-recovery.ts::appendRecoveryRecord::appendFile": "repository-contained",
-  "src/core/tasks/claim-recovery.ts::acquireRecoveryLock::mkdir": "repository-contained",
-  "src/core/tasks/claim-recovery.ts::acquireRecoveryLock::writeFile": "repository-contained",
-  "src/core/tasks/claim-recovery.ts::acquireRecoveryLock::unlink": "repository-contained",
   "src/core/tasks/reconciliation.ts::acquireReconciliationLock::mkdir": "repository-contained",
   "src/core/tasks/reconciliation.ts::acquireReconciliationLock::writeFile": "repository-contained",
   "src/core/tasks/reconciliation.ts::acquireReconciliationLock::unlink": "repository-contained",
@@ -164,7 +161,7 @@ const MUTATION_DECISIONS: Record<string, MutationDecision> = {
   "src/core/work/index.ts": { category: "repository-contained", reason: "Worker packages are staged in a temporary directory and published into the contained session directory." },
   "src/core/work/session.ts": { category: "repository-contained", reason: "Work session locks live under the contained .agentic runtime directory." },
   "src/core/workspaces/index.ts": { category: "external-owned", reason: "Git worktrees are created outside the repository only with ownership marker, path containment and clean-state proof before destructive cleanup." },
-  "src/core/tasks/claim-recovery.ts": { category: "repository-contained", reason: "Recovery audit records are written under the contained .agentic runtime directory and recovery locks use a validated task id in the shared Git common directory or the contained fallback." },
+  "src/core/tasks/claim-recovery.ts": { category: "repository-contained", reason: "Recovery audit records are written under the contained .agentic runtime directory; shared coordination locks are published by the common-lock helper." },
   "src/core/tasks/reconciliation.ts": { category: "repository-contained", reason: "Reconciliation audit records are written under the contained .agentic runtime directory and reconciliation locks use a validated task id in the shared Git common directory or the contained fallback." },
   "src/core/workspaces/adoption.ts": { category: "external-owned", reason: "Adoption writes only to the Git administration directory of an operator-proven managed worktree plus the contained .agentic record store; rollback removes only the just-written marker." },
   "src/core/workspaces/reservations.ts": { category: "repository-contained", reason: "Exclusive reservation records are published under the shared Git common directory with validated task ids and a containment check on the derived path." },

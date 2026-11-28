@@ -2336,3 +2336,21 @@ A failed claim inspects the written task before releasing a self-created reserva
 ### Consequences
 
 A failed claim no longer permits two owners. A failed adoption cannot leave ownership on the target checkout and publishes neither marker nor record. Symlinked current journals cannot inject external evidence or baselines; affected status/gate surfaces report unavailable/blocked rather than a false pass. Aborted workspace preparation does not accumulate branch reservations. Same-checkout adoption and legacy Windows reservations have a consistent, fail-closed path. Native Windows filesystem behavior remains statically verified only.
+
+## ADR-0114 - One shared per-task coordination lock serializes claim, transitions, and recovery
+
+Status: accepted
+
+Date: 2026-11-28
+
+### Context
+
+The independent P1 audit reproduced a two-owner race that the v0.6.2 release did not cover. Claim acquired the shared reservation and then the invoking checkout's local task lock, while operator recovery held only a recovery-specific lock in the Git common store and a local mutation lock in the invoking checkout. A claim and a recovery from a different checkout could therefore interleave: recovery force-released the orphan reservation after claim had published its doing state, and a later sibling claim could create a second owner for the same logical task.
+
+### Decision
+
+One shared per-task coordination lock is published under the Git common directory (`apk-task-locks/<task>.lock`, or `.agentic/task-locks/<task>.lock` outside Git). Claim, every ownership transition, `done`, `epoch`, and operator recovery acquire it. The documented lock order is: shared task coordination lock, task reservation (claim only), checkout-local task mutation lock. Every operation re-reads the task state, owner, and reservation after acquiring the complete lock set and fails closed when ownership changed. Claim waits briefly for a concurrent recovery; recovery refuses immediately when another owner is active. The reservation remains the ownership authority; the coordination lock is a serialization primitive, not a second ownership store. The existing local-lock stale/liveness recovery applies to the shared lock.
+
+### Consequences
+
+A claim and a recovery can no longer both win: they converge to one valid owner or a safe refusal, and the interrupted-operation recovery records remain authoritative. Independent clones keep separate common stores and remain separate coordination domains. Local ownership and checkout fencing are unchanged. Recovery locks left by older releases are transient and are not promoted to ownership evidence.

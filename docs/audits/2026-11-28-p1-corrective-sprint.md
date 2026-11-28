@@ -91,7 +91,41 @@ All tracked `src/**/*.test.ts` suites are selected; the explicit exclusion list 
 
 ## Phase 2 — Recovery and claim exclusivity (Task 0330)
 
-_To be completed by Task 0330._
+### Confirmed pre-fix defect
+
+The independent audit reproduced the two-owner race from the supported orphan-reservation state (reservation exists while the task is `todo`): direct API 40/40 and CLI 6/8 iterations ended with the primary checkout `doing/owner-a` and the shared reservation deleted after recovery, so a later linked-checkout claim for `owner-b` succeeded. The code path was:
+
+- recovery held `apk-recovery-locks/<task>.lock` and the invoking checkout's local task lock (`src/core/tasks/claim-recovery.ts`);
+- `claimTask` acquired the shared reservation and then the invoking checkout's local task lock, and never took the recovery lock (`src/core/tasks/workflow.ts`);
+- recovery force-released the reservation with a read-then-unlink helper (`src/core/workspaces/reservations.ts`).
+
+The baseline source under test is byte-identical to `v0.6.2` (`git diff v0.6.2 HEAD -- src` is empty), so the audit reproduction applies directly to this sprint baseline.
+
+### Correction
+
+- Added `src/core/tasks/common-lock.ts`: one shared per-task coordination lock at `<git-common-dir>/apk-task-locks/<task>.lock`, or `.agentic/task-locks/<task>.lock` outside Git, using the existing local-lock metadata, stale/liveness inspection and recovery.
+- Documented and enforced one lock order: shared task coordination lock, task reservation (claim only), checkout-local task mutation lock.
+- `claim`, every ownership transition, `done`, `epoch` and operator recovery now acquire the shared lock. Claim waits up to 5 s for a concurrent recovery; recovery refuses immediately (`timeoutMs: 0`) with a clear `Task coordination lock exists` diagnostic when another owner is active.
+- Every operation re-reads task state, owner and reservation after acquiring the complete lock set. Claim acquires the reservation only inside the shared lock, so a recovery cannot delete a freshly published claim reservation between the read and the task write.
+- The reservation remains the ownership authority; the coordination lock is serialization only. Independent clones keep separate Git common stores and remain separate coordination domains.
+- The mutation-boundary inventory was updated for the removed private recovery-lock mutation sites (new site fingerprint `460a052465d32f62996f9483a572d3f23865a61fa13e298c174566864541c4e2`).
+
+### Post-fix evidence
+
+Two deterministic barrier tests were added to `src/core/tasks/task.test.ts`; they use `afterAcquire` to hold the shared lock and a real linked `git worktree`, with no timing-only assertion:
+
+- `claim and recovery serialize on the shared lock and never leave two owners` — claim holds the lock; recovery must wait; after release the invariant is at most one `doing` task across primary and linked checkouts and a reservation owner that matches it; a competing `owner-b` claim in the linked checkout cannot create a second owner.
+- `recovery and claim serialize when recovery wins and never leave two owners` — recovery holds the lock and transfers the orphan to `owner-b`; the waiting `owner-a` claim is refused; exactly one `doing` task and a matching `owner-b` reservation remain.
+- The existing held-lock test now holds the real shared coordination lock and asserts the `Task coordination lock exists` refusal.
+
+Observed after the correction:
+
+```text
+$ node scripts/test-source.mjs src/core/tasks/task.test.ts src/cli/cli.test.ts src/core/config/mutation-boundary.test.ts
+# tests 588, pass 588, fail 0
+```
+
+ADR-0114 records the decision. No owner or checkout fencing was weakened.
 
 ---
 

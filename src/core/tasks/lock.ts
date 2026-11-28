@@ -364,7 +364,11 @@ async function removeIfOwned(
 }
 
 function lockError(options: LocalLockOptions, inspection: LocalLockInspection): Error {
-  const label = options.kind === "task-mutation" ? "Task lock exists" : "Local lock exists";
+  const label = options.kind === "task-mutation"
+    ? "Task lock exists"
+    : options.kind === "task-coordination"
+      ? "Task coordination lock exists"
+      : "Local lock exists";
   return new Error(`${label}: ${options.path}. ${renderLocalLockInspection(inspection)}`);
 }
 

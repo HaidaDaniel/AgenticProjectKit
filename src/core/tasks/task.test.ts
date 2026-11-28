@@ -8,7 +8,7 @@ import { createHash } from "node:crypto";
 import fsPromises, { appendFile, chmod, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, symlink, unlink, writeFile } from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { promisify } from "node:util";
@@ -131,6 +131,8 @@ import {
   recoverTaskClaim,
   TASK_RECOVERIES_PATH,
 } from "./claim-recovery.js";
+import { withCommonTaskLock } from "./common-lock.js";
+import { acquireTaskReservation, readTaskReservation } from "../workspaces/reservations.js";
 import {
   claimTask,
   blockTask,
@@ -12228,6 +12230,14 @@ async function initClaimRepo(directory: string): Promise<{ taskPath: string }> {
   return { taskPath };
 }
 
+async function createLinkedClaimCheckout(directory: string): Promise<string> {
+  const linked = await mkdtemp(join(tmpdir(), "apk-linked-"));
+  await rm(linked, { recursive: true, force: true });
+  const branch = `side-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+  await execFileAsync("git", ["worktree", "add", "--quiet", "-b", branch, linked, "HEAD"], { cwd: directory });
+  return linked;
+}
+
 test("claim inspection is read-only and never steals a live claim", async () => {
   await withTempDirectory(async (directory) => {
     const { taskPath } = await initClaimRepo(directory);
@@ -12305,9 +12315,14 @@ test("operator claim recovery can release an orphaned claim and refuses a held r
     await registerAgent(directory, { id: "owner-a", platform: "generic", model: "fixture" });
     await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" });
 
-    const lockPath = join(directory, ".git", "apk-recovery-locks", "0007.lock");
-    await mkdir(dirname(lockPath), { recursive: true });
-    await writeFile(lockPath, "{}\n");
+    let signalLocked!: () => void;
+    const locked = new Promise<void>((resolve) => { signalLocked = resolve; });
+    let releaseLock!: () => void;
+    const heldRun = withCommonTaskLock(directory, "0007", "fixture-hold", async () => {
+      signalLocked();
+      await new Promise<void>((resolve) => { releaseLock = resolve; });
+    });
+    await locked;
     const held = await inspectTaskClaim({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007" });
     assert.equal(held.recoveryLockPresent, true);
     await assert.rejects(
@@ -12319,9 +12334,10 @@ test("operator claim recovery can release an orphaned claim and refuses a held r
         reason: "Held lock.",
         fromOwner: "owner-a",
       }),
-      /recovery lock already exists/,
+      /Task coordination lock exists/,
     );
-    await rm(lockPath);
+    releaseLock();
+    await heldRun;
 
     const released = await recoverTaskClaim({
       rootDirectory: directory,
@@ -12355,6 +12371,136 @@ test("operator claim recovery can release an orphaned claim and refuses a held r
       }),
       /ownership was recovered to none|no shared reservation/,
     );
+  });
+});
+
+test("claim and recovery serialize on the shared lock and never leave two owners", { timeout: 30_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    const { taskPath } = await initClaimRepo(directory);
+    await registerAgent(directory, { id: "owner-a", platform: "generic", model: "fixture" });
+    await registerAgent(directory, { id: "owner-b", platform: "generic", model: "fixture" });
+    // The supported orphan state: a reservation exists while the task is still todo.
+    await acquireTaskReservation(directory, "0007", "owner-a");
+    const linked = await createLinkedClaimCheckout(directory);
+
+    let signalClaimLocked!: () => void;
+    const claimLocked = new Promise<void>((resolve) => { signalClaimLocked = resolve; });
+    let releaseClaim!: () => void;
+    const claim = claimTask({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+      owner: "owner-a",
+      coordination: {
+        afterAcquire: async () => {
+          await new Promise<void>((resolve) => {
+            releaseClaim = resolve;
+            signalClaimLocked();
+          });
+        },
+      },
+    });
+    await claimLocked;
+
+    let recoveryAcquired = false;
+    const recovery = recoverTaskClaim({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+      actor: "operator-recovery",
+      reason: "Concurrent recovery after claim.",
+      coordination: {
+        timeoutMs: 5_000,
+        afterAcquire: async () => { recoveryAcquired = true; },
+      },
+    });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.equal(recoveryAcquired, false, "recovery must wait while the claim holds the shared lock");
+
+    releaseClaim();
+    await claim;
+    const recoveryOutcome = await recovery.then(() => "applied" as const, () => "refused" as const);
+    assert.ok(recoveryOutcome === "applied" || recoveryOutcome === "refused");
+
+    const primaryTask = (await loadTaskFile(taskPath)).task;
+    const linkedTask = (await loadTaskFile(join(linked, ".tasks", basename(taskPath)))).task;
+    const doing = [primaryTask, linkedTask].filter((task) => task.state === "doing");
+    assert.ok(doing.length <= 1, `two owners after claim/recovery: ${doing.map((task) => task.owner).join(",")}`);
+    const reservation = await readTaskReservation(directory, "0007");
+    if (doing.length === 1) {
+      assert.equal(reservation?.owner, doing[0].owner);
+    } else {
+      assert.equal(reservation, undefined);
+    }
+
+    await claimTask({
+      rootDirectory: linked,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+      owner: "owner-b",
+    }).catch(() => undefined);
+    const afterPrimary = (await loadTaskFile(taskPath)).task;
+    const afterLinked = (await loadTaskFile(join(linked, ".tasks", basename(taskPath)))).task;
+    const afterDoing = [afterPrimary, afterLinked].filter((task) => task.state === "doing");
+    assert.ok(afterDoing.length <= 1, `two owners after competing claim: ${afterDoing.map((task) => task.owner).join(",")}`);
+  });
+});
+
+test("recovery and claim serialize when recovery wins and never leave two owners", { timeout: 30_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    const { taskPath } = await initClaimRepo(directory);
+    await registerAgent(directory, { id: "owner-a", platform: "generic", model: "fixture" });
+    await registerAgent(directory, { id: "owner-b", platform: "generic", model: "fixture" });
+    await acquireTaskReservation(directory, "0007", "owner-a");
+    const linked = await createLinkedClaimCheckout(directory);
+
+    let signalRecoveryLocked!: () => void;
+    const recoveryLocked = new Promise<void>((resolve) => { signalRecoveryLocked = resolve; });
+    let releaseRecovery!: () => void;
+    const recovery = recoverTaskClaim({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+      actor: "operator-recovery",
+      reason: "Operator transfers the orphaned claim.",
+      toOwner: "owner-b",
+      coordination: {
+        afterAcquire: async () => {
+          await new Promise<void>((resolve) => {
+            releaseRecovery = resolve;
+            signalRecoveryLocked();
+          });
+        },
+      },
+    });
+    await recoveryLocked;
+
+    let claimAcquired = false;
+    const claim = claimTask({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+      owner: "owner-a",
+      coordination: {
+        timeoutMs: 5_000,
+        afterAcquire: async () => { claimAcquired = true; },
+      },
+    });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.equal(claimAcquired, false, "claim must wait while recovery holds the shared lock");
+
+    releaseRecovery();
+    await recovery;
+    const claimOutcome = await claim.then(() => "claimed" as const, () => "refused" as const);
+    assert.equal(claimOutcome, "refused");
+
+    const primaryTask = (await loadTaskFile(taskPath)).task;
+    const linkedTask = (await loadTaskFile(join(linked, ".tasks", basename(taskPath)))).task;
+    const doing = [primaryTask, linkedTask].filter((task) => task.state === "doing");
+    assert.equal(doing.length, 1);
+    assert.equal(doing[0].owner, "owner-b");
+    const reservation = await readTaskReservation(directory, "0007");
+    assert.equal(reservation?.owner, "owner-b");
   });
 });
 
