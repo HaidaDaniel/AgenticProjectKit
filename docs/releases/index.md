@@ -1,13 +1,13 @@
 # Release index
 
-<!-- APK_VALIDATED_RELEASE: v0.6.1 -->
+<!-- APK_VALIDATED_RELEASE: v0.6.2 -->
 
 The current package/candidate version is `0.6.2`.
-The latest validated tagged release is [v0.6.1](v0.6.1.md), with the separate
-[post-tag validation record](../delivery/workflow-v0.6.1-post-release.md).
-Its annotated tag object is `afc6f0f82058af1235918a9a1f2926736655aa2b` and peels to candidate
-`2892d70c646a4cb2a5fc00967733b7f2993eab3a`. The prior v0.6.0, v0.5.2, v0.5.1, v0.5.0 and
-v0.4.9 releases remain immutable historical evidence.
+The latest validated tagged release is [v0.6.2](v0.6.2.md), with the separate
+[post-tag validation record](../delivery/workflow-v0.6.2-post-release.md).
+Its annotated tag object is `bedff6e5b8b83794e8614b0dca1c0ca674adc2ed` and peels to candidate
+`b4df405205e6ea66ae88c1093ea9bd6ae28080a0`. The prior v0.6.1, v0.6.0, v0.5.2, v0.5.1, v0.5.0
+and v0.4.9 releases remain immutable historical evidence.
 
 This index lists tags and committed release documentation; the documentation consistency
 checker does not query GitHub, the network, or repository tags. Its validated-release
@@ -27,6 +27,7 @@ post-tag results.
 
 | Tag | Tagged source | Canonical detailed note or retained historical detail | Additional delivery/evidence record |
 | --- | --- | --- | --- |
+| `v0.6.2` | [source](https://github.com/HaidaDaniel/AgenticProjectKit/tree/v0.6.2) | [v0.6.2 release note](v0.6.2.md) | [post-tag validation](../delivery/workflow-v0.6.2-post-release.md) |
 | `v0.6.1` | [source](https://github.com/HaidaDaniel/AgenticProjectKit/tree/v0.6.1) | [v0.6.1 release note](v0.6.1.md) | [post-tag validation](../delivery/workflow-v0.6.1-post-release.md) |
 | `v0.6.0` | [source](https://github.com/HaidaDaniel/AgenticProjectKit/tree/v0.6.0) | [v0.6.0 release note](v0.6.0.md) | [post-tag validation](../delivery/workflow-v0.6.0-post-release.md) |
 | `v0.5.2` | [source](https://github.com/HaidaDaniel/AgenticProjectKit/tree/v0.5.2) | [v0.5.2 release note](v0.5.2.md) | [post-tag validation](../delivery/workflow-v0.5.2-post-release.md) |
