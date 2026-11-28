@@ -26,7 +26,7 @@ import {
   WORKTREE_INVENTORY_PROTOCOL,
   type WorkspaceRecord,
 } from "../core/workspaces/index.js";
-import { acquireTaskReservation, releaseTaskReservation } from "../core/workspaces/reservations.js";
+import { acquireTaskReservation, forceReleaseTaskReservation, releaseTaskReservation } from "../core/workspaces/reservations.js";
 import { captureTaskEvidenceSubject, parseTaskMarkdown } from "../core/tasks/index.js";
 import {
   PUBLIC_COMMANDS,
@@ -5601,5 +5601,19 @@ test("adoption restores the prior reservation when publication fails after rebin
     assert.equal(restored.owner, originalReservation.owner);
     assert.equal(restored.checkoutId, originalReservation.checkoutId);
     assert.equal(await pathExistsForTest(workspaceRecordPath(directory, "ws-existing")), false);
+  });
+});
+
+test("force release refuses a concurrently changed branch/workspace reservation", async () => {
+  await withTempDirectory(async (directory) => {
+    await initReservationFixture(directory);
+    await acquireTaskReservation(directory, "0001", "owner-a", { branch: "main", workspaceId: "ws-1" });
+    await assert.rejects(
+      () => forceReleaseTaskReservation(directory, "0001", "owner-a", { branch: "other", workspaceId: "ws-1" }),
+      /branch\/workspace changed/,
+    );
+    const remaining = JSON.parse(await readFile(join(directory, ".git", "apk-reservations", "0001.json"), "utf8"));
+    assert.equal(remaining.branch, "main");
+    assert.equal(remaining.workspaceId, "ws-1");
   });
 });
