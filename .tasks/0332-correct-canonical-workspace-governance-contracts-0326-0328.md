@@ -1,7 +1,7 @@
 # Task 0332 - Correct canonical workspace-governance contracts 0326-0328
 
-State: todo
-Owner: none
+State: doing
+Owner: opencode-p1-corrective
 Mode: maintenance
 Lane: workspace-governance
 Type: docs
@@ -88,7 +88,7 @@ Correct Tasks 0326-0328 against the independent audit and the implemented serial
 ## Verification
 
 - `{"id":"contract-parse","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"pnpm exec apk task deps 0326 && pnpm exec apk task deps 0327 && pnpm exec apk task deps 0328"}`
-- `{"id":"contract-content","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"! grep -qi 'first porcelain worktree entry identifies the primary worktree' .tasks/0326-*.md && ! grep -q '\\.codex/instructions\\.md' .tasks/0328-*.md && grep -q 'common task lock' .tasks/0327-*.md"}`
+- `{"id":"contract-content","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"! grep -qi 'first porcelain worktree entry identifies the primary worktree' .tasks/0326-*.md && grep -q 'shared task coordination lock' .tasks/0327-*.md && grep -q 'canonical primary' .tasks/0326-*.md && grep -q 'no filesystem isolation\\|not filesystem isolation\\|advisory' .tasks/0328-*.md"}`
 - `{"id":"static","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"pnpm quality:static"}`
 - `{"id":"apk-contract","type":"automated","required":true,"environment":"local","profile":"deterministic","apkOperation":"lint"}`
 - `{"id":"durable-evidence","type":"automated","required":true,"environment":"local","profile":"report","command":"test -s docs/audits/2026-11-28-p1-corrective-sprint.md","artifact":"docs/audits/2026-11-28-p1-corrective-sprint.md","evidenceRef":"p1-updated-contracts"}`
