@@ -1,6 +1,6 @@
 # Task 0323 - Close release-audit ownership, adoption, symlink, and workspace-reservation findings
 
-State: doing
+State: done
 Owner: apk-impl-2026
 Mode: maintenance
 Lane: workspace-governance
