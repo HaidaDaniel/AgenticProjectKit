@@ -82,6 +82,10 @@ Prepare the v0.6.2 release candidate: bump the package version, write the pre-ta
 - `{"id":"static","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"pnpm quality:static"}`
 - `{"id":"release-check","type":"automated","required":true,"environment":"local","profile":"report","command":"NODE_OPTIONS=--max-old-space-size=4096 pnpm release:check"}`
 - `{"id":"dist-parity","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"test -z \"$(git status --porcelain --untracked-files=all --ignored=matching -- dist)\""}`
+- `{"id":"package-payload","type":"manual","required":true,"environment":"local","profile":"report","instruction":"Inspect the packed 0.6.2 payload, bin aliases, dist and portable assets; run a packaged consumer smoke."}`
+- `{"id":"candidate-install","type":"manual","required":true,"environment":"live","profile":"trusted","instruction":"Cold install the exact pushed frozen SHA with a fresh pnpm store outside Git; validate 0.6.2, all aliases, and representative init/sync/lint."}`
+- `{"id":"hosted-quality","type":"manual","required":true,"environment":"ci","profile":"report","instruction":"Observe successful hosted GitHub Actions Quality for the exact frozen candidate SHA."}`
+- `{"id":"independent-review","type":"manual","required":true,"environment":"local","profile":"trusted","instruction":"A separate registered reviewer inspects the exact candidate diff, metadata and evidence and records PASS before tag creation."}`
 
 ## Documentation updates
 
