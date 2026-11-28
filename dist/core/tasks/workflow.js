@@ -2,6 +2,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 import { appendRunLog, durationSinceLastClaim, normalizeReasonText, REASON_STORAGE_LIMIT, requireAgent, } from "../agents/index.js";
 import { acquireTaskReservationDetailed, currentTaskCheckoutId, legacyTaskCheckoutId, readTaskReservation, releaseTaskReservation, resolveReservationContext, TaskReservationError } from "../workspaces/reservations.js";
+import { withCommonTaskLock } from "./common-lock.js";
 import { appendTaskEvidence } from "./evidence.js";
 import { captureTaskCompletionCandidate, evaluateTaskCompletionGate, TaskCompletionGateError, } from "./gate.js";
 import { allTaskFiles, findTaskFile, ensureTaskBaseline, loadTaskFile, recordTaskHandoff, startTaskVerificationEpoch, taskContractHash, taskContractSnapshot, withTaskMutationLock, writeTaskFile, } from "./index.js";
@@ -85,7 +86,7 @@ async function requireNoOtherMutableTask(rootDirectory, taskDirectory, taskId) {
             + "Release the current task first, or use a separate Git worktree for parallel work.");
     }
 }
-async function transition(options, event, update) {
+async function transitionLocked(options, event, update) {
     return withTaskLock(options.rootDirectory, options.taskDirectory, event, options.taskId, async () => {
         const agent = await requireAgent(options.rootDirectory, options.owner);
         const taskPath = await findTaskFile(options.rootDirectory, options.taskId, options.taskDirectory);
@@ -136,51 +137,57 @@ async function transition(options, event, update) {
         return nextTask;
     });
 }
+async function transition(options, event, update) {
+    return withCommonTaskLock(options.rootDirectory, options.taskId, event, () => transitionLocked(options, event, update), options.coordination);
+}
 export async function claimTask(options) {
-    // Lock order: common-scope reservation is acquired before the checkout-local
-    // task lock so concurrent claims through linked checkouts cannot both win.
+    // Lock order: the shared task coordination lock serializes claim against
+    // recovery and sibling checkouts, then the shared reservation is acquired,
+    // then the checkout-local task mutation lock guards the file write.
     let reserved = false;
-    try {
-        const acquired = await acquireTaskReservationDetailed(options.rootDirectory, options.taskId, options.owner);
-        // Only release a reservation that this attempt created. An idempotent
-        // existing reservation belongs to the active claim and must survive a
-        // failed duplicate transition.
-        reserved = acquired?.created === true;
-        return await transition(options, "claim", (task) => {
-            requireState(task, ["todo"]);
-            return {
-                ...task,
-                state: "doing",
-                owner: options.owner,
-            };
-        });
-    }
-    catch (error) {
-        if (reserved) {
-            // The task state may already have been published before a later failure.
-            // Keep the reservation when the task is doing for this owner; releasing
-            // it would let a sibling checkout claim the same logical task. When the
-            // state cannot be read, fail closed by keeping the reservation.
-            let keepReservation = true;
-            try {
-                const taskPath = await findTaskFile(options.rootDirectory, options.taskId, options.taskDirectory);
-                const { task } = await loadTaskFile(taskPath);
-                keepReservation = task.state === "doing" && task.owner === options.owner;
-            }
-            catch {
-                keepReservation = true;
-            }
-            if (!keepReservation) {
-                await releaseTaskReservation(options.rootDirectory, options.taskId, options.owner).catch(() => undefined);
-            }
+    return withCommonTaskLock(options.rootDirectory, options.taskId, "claim", async () => {
+        try {
+            const acquired = await acquireTaskReservationDetailed(options.rootDirectory, options.taskId, options.owner);
+            // Only release a reservation that this attempt created. An idempotent
+            // existing reservation belongs to the active claim and must survive a
+            // failed duplicate transition.
+            reserved = acquired?.created === true;
+            return await transitionLocked(options, "claim", (task) => {
+                requireState(task, ["todo"]);
+                return {
+                    ...task,
+                    state: "doing",
+                    owner: options.owner,
+                };
+            });
         }
-        if (error instanceof TaskReservationError)
-            throw new Error(error.message);
-        throw error;
-    }
+        catch (error) {
+            if (reserved) {
+                // The task state may already have been published before a later failure.
+                // Keep the reservation when the task is doing for this owner; releasing
+                // it would let a sibling checkout claim the same logical task. When the
+                // state cannot be read, fail closed by keeping the reservation.
+                let keepReservation = true;
+                try {
+                    const taskPath = await findTaskFile(options.rootDirectory, options.taskId, options.taskDirectory);
+                    const { task } = await loadTaskFile(taskPath);
+                    keepReservation = task.state === "doing" && task.owner === options.owner;
+                }
+                catch {
+                    keepReservation = true;
+                }
+                if (!keepReservation) {
+                    await releaseTaskReservation(options.rootDirectory, options.taskId, options.owner).catch(() => undefined);
+                }
+            }
+            if (error instanceof TaskReservationError)
+                throw new Error(error.message);
+            throw error;
+        }
+    }, options.coordination);
 }
 export async function startTaskEpoch(options) {
-    return withTaskLock(options.rootDirectory, options.taskDirectory, "epoch", options.taskId, async () => {
+    return withCommonTaskLock(options.rootDirectory, options.taskId, "epoch", () => withTaskLock(options.rootDirectory, options.taskDirectory, "epoch", options.taskId, async () => {
         const agent = await requireAgent(options.rootDirectory, options.owner);
         const taskPath = await findTaskFile(options.rootDirectory, options.taskId, options.taskDirectory);
         const { task } = await loadTaskFile(taskPath);
@@ -204,7 +211,7 @@ export async function startTaskEpoch(options) {
             reason: normalizeReasonText(`verification epoch ${baseline.epochId ?? baseline.baselineId}: ${options.reason}`),
         });
         return baseline;
-    });
+    }), options.coordination);
 }
 export async function releaseTask(options) {
     const task = await transition(options, "release", (current) => {
@@ -244,7 +251,7 @@ export async function reviewTask(options) {
     });
 }
 export async function doneTask(options) {
-    return withTaskLock(options.rootDirectory, options.taskDirectory, "done", options.taskId, async () => {
+    return withCommonTaskLock(options.rootDirectory, options.taskId, "done", () => withTaskLock(options.rootDirectory, options.taskDirectory, "done", options.taskId, async () => {
         const agent = await requireAgent(options.rootDirectory, options.owner);
         const taskPath = await findTaskFile(options.rootDirectory, options.taskId, options.taskDirectory);
         const { task } = await loadTaskFile(taskPath);
@@ -317,7 +324,7 @@ export async function doneTask(options) {
             });
         }
         return nextTask;
-    });
+    }), options.coordination);
 }
 export async function cancelTask(options) {
     return transition(options, "cancel", (task) => {

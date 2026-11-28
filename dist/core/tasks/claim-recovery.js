@@ -1,10 +1,9 @@
 import { createHash } from "node:crypto";
-import { appendFile, lstat, mkdir, unlink, writeFile } from "node:fs/promises";
-import { hostname } from "node:os";
+import { appendFile, lstat, mkdir } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 import { appendRunLog, findAgent, listAgents, readRunLog, } from "../agents/index.js";
-import { resolveReservationContext } from "../workspaces/reservations.js";
 import { acquireTaskReservation, forceReleaseTaskReservation, readTaskReservation, } from "../workspaces/reservations.js";
+import { resolveCommonTaskLockPath, withCommonTaskLock } from "./common-lock.js";
 import { listWorkerSessions } from "../work/session.js";
 import { readMergedLifecycleJsonl } from "../repository/lifecycle-sources.js";
 import { resolveContainedAgenticPath } from "../config/paths.js";
@@ -12,7 +11,6 @@ import { readTaskEvidenceWithSources } from "./evidence.js";
 import { ensureTaskBaseline, findTaskFile, loadTaskFile, readTaskBaseline, readTaskBaselineDiagnostics, readTaskBaselineHistory, readTaskBaselineLocations, recordTaskHandoff, taskContractHash, taskContractSnapshot, withTaskMutationLock, writeTaskFile, } from "./index.js";
 export const TASK_RECOVERIES_PATH = ".agentic/task-recoveries.jsonl";
 export const TASK_RECOVERY_PROTOCOL = "apk-task-recovery-v1";
-export const TASK_RECOVERY_LOCK_DIRECTORY = "apk-recovery-locks";
 export class TaskClaimRecoveryError extends Error {
     issues;
     constructor(issues) {
@@ -133,20 +131,8 @@ export async function readTaskRecoveries(rootDirectory) {
     });
     return { records: merged.records, diagnostics: merged.diagnostics };
 }
-function recoveryLockPath(commonDir, rootDirectory, taskId) {
-    if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(taskId)) {
-        throw new TaskClaimRecoveryError([`Unsafe task id for recovery lock: ${taskId}`]);
-    }
-    return commonDir
-        ? join(commonDir, TASK_RECOVERY_LOCK_DIRECTORY, `${taskId}.lock`)
-        : join(rootDirectory, ".agentic", "recovery-locks", `${taskId}.lock`);
-}
 async function inspectRecoveryLock(rootDirectory, taskId) {
-    const context = await resolveReservationContext(rootDirectory);
-    if (!context?.commonDir) {
-        await resolveContainedAgenticPath(rootDirectory, ".agentic/recovery-locks", "directory");
-    }
-    const path = recoveryLockPath(context?.commonDir, rootDirectory, taskId);
+    const path = await resolveCommonTaskLockPath(rootDirectory, taskId);
     try {
         await lstat(path);
         return { path, present: true };
@@ -157,33 +143,6 @@ async function inspectRecoveryLock(rootDirectory, taskId) {
         }
         throw error;
     }
-}
-async function acquireRecoveryLock(rootDirectory, taskId, actor) {
-    const context = await resolveReservationContext(rootDirectory);
-    if (!context?.commonDir) {
-        await resolveContainedAgenticPath(rootDirectory, ".agentic/recovery-locks", "directory");
-    }
-    const path = recoveryLockPath(context?.commonDir, rootDirectory, taskId);
-    await mkdir(dirname(path), { recursive: true });
-    try {
-        await writeFile(path, `${JSON.stringify({
-            protocol: TASK_RECOVERY_PROTOCOL,
-            taskId,
-            actor,
-            pid: process.pid,
-            hostname: hostname(),
-            created: new Date().toISOString(),
-        }, null, 2)}\n`, { encoding: "utf8", flag: "wx" });
-    }
-    catch (error) {
-        if (error && typeof error === "object" && "code" in error && error.code === "EEXIST") {
-            throw new TaskClaimRecoveryError([
-                `A recovery lock already exists for task ${taskId} at ${path}. Another recovery may be in progress; inspect it and remove it only after confirming no recovery is running.`,
-            ]);
-        }
-        throw error;
-    }
-    return { release: async () => { await unlink(path).catch(() => undefined); }, path };
 }
 function latestBaseline(records) {
     return records.at(-1);
@@ -402,8 +361,7 @@ export async function recoverTaskClaim(options) {
             throw new TaskClaimRecoveryError([`--to-owner ${options.toOwner} is not a registered agent.`]);
         }
     }
-    const registration = await acquireRecoveryLock(options.rootDirectory, options.taskId, options.actor);
-    try {
+    return await withCommonTaskLock(options.rootDirectory, options.taskId, "recovery", async () => {
         const taskPath = await findTaskFile(options.rootDirectory, options.taskId, options.taskDirectory);
         const directory = dirname(taskPath);
         const taskDirectory = relative(options.rootDirectory, directory).replace(/\\/g, "/");
@@ -620,10 +578,7 @@ export async function recoverTaskClaim(options) {
                 diagnostics,
             };
         });
-    }
-    finally {
-        await registration.release();
-    }
+    }, { timeoutMs: 0, ...options.coordination });
 }
 export function renderTaskClaimInspection(inspection) {
     return [
