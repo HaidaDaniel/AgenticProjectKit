@@ -91,7 +91,7 @@ Correct Tasks 0326-0328 against the independent audit and the implemented serial
 - `{"id":"contract-content","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"! grep -qi 'first porcelain worktree entry' .tasks/0326-*.md && grep -q 'shared task coordination lock' .tasks/0327-*.md && grep -q 'canonical primary' .tasks/0326-*.md"}`
 - `{"id":"static","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"pnpm quality:static"}`
 - `{"id":"apk-contract","type":"automated","required":true,"environment":"local","profile":"deterministic","apkOperation":"lint"}`
-- `{"id":"durable-evidence","type":"automated","required":true,"environment":"local","profile":"report","command":"test -s docs/audits/2026-11-28-p1-corrective-sprint.md","artifact":"docs/audits/2026-11-28-p1-corrective-sprint.md","evidenceRef":"p1-updated-contracts"}`
+- `{"id":"durable-evidence","type":"automated","required":true,"environment":"local","profile":"report","command":"grep -q '0332 contract corrections' docs/audits/2026-11-28-p1-corrective-sprint.md","artifact":"docs/audits/2026-11-28-p1-corrective-sprint.md","evidenceRef":"p1-updated-contracts"}`
 - `{"id":"build-current","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"rm -rf dist && pnpm build && test -z \"$(git status --porcelain --untracked-files=all --ignored=matching -- dist)\""}`
 
 ## Documentation updates

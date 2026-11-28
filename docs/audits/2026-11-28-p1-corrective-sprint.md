@@ -232,3 +232,38 @@ _To be completed after implementation._
 ## Phase 7 — Final verification
 
 _To be completed after implementation._
+
+### 0332 contract corrections — diff and dependency output
+
+Corrected contracts relative to the pre-sprint baseline:
+
+```text
+$ git diff --stat 4b9025c..HEAD -- .tasks/0326-* .tasks/0327-* .tasks/0328-*
+ ...y-identity-from-the-canonical-primary-checko.md | 73 +++++++++++++++-------
+ ...-prepare-that-claims-the-task-in-the-new-che.md | 65 ++++++++++++-------
+ ...e-and-coordinator-cwd-handoff-in-generated-a.md | 62 ++++++++++++-------
+ 3 files changed, 129 insertions(+), 71 deletions(-)
+```
+
+Dependency graph:
+
+```text
+$ pnpm exec apk task deps 0326
+Prerequisites:
+  - 0330 [done] Serialize recovery and claim ownership across linked checkouts
+  - 0331 [done] Make managed workspace ownership usable from its own checkout
+
+$ pnpm exec apk task deps 0327
+Prerequisites:
+  - 0326 [todo] Resolve workspace base and repository identity from the canonical primary checkout
+  - 0330 [done] Serialize recovery and claim ownership across linked checkouts
+  - 0331 [done] Make managed workspace ownership usable from its own checkout
+
+$ pnpm exec apk task deps 0328
+Prerequisites:
+  - 0326 [todo] Resolve workspace base and repository identity from the canonical primary checkout
+  - 0327 [todo] Add a one-step coordinator workspace prepare that claims the task in the new checkout
+Dependents: none
+```
+
+Second contract review corrections applied: 0326 now states the exact `repository:${sha256(normalizePathCase(realpath(primary)))}` identity and the workspace-lock-first order; 0327 removes the unused adoption/recovery allowances, requires lower-level primitives that do not reacquire the shared lock, and distinguishes foreign failure from own interrupted resume; 0328 is unchanged. The report script is the single report check in 0326/0327, and 0332's durable check now asserts this section exists.

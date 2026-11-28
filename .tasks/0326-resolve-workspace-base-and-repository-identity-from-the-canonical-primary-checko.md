@@ -35,6 +35,8 @@ Resolve one canonical primary-checkout root, workspace base, record store, repos
 - src/core/status/index.ts
 - src/core/tasks/provenance.ts
 - src/core/repository/lifecycle-sources.ts
+- src/core/tasks/task.test.ts
+- src/core/config/mutation-boundary.test.ts
 
 ## Files allowed to edit
 
@@ -81,7 +83,7 @@ Resolve one canonical primary-checkout root, workspace base, record store, repos
 
 1. Define one canonical repository-root resolver from the shared Git common store and the native worktree registrations, and pin the repository identity as `hash(normalizePathCase(canonical primary checkout path))` so existing primary-checkout records stay valid. Legacy checkout-local records whose `repositoryId` hashed a linked checkout remain readable as legacy side-checkout records and are never rewritten automatically. In a conventional repository the primary checkout is the non-bare, non-prunable registered worktree whose path contains the invoking checkout's common store; do not treat the first porcelain entry as universally primary. If the primary checkout cannot be proven (bare repository, separate-git-dir, ambiguous or unreadable registrations), fail closed with an actionable `unsupported-layout` diagnostic and never use the Git administration directory as a workspace base.
 2. Define the canonical workspace record store as the primary checkout's contained `.agentic/workspaces` directory, with one common-scope workspace mutation lock, and use them for create, inventory, status, adoption, cleanup and intent reconciliation. Keep compatibility with existing records: read legacy checkout-local records read-only, report them as legacy side-checkout workspaces with bounded migration guidance, and never silently treat them as canonical or cleanup-eligible.
-3. Enforce one managed workspace per task across the common store, including concurrent creation from two checkouts. Serialize create/adopt/cleanup/intent reconciliation with the common-scope lock and re-read the canonical records after locking.
+3. Enforce one managed workspace per task across the common store, including concurrent creation from two checkouts. Serialize create/adopt/cleanup/intent reconciliation with the canonical workspace mutation lock and re-read the canonical records after locking. Use one documented order: canonical workspace mutation lock first, then the shared task coordination lock, then the task reservation, then the checkout-local task mutation lock; never acquire the workspace lock while holding the shared task lock.
 4. Define cross-checkout branch-reservation release: cleanup invoked from any checkout either releases the branch reservation with the canonical owner/checkout identity or fails closed with a bounded diagnostic; never leave a silently wedged branch reservation.
 5. Define authoritative lifecycle/baseline semantics: creation and cleanup resolve the task Markdown and claim baseline from an explicitly named checkout, and `--baseline HEAD` is resolved in a documented checkout (the invoking checkout unless the operator supplies an explicit ref).
 6. Add two-worktree and native-Git fixture tests for create/status/inventory/cleanup from primary, linked, managed workspace and a third linked checkout; duplicate and concurrent create; legacy side-checkout records; separate-git-dir and bare fail-closed; symlinked base; missing/unreadable primary; linked deleted mid-inventory. Update the canonical-base docs and record native Git oracle observations.
@@ -91,6 +93,8 @@ Resolve one canonical primary-checkout root, workspace base, record store, repos
 - `workspaces create` invoked in any linked checkout creates the worktree under the canonical primary checkout's `.apk-workspaces` base and writes the record to the canonical record store; inventory, status and cleanup prove it managed from every checkout of the same common store, including from the managed workspace itself.
 - Repository identity, base containment, record, marker and lock checks all use the same canonical root; independent clones remain separate coordination domains; bare and separate-git-dir layouts fail closed with an actionable diagnostic and never place the base inside the Git administration directory.
 - At most one managed workspace exists per task across the common store, including under concurrent creation from two checkouts.
+- The canonical workspace mutation lock is acquired first and is never acquired while holding the shared task coordination lock; create, adoption, cleanup and intent reconciliation use the same order.
+- Repository identity is `repository:${sha256(normalizePathCase(realpath(canonical primary path)))}`; existing primary records keep that identity and legacy linked-checkout records remain read-only.
 - Legacy workspaces created under a linked checkout's own `.apk-workspaces` directory are reported with bounded actionable migration guidance and are never silently deleted, reclassified as canonical, or made cleanup-eligible.
 - Cross-checkout cleanup releases the branch reservation or fails closed with a bounded diagnostic; it never silently leaves the reservation.
 - Existing single-checkout workflows, managed records, adoption, status and same-checkout cleanup keep passing.

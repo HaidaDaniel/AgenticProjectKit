@@ -35,18 +35,17 @@ Let a coordinator turn an unclaimed todo task into a ready managed checkout in o
 - src/cli/cli.test.ts
 - src/core/tasks/task.test.ts
 - src/core/tasks/lifecycle-worktree.test.ts
+- src/core/config/mutation-boundary.test.ts
 
 ## Files allowed to edit
 
 - src/core/workspaces/index.ts
 - src/core/workspaces/reservations.ts
-- src/core/workspaces/adoption.ts
 - src/cli/commands/workspaces.ts
 - src/cli/command-registry.ts
 - src/core/tasks/workflow.ts
 - src/core/tasks/common-lock.ts
 - src/core/tasks/lock.ts
-- src/core/tasks/claim-recovery.ts
 - src/cli/cli.test.ts
 - src/core/tasks/task.test.ts
 - src/core/tasks/lifecycle-worktree.test.ts
@@ -83,8 +82,8 @@ Let a coordinator turn an unclaimed todo task into a ready managed checkout in o
 1. Define an explicit prepare pipeline and one lock order. Acquire the canonical workspace mutation lock first, then the shared task coordination lock; validate the todo/unreserved (or own interrupted) task; reserve the logical task in the coordinator checkout; create the managed worktree from an explicitly pinned commit in the canonical primary base; atomically rebind the reservation to the new checkout; publish the claim and claim baseline in the target checkout; publish the workspace marker/record; clear the durable prepare intent. Re-read the task, reservation and target snapshot after acquiring both locks. The documented order is: canonical workspace mutation lock, shared task coordination lock, task reservation, checkout-local task mutation lock. Do not call `workspaces create` or `cleanup` while holding the shared task lock in the opposite order; those commands must use the same workspace-lock-first order after 0326.
 2. Validate the pinned snapshot explicitly. The target task contract must exist at the pinned commit; no other mutably owned task may be committed in that snapshot. Distinguish a foreign/other-owner reservation or foreign workspace (fail closed with a named diagnostic) from the coordinator's own interrupted prepare intent, same-owner orphan reservation and existing workspace (resume/adopt, never duplicate). Distinguish committed occupancy from an uncommitted active task in the coordinator checkout, which prepare may coexist with.
 3. Make retry idempotent and recoverable. Use deterministic task-derived identity where needed; preflight target branch/path collisions; publish a durable prepare intent with phases before mutation; resume an interrupted prepare by adopting the existing worktree rather than creating a second; define recovery for failure after worktree add, after rebind, after claim, and after record publication. Never leave two owners, two worktrees, an orphan reservation or a lost/duplicated claim baseline.
-4. Add a fault-injection seam (env- or callback-controlled crash points) so tests can stop at each phase deterministically. Add fixtures for success, occupied committed snapshot, occupied uncommitted primary, concurrent prepare, both interruption orders, already-owned/already-reserved/blocked/review tasks, existing workspace/path/branch, independent clone, and retry.
-5. Keep `workspaces create` semantics for already-claimed tasks unchanged, reuse the atomic reservation rebind and shared lock rather than adding a second ownership store, and preserve the same-checkout mutable claim guard.
+4. Add a fault-injection seam (env- or callback-controlled crash points) so tests can stop at each phase deterministically. Add fixtures for success, occupied committed snapshot, occupied uncommitted primary, concurrent prepare, both interruption orders, foreign/other-owner reservation or workspace, another owner's claim, blocked/review tasks, existing path/branch, the coordinator's own interrupted intent/orphan reservation/prepared workspace, independent clone, and retry.
+5. Keep `workspaces create` semantics for already-claimed tasks unchanged, reuse the atomic reservation rebind and shared lock rather than adding a second ownership store, and preserve the same-checkout mutable claim guard. Prepare must compose lower-level primitives that do not reacquire the shared task coordination lock; do not call `claimTask` or `createWorkspace` while holding it. If a reentrant seam is unavoidable, define and test it explicitly.
 6. Update CLI help, `docs/cli-commands.md` and `docs/task-system.md`; add a report script that runs the prepare matrix and writes the declared durable evidence.
 
 ## Acceptance criteria
@@ -135,6 +134,7 @@ Let a coordinator turn an unclaimed todo task into a ready managed checkout in o
 - docs/cli-commands.md
 - docs/decisions.md
 - docs/progress.md
+- docs/architecture.md
 
 ## Notes
 
