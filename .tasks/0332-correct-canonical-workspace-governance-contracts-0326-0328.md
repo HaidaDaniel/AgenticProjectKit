@@ -1,6 +1,6 @@
 # Task 0332 - Correct canonical workspace-governance contracts 0326-0328
 
-State: doing
+State: done
 Owner: opencode-p1-corrective
 Mode: maintenance
 Lane: workspace-governance
