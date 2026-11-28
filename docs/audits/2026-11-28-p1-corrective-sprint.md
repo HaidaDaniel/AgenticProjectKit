@@ -136,7 +136,16 @@ Additional deterministic tests:
 - `sibling recovery cannot release a live claim in another checkout` — claim in primary; recovery from a linked worktree is refused with `run recovery from that checkout`; the reservation and `doing/owner-a` survive; a linked `owner-b` claim is refused.
 - `recovery may clear a reservation whose owning checkout is gone` — a reservation bound to an unregistered checkout id is cleared as an orphan.
 
-The four concurrency tests pass (`tests 4, pass 4`), and the reviewer's reproduction no longer produces two owners. ADR-0114 records the decision. No owner or checkout fencing was weakened.
+The six concurrency/recovery tests pass (`tests 6, pass 6`), and the reviewer's reproduction no longer produces two owners. ADR-0114 records the decision. No owner or checkout fencing was weakened.
+
+### Second-review P2 corrections
+
+The re-review accepted the P1 fix and asked for four proportional corrections, all applied:
+
+- Adoption now performs its reservation rebind/restore under the same shared task coordination lock (`src/core/workspaces/adoption.ts`), so an operator adoption cannot interleave with a claim's reservation/state publication.
+- A malformed or foreign-host shared coordination lock now fails with the exact lock path and explicit manual-recovery guidance instead of pointing at `apk task lock recover`, which manages only the task and evidence locks. Dead shared locks still auto-recover. A regression test asserts the message and successful recovery after manual removal.
+- The reservation-binding check now ignores prunable worktree entries and paths that no longer exist, so a deleted-but-still-listed checkout is treated as an unknown binding and can be recovered from the primary. A real linked-worktree test deletes the claiming checkout and verifies the orphan reservation is cleared.
+- Documentation now says claim and recovery-to-owner acquire the reservation inside the shared lock, distinguishes present/prunable from registered, and states the manual path for malformed coordination locks.
 
 ### Pre-fix reproduction recipe
 

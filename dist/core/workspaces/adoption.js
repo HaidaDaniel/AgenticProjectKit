@@ -6,6 +6,7 @@ import { promisify } from "node:util";
 import { readAgenticConfigFile } from "../config/index.js";
 import { resolveContainedAgenticPath } from "../config/paths.js";
 import { findTaskFile, loadTaskFile, readTaskBaseline } from "../tasks/index.js";
+import { withCommonTaskLock } from "../tasks/common-lock.js";
 import { findWorktreeEntry, hashText, listGitWorktrees, normalizePathCase, readWorkspaceMarker, resolveRepositoryRoot, WORKSPACE_MARKER_FILE, WORKSPACE_PROTOCOL, WorkspaceSafetyError, worktreeGitDirectory, workspaceBaseDirectory, workspaceRecordPath, } from "./index.js";
 import { acquireTaskReservation, checkoutIdForPath, forceReleaseTaskReservation, legacyCheckoutIdForPath, readTaskReservation, resolveReservationContext } from "./reservations.js";
 export const ADOPTION_PROOF_PROTOCOL = "apk-workspace-adoption-proof-v1";
@@ -162,101 +163,103 @@ export async function adoptWorkspace(options) {
     if (!options.apply) {
         return { applied: false, reason: "Read-only adoption preview; no ownership was registered.", preview };
     }
-    const gitDir = await worktreeGitDirectory(preview.path);
-    if (!gitDir)
-        throw new WorkspaceSafetyError("Cannot resolve the adoption target Git administration directory.");
-    const adminDir = await realpath(gitDir);
-    const marker = {
-        protocol: WORKSPACE_PROTOCOL,
-        id: preview.workspaceId,
-        taskId: preview.taskId,
-        worktreeId: `worktree:${hashText(normalizePathCase(preview.path))}`,
-        marker: randomBytes(16).toString("hex"),
-    };
-    const markerPath = join(adminDir, WORKSPACE_MARKER_FILE);
-    let markerWritten = false;
-    let recordPublished = false;
-    let reservationChanged = false;
-    let previousReservation;
-    try {
-        const existing = await readTaskReservation(options.rootDirectory, preview.taskId);
-        previousReservation = existing;
-        const needsRebind = Boolean(existing && (existing.checkoutId !== preview.reservationCheckoutId
-            || existing.branch !== preview.branch
-            || existing.workspaceId !== preview.workspaceId));
-        if (existing && needsRebind) {
-            if (existing.owner !== preview.owner) {
-                throw new WorkspaceSafetyError(`Task ${preview.taskId} reservation owner changed from ${preview.owner} to ${existing.owner} during adoption; refresh and retry.`);
-            }
-            if ((existing.branch !== undefined && existing.branch !== preview.branch)
-                || (existing.workspaceId !== undefined && existing.workspaceId !== preview.workspaceId)) {
-                throw new WorkspaceSafetyError(`Task ${preview.taskId} reservation gained conflicting branch/workspace metadata during adoption; inspect and retry.`);
-            }
-            await forceReleaseTaskReservation(options.rootDirectory, preview.taskId, preview.owner, {
-                branch: existing.branch,
-                workspaceId: existing.workspaceId,
-            });
-            reservationChanged = true;
-        }
-        const acquired = await acquireTaskReservation(options.rootDirectory, preview.taskId, preview.owner, {
-            targetCheckoutId: preview.reservationCheckoutId,
-            branch: preview.branch,
-            workspaceId: preview.workspaceId,
-        });
-        if (!existing && acquired)
-            reservationChanged = true;
-        if (!preview.markerPresent) {
-            await writeFile(markerPath, `${JSON.stringify(marker, null, 2)}\n`, { encoding: "utf8", flag: "wx" });
-            markerWritten = true;
-        }
-        const existingMarker = await readWorkspaceMarker(adminDir);
-        const markerValue = existingMarker?.marker ?? marker.marker;
-        const record = {
+    return withCommonTaskLock(options.rootDirectory, preview.taskId, "adopt", async () => {
+        const gitDir = await worktreeGitDirectory(preview.path);
+        if (!gitDir)
+            throw new WorkspaceSafetyError("Cannot resolve the adoption target Git administration directory.");
+        const adminDir = await realpath(gitDir);
+        const marker = {
             protocol: WORKSPACE_PROTOCOL,
             id: preview.workspaceId,
             taskId: preview.taskId,
-            owner: preview.owner,
-            branch: preview.branch,
-            worktreePath: preview.path,
             worktreeId: `worktree:${hashText(normalizePathCase(preview.path))}`,
-            repositoryId: preview.repositoryId,
-            baselineHeadSha: preview.head,
-            candidateRevision: preview.head,
-            marker: markerValue,
-            createdAt: new Date().toISOString(),
+            marker: randomBytes(16).toString("hex"),
         };
-        const recordPath = workspaceRecordPath(options.rootDirectory, preview.workspaceId);
-        await resolveContainedAgenticPath(options.rootDirectory, relative(options.rootDirectory, recordPath).replace(/\\/g, "/"), "file");
-        await mkdir(join(options.rootDirectory, ".agentic", "workspaces"), { recursive: true });
-        await writeFile(recordPath, `${JSON.stringify(record, null, 2)}\n`, { encoding: "utf8", flag: "wx" });
-        recordPublished = true;
-        return { applied: true, reason: "Registered exact in-base ownership from independently verified operator proof.", preview, record };
-    }
-    catch (error) {
-        if (!recordPublished && markerWritten)
-            await unlink(markerPath).catch(() => undefined);
-        if (!recordPublished && reservationChanged) {
-            await forceReleaseTaskReservation(options.rootDirectory, preview.taskId, preview.owner, {
+        const markerPath = join(adminDir, WORKSPACE_MARKER_FILE);
+        let markerWritten = false;
+        let recordPublished = false;
+        let reservationChanged = false;
+        let previousReservation;
+        try {
+            const existing = await readTaskReservation(options.rootDirectory, preview.taskId);
+            previousReservation = existing;
+            const needsRebind = Boolean(existing && (existing.checkoutId !== preview.reservationCheckoutId
+                || existing.branch !== preview.branch
+                || existing.workspaceId !== preview.workspaceId));
+            if (existing && needsRebind) {
+                if (existing.owner !== preview.owner) {
+                    throw new WorkspaceSafetyError(`Task ${preview.taskId} reservation owner changed from ${preview.owner} to ${existing.owner} during adoption; refresh and retry.`);
+                }
+                if ((existing.branch !== undefined && existing.branch !== preview.branch)
+                    || (existing.workspaceId !== undefined && existing.workspaceId !== preview.workspaceId)) {
+                    throw new WorkspaceSafetyError(`Task ${preview.taskId} reservation gained conflicting branch/workspace metadata during adoption; inspect and retry.`);
+                }
+                await forceReleaseTaskReservation(options.rootDirectory, preview.taskId, preview.owner, {
+                    branch: existing.branch,
+                    workspaceId: existing.workspaceId,
+                });
+                reservationChanged = true;
+            }
+            const acquired = await acquireTaskReservation(options.rootDirectory, preview.taskId, preview.owner, {
+                targetCheckoutId: preview.reservationCheckoutId,
                 branch: preview.branch,
                 workspaceId: preview.workspaceId,
-            }).catch(() => undefined);
-            if (previousReservation) {
-                try {
-                    await acquireTaskReservation(options.rootDirectory, preview.taskId, previousReservation.owner, {
-                        targetCheckoutId: previousReservation.checkoutId,
-                        ...(previousReservation.branch ? { branch: previousReservation.branch } : {}),
-                        ...(previousReservation.workspaceId ? { workspaceId: previousReservation.workspaceId } : {}),
-                    });
-                }
-                catch (restoreError) {
-                    throw new WorkspaceSafetyError(`Adoption registration failed and the prior reservation could not be restored; task ${preview.taskId} was previously reserved by ${previousReservation.owner} in ${previousReservation.checkoutId}. Confirm no writer is active, then run: apk task recover ${preview.taskId} --actor <operator> --reason "<reason>" --to-owner ${previousReservation.owner} --apply. Cause: ${error instanceof Error ? error.message : String(error)}; restore: ${restoreError instanceof Error ? restoreError.message : String(restoreError)}`);
+            });
+            if (!existing && acquired)
+                reservationChanged = true;
+            if (!preview.markerPresent) {
+                await writeFile(markerPath, `${JSON.stringify(marker, null, 2)}\n`, { encoding: "utf8", flag: "wx" });
+                markerWritten = true;
+            }
+            const existingMarker = await readWorkspaceMarker(adminDir);
+            const markerValue = existingMarker?.marker ?? marker.marker;
+            const record = {
+                protocol: WORKSPACE_PROTOCOL,
+                id: preview.workspaceId,
+                taskId: preview.taskId,
+                owner: preview.owner,
+                branch: preview.branch,
+                worktreePath: preview.path,
+                worktreeId: `worktree:${hashText(normalizePathCase(preview.path))}`,
+                repositoryId: preview.repositoryId,
+                baselineHeadSha: preview.head,
+                candidateRevision: preview.head,
+                marker: markerValue,
+                createdAt: new Date().toISOString(),
+            };
+            const recordPath = workspaceRecordPath(options.rootDirectory, preview.workspaceId);
+            await resolveContainedAgenticPath(options.rootDirectory, relative(options.rootDirectory, recordPath).replace(/\\/g, "/"), "file");
+            await mkdir(join(options.rootDirectory, ".agentic", "workspaces"), { recursive: true });
+            await writeFile(recordPath, `${JSON.stringify(record, null, 2)}\n`, { encoding: "utf8", flag: "wx" });
+            recordPublished = true;
+            return { applied: true, reason: "Registered exact in-base ownership from independently verified operator proof.", preview, record };
+        }
+        catch (error) {
+            if (!recordPublished && markerWritten)
+                await unlink(markerPath).catch(() => undefined);
+            if (!recordPublished && reservationChanged) {
+                await forceReleaseTaskReservation(options.rootDirectory, preview.taskId, preview.owner, {
+                    branch: preview.branch,
+                    workspaceId: preview.workspaceId,
+                }).catch(() => undefined);
+                if (previousReservation) {
+                    try {
+                        await acquireTaskReservation(options.rootDirectory, preview.taskId, previousReservation.owner, {
+                            targetCheckoutId: previousReservation.checkoutId,
+                            ...(previousReservation.branch ? { branch: previousReservation.branch } : {}),
+                            ...(previousReservation.workspaceId ? { workspaceId: previousReservation.workspaceId } : {}),
+                        });
+                    }
+                    catch (restoreError) {
+                        throw new WorkspaceSafetyError(`Adoption registration failed and the prior reservation could not be restored; task ${preview.taskId} was previously reserved by ${previousReservation.owner} in ${previousReservation.checkoutId}. Confirm no writer is active, then run: apk task recover ${preview.taskId} --actor <operator> --reason "<reason>" --to-owner ${previousReservation.owner} --apply. Cause: ${error instanceof Error ? error.message : String(error)}; restore: ${restoreError instanceof Error ? restoreError.message : String(restoreError)}`);
+                    }
                 }
             }
+            throw new WorkspaceSafetyError(recordPublished
+                ? `Adoption record was published but a follow-up step failed; inspect the marker and record manually: ${error instanceof Error ? error.message : String(error)}`
+                : `Adoption registration failed; ${reservationChanged ? "the prior reservation was restored" : "prior journals were left intact"}: ${error instanceof Error ? error.message : String(error)}`);
         }
-        throw new WorkspaceSafetyError(recordPublished
-            ? `Adoption record was published but a follow-up step failed; inspect the marker and record manually: ${error instanceof Error ? error.message : String(error)}`
-            : `Adoption registration failed; ${reservationChanged ? "the prior reservation was restored" : "prior journals were left intact"}: ${error instanceof Error ? error.message : String(error)}`);
-    }
+    });
 }
 export function renderAdoptionResult(result, json = false) {
     if (json)

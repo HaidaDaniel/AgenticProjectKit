@@ -274,11 +274,12 @@ async function removeIfOwned(path, metadata, values, invokeHook) {
     return true;
 }
 function lockError(options, inspection) {
-    const label = options.kind === "task-mutation"
-        ? "Task lock exists"
-        : options.kind === "task-coordination"
-            ? "Task coordination lock exists"
-            : "Local lock exists";
+    if (options.kind === "task-coordination") {
+        return new Error(`Task coordination lock exists: ${options.path}. ${renderLocalLockInspection(inspection)} `
+            + "If no APK process is running, inspect the metadata and remove this exact lock file manually; "
+            + "apk task lock recover manages only the task and evidence locks.");
+    }
+    const label = options.kind === "task-mutation" ? "Task lock exists" : "Local lock exists";
     return new Error(`${label}: ${options.path}. ${renderLocalLockInspection(inspection)}`);
 }
 async function withRecoveryGuard(options, run) {

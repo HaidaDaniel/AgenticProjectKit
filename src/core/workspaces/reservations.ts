@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdir, readFile, realpath, unlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, realpath, unlink, writeFile } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve } from "node:path";
 
 import { observedExecFile } from "../perf/index.js";
@@ -72,10 +72,25 @@ async function listWorktreePaths(rootDirectory: string): Promise<string[]> {
     maxBuffer: 2 * 1024 * 1024,
     windowsHide: true,
   })).stdout;
-  return output
-    .split("\0")
-    .filter((token) => token.startsWith("worktree "))
-    .map((token) => token.slice("worktree ".length));
+  const entries: Array<{ path: string; prunable: boolean }> = [];
+  for (const token of output.split("\0")) {
+    if (token.startsWith("worktree ")) {
+      entries.push({ path: token.slice("worktree ".length), prunable: false });
+    } else if (token === "prunable" && entries.length > 0) {
+      entries[entries.length - 1].prunable = true;
+    }
+  }
+  const paths: string[] = [];
+  for (const entry of entries) {
+    if (entry.prunable) continue;
+    try {
+      await lstat(entry.path);
+      paths.push(entry.path);
+    } catch {
+      // A deleted checkout is no longer a live binding even if Git still lists it.
+    }
+  }
+  return paths;
 }
 
 /**

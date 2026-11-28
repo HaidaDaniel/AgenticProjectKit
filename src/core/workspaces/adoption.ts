@@ -7,6 +7,7 @@ import { promisify } from "node:util";
 import { readAgenticConfigFile } from "../config/index.js";
 import { resolveContainedAgenticPath } from "../config/paths.js";
 import { findTaskFile, loadTaskFile, readTaskBaseline } from "../tasks/index.js";
+import { withCommonTaskLock } from "../tasks/common-lock.js";
 import {
   findWorktreeEntry,
   hashText,
@@ -219,6 +220,7 @@ export async function adoptWorkspace(options: AdoptWorkspaceOptions): Promise<Ad
     return { applied: false, reason: "Read-only adoption preview; no ownership was registered.", preview };
   }
 
+  return withCommonTaskLock(options.rootDirectory, preview.taskId, "adopt", async () => {
   const gitDir = await worktreeGitDirectory(preview.path);
   if (!gitDir) throw new WorkspaceSafetyError("Cannot resolve the adoption target Git administration directory.");
   const adminDir = await realpath(gitDir);
@@ -322,6 +324,7 @@ export async function adoptWorkspace(options: AdoptWorkspaceOptions): Promise<Ad
       ? `Adoption record was published but a follow-up step failed; inspect the marker and record manually: ${error instanceof Error ? error.message : String(error)}`
       : `Adoption registration failed; ${reservationChanged ? "the prior reservation was restored" : "prior journals were left intact"}: ${error instanceof Error ? error.message : String(error)}`);
   }
+  });
 }
 
 export function renderAdoptionResult(result: AdoptWorkspaceResult, json = false): string {
