@@ -5,15 +5,15 @@ Owner: none
 Mode: maintenance
 Lane: workspace-governance
 Type: bugfix
-Scope: workspaces,git,lifecycle,cli,tests,docs
+Scope: workspaces,git,lifecycle,cli,tests,docs,governance
 Risk: high
 Parallel: false
-Depends on: none
-Tags: workspace-base,canonical-root,safety,repro-first
+Depends on: 0330,0331
+Tags: workspace-base,canonical-root,safety,repro-first,primary-checkout
 
 ## Goal
 
-Workspace creation and inventory must use the same canonical primary-checkout root so a workspace created from a linked checkout is proven managed and never appears as an unrelated external directory.
+Resolve one canonical primary-checkout root, workspace base, record store, repository identity and mutation lock from the shared Git common store, and use them for creation, inventory, status, adoption, cleanup and reservations. A workspace created from any linked checkout of the same common store is proved managed from every checkout; bare or separate-git-dir layouts fail closed instead of guessing. Legacy side-checkout workspaces are preserved and reported, never silently reclassified or deleted.
 
 ## Context files
 
@@ -24,27 +24,38 @@ Workspace creation and inventory must use the same canonical primary-checkout ro
 - docs/task-system.md
 - docs/decisions.md
 - docs/cli-commands.md
+- docs/audits/2026-11-28-p1-corrective-sprint.md
 - src/core/workspaces/index.ts
 - src/core/workspaces/adoption.ts
+- src/core/workspaces/reservations.ts
+- src/core/tasks/common-lock.ts
 - src/cli/commands/workspaces.ts
 - src/cli/cli.test.ts
 - src/core/tasks/lifecycle-worktree.test.ts
+- src/core/status/index.ts
+- src/core/tasks/provenance.ts
+- src/core/repository/lifecycle-sources.ts
 
 ## Files allowed to edit
 
 - src/core/workspaces/index.ts
 - src/core/workspaces/adoption.ts
+- src/core/workspaces/reservations.ts
 - src/cli/commands/workspaces.ts
 - src/core/status/index.ts
 - src/core/tasks/provenance.ts
+- src/core/repository/lifecycle-sources.ts
 - src/cli/cli.test.ts
 - src/core/tasks/lifecycle-worktree.test.ts
+- src/core/config/mutation-boundary.test.ts
+- scripts/workspace-canonical-base-report.mjs
+- docs/architecture.md
 - docs/task-system.md
 - docs/decisions.md
 - docs/cli-commands.md
 - docs/audits/workspace-canonical-base-0326-verification.md
-- .tasks/0326-*
 - docs/progress.md
+- .tasks/0326-*
 - dist/**
 
 ## Files forbidden to edit
@@ -59,51 +70,63 @@ Workspace creation and inventory must use the same canonical primary-checkout ro
 - .tasks/archive/**
 - docs/releases/**
 - docs/adoption-report.md
-- .tasks/0285-document-adopted-repository.md
 - docs/reviews/**
 - src/core/tasks/workflow.ts
 - src/core/work/**
+- .tasks/0327-*
+- .tasks/0328-*
 
 ## Steps
 
-1. Add one canonical repository-root resolver based on the shared Git common store and primary worktree rather than the invoking linked checkout, and use it for the workspace base, repository identity, records, status, cleanup, adoption, and inventory.
-2. Keep same-checkout behavior and existing records compatible: prove canonical managed workspaces from any checkout, and surface a bounded diagnostic for legacy non-canonical .apk-workspaces directories inside a linked checkout without deleting them.
-3. Add two-worktree fixture tests: creation from a linked checkout lands under the primary base and inventory, status, and cleanup agree from both checkouts; a legacy side-checkout workspace is reported actionably; path escapes, foreign worktrees, and independent clones still fail closed.
-4. Update docs/task-system.md and docs/cli-commands.md to state the single canonical workspace base and the operator migration path for existing side-checkout workspaces.
+1. Define one canonical repository-root resolver from the shared Git common store and the native worktree registrations. In a conventional repository the primary checkout is the non-bare, non-prunable registered worktree whose path contains the invoking checkout's common store; do not treat the first porcelain entry as universally primary. If the primary checkout cannot be proven (bare repository, separate-git-dir, ambiguous or unreadable registrations), fail closed with an actionable `unsupported-layout` diagnostic and never use the Git administration directory as a workspace base.
+2. Define one canonical workspace record store, one repository identity and one common-scope workspace mutation lock, and use them for create, inventory, status, adoption, cleanup and intent reconciliation. Keep compatibility with existing records: read legacy checkout-local records read-only, report them as legacy side-checkout workspaces with bounded migration guidance, and never silently treat them as canonical or cleanup-eligible.
+3. Enforce one managed workspace per task across the common store, including concurrent creation from two checkouts. Serialize create/adopt/cleanup/intent reconciliation with the common-scope lock and re-read the canonical records after locking.
+4. Define cross-checkout branch-reservation release: cleanup invoked from any checkout either releases the branch reservation with the canonical owner/checkout identity or fails closed with a bounded diagnostic; never leave a silently wedged branch reservation.
+5. Define authoritative lifecycle/baseline semantics: creation and cleanup resolve the task Markdown and claim baseline from an explicitly named checkout, and `--baseline HEAD` is resolved in a documented checkout (the invoking checkout unless the operator supplies an explicit ref).
+6. Add two-worktree and native-Git fixture tests for create/status/inventory/cleanup from primary, linked, managed workspace and a third linked checkout; duplicate and concurrent create; legacy side-checkout records; separate-git-dir and bare fail-closed; symlinked base; missing/unreadable primary; linked deleted mid-inventory. Update the canonical-base docs and record native Git oracle observations.
 
 ## Acceptance criteria
 
-- workspaces create invoked in any linked checkout creates the worktree and record inside the primary checkout's .apk-workspaces base, and inventory, status, and cleanup prove it managed from any checkout of the same common store.
-- Repository identity, base containment, record, and marker checks all use the same canonical root; independent clones remain separate coordination domains.
-- Legacy workspaces created under a linked checkout's own .apk-workspaces directory are reported with bounded actionable guidance and are never silently deleted or silently treated as canonical.
-- Existing single-checkout workflows, managed records, and same-checkout cleanup keep passing.
+- `workspaces create` invoked in any linked checkout creates the worktree under the canonical primary checkout's `.apk-workspaces` base and writes the record to the canonical record store; inventory, status and cleanup prove it managed from every checkout of the same common store, including from the managed workspace itself.
+- Repository identity, base containment, record, marker and lock checks all use the same canonical root; independent clones remain separate coordination domains; bare and separate-git-dir layouts fail closed with an actionable diagnostic and never place the base inside the Git administration directory.
+- At most one managed workspace exists per task across the common store, including under concurrent creation from two checkouts.
+- Legacy workspaces created under a linked checkout's own `.apk-workspaces` directory are reported with bounded actionable migration guidance and are never silently deleted, reclassified as canonical, or made cleanup-eligible.
+- Cross-checkout cleanup releases the branch reservation or fails closed with a bounded diagnostic; it never silently leaves the reservation.
+- Existing single-checkout workflows, managed records, adoption, status and same-checkout cleanup keep passing.
 
 ## Correctness assumptions
 
-- The first porcelain worktree entry identifies the primary worktree for a shared common store; git-common-dir is stable for linked worktrees of one repository; worktrees may be added or removed concurrently
+- `git worktree list --porcelain` is a native oracle for registrations, but the first entry is not universally the user's primary checkout; bare and separate-git-dir layouts require an explicit fail-closed path.
+- The shared Git common store (`git rev-parse --path-format=absolute --git-common-dir`) is stable across linked worktrees and is the correct identity for "same repository" coordination.
+- Workspace records are APK-owned operational state; the canonical record store may be the primary checkout's `.agentic/workspaces` and must be read/written with containment and a common-scope lock.
+- Existing checkout-local records and side-checkout `.apk-workspaces` data are operator-owned history and must be preserved even when they cannot be migrated automatically.
 
 ## Invariants
 
-- No workspace path may escape the canonical base or point at a repository root; cleanup never deletes an unproved foreign dirty or ambiguous worktree; a linked checkout and an independent clone remain distinct coordination domains
+- Same common store implies the same canonical primary root, repository identity and workspace record view from every checkout, including the managed workspace.
+- No workspace path may escape the canonical `.apk-workspaces` base, point at a repository root, or use the Git administration directory as its base.
+- One managed workspace per task across the common store; concurrent creation cannot produce two.
+- Legacy side-checkout workspaces are preserved, bounded-reported and not cleanup-eligible until explicit migration.
+- Cleanup never deletes an unproved, foreign, dirty or ambiguous worktree; it never prunes unrelated registrations or deletes branches.
 
 ## Required evidence
 
-- Durable report docs/audits/workspace-canonical-base-0326-verification.md with tested fixture identities and tool versions; two-worktree positive and negative matrix; native Git oracle observations
+- Durable report `docs/audits/workspace-canonical-base-0326-verification.md` with tested fixture identities and tool versions; the two-worktree positive and negative matrix; separate-git-dir and bare fail-closed observations; legacy side-checkout preservation; native `git worktree list` oracle output; and concurrent/duplicate create results.
 
 ## Review questions
 
-- Does every operation resolve the same canonical root; can a stale or unreadable registration redirect the base; are legacy side-checkout workspaces preserved and actionable rather than silently reclassified
+- Does every operation resolve the same canonical root and record store; can a stale or unreadable registration redirect the base; are bare and separate-git-dir layouts fail-closed; are legacy side-checkout workspaces preserved and actionable rather than silently reclassified; can two checkouts create two workspaces for one task.
 
 ## Counterexample searches
 
-- create from a linked checkout; inventory from primary and side; linked checkout removed while inventory runs; independent clone with equal SHA; legacy side .apk-workspaces with missing registration; symlinked base; detached and locked worktrees
+- Create from a linked checkout; inventory/status/cleanup from primary, linked and the managed workspace; duplicate and concurrent create; separate-git-dir and bare layouts; legacy side `.apk-workspaces` with missing registration; symlinked base; detached, locked, prunable and damaged worktrees; linked checkout deleted during inventory; independent clone with equal SHA.
 
 ## Verification
 
 - `{"id":"static","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"pnpm quality:static"}`
-- `{"id":"workspace-two-worktree","type":"automated","required":true,"environment":"local","profile":"report","command":"node --import tsx --test --test-name-pattern 'workspace|Workspace' src/cli/cli.test.ts src/core/tasks/lifecycle-worktree.test.ts","evidenceRef":"0326-two-worktree-matrix"}`
+- `{"id":"canonical-base-matrix","type":"automated","required":true,"environment":"local","profile":"report","command":"node --import tsx --test --test-name-pattern 'workspace|Workspace|canonical|primary' src/cli/cli.test.ts src/core/tasks/task.test.ts src/core/tasks/lifecycle-worktree.test.ts","evidenceRef":"0326-canonical-base-matrix"}`
 - `{"id":"apk-contract","type":"automated","required":true,"environment":"local","profile":"deterministic","apkOperation":"lint"}`
-- `{"id":"durable-evidence","type":"automated","required":true,"environment":"local","profile":"report","command":"test -s docs/audits/workspace-canonical-base-0326-verification.md","artifact":"docs/audits/workspace-canonical-base-0326-verification.md","evidenceRef":"0326-workspace-verification"}`
+- `{"id":"durable-evidence","type":"automated","required":true,"environment":"local","profile":"report","command":"node scripts/workspace-canonical-base-report.mjs","artifact":"docs/audits/workspace-canonical-base-0326-verification.md","evidenceRef":"0326-workspace-verification"}`
 - `{"id":"build-current","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"rm -rf dist && pnpm build && test -z \"$(git status --porcelain --untracked-files=all --ignored=matching -- dist)\""}`
 
 ## Documentation updates
@@ -111,9 +134,11 @@ Workspace creation and inventory must use the same canonical primary-checkout ro
 - docs/task-system.md
 - docs/cli-commands.md
 - docs/decisions.md
+- docs/architecture.md
 - docs/progress.md
 
 ## Notes
 
-- Keep the fix narrow. Reproduction is best-effort, not a forced completion gate.
-- Select runnable host-repository checks with --verification-json; template shell commands are examples. Prefer focused feedback and a non-overlapping final set; do not repeat a suite through test, coverage, quality, and release aggregates. Report checks must execute the relevant tests and produce the declared artifact in one host command. Preserve required domain evidence.
+- Follow-up to the independent P1 audit. Keep the fix narrow; do not implement coordinator prepare (0327) or generated-policy changes (0328) here.
+- The durable-evidence command must run the matrix and write the declared artifact in one host command; the implementer adds `scripts/workspace-canonical-base-report.mjs`.
+- Select runnable host-repository checks with `--verification-json`; do not repeat the full suite through overlapping aggregates.

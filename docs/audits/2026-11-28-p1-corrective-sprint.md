@@ -188,7 +188,32 @@ ADR-0115 records the decision. Cleanup/cross-checkout branch-reservation release
 
 ## Phase 4 — Corrected Tasks 0326-0328 (Task 0332)
 
-_To be completed by Task 0332._
+Task 0332 corrects the three planning contracts against the audit and the implemented primitives. No 0326-0328 implementation is included.
+
+### Task 0326 corrections
+
+- Removed the false universal "first porcelain entry is the primary checkout" assumption. The contract now requires a native-Git-backed canonical primary resolver from the shared common store and explicitly fails closed for bare and separate-git-dir layouts; the Git administration directory can never be a workspace base.
+- Added the canonical workspace record store, one repository identity and one common-scope workspace lock; create, inventory, status, adoption, cleanup and intent reconciliation must use the same root and re-read after locking.
+- Added the one-managed-workspace-per-task invariant across the common store, including concurrent creation.
+- Added cross-checkout branch-reservation release-or-fail-closed semantics and explicit authoritative lifecycle/baseline resolution.
+- Corrected the acceptance wording: the worktree lives under the primary `.apk-workspaces` base and the record lives in the canonical record store, not both under `.apk-workspaces`.
+- Added native-Git two-worktree, bare/separate-git-dir, legacy side-checkout, symlink, missing-primary and deleted-linked counterexamples; the durable-evidence check now runs a report script that writes the declared artifact.
+
+### Task 0327 corrections
+
+- Distinguished committed mutable-task occupancy in the pinned snapshot (fail closed) from an uncommitted active task in the coordinator checkout (prepare may coexist).
+- Specified the exact pipeline and shared-lock-first order: validate and reserve, create from a pinned commit in the canonical base, atomically rebind, claim and publish the baseline in the target, publish marker/record, clear the durable intent.
+- Required deterministic/idempotent retry, adoption of an existing worktree instead of a duplicate, recovery after every phase, and a fault-injection seam for deterministic interruption tests.
+- Enumerated already-claimed, already-reserved, blocked, review, branch/path collision, independent-clone and retry behavior; added dependencies on the implemented 0330/0331 primitives and a report script for durable evidence.
+
+### Task 0328 corrections
+
+- Removed `.codex/instructions.md`, `.opencode/AGENTS.md` and `.cursor/rules/**` from the editable files and explicitly retired them.
+- Corrected acceptance so the neutral policy and generated `AGENTS.md` carry the rules while `CLAUDE.md`/`GEMINI.md` remain thin imports.
+- Required replacing the vague separate-worktree sentence and adding negative assertions that it is gone and that no generated guidance points to a sibling `git worktree add`.
+- Defined the approval scope relative to the assigned checkout and primary `.apk-workspaces/` base, added the explicit no-filesystem-isolation non-goal, and added the sync/init context files.
+
+ADR-0116 records the contract decision. The corrected sequence is strictly 0326 -> 0327 -> 0328.
 
 ---
 

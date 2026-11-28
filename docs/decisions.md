@@ -2372,3 +2372,21 @@ After the native `git worktree add` and worktree-administration verification, wo
 ### Consequences
 
 A created workspace can claim and transition its own task from its own checkout, including epoch, review, release, and done. The creator checkout observes the task Markdown it already had, but transitions there fail the reservation checkout fence, which is the intended handoff boundary. A failed handoff leaves the creator's binding and does not create a second owner or an orphan reservation. Branch cleanup remains the creator's responsibility; cross-checkout branch-reservation release remains part of the canonical workspace-base work (Task 0326).
+
+## ADR-0116 - Canonical workspace and coordinator contracts are corrected before implementation
+
+Status: accepted
+
+Date: 2026-11-28
+
+### Context
+
+The independent P1 audit found Tasks 0326-0328 directionally correct but not implementation-ready. Task 0326 assumed the first `git worktree list --porcelain` entry is always the primary checkout, which is false for bare and separate-git-dir layouts; it also left the canonical record store, shared lock, repository identity, one-workspace-per-task invariant and cross-checkout branch reservation release unspecified. Task 0327 conflated committed and uncommitted primary-checkout occupancy, omitted the exact prepare pipeline and atomic rebind ordering, and had no idempotent interruption or fault-injection model. Task 0328 treated retired `.codex`/`.opencode`/`.cursor` adapters as live files, contradicted the thin-adapter design, and could satisfy its tests while the old vague worktree sentence remained.
+
+### Decision
+
+The contracts are corrected as follows. Task 0326 resolves one canonical primary checkout from the shared Git common store and native registrations, fails closed for bare and separate-git-dir layouts, uses one canonical workspace base, record store, repository identity and common-scope workspace lock, enforces one managed workspace per task across the common store, defines cross-checkout branch-reservation release, and preserves/reports legacy side-checkout workspaces. Task 0327 defines the full prepare pipeline (shared lock, validation, reservation, pinned worktree, atomic rebind, target claim and baseline, record, intent clear), distinguishes committed from uncommitted occupancy, requires deterministic idempotent retry and a fault-injection seam, and defines recovery at every phase. Task 0328 edits the single neutral policy, replaces the vague rule, keeps `CLAUDE.md`/`GEMINI.md` thin, retires the obsolete adapters, requires negative assertions, and states that instructions are advisory without filesystem isolation.
+
+### Consequences
+
+The corrected sequence 0326 -> 0327 -> 0328 is implementable without repeating the audited contract defects. No production source is implemented by this decision; the existing shared lock, reservation rebind and workspace handoff from Tasks 0330/0331 remain the primitives that 0327 composes. Exchange of generated adapter files and policy enforcement remain out of scope.
