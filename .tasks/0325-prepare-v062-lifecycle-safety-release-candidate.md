@@ -1,6 +1,6 @@
 # Task 0325 - Prepare v0.6.2 lifecycle safety release candidate
 
-State: doing
+State: done
 Owner: apk-impl-2026
 Mode: maintenance
 Lane: release
@@ -31,6 +31,15 @@ Prepare the v0.6.2 release candidate: bump the package version, write the pre-ta
 - docs/releases/**
 - docs/progress.md
 - .tasks/0325-*
+- docs/delivery/workflow-v0.6.2-post-release.md
+- README.md
+- docs/getting-started.md
+- docs/index.md
+- docs/roadmap.md
+- docs/scope.md
+- docs/product/maturity-and-compatibility.md
+- docs/project-map.md
+- dist/**
 
 ## Files forbidden to edit
 
