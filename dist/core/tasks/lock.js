@@ -114,7 +114,11 @@ function sameProcessStart(left, right) {
         && Math.abs(leftTime - rightTime) <= PROCESS_START_TOLERANCE_MS;
 }
 function recoveryHint(path) {
-    const kind = path.replace(/\\/g, "/").includes("/evidence.append.lock") ? "evidence" : "task";
+    const normalized = path.replace(/\\/g, "/");
+    if (normalized.includes("/apk-task-locks/") || normalized.includes("/task-locks/")) {
+        return "manual inspection and removal of this exact lock file (apk task lock recover does not manage shared coordination locks)";
+    }
+    const kind = normalized.includes("/evidence.append.lock") ? "evidence" : "task";
     return `apk task lock recover --kind ${kind} --force`;
 }
 function deadInspection(path, metadata, ageMs, old) {

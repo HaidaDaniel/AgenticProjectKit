@@ -76,7 +76,7 @@ async function listWorktreePaths(rootDirectory: string): Promise<string[]> {
   for (const token of output.split("\0")) {
     if (token.startsWith("worktree ")) {
       entries.push({ path: token.slice("worktree ".length), prunable: false });
-    } else if (token === "prunable" && entries.length > 0) {
+    } else if (token.startsWith("prunable") && entries.length > 0) {
       entries[entries.length - 1].prunable = true;
     }
   }

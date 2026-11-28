@@ -12595,6 +12595,34 @@ test("recovery clears an orphan reservation after the claiming checkout director
   });
 });
 
+test("recovery clears an orphan reservation after the claiming checkout becomes prunable", { timeout: 30_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    await initClaimRepo(directory);
+    await registerAgent(directory, { id: "owner-a", platform: "generic", model: "fixture" });
+    const linked = await createLinkedClaimCheckout(directory);
+    await registerAgent(linked, { id: "owner-a", platform: "generic", model: "fixture" });
+    await claimTask({ rootDirectory: linked, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" });
+    assert.equal((await readTaskReservation(directory, "0007"))?.owner, "owner-a");
+    // Break the administration gitdir while keeping the checkout directory so Git reports it as prunable.
+    await writeFile(
+      join(directory, ".git", "worktrees", basename(linked), "gitdir"),
+      "/nonexistent/apk-worktree-admin/.git\n",
+      "utf8",
+    );
+
+    const recovered = await recoverTaskClaim({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+      actor: "operator-recovery",
+      reason: "The claiming checkout is prunable.",
+    });
+    assert.equal(recovered.applied, true);
+    assert.equal(recovered.record?.toOwner, null);
+    assert.equal(await readTaskReservation(directory, "0007"), undefined);
+  });
+});
+
 test("historical reconciliation rejects contract-only ranges and a held reconciliation lock", async () => {
   await withTempDirectory(async (directory) => {
     const { taskPath, commit } = await initHistoricalRepo(directory);
