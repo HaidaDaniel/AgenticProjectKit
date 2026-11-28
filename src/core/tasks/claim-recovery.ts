@@ -350,7 +350,7 @@ export async function inspectTaskClaim(options: {
     diagnostics.push(`Task owner ${task.owner} is not present in the local agent registry; this is one signal, not proof that the owner is gone.`);
   }
   if (lock.present) {
-    diagnostics.push(`A shared recovery lock is present at ${lock.path}; another recovery may be interrupted or running.`);
+    diagnostics.push(`A shared coordination lock is present at ${lock.path}; another recovery or ownership mutation may be interrupted or running.`);
   }
 
   return {

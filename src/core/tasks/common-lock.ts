@@ -42,9 +42,11 @@ export async function resolveCommonTaskLockPath(
 }
 
 /**
- * Serialize ownership mutations (claim, transition, recovery) for one logical
- * task across linked checkouts. Order: this shared lock, then the task
- * reservation (claim only), then the checkout-local task mutation lock.
+ * Serialize ownership mutations (claim, transition, recovery, adoption) for one
+ * logical task across linked checkouts. The shared lock is always acquired
+ * first. Claim then takes the reservation before the checkout-local mutation
+ * lock; recovery holds the local lock while rebinding; adoption mutates the
+ * reservation under this shared lock.
  */
 export async function withCommonTaskLock<T>(
   rootDirectory: string,

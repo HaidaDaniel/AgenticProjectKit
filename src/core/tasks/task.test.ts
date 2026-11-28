@@ -12309,7 +12309,7 @@ test("operator claim recovery transfers ownership, invalidates the old owner, an
   });
 });
 
-test("operator claim recovery can release an orphaned claim and refuses a held recovery lock", async () => {
+test("operator claim recovery can release an orphaned claim and refuses a held coordination lock", async () => {
   await withTempDirectory(async (directory) => {
     const { taskPath } = await initClaimRepo(directory);
     await registerAgent(directory, { id: "owner-a", platform: "generic", model: "fixture" });
