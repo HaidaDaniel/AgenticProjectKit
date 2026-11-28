@@ -199,6 +199,8 @@ Task 0178 was created after preflight confirmed HEAD `8b21762a1feccec11db1225fd7
 
 ## Recently completed
 
+- Task 0324 preserves the v0.6.2 performance and downstream evidence: a reproducible cross-worktree benchmark script under `scripts/benchmarks/`, a compact report with the measured `be15a0a` → `618d5d4` scaling/pathological results and limitations ([report](benchmarks/2026-11-28-lifecycle-performance.md)), and a read-only Nuts Garden / Translator Agent / Media Core validation report ([report](audits/2026-11-28-downstream-validation.md)).
+
 - Task 0323 closes the independent v0.6.2 release-audit findings: claim failure keeps a consistent reservation; adoption restores the prior reservation on publication failure and agrees between preview/apply for same-checkout and legacy identities; current-checkout lifecycle/baseline journals refuse symlinks and non-regular files; aborted workspace preparation releases its branch reservation; and Windows admin path comparisons normalize separators. ADR-0113 records the invariants.
 
 - Task 0322 fixes the final review regressions: a failed duplicate claim no longer releases an active idempotent reservation; merged cross-worktree baseline chains validate per source and only same-id conflicts fail closed; and reconciliation/recovery journals are excluded from task context as operational state. ADR-0112 records the decisions.
