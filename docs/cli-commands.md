@@ -129,6 +129,8 @@ The command synopsis and option list below are rendered from `src/cli/command-re
 - `apkit workspaces cleanup <workspace-id> [--apply] [--target <local-branch>] [--json]` - read-only preview by default; apply removes only an integrated, settled APK-owned worktree.
 <!-- END GENERATED CLI COMMAND REFERENCE -->
 
+`apk sync --write` regenerates the committed `AGENTS.md` from the neutral policy; `CLAUDE.md` and `GEMINI.md` remain thin imports. The generated workspace guidance states the canonical primary `.apk-workspaces/` base, the coordinator checkout cwd, cwd-local `tmp/apk/` scratch, explicit operator approval for sibling copies/independent clones/external paths, and that the policy is cooperative rather than OS-level isolation.
+
 `workspaces prepare` is the coordinator path: it reserves an unclaimed todo task, creates the canonical managed worktree, claims and publishes the baseline in the target checkout, and returns the exact cwd. It refuses a committed mutable task in the pinned snapshot and retries record/claim interruptions idempotently.
 
 `workspaces create`, `adopt`, `cleanup`, `status` and `inventory` all resolve the same canonical primary checkout and record store. Bare and separate-git-dir layouts fail closed; a legacy side-checkout `.apk-workspaces` directory is reported read-only as `legacy-side-checkout` and is not migrated or deleted automatically.

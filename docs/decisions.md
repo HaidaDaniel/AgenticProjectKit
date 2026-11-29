@@ -2426,3 +2426,21 @@ Task 0327 required a one-step coordinator operation that turns an unclaimed todo
 ### Consequences
 
 A coordinator no longer needs to claim in the primary checkout and then hand off manually. Concurrent prepares converge on one managed workspace, interrupted record/claim states retry idempotently, and committed occupancy fails closed before mutation. The command remains a composition of the existing reservation, workspace and claim authorities; it adds no scheduler, PTY, remote executor, or second ownership store. A materialized creation intent remains an explicit inspection/resume boundary rather than an automatic destructive repair.
+
+## ADR-0119 - One neutral agent policy states the coordinator workspace contract without claiming isolation
+
+Status: accepted
+
+Date: 2026-11-28
+
+### Context
+
+The independent audit found that generated instructions carried only the unqualified rule "Use a separate Git worktree for true parallel mutable tasks." Agents therefore created sibling clones and manual out-of-root worktrees, and the retired `.codex`/`.opencode`/`.cursor` adapters were sometimes mistaken for live policy. The corrected Task 0328 required one neutral policy that names the canonical workspace base, the coordinator-provided cwd, cwd-local scratch, durable evidence, and the operator-approval boundary for external paths, while keeping vendor adapters thin and making no filesystem-isolation claim.
+
+### Decision
+
+The neutral `DEFAULT_AGENT_POLICY` replaces the vague worktree rule with the canonical coordinator contract: use `apk workspaces prepare` for parallel mutable work, execute in the managed checkout cwd, let managed worktrees live under the canonical primary `.apk-workspaces/` base, keep task scratch under that checkout's `tmp/apk/`, keep durable evidence in its declared repository location, and require explicit operator approval for sibling copies, independent clones, manual external worktrees, or paths outside the assigned checkout and canonical base. Generated `AGENTS.md` carries the rule; `CLAUDE.md` and `GEMINI.md` remain thin imports. `.codex/instructions.md`, `.opencode/AGENTS.md` and `.cursor/rules/**` remain retired and are not generated. Renderer tests require the rules and reject the old sentence; `apk sync --write` regenerates the committed output with no drift. The policy states that APK and Git/worktree containment are cooperative controls, not OS-level sandboxing or filesystem isolation.
+
+### Consequences
+
+Agents receive one unambiguous working-directory contract and are told not to create sibling copies or independent clones by default, while operators retain explicit control over external paths. The instruction layer remains advisory; it does not prevent arbitrary filesystem writes, delete external copies, or replace OS-level sandboxing. Vendor adapters stay thin and the single policy source remains authoritative.

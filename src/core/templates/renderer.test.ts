@@ -176,16 +176,23 @@ test("canonical AGENTS.md carries the repo-local task workflow and worker contra
   assert.match(agents.content, /apk-worker-v1/);
 });
 
-test("generated policy requires release before same-checkout task switching", async () => {
+test("generated policy requires the canonical coordinator workspace contract", async () => {
   const rules = DEFAULT_AGENT_POLICY.taskRules.join("\n");
-  assert.match(rules, /Before claiming another mutable task in the same checkout, release the current doing\/review task first/);
-  assert.match(rules, /Use a separate Git worktree for true parallel mutable tasks/);
   const exports = await renderAgentExportFiles();
   const agents = exports.find((file) => file.outputPath === "AGENTS.md");
   assert.ok(agents);
-  assert.match(agents.content, /Before claiming another mutable task in the same checkout/);
-  assert.match(agents.content, /release the current doing\/review task first/);
-  assert.match(agents.content, /separate Git worktree for true parallel mutable tasks/);
+
+  for (const content of [rules, agents.content]) {
+    assert.match(content, /Before claiming another mutable task in the same checkout/);
+    assert.match(content, /release the current doing\/review task first/);
+    assert.match(content, /apk workspaces prepare --task <task-id> --owner <agent-id>/);
+    assert.match(content, /canonical primary checkout's `\.apk-workspaces\/` base/);
+    assert.match(content, /one mutable task per checkout/i);
+    assert.match(content, /task scratch under that checkout's `tmp\/apk\/`/);
+    assert.match(content, /explicit operator approval/);
+    assert.match(content, /not OS-level sandboxing or filesystem isolation/);
+    assert.doesNotMatch(content, /Use a separate Git worktree for true parallel mutable tasks/);
+  }
   assert.doesNotMatch(agents.content, /apk(?:it)? switch/);
 });
 
