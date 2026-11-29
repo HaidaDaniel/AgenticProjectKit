@@ -31,3 +31,7 @@ Full focused set: task/cli/lifecycle/mutation-boundary = 625 pass, 0 fail. Stati
 ### Related invariants
 
 I3 (no APK-owned mutation escapes the canonical base), I4 (independent clones separate), I5 (foreign records cannot authorize ownership or destruction), I9 (preview never authorizes apply without fresh validation).
+
+### 0334 metadata recovery
+
+The local claim baseline append for 0334 was interrupted and left a NUL line and an empty reservation file. The empty reservation was removed, the task was released and re-claimed at `6626509` (the implementation commit), and the canonical evidence was re-recorded. The implementation remains commit `6626509`; the re-claim baseline is the code-bearing commit, so this task's candidate evidence is documentation-only and the implementation is referenced by SHA in this report.
