@@ -10,7 +10,7 @@ import {
   type RegisteredAgent,
   type RunEventType,
 } from "../agents/index.js";
-import { acquireTaskReservationDetailed, currentTaskCheckoutId, legacyTaskCheckoutId, readTaskReservation, releaseTaskReservation, resolveReservationContext, TaskReservationError } from "../workspaces/reservations.js";
+import { acquireTaskReservationDetailed, currentTaskCheckoutId, forceReleaseTaskReservation, legacyTaskCheckoutId, readTaskReservation, releaseTaskReservation, resolveReservationContext, TaskReservationError } from "../workspaces/reservations.js";
 import { withCommonTaskLock, type TaskCoordinationOptions } from "./common-lock.js";
 import { appendTaskEvidence } from "./evidence.js";
 import {
@@ -159,6 +159,22 @@ async function requireNoOtherMutableTask(
   }
 }
 
+async function releaseTerminalReservation(rootDirectory: string, taskId: string, owner: string): Promise<void> {
+  try {
+    await releaseTaskReservation(rootDirectory, taskId, owner);
+  } catch (error: unknown) {
+    try {
+      await forceReleaseTaskReservation(rootDirectory, taskId, owner);
+    } catch (forceError: unknown) {
+      throw new Error(
+        `Reservation release failed (${error instanceof Error ? error.message : String(error)}); `
+        + `owner-fenced force release also failed (${forceError instanceof Error ? forceError.message : String(forceError)}). `
+        + "Inspect the shared reservation before retrying.",
+      );
+    }
+  }
+}
+
 async function transitionLocked(
   options: TaskTransitionOptions,
   event: RunEventType,
@@ -206,7 +222,14 @@ async function transitionLocked(
         );
       } catch (error: unknown) {
         // A baseline must never outlive a claim that did not publish.
-        await writeTaskFile(taskPath, task, options.rootDirectory).catch(() => undefined);
+        try {
+          await writeTaskFile(taskPath, task, options.rootDirectory);
+        } catch (restoreError: unknown) {
+          throw new Error(
+            `Claim baseline failed (${error instanceof Error ? error.message : String(error)}) and restoring the todo task also failed `
+            + `(${restoreError instanceof Error ? restoreError.message : String(restoreError)}); inspect the task and reservation.`,
+          );
+        }
         throw error;
       }
     }
@@ -230,22 +253,20 @@ async function transitionLocked(
     if (event === "release" || event === "block" || event === "cancel") {
       const releasingOwner = task.owner !== "none" ? task.owner : options.owner;
       try {
-        await releaseTaskReservation(options.rootDirectory, task.id, releasingOwner);
+        await releaseTerminalReservation(options.rootDirectory, task.id, releasingOwner);
       } catch (error: unknown) {
         releaseError = error;
-        await appendRunLog(options.rootDirectory, {
-          event: "work",
-          agent,
-          task: task.id,
-          state: nextTask.state,
-          outcome: "error",
-          reason: normalizeReasonText(`shared-scope reservation release failed: ${error instanceof Error ? error.message : String(error)}`),
-        }).catch(() => undefined);
       }
     }
 
-    if (runLogError) throw runLogError;
+    if (runLogError && releaseError) {
+      throw new Error(
+        `Task ${task.id} state ${nextTask.state} was published, but the run log failed `
+        + `(${runLogError instanceof Error ? runLogError.message : String(runLogError)}) and ${releaseError instanceof Error ? releaseError.message : String(releaseError)}`,
+      );
+    }
     if (releaseError) throw releaseError;
+    if (runLogError) throw runLogError;
     return nextTask;
   });
 }
@@ -299,7 +320,14 @@ export async function claimTask(options: TaskTransitionOptions): Promise<Project
           keepReservation = true;
         }
         if (!keepReservation) {
-          await releaseTaskReservation(options.rootDirectory, options.taskId, options.owner).catch(() => undefined);
+          try {
+            await releaseTaskReservation(options.rootDirectory, options.taskId, options.owner);
+          } catch (releaseError: unknown) {
+            throw new Error(
+              `${error instanceof Error ? error.message : String(error)}; releasing the failed claim reservation also failed `
+              + `(${releaseError instanceof Error ? releaseError.message : String(releaseError)}). Inspect the shared reservation.`,
+            );
+          }
         }
       }
       if (error instanceof TaskReservationError) throw new Error(error.message);
@@ -462,21 +490,19 @@ export async function doneTask(options: TaskTransitionOptions): Promise<ProjectT
 
     let releaseError: unknown;
     try {
-      await releaseTaskReservation(options.rootDirectory, task.id, agent.id);
+      await releaseTerminalReservation(options.rootDirectory, task.id, agent.id);
     } catch (error: unknown) {
       releaseError = error;
-      await appendRunLog(options.rootDirectory, {
-        event: "work",
-        agent,
-        task: task.id,
-        state: nextTask.state,
-        outcome: "error",
-        reason: normalizeReasonText(`shared-scope reservation release failed: ${error instanceof Error ? error.message : String(error)}`),
-      }).catch(() => undefined);
     }
 
-    if (runLogError) throw runLogError;
+    if (runLogError && releaseError) {
+      throw new Error(
+        `Task ${task.id} state done was published, but the run log failed `
+        + `(${runLogError instanceof Error ? runLogError.message : String(runLogError)}) and ${releaseError instanceof Error ? releaseError.message : String(releaseError)}`,
+      );
+    }
     if (releaseError) throw releaseError;
+    if (runLogError) throw runLogError;
     return nextTask;
   }), options.coordination);
 }

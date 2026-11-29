@@ -15,7 +15,7 @@ Status: verified at the Task 0333 candidate.
 ## Correction
 
 - Claim now writes the task state first, appends the baseline from the original contract snapshot, and on baseline failure restores the original todo task. The claim failure path then releases the self-created reservation; no baseline outlives a claim that did not publish.
-- Release/block/cancel and done capture a run-log failure, still release the shared reservation, and then surface the run-log (or reservation-release) error. Owner and checkout fencing are unchanged.
+- Release/block/cancel and done capture a run-log failure, still release the shared reservation (falling back to an owner-fenced force release when the checkout-fenced release refuses), and then surface the combined run-log and/or reservation-release error. Owner and checkout fencing are unchanged; an OS-level unlink failure is reported with the exact reservation to inspect.
 
 ## Regression evidence
 
