@@ -7,7 +7,7 @@ import test from "node:test";
 
 import { resolveContainedAgenticPath, resolveContainedDeleteBatch, resolveContainedWriteBatch } from "./paths.js";
 
-const EXPECTED_CALL_SITE_FINGERPRINT = "b3aec824188fbe164a6096e2bfd37c24aa270653486b71a39b5b6ff41090ec77";
+const EXPECTED_CALL_SITE_FINGERPRINT = "13174db1180909cf8282297f1dbc0f72bcaa5d28da4f06c7369eef05d5ad7059";
 
 const SITE_BOUNDARIES: Record<string, string> = {
   "src/core/agents/index.ts::migrateAgentLogs::rm": "repository-contained",
@@ -100,7 +100,6 @@ const SITE_BOUNDARIES: Record<string, string> = {
   "src/core/work/index.ts::persistIssuedWorkerRun::rm": "repository-contained",
   "src/core/work/index.ts::persistIssuedWorkerRun::writeFile": "repository-contained",
   "src/core/work/session.ts::sessionDirectory::mkdir": "repository-contained",
-  "src/core/workspaces/index.ts::newWorkspaceId::mkdir": "repository-contained",
   "src/core/workspaces/index.ts::removeWorkspaceIntent::unlink": "repository-contained",
   "src/core/workspaces/index.ts::writeWorkspaceIntent::mkdir": "repository-contained",
   "src/core/workspaces/index.ts::writeWorkspaceIntent::writeFile": "repository-contained",

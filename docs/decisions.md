@@ -2390,3 +2390,21 @@ The contracts are corrected as follows. Task 0326 resolves one canonical primary
 ### Consequences
 
 The corrected sequence 0326 -> 0327 -> 0328 is implementable without repeating the audited contract defects. No production source is implemented by this decision; the existing shared lock, reservation rebind and workspace handoff from Tasks 0330/0331 remain the primitives that 0327 composes. Exchange of generated adapter files and policy enforcement remain out of scope.
+
+## ADR-0117 - One canonical primary checkout owns the workspace base, records and lock
+
+Status: accepted
+
+Date: 2026-11-28
+
+### Context
+
+The independent audit and downstream dogfooding showed that workspace creation resolved its base and repository identity from the invoking checkout while inventory resolved them from the first native worktree entry. A workspace created from a linked checkout landed in that checkout, was invisible from the primary and could duplicate another workspace for the same task. Cleanup could leave a branch reservation when the worktree was already missing (WS-8). The corrected Task 0326 required one canonical primary checkout, a fail-closed layout policy, canonical records and locks, one workspace per task and legacy preservation.
+
+### Decision
+
+The canonical primary checkout is the real parent of the shared common `.git` store only when all of the following hold: the common directory basename is `.git`; the candidate's `--git-dir` equals `--git-common-dir`; its `--show-toplevel` resolves to itself; and it is a live non-bare, non-prunable native worktree registration. Bare repositories, separate-git-dir layouts and ambiguous or unreadable registrations fail closed; the first porcelain entry is never assumed to be primary. Repository identity is `repository:${sha256(normalizePathCase(realpath(primary)))}`, with accepted legacy lexical aliases for existing records. Workspace worktrees live under the primary `.apk-workspaces` base; records and intents live in the primary `.agentic/workspaces` store; create, adoption, cleanup and intent reconciliation serialize under one common-scope workspace mutation lock acquired before the shared task coordination lock. Cleanup resolves task Markdown from the managed workspace, then the canonical primary, then the invoking checkout; missing-workspace retirement and full removal release the branch reservation with an owner-fenced shared-store operation. Legacy side-checkout `.apk-workspaces`/`.agentic/workspaces` data is reported read-only as `legacy-side-checkout` and is never reclassified, migrated or deleted automatically.
+
+### Consequences
+
+A workspace created from any linked checkout is proved managed from primary, linked and managed checkouts, and one task cannot get two managed workspaces across the common store. Unsupported layouts fail closed instead of placing worktrees inside Git administration. Existing primary records keep their identity; legacy linked-checkout records are preserved and actionable. Independent clones remain separate. Cross-worktree task Markdown visibility remains a separate checkout-local limitation (0314/0317), not an ownership authority.

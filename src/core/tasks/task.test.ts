@@ -132,8 +132,8 @@ import {
   TASK_RECOVERIES_PATH,
 } from "./claim-recovery.js";
 import { withCommonTaskLock } from "./common-lock.js";
-import { acquireTaskReservation, readTaskReservation } from "../workspaces/reservations.js";
-import { createWorkspace } from "../workspaces/index.js";
+import { acquireTaskReservation, branchReservationId, readTaskReservation, rebindTaskReservation } from "../workspaces/reservations.js";
+import { createWorkspace, listCommonGitWorktreeInventory, listWorkspaceStatuses, readAllWorkspaceRecords, removeWorkspace } from "../workspaces/index.js";
 import {
   claimTask,
   blockTask,
@@ -12677,7 +12677,14 @@ test("a sibling checkout cannot steal a handed-off reservation", { timeout: 30_0
 
     await assert.rejects(
       () => createWorkspace({ rootDirectory: sibling, taskId: "0007", owner: "owner-a", name: "hijack" }),
-      /bound to another checkout|run the handoff from its current checkout/,
+      /already has managed workspace|bound to another checkout|run the handoff from its current checkout/,
+    );
+    await assert.rejects(
+      () => rebindTaskReservation(directory, "0007", "owner-a", {
+        checkoutPath: sibling,
+        sourceCheckoutPath: sibling,
+      }),
+      /bound to another checkout/,
     );
     assert.equal((await readTaskReservation(directory, "0007"))?.owner, "owner-a");
     const epoch = await startTaskEpoch({
@@ -12688,6 +12695,84 @@ test("a sibling checkout cannot steal a handed-off reservation", { timeout: 30_0
       reason: "workspace still owns the reservation",
     });
     assert.ok(epoch.baselineId);
+  });
+});
+
+test("a linked checkout creates a canonical workspace proved from every checkout", { timeout: 60_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    await initClaimRepo(directory);
+    const linked = await createLinkedClaimCheckout(directory);
+    await registerAgent(linked, { id: "owner-a", platform: "generic", model: "fixture" });
+    await claimTask({ rootDirectory: linked, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" });
+    const created = await createWorkspace({ rootDirectory: linked, taskId: "0007", owner: "owner-a", name: "canonical" });
+    assert.ok(created.record.worktreePath.startsWith(join(directory, ".apk-workspaces")), created.record.worktreePath);
+    assert.equal((await readAllWorkspaceRecords(directory)).records.some((record) => record.id === created.record.id), true);
+    assert.equal((await readAllWorkspaceRecords(linked)).records.length, 0);
+
+    for (const root of [directory, linked, created.record.worktreePath]) {
+      const status = (await listWorkspaceStatuses(root)).find((entry) => entry.id === created.record.id);
+      assert.equal(status?.state, "active");
+      const inventory = await listCommonGitWorktreeInventory(root);
+      const entry = inventory.entries.find((candidate) => candidate.workspaceId === created.record.id);
+      assert.equal(entry?.state, "managed");
+      assert.equal(entry?.ownership, "proved");
+      assert.equal(inventory.primary.path, directory);
+    }
+
+    await assert.rejects(
+      () => createWorkspace({ rootDirectory: linked, taskId: "0007", owner: "owner-a", name: "duplicate" }),
+      /already has managed workspace/,
+    );
+  });
+});
+
+test("separate-git-dir and bare layouts fail closed for canonical workspaces", { timeout: 30_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    const work = join(directory, "work");
+    const admin = join(directory, "admin.git");
+    await mkdir(work, { recursive: true });
+    await execFileAsync("git", ["init", "--quiet", "--separate-git-dir", admin, work]);
+    const separate = await listCommonGitWorktreeInventory(work);
+    assert.equal(separate.complete, false);
+    assert.match(separate.diagnostics.join("\n"), /canonical primary checkout unsupported/i);
+
+    const bare = join(directory, "bare.git");
+    await execFileAsync("git", ["init", "--quiet", "--bare", bare]);
+    const bareInventory = await listCommonGitWorktreeInventory(bare);
+    assert.equal(bareInventory.complete, false);
+  });
+});
+
+test("inventory reports a legacy side-checkout workspace without reclassifying it", { timeout: 30_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    await initClaimRepo(directory);
+    const linked = await createLinkedClaimCheckout(directory);
+    await mkdir(join(linked, ".apk-workspaces", "legacy"), { recursive: true });
+    await mkdir(join(linked, ".agentic", "workspaces"), { recursive: true });
+    const inventory = await listCommonGitWorktreeInventory(directory);
+    const legacy = inventory.entries.find((entry) => entry.state === "legacy-side-checkout");
+    assert.ok(legacy);
+    assert.match(legacy.reason, /Legacy side-checkout/);
+    assert.equal(legacy.ownership, "unknown");
+    assert.equal(legacy.workspaceId, undefined);
+  });
+});
+
+test("missing-workspace cleanup releases the branch reservation from any checkout", { timeout: 30_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    await initClaimRepo(directory);
+    await registerAgent(directory, { id: "owner-a", platform: "generic", model: "fixture" });
+    await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" });
+    const created = await createWorkspace({ rootDirectory: directory, taskId: "0007", owner: "owner-a", name: "missing" });
+    const linked = await createLinkedClaimCheckout(directory);
+    const branchId = branchReservationId(created.record.branch);
+    assert.equal((await readTaskReservation(directory, branchId))?.owner, "owner-a");
+    await rm(created.record.worktreePath, { recursive: true, force: true });
+    await execFileAsync("git", ["worktree", "prune"], { cwd: directory });
+    const removed = await removeWorkspace({ rootDirectory: linked, id: created.record.id, apply: true });
+    assert.equal(removed.removed, true);
+    assert.equal(await readTaskReservation(directory, branchId), undefined);
+    assert.equal((await readAllWorkspaceRecords(directory)).records.length, 0);
   });
 });
 

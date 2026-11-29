@@ -9,7 +9,10 @@ import { withLocalMutationLock } from "../tasks/lock.js";
 import { withCommonTaskLock } from "../tasks/common-lock.js";
 import { isSafeRunId } from "../work/contract.js";
 import { resolveCanonicalRunBinding } from "../work/session.js";
-import { acquireTaskReservation, branchReservationId, readTaskReservation, rebindTaskReservation, releaseTaskReservation, TaskReservationError } from "./reservations.js";
+import { acquireTaskReservation, branchReservationId, forceReleaseTaskReservation, readTaskReservation, rebindTaskReservation, TaskReservationError } from "./reservations.js";
+import { parseGitWorktreePorcelain } from "./git-worktree.js";
+import { resolveCanonicalWorkspaceContext, UnsupportedWorkspaceLayoutError } from "./canonical.js";
+export { parseGitWorktreePorcelain } from "./git-worktree.js";
 export const WORKSPACE_PROTOCOL = "apk-workspace-v1";
 export const WORKSPACE_RECORDS_DIR = ".agentic/workspaces";
 export const DEFAULT_WORKSPACE_BASE = ".apk-workspaces";
@@ -118,58 +121,6 @@ export async function resolveRepositoryRoot(rootDirectory) {
     catch (error) {
         throw new WorkspaceSafetyError(`Workspace operations require a Git repository with a resolvable root: ${error instanceof Error ? error.message : String(error)}`);
     }
-}
-export function parseGitWorktreePorcelain(output, nulDelimited) {
-    const fields = nulDelimited ? output.split("\0") : output.split(/\r?\n/);
-    const entries = [];
-    let current;
-    const push = () => {
-        if (current?.path) {
-            entries.push({
-                path: current.path,
-                ...(current.head ? { head: current.head } : {}),
-                ...(current.branch ? { branch: current.branch } : {}),
-                detached: current.detached ?? false,
-                ...(current.bare ? { bare: true } : {}),
-                ...(current.locked ? { locked: current.locked } : {}),
-                ...(current.prunable ? { prunable: current.prunable } : {}),
-            });
-        }
-        current = undefined;
-    };
-    for (const raw of fields) {
-        const line = nulDelimited ? raw : raw.trim();
-        if (!line) {
-            if (nulDelimited)
-                push();
-            continue;
-        }
-        if (line.startsWith("worktree ")) {
-            push();
-            const rawPath = line.slice("worktree ".length);
-            current = { path: nulDelimited ? rawPath : rawPath.trim() };
-        }
-        else if (line.startsWith("HEAD ") && current) {
-            current.head = line.slice("HEAD ".length).trim();
-        }
-        else if (line.startsWith("branch ") && current) {
-            current.branch = line.slice("branch ".length).trim();
-        }
-        else if (line === "detached" && current) {
-            current.detached = true;
-        }
-        else if (line === "bare" && current) {
-            current.bare = true;
-        }
-        else if (line.startsWith("locked") && current) {
-            current.locked = line.slice("locked".length).trim() || "locked";
-        }
-        else if (line.startsWith("prunable") && current) {
-            current.prunable = line.slice("prunable".length).trim() || "prunable";
-        }
-    }
-    push();
-    return entries;
 }
 export async function listGitWorktrees(repoRoot) {
     try {
@@ -521,7 +472,7 @@ async function resolveCleanupTaskState(rootDirectory, taskId) {
 }
 async function releaseBranchReservation(rootDirectory, branch, owner) {
     try {
-        await releaseTaskReservation(rootDirectory, branchReservationId(branch), owner);
+        await forceReleaseTaskReservation(rootDirectory, branchReservationId(branch), owner);
     }
     catch (error) {
         if (!(error instanceof TaskReservationError))
@@ -538,9 +489,12 @@ function cleanupHold(reason) {
  */
 export async function assessWorkspaceCleanup(rootDirectory, record, options = {}) {
     const repoRoot = options.repoRoot ?? await resolveRepositoryRoot(rootDirectory);
-    const structural = await assessWorkspaceSafety(rootDirectory, record, {
+    const taskRoot = options.taskRootDirectory ?? rootDirectory;
+    const structural = await assessWorkspaceSafety(taskRoot, record, {
         repoRoot,
         ...(options.gitWorktrees ? { gitWorktrees: options.gitWorktrees } : {}),
+        ...(options.repositoryIds ? { repositoryIds: options.repositoryIds } : {}),
+        taskRootDirectory: taskRoot,
     });
     if (!structural.safeToCleanup || structural.state !== "active")
         return structural;
@@ -557,7 +511,7 @@ export async function assessWorkspaceCleanup(rootDirectory, record, options = {}
     if (target.ref === record.branch) {
         return cleanupHold("Cleanup target cannot be the managed branch itself.");
     }
-    const taskState = await resolveCleanupTaskState(rootDirectory, record.taskId);
+    const taskState = await resolveCleanupTaskState(taskRoot, record.taskId);
     if (taskState !== "done" && taskState !== "canceled") {
         return cleanupHold(`Task ${record.taskId} is ${taskState ?? "unreadable"}; authoritative terminal lifecycle proof is required.`);
     }
@@ -610,17 +564,39 @@ export function workspaceBaseDirectory(repoRoot, baseDirectory) {
         return join(repoRoot, DEFAULT_WORKSPACE_BASE);
     return isAbsolute(baseDirectory) ? baseDirectory : resolve(repoRoot, baseDirectory);
 }
+async function canonicalContext(rootDirectory) {
+    try {
+        return await resolveCanonicalWorkspaceContext(rootDirectory);
+    }
+    catch (error) {
+        if (error instanceof UnsupportedWorkspaceLayoutError) {
+            throw new WorkspaceSafetyError(`Unsupported workspace layout: ${error.message}`);
+        }
+        throw error;
+    }
+}
 function newWorkspaceId() {
     return `ws-${Date.now().toString(36)}-${randomBytes(4).toString("hex")}`;
 }
-async function withWorkspaceLock(rootDirectory, taskId, command, run) {
-    await resolveContainedAgenticPath(rootDirectory, WORKSPACE_RECORDS_DIR, "directory");
-    await mkdir(join(rootDirectory, WORKSPACE_RECORDS_DIR), { recursive: true });
+export async function withWorkspaceLock(rootDirectory, taskId, command, run) {
+    let path;
+    try {
+        const canonical = await resolveCanonicalWorkspaceContext(rootDirectory);
+        path = join(canonical.commonDir, "apk-workspace-locks", "workspace.lock");
+    }
+    catch (error) {
+        if (!(error instanceof UnsupportedWorkspaceLayoutError))
+            throw error;
+        await resolveContainedAgenticPath(rootDirectory, ".agentic/workspace-locks", "directory");
+        path = join(rootDirectory, ".agentic", "workspace-locks", "workspace.lock");
+    }
     return withLocalMutationLock({
-        path: join(rootDirectory, WORKSPACE_RECORDS_DIR, ".workspaces.lock"),
+        path,
         kind: "workspace-mutation",
         command,
         taskId,
+        timeoutMs: 5_000,
+        retryMs: 10,
     }, run);
 }
 export async function createWorkspace(options) {
@@ -639,8 +615,8 @@ export async function createWorkspace(options) {
         if (!publishedIntent)
             throw error;
         try {
-            const repoRoot = await resolveRepositoryRoot(options.rootDirectory);
-            const diagnostic = await reconcileCreationFailure(options.rootDirectory, publishedIntent, repoRoot);
+            const canonical = await canonicalContext(options.rootDirectory);
+            const diagnostic = await reconcileCreationFailure(canonical.primaryRoot, publishedIntent, canonical.primaryRoot);
             const cause = publishedError ?? (error instanceof Error ? error.message : String(error));
             throw new WorkspaceSafetyError(`${cause}. Surviving creation state: ${diagnostic.summary}. APK preserved all surviving data and refs; inspect and resume manually.`);
         }
@@ -652,8 +628,10 @@ export async function createWorkspace(options) {
     }
 }
 async function createWorkspaceLocked(options, onIntent, onError) {
-    const repoRoot = await resolveRepositoryRoot(options.rootDirectory);
-    const repositoryId = `repository:${hashText(normalizePathCase(repoRoot))}`;
+    const canonical = await canonicalContext(options.rootDirectory);
+    const repoRoot = canonical.primaryRoot;
+    const repositoryId = canonical.repositoryId;
+    const recordsRoot = canonical.primaryRoot;
     const config = await readAgenticConfigFile(options.rootDirectory);
     const taskDirectory = config.taskDirectory;
     const taskPath = await findTaskFile(options.rootDirectory, options.taskId, taskDirectory);
@@ -726,7 +704,7 @@ async function createWorkspaceLocked(options, onIntent, onError) {
     if (findWorktreeEntry(gitWorktrees, worktreePath)) {
         throw new WorkspaceSafetyError(`Path is already a registered Git worktree: ${worktreePath}`);
     }
-    const { records: existingRecords } = await readAllWorkspaceRecords(options.rootDirectory);
+    const { records: existingRecords } = await readAllWorkspaceRecords(recordsRoot);
     const activeForTask = existingRecords.filter((record) => record.taskId === task.id);
     if (activeForTask.some((record) => record.worktreePath === worktreePath || record.id === id)) {
         throw new WorkspaceSafetyError(`Workspace collision for task ${task.id}.`);
@@ -753,7 +731,7 @@ async function createWorkspaceLocked(options, onIntent, onError) {
     let baselineHeadSha;
     try {
         try {
-            baselineHeadSha = (await git(repoRoot, ["rev-parse", "--verify", `${baseline}^{commit}`])).trim();
+            baselineHeadSha = (await git(options.rootDirectory, ["rev-parse", "--verify", `${baseline}^{commit}`])).trim();
         }
         catch {
             throw new WorkspaceSafetyError(`Unknown baseline revision: ${baseline}`);
@@ -775,20 +753,20 @@ async function createWorkspaceLocked(options, onIntent, onError) {
         // Reconcile durable intent before any Git mutation. A prior intent whose
         // blueprint never materialized is safe to retire; one with surviving state
         // is held for explicit inspection. APK never removes surviving data here.
-        const priorIntents = await readAllWorkspaceIntents(options.rootDirectory);
+        const priorIntents = await readAllWorkspaceIntents(recordsRoot);
         if (priorIntents.malformed.length > 0) {
             throw new WorkspaceSafetyError(`Malformed workspace creation intent(s): ${priorIntents.malformed.join(", ")}. Inspect manually before creating another workspace.`);
         }
         for (const prior of priorIntents.intents) {
             if (prior.taskId !== task.id && prior.branch !== branch && prior.worktreePath !== worktreeReal)
                 continue;
-            const diagnostic = await reconcileCreationFailure(options.rootDirectory, prior, repoRoot);
+            const diagnostic = await reconcileCreationFailure(recordsRoot, prior, repoRoot);
             if (diagnostic.materialized) {
                 throw new WorkspaceSafetyError(`Unresolved workspace creation intent ${prior.id}: ${diagnostic.summary}. Inspect and resume manually; APK refuses to remove or overwrite surviving creation data.`);
             }
-            await removeWorkspaceIntent(options.rootDirectory, prior.id);
+            await removeWorkspaceIntent(recordsRoot, prior.id);
         }
-        await writeWorkspaceIntent(options.rootDirectory, intent);
+        await writeWorkspaceIntent(recordsRoot, intent);
         await mkdir(base, { recursive: true });
     }
     catch (error) {
@@ -864,12 +842,12 @@ async function createWorkspaceLocked(options, onIntent, onError) {
             marker,
             createdAt: new Date().toISOString(),
         };
-        const recordPath = workspaceRecordPath(options.rootDirectory, id);
-        await resolveContainedAgenticPath(options.rootDirectory, relative(options.rootDirectory, recordPath).replace(/\\/g, "/"), "file");
-        await mkdir(join(options.rootDirectory, WORKSPACE_RECORDS_DIR), { recursive: true });
+        const recordPath = workspaceRecordPath(recordsRoot, id);
+        await resolveContainedAgenticPath(recordsRoot, relative(recordsRoot, recordPath).replace(/\\/g, "/"), "file");
+        await mkdir(join(recordsRoot, WORKSPACE_RECORDS_DIR), { recursive: true });
         await writeFile(recordPath, `${JSON.stringify(record, null, 2)}\n`, { encoding: "utf8", flag: "wx" });
         recordPublished = true;
-        await removeWorkspaceIntent(options.rootDirectory, id);
+        await removeWorkspaceIntent(recordsRoot, id);
         return { record };
     }
     catch (error) {
@@ -894,8 +872,8 @@ async function createWorkspaceLocked(options, onIntent, onError) {
 }
 export async function assessWorkspaceSafety(rootDirectory, record, options = {}) {
     const repoRoot = options.repoRoot ?? await resolveRepositoryRoot(rootDirectory);
-    const expectedRepositoryId = `repository:${hashText(normalizePathCase(repoRoot))}`;
-    if (record.repositoryId !== expectedRepositoryId) {
+    const expectedRepositoryIds = options.repositoryIds ?? [`repository:${hashText(normalizePathCase(repoRoot))}`];
+    if (!expectedRepositoryIds.includes(record.repositoryId)) {
         return { state: "foreign", safeToCleanup: false, reason: "Workspace record belongs to a different repository identity.", nextAction: "do not delete; inspect the record manually" };
     }
     const base = workspaceBaseDirectory(repoRoot, options.baseDirectory);
@@ -956,7 +934,7 @@ export async function assessWorkspaceSafety(rootDirectory, record, options = {})
         return { state: "active", safeToCleanup: false, reason: "Worktree has uncommitted or unmerged changes.", nextAction: `commit, stash, or discard the work in ${record.worktreeId} before cleanup` };
     }
     if (record.runId) {
-        const runState = await assessWorkspaceRun(rootDirectory, record.taskId, record.runId, record.resourceId);
+        const runState = await assessWorkspaceRun(options.taskRootDirectory ?? rootDirectory, record.taskId, record.runId, record.resourceId);
         if (runState.state === "active") {
             return { state: "active", safeToCleanup: false, reason: `Workspace is bound to an open activated run: ${runState.reason}`, nextAction: `finish or release run ${record.runId} before cleanup` };
         }
@@ -1008,17 +986,18 @@ export async function assessWorkspaceRun(rootDirectory, taskId, runId, expectedR
     return { state: "active", reason: `bound task is ${taskState}` };
 }
 export async function listWorkspaceStatuses(rootDirectory, options = {}) {
-    let repoRoot;
+    let canonical;
     try {
-        repoRoot = await resolveRepositoryRoot(rootDirectory);
+        canonical = await canonicalContext(rootDirectory);
     }
     catch {
-        repoRoot = undefined;
+        canonical = undefined;
     }
-    const { records, malformed } = await readAllWorkspaceRecords(rootDirectory);
-    const gitWorktrees = repoRoot ? await listGitWorktrees(repoRoot) : [];
+    const recordsRoot = canonical?.primaryRoot ?? rootDirectory;
+    const { records, malformed } = await readAllWorkspaceRecords(recordsRoot);
+    const gitWorktrees = canonical?.worktrees ?? [];
     const entries = [];
-    const { intents, malformed: malformedIntents } = await readAllWorkspaceIntents(rootDirectory);
+    const { intents, malformed: malformedIntents } = await readAllWorkspaceIntents(recordsRoot);
     for (const intent of intents) {
         if (records.some((record) => record.id === intent.id))
             continue;
@@ -1058,9 +1037,11 @@ export async function listWorkspaceStatuses(rootDirectory, options = {}) {
         });
     }
     for (const record of records) {
-        const assessment = await assessWorkspaceSafety(rootDirectory, record, {
-            ...(repoRoot ? { repoRoot } : {}),
+        const taskRoot = await resolveTaskRoot(record, canonical?.primaryRoot ?? rootDirectory, rootDirectory);
+        const assessment = await assessWorkspaceSafety(canonical?.primaryRoot ?? rootDirectory, record, {
+            ...(canonical ? { repoRoot: canonical.primaryRoot, repositoryIds: canonical.repositoryIds } : {}),
             gitWorktrees,
+            taskRootDirectory: taskRoot,
             ...(options.baseDirectory ? { baseDirectory: options.baseDirectory } : {}),
         });
         entries.push({
@@ -1077,6 +1058,25 @@ export async function listWorkspaceStatuses(rootDirectory, options = {}) {
         });
     }
     return entries.sort((left, right) => left.id.localeCompare(right.id));
+}
+async function resolveTaskRoot(record, primaryRoot, invokingRoot) {
+    for (const candidate of [record.worktreePath, primaryRoot, invokingRoot]) {
+        if (!(await pathExists(candidate)))
+            continue;
+        try {
+            const config = await readAgenticConfigFile(candidate);
+            await findTaskFile(candidate, record.taskId, config.taskDirectory);
+            return candidate;
+        }
+        catch {
+            // Try the next checkout; task Markdown is checkout-local.
+        }
+    }
+    return primaryRoot;
+}
+async function hasLegacySideWorkspace(pathValue) {
+    return (await pathExists(join(pathValue, DEFAULT_WORKSPACE_BASE)))
+        || (await pathExists(join(pathValue, WORKSPACE_RECORDS_DIR)));
 }
 export const WORKTREE_INVENTORY_PROTOCOL = "apk-worktree-inventory-v1";
 function worktreeIdForPath(pathValue) {
@@ -1128,22 +1128,31 @@ export async function listCommonGitWorktreeInventory(rootDirectory, options = {}
     const common = await resolveCommonDirectory(rootDirectory, repoRoot);
     if (!common.absoluteForm)
         diagnostics.push("Absolute common-directory form unsupported; resolved the relative form.");
-    const mainPath = native[0]?.path ? await realpathAllowMissing(native[0].path) : repoRoot;
-    const repositoryId = `repository:${hashText(normalizePathCase(mainPath))}`;
-    const baseReal = await realpathAllowMissing(workspaceBaseDirectory(mainPath));
-    const { records, malformed } = await readAllWorkspaceRecords(rootDirectory);
-    const { intents, malformed: malformedIntents } = await readAllWorkspaceIntents(rootDirectory);
+    let canonical;
+    try {
+        canonical = await canonicalContext(rootDirectory);
+    }
+    catch (error) {
+        canonical = undefined;
+        diagnostics.push(`Canonical primary checkout unsupported: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    const mainPath = canonical?.primaryRoot ?? repoRoot;
+    const repositoryId = canonical?.repositoryId ?? "repository:unknown";
+    const baseReal = canonical ? await realpathAllowMissing(workspaceBaseDirectory(canonical.primaryRoot)) : await realpathAllowMissing(workspaceBaseDirectory(repoRoot));
+    const recordsRoot = canonical?.primaryRoot ?? rootDirectory;
+    const { records, malformed } = await readAllWorkspaceRecords(recordsRoot);
+    const { intents, malformed: malformedIntents } = await readAllWorkspaceIntents(recordsRoot);
     const byPath = new Map(records.map((record) => [normalizePathCase(resolve(record.worktreePath)), record]));
     const byId = new Map(records.map((record) => [record.id, record]));
     const entries = [];
-    for (const [index, entry] of native.entries()) {
+    for (const entry of native) {
         const pathReal = await realpathAllowMissing(entry.path);
-        const insideBase = normalizePathCase(pathReal) === normalizePathCase(mainPath)
-            || isContainedWithin(baseReal, pathReal);
+        const isPrimary = normalizePathCase(pathReal) === normalizePathCase(mainPath);
+        const insideBase = isPrimary || isContainedWithin(baseReal, pathReal);
         const record = byPath.get(normalizePathCase(pathReal));
         const includePath = (value) => (options.includePaths ? { path: value } : {});
         let proved = false;
-        if (record && index !== 0 && !entry.locked && !entry.prunable && insideBase) {
+        if (record && !isPrimary && !entry.locked && !entry.prunable && insideBase) {
             try {
                 const gitDir = await worktreeGitDirectory(entry.path);
                 if (gitDir) {
@@ -1157,7 +1166,7 @@ export async function listCommonGitWorktreeInventory(rootDirectory, options = {}
                         && marker.worktreeId === record.worktreeId
                         && marker.worktreeId === worktreeIdForPath(pathReal)
                         && entry.branch?.replace(/^refs\/heads\//, "") === record.branch
-                        && record.repositoryId === repositoryId)
+                        && (canonical ? canonical.repositoryIds.includes(record.repositoryId) : record.repositoryId === repositoryId))
                         proved = true;
                 }
             }
@@ -1175,9 +1184,12 @@ export async function listCommonGitWorktreeInventory(rootDirectory, options = {}
                 diagnostics.push(`Worktree ${worktreeIdForPath(pathReal).slice(0, 24)} has an unreadable HEAD object.`);
             }
         }
+        const legacySide = !isPrimary && !insideBase && await hasLegacySideWorkspace(entry.path);
         let state;
-        if (index === 0)
+        if (isPrimary)
             state = "primary";
+        else if (legacySide)
+            state = "legacy-side-checkout";
         else if (entry.locked)
             state = "locked";
         else if (damaged)
@@ -1194,27 +1206,29 @@ export async function listCommonGitWorktreeInventory(rootDirectory, options = {}
             state = "unmanaged-external";
         const ownership = proved
             ? "proved"
-            : index === 0 || Boolean(record) || entry.locked || damaged || entry.prunable || entry.detached
+            : isPrimary || Boolean(record) || entry.locked || damaged || entry.prunable || entry.detached || legacySide
                 ? "unknown"
                 : "unmanaged";
         entries.push({
             worktreeId: worktreeIdForPath(pathReal),
             state,
             ownership,
-            bindingConfidence: proved ? "proved" : index === 0 || Boolean(record) ? "observed" : "none",
-            reason: index === 0
+            bindingConfidence: proved ? "proved" : isPrimary || Boolean(record) || legacySide ? "observed" : "none",
+            reason: isPrimary
                 ? "Primary worktree of this Git common store."
-                : proved
-                    ? `APK ownership proved for task ${record.taskId} via marker, registration and common identity.`
-                    : entry.locked
-                        ? "Native worktree is locked; ownership is not inferred."
-                        : damaged
-                            ? "Registered HEAD object is unreadable; state is damaged and preserved."
-                            : entry.prunable
-                                ? "Native registration is prunable; preservation does not imply ownership."
-                                : insideBase
-                                    ? "Inside the workspace base without proved APK ownership; observe only."
-                                    : "External linked registration; observe only.",
+                : legacySide
+                    ? "Legacy side-checkout workspace base exists outside the canonical primary base; preserve it and migrate explicitly. Autonomous APK cleanup is refused."
+                    : proved
+                        ? `APK ownership proved for task ${record.taskId} via marker, registration and common identity.`
+                        : entry.locked
+                            ? "Native worktree is locked; ownership is not inferred."
+                            : damaged
+                                ? "Registered HEAD object is unreadable; state is damaged and preserved."
+                                : entry.prunable
+                                    ? "Native registration is prunable; preservation does not imply ownership."
+                                    : insideBase
+                                        ? "Inside the workspace base without proved APK ownership; observe only."
+                                        : "External linked registration; observe only.",
             ...includePath(entry.path),
             ...(entry.head ? { head: entry.head } : {}),
             ...(entry.branch ? { branch: entry.branch } : {}),
@@ -1263,7 +1277,13 @@ export async function listCommonGitWorktreeInventory(rootDirectory, options = {}
     for (const id of malformedIntents) {
         entries.push({ worktreeId: `unknown:${id}`, state: "ambiguous", ownership: "unknown", bindingConfidence: "none", reason: "APK creation intent is malformed." });
     }
-    const primary = native[0];
+    let primary;
+    for (const entry of native) {
+        if (normalizePathCase(await realpathAllowMissing(entry.path)) === normalizePathCase(mainPath)) {
+            primary = entry;
+            break;
+        }
+    }
     return {
         protocol: WORKTREE_INVENTORY_PROTOCOL,
         primary: {
@@ -1304,34 +1324,50 @@ export async function removeWorkspace(options) {
     return withWorkspaceLock(options.rootDirectory, options.id, "workspace cleanup", () => removeWorkspaceLocked(options));
 }
 async function removeWorkspaceLocked(options) {
-    const record = await readWorkspaceRecord(options.rootDirectory, options.id);
+    const canonical = await canonicalContext(options.rootDirectory);
+    const recordsRoot = canonical.primaryRoot;
+    const record = await readWorkspaceRecord(recordsRoot, options.id);
     if (record.id !== options.id) {
         throw new WorkspaceSafetyError(`Requested workspace id ${options.id} does not match the verified record.`);
     }
-    const repoRoot = await resolveRepositoryRoot(options.rootDirectory);
-    const gitWorktrees = await listGitWorktrees(repoRoot);
-    const structural = await assessWorkspaceSafety(options.rootDirectory, record, { repoRoot, gitWorktrees });
+    const repoRoot = canonical.primaryRoot;
+    const gitWorktrees = canonical.worktrees;
+    const taskRoot = await resolveTaskRoot(record, canonical.primaryRoot, options.rootDirectory);
+    const structural = await assessWorkspaceSafety(taskRoot, record, {
+        repoRoot,
+        gitWorktrees,
+        repositoryIds: canonical.repositoryIds,
+        taskRootDirectory: taskRoot,
+    });
     if (structural.state === "missing" && structural.safeToCleanup) {
-        if (record.repositoryId !== `repository:${hashText(normalizePathCase(repoRoot))}`) {
+        if (!canonical.repositoryIds.includes(record.repositoryId)) {
             throw new WorkspaceSafetyError(`Refusing to retire workspace ${record.id}: repository identity mismatch.`);
         }
         if (!options.apply) {
             return { applied: false, removed: false, state: structural.state, reason: `dry-run: ${structural.reason}`, record };
         }
-        const recheck = await assessWorkspaceSafety(options.rootDirectory, record, { repoRoot });
+        const recheck = await assessWorkspaceSafety(taskRoot, record, {
+            repoRoot,
+            repositoryIds: canonical.repositoryIds,
+            taskRootDirectory: taskRoot,
+        });
         if (recheck.state !== "missing" || !recheck.safeToCleanup) {
             throw new WorkspaceSafetyError(`Refusing to retire workspace ${record.id} after final recheck: ${recheck.reason}`);
         }
-        const stalePath = workspaceRecordPath(options.rootDirectory, record.id);
-        await resolveContainedAgenticPath(options.rootDirectory, relative(options.rootDirectory, stalePath).replace(/\\/g, "/"), "file");
+        const stalePath = workspaceRecordPath(recordsRoot, record.id);
+        await resolveContainedAgenticPath(recordsRoot, relative(recordsRoot, stalePath).replace(/\\/g, "/"), "file");
         await rm(stalePath, { force: true });
+        if (record.owner)
+            await releaseBranchReservation(recordsRoot, record.branch, record.owner);
         return { applied: true, removed: true, state: structural.state, reason: "Retired stale APK workspace metadata; no Git administration was changed.", record };
     }
-    const assessment = await assessWorkspaceCleanup(options.rootDirectory, record, {
+    const assessment = await assessWorkspaceCleanup(taskRoot, record, {
         repoRoot,
         requestedId: options.id,
         ...(options.target ? { target: options.target } : {}),
         gitWorktrees,
+        repositoryIds: canonical.repositoryIds,
+        taskRootDirectory: taskRoot,
     });
     if (!assessment.safeToCleanup) {
         throw new WorkspaceSafetyError(`Refusing to remove workspace ${record.id}: ${assessment.reason}`);
@@ -1339,10 +1375,12 @@ async function removeWorkspaceLocked(options) {
     if (!options.apply) {
         return { applied: false, removed: false, state: assessment.state, reason: `dry-run: ${assessment.reason}`, record };
     }
-    const recheck = await assessWorkspaceCleanup(options.rootDirectory, record, {
+    const recheck = await assessWorkspaceCleanup(taskRoot, record, {
         repoRoot,
         requestedId: options.id,
         ...(options.target ? { target: options.target } : {}),
+        repositoryIds: canonical.repositoryIds,
+        taskRootDirectory: taskRoot,
     });
     if (!recheck.safeToCleanup) {
         throw new WorkspaceSafetyError(`Refusing to remove workspace ${record.id} after final recheck: ${recheck.reason}`);
@@ -1367,7 +1405,7 @@ async function removeWorkspaceLocked(options) {
         throw new WorkspaceSafetyError(`Workspace ${record.id} native removal succeeded but metadata retirement failed; inspect manually. ${error instanceof Error ? error.message : String(error)}`);
     }
     if (record.owner) {
-        await releaseBranchReservation(options.rootDirectory, record.branch, record.owner);
+        await releaseBranchReservation(recordsRoot, record.branch, record.owner);
     }
     return {
         applied: true,

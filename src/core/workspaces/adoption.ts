@@ -7,6 +7,8 @@ import { promisify } from "node:util";
 import { readAgenticConfigFile } from "../config/index.js";
 import { resolveContainedAgenticPath } from "../config/paths.js";
 import { findTaskFile, loadTaskFile, readTaskBaseline } from "../tasks/index.js";
+import { resolveCanonicalWorkspaceContext } from "./canonical.js";
+import { withWorkspaceLock } from "./index.js";
 import { withCommonTaskLock } from "../tasks/common-lock.js";
 import {
   findWorktreeEntry,
@@ -14,7 +16,6 @@ import {
   listGitWorktrees,
   normalizePathCase,
   readWorkspaceMarker,
-  resolveRepositoryRoot,
   WORKSPACE_MARKER_FILE,
   WORKSPACE_PROTOCOL,
   WorkspaceSafetyError,
@@ -101,10 +102,11 @@ async function prepareAdoption(options: AdoptWorkspaceOptions): Promise<Adoption
     throw new WorkspaceSafetyError("Operator authorization must be a 64-character SHA-256 digest of the adoption facts.");
   }
 
-  const repoRoot = await resolveRepositoryRoot(options.rootDirectory);
+  const canonical = await resolveCanonicalWorkspaceContext(options.rootDirectory);
+  const repoRoot = canonical.primaryRoot;
   const context = await resolveReservationContext(options.rootDirectory);
   if (!context) throw new WorkspaceSafetyError("Adoption requires a Git repository with a resolvable common directory.");
-  const repositoryId = `repository:${hashText(normalizePathCase(repoRoot))}`;
+  const repositoryId = canonical.repositoryId;
   const base = await realpath(workspaceBaseDirectory(repoRoot));
   const path = resolve(base, options.id);
   const pathReal = await realpath(path);
@@ -149,7 +151,7 @@ async function prepareAdoption(options: AdoptWorkspaceOptions): Promise<Adoption
   if (marker && (marker.id !== options.id || marker.taskId !== options.taskId || marker.worktreeId !== `worktree:${hashText(normalizePathCase(pathReal))}`)) {
     throw new WorkspaceSafetyError("Adoption target carries an ownership marker that does not match the requested task and path.");
   }
-  if (await pathExists(workspaceRecordPath(options.rootDirectory, options.id))) {
+  if (await pathExists(workspaceRecordPath(canonical.primaryRoot, options.id))) {
     throw new WorkspaceSafetyError(`An APK workspace record already exists for ${options.id}.`);
   }
 
@@ -219,8 +221,9 @@ export async function adoptWorkspace(options: AdoptWorkspaceOptions): Promise<Ad
   if (!options.apply) {
     return { applied: false, reason: "Read-only adoption preview; no ownership was registered.", preview };
   }
+  const canonical = await resolveCanonicalWorkspaceContext(options.rootDirectory);
 
-  return withCommonTaskLock(options.rootDirectory, preview.taskId, "adopt", async () => {
+  return withWorkspaceLock(canonical.primaryRoot, preview.taskId, "workspace adopt", () => withCommonTaskLock(options.rootDirectory, preview.taskId, "adopt", async () => {
   const config = await readAgenticConfigFile(options.rootDirectory);
   const taskPath = await findTaskFile(options.rootDirectory, options.taskId, config.taskDirectory);
   const { task } = await loadTaskFile(taskPath);
@@ -303,13 +306,13 @@ export async function adoptWorkspace(options: AdoptWorkspaceOptions): Promise<Ad
       marker: markerValue,
       createdAt: new Date().toISOString(),
     };
-    const recordPath = workspaceRecordPath(options.rootDirectory, preview.workspaceId);
+    const recordPath = workspaceRecordPath(canonical.primaryRoot, preview.workspaceId);
     await resolveContainedAgenticPath(
-      options.rootDirectory,
-      relative(options.rootDirectory, recordPath).replace(/\\/g, "/"),
+      canonical.primaryRoot,
+      relative(canonical.primaryRoot, recordPath).replace(/\\/g, "/"),
       "file",
     );
-    await mkdir(join(options.rootDirectory, ".agentic", "workspaces"), { recursive: true });
+    await mkdir(join(canonical.primaryRoot, ".agentic", "workspaces"), { recursive: true });
     await writeFile(recordPath, `${JSON.stringify(record, null, 2)}\n`, { encoding: "utf8", flag: "wx" });
     recordPublished = true;
     return { applied: true, reason: "Registered exact in-base ownership from independently verified operator proof.", preview, record };
@@ -338,7 +341,7 @@ export async function adoptWorkspace(options: AdoptWorkspaceOptions): Promise<Ad
       ? `Adoption record was published but a follow-up step failed; inspect the marker and record manually: ${error instanceof Error ? error.message : String(error)}`
       : `Adoption registration failed; ${reservationChanged ? "the prior reservation was restored" : "prior journals were left intact"}: ${error instanceof Error ? error.message : String(error)}`);
   }
-  });
+  }));
 }
 
 export function renderAdoptionResult(result: AdoptWorkspaceResult, json = false): string {
