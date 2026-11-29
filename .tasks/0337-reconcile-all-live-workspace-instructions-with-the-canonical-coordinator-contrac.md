@@ -1,6 +1,6 @@
 # Task 0337 - Reconcile all live workspace instructions with the canonical coordinator contract
 
-State: doing
+State: done
 Owner: opencode-p1-corrective
 Mode: maintenance
 Lane: workspace-governance
