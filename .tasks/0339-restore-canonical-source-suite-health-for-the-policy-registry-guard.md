@@ -1,6 +1,6 @@
 # Task 0339 - Restore canonical source-suite health for the policy registry guard
 
-State: doing
+State: done
 Owner: opencode-p1-corrective
 Mode: maintenance
 Lane: governance
