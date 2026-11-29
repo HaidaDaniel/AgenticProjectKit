@@ -94,7 +94,12 @@ Prepare the v0.6.3 release metadata/notes, verify the exact candidate, publish b
 
 ## Verification
 
-- `{"id":"check-1","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"NODE_OPTIONS=--max-old-space-size=4096 pnpm release:check"}`
+- `{"id":"release-check","type":"automated","required":true,"environment":"local","profile":"report","command":"NODE_OPTIONS=--max-old-space-size=4096 pnpm release:check","artifact":"coverage/coverage-summary.json","evidence":"release:check output"}`
+- `{"id":"dist-parity","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"test -z \"$(git status --porcelain --untracked-files=all --ignored=matching -- dist)\""}`
+- `{"id":"package-payload","type":"manual","required":true,"environment":"local","profile":"report","instruction":"Inspect the packed 0.6.3 payload, bin aliases, dist and portable assets; run a packaged consumer smoke.","evidence":"pack/consumer output"}`
+- `{"id":"candidate-install","type":"manual","required":true,"environment":"live","profile":"trusted","instruction":"Cold install the exact published v0.6.3 tag with a fresh pnpm store outside Git; validate package/CLI version, aliases, init/sync/lint, adopt, and prepare smoke.","evidence":"install and CLI smoke output"}`
+- `{"id":"hosted-quality","type":"manual","required":true,"environment":"ci","profile":"report","instruction":"Observe successful hosted GitHub Actions Quality for the exact release commit and tag.","evidence":"hosted run URL/status/SHA"}`
+- `{"id":"independent-review","type":"manual","required":true,"environment":"local","profile":"trusted","instruction":"A separate registered reviewer inspects the exact candidate diff, metadata and evidence and records PASS before tag creation.","evidence":"review run"}`
 
 ## Documentation updates
 
