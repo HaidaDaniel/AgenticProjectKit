@@ -637,7 +637,7 @@ async function sameWorktreeWarnings(
         ));
         if (!settled) {
           warnings.push(
-            `Concurrent mutable task ${otherTaskId} has issued run ${otherRunId} in the same Git worktree; use separate worktrees to preserve scope attribution.`,
+            `Concurrent mutable task ${otherTaskId} has issued run ${otherRunId} in the same Git worktree; use apk workspaces prepare to preserve scope attribution.`,
           );
         }
       } catch {

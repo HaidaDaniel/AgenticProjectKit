@@ -2516,3 +2516,21 @@ Before acquiring or rebinding a reservation, prepare validates the record or int
 ### Consequences
 
 A JSON workspace record can no longer authorize cross-repository ownership or rebinding. Equal commits or branch names do not grant trust; the external Git registration, administration and marker must agree. Valid same-repository resume and retry remain unchanged.
+
+## ADR-0124 - Live guidance must name the coordinator workspace path, not an arbitrary separate worktree
+
+Status: accepted
+
+Date: 2026-11-29
+
+### Context
+
+The integrated audit found that the neutral policy was correct but live runtime errors, CLI registry/reference, work warnings, proposal errors and live docs still told agents to “use a separate Git worktree”. A negative test matched only the exact old sentence, so paraphrases could pass.
+
+### Decision
+
+Every live user/agent-facing source names the coordinator `apk workspaces prepare` path, the canonical primary `.apk-workspaces/` base, the provided cwd and the operator-approval boundary. Historical ADRs, audits, progress records and archived tasks stay as history. Renderer and docs-consistency tests reject imperative separate-worktree/sibling-clone paraphrases in the neutral policy, generated `AGENTS.md`, registry source and live docs; source changes are rebuilt into committed dist.
+
+### Consequences
+
+Agents no longer receive contradictory instruction to create arbitrary separate worktrees. The policy stays vendor-neutral and thin, historical documentation is preserved, and the semantic guard is broader than one exact sentence.

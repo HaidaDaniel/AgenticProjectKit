@@ -3339,7 +3339,7 @@ test("CLI work rejects another mutable task in the same worktree", async () => {
     assert.equal((await runCli(["work", "0001", "--owner", "codex-a", "--target", "codex"], directory)).exitCode, 0);
     const second = await runCli(["work", "0002", "--owner", "codex-b", "--target", "codex"], directory);
     assert.equal(second.exitCode, 1);
-    assert.match(second.stderr + second.stdout, /release the current task|separate Git worktree/i);
+    assert.match(second.stderr + second.stdout, /release the current task|apk workspaces prepare/i);
   });
 });
 
@@ -3368,7 +3368,7 @@ test("CLI work keeps the mutable-task guard independent of session activation", 
 
     const second = await runCli(["work", "0002", "--owner", "codex-b", "--target", "codex"], directory);
     assert.equal(second.exitCode, 1);
-    assert.match(second.stderr + second.stdout, /release the current task|separate Git worktree/i);
+    assert.match(second.stderr + second.stdout, /release the current task|apk workspaces prepare/i);
   });
 });
 

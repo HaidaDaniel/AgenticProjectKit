@@ -131,7 +131,7 @@ export async function commitProposal(rootDirectory, docsDirectory, idOrSlug, opt
     }
     const symbolic = await gitProbe(rootDirectory, ["symbolic-ref", "-q", "HEAD"]);
     if (!symbolic.ok) {
-        throw new ProposalGitError("Proposal commits require an attached branch, not a detached HEAD. Create a branch or use a separate worktree.");
+        throw new ProposalGitError("Proposal commits require an attached branch, not a detached HEAD. Create a branch or use the coordinator apk workspaces prepare path.");
     }
     const headRef = symbolic.stdout.trim();
     const branch = headRef.replace(/^refs\/heads\//, "");
@@ -148,7 +148,7 @@ export async function commitProposal(rootDirectory, docsDirectory, idOrSlug, opt
     }
     const staged = await gitProbe(rootDirectory, ["diff", "--cached", "--quiet", "--", proposalPath]);
     if (!staged.ok) {
-        throw new ProposalGitError(`The proposal path has staged changes: ${proposalPath}. Unstage it or use a separate Git worktree.`);
+        throw new ProposalGitError(`The proposal path has staged changes: ${proposalPath}. Unstage it or use the coordinator apk workspaces prepare path.`);
     }
     const before = await readFile(join(rootReal, proposalPath), "utf8");
     if (proposalRevision(before) !== snapshot.revision) {

@@ -509,3 +509,21 @@ test("progress audit links must resolve from tracked files only", async () => {
     assert.ok(tracked, `linked document ${trackedPath} must exist in the tracked Git tree even if it exists locally as untracked`);
   }
 });
+
+test("live workspace guidance does not recommend arbitrary separate worktrees", async () => {
+  const files = [
+    "AGENTS.md",
+    "docs/agent-exporters.md",
+    "docs/proposals.md",
+    "docs/cli-commands.md",
+    "src/cli/command-registry.ts",
+    "src/core/tasks/workflow.ts",
+    "src/core/work/index.ts",
+    "src/core/proposals/git.ts",
+  ];
+  for (const file of files) {
+    const text = await readFile(new URL(`../${file}`, import.meta.url), "utf8");
+    assert.doesNotMatch(text, /use (a )?separate (Git )?worktrees?/i, file);
+    assert.doesNotMatch(text, /(create|work in|recommend)[^\n]*separate (Git )?worktree/i, file);
+  }
+});

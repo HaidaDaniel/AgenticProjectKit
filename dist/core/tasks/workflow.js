@@ -83,7 +83,7 @@ async function requireNoOtherMutableTask(rootDirectory, taskDirectory, taskId) {
         .map(({ task }) => `${task.id} (${task.state})`);
     if (active.length > 0) {
         throw new Error(`Task ${taskId} cannot be claimed while another mutable task is active: ${active.join(", ")}. `
-            + "Release the current task first, or use a separate Git worktree for parallel work.");
+            + "Release the current task first, or use `apk workspaces prepare` for parallel work.");
     }
 }
 async function releaseTerminalReservation(rootDirectory, taskId, owner) {

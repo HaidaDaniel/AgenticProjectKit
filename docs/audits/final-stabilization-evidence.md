@@ -87,3 +87,24 @@ tests 2, pass 2, fail 0
 The copied-record test uses two independent repositories at the same commit, copies the record, and asserts B's prepare fails with no reservation and B's task still todo. The marker test tampers the admin marker and asserts refusal.
 
 Full focused set: task/cli/lifecycle/mutation-boundary = 637 pass, 0 fail. Static quality and build pass.
+
+## 0337 — Complete instruction reconciliation
+
+### Pre-fix evidence
+
+Live guidance still recommended an arbitrary “separate Git worktree” in the claim refusal (`workflow.ts`), same-worktree warning (`work/index.ts`), proposal errors (`proposals/git.ts`), the CLI command registry and generated reference, `docs/agent-exporters.md` and `docs/proposals.md`. The renderer negative guard rejected only the exact obsolete sentence.
+
+### Correction
+
+All live runtime messages, CLI registry/reference, live docs and committed dist now point to the coordinator `apk workspaces prepare`/canonical base/cwd/approval contract. The renderer test rejects imperative separate-worktree paraphrases in the policy and generated `AGENTS.md`, checks the registry source, and a docs consistency test scans all live guidance files; historical ADRs/audits/progress remain untouched.
+
+### Post-fix evidence
+
+```text
+$ node --import tsx --test src/core/templates/renderer.test.ts
+tests 47, pass 47, fail 0
+$ pnpm test:docs
+tests 35, pass 35, fail 0
+```
+
+`apk sync` reports no drift. The neutral policy and adapters remain unchanged and thin.

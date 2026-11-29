@@ -211,7 +211,7 @@ export async function commitProposal(
   const symbolic = await gitProbe(rootDirectory, ["symbolic-ref", "-q", "HEAD"]);
   if (!symbolic.ok) {
     throw new ProposalGitError(
-      "Proposal commits require an attached branch, not a detached HEAD. Create a branch or use a separate worktree.",
+      "Proposal commits require an attached branch, not a detached HEAD. Create a branch or use the coordinator apk workspaces prepare path.",
     );
   }
   const headRef = symbolic.stdout.trim();
@@ -234,7 +234,7 @@ export async function commitProposal(
   const staged = await gitProbe(rootDirectory, ["diff", "--cached", "--quiet", "--", proposalPath]);
   if (!staged.ok) {
     throw new ProposalGitError(
-      `The proposal path has staged changes: ${proposalPath}. Unstage it or use a separate Git worktree.`,
+      `The proposal path has staged changes: ${proposalPath}. Unstage it or use the coordinator apk workspaces prepare path.`,
     );
   }
 

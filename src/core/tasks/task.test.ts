@@ -4037,7 +4037,7 @@ test("claim rejects another mutable task and succeeds after canonical release", 
     await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a" });
     await assert.rejects(
       () => claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0008", owner: "agent-b" }),
-      /release.*current task.*separate Git worktree|separate Git worktree.*release/i,
+      /release.*current task|apk workspaces prepare/i,
     );
     await releaseTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a" });
     const claimed = await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0008", owner: "agent-b" });

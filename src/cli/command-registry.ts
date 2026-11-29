@@ -121,7 +121,7 @@ export const PUBLIC_COMMANDS: readonly PublicCommand[] = [
     command: "claim",
     summary: "Claim a todo task for an agent.",
     handler: taskState("claim"),
-    variants: [{ usage: "claim <task-id> --owner <agent-id>", description: "claim a todo task and capture its task baseline; another doing/review task in the same checkout must be released first, or work must use a separate Git worktree." }],
+    variants: [{ usage: "claim <task-id> --owner <agent-id>", description: "claim a todo task and capture its task baseline; another doing/review task in the same checkout must be released first, or work must use the coordinator `workspaces prepare` path." }],
   },
   {
     command: "context",

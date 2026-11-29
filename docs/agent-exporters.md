@@ -6,7 +6,7 @@ Exported instructions default to concise `normal` prose that preserves reasons, 
 
 The generated task workflow requires releasing the current `doing`/`review` task
 before claiming another mutable task in the same checkout. True parallel mutable
-work uses separate Git worktrees. The canonical neutral policy renders this rule
+work uses the coordinator `apk workspaces prepare` path and the canonical primary `.apk-workspaces/` base. The canonical neutral policy renders this rule
 through `agents.md.hbs` into `AGENTS.md`; thin adapters import it. See the
 [switching sequence](task-system.md#switching-tasks-in-one-checkout).
 

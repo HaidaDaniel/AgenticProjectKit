@@ -467,7 +467,7 @@ async function sameWorktreeWarnings(rootDirectory, taskId, locationId) {
                 const evidence = await readTaskEvidence(rootDirectory, otherTaskId);
                 const settled = evidence.some((record) => record.runId === otherRunId && (record.workerProtocol === WORKER_PROTOCOL || record.type === "review"));
                 if (!settled) {
-                    warnings.push(`Concurrent mutable task ${otherTaskId} has issued run ${otherRunId} in the same Git worktree; use separate worktrees to preserve scope attribution.`);
+                    warnings.push(`Concurrent mutable task ${otherTaskId} has issued run ${otherRunId} in the same Git worktree; use apk workspaces prepare to preserve scope attribution.`);
                 }
             }
             catch {

@@ -192,8 +192,17 @@ test("generated policy requires the canonical coordinator workspace contract", a
     assert.match(content, /explicit operator approval/);
     assert.match(content, /not OS-level sandboxing or filesystem isolation/);
     assert.doesNotMatch(content, /Use a separate Git worktree for true parallel mutable tasks/);
+    assert.doesNotMatch(content, /use (a )?separate (Git )?worktrees?/i);
+    assert.doesNotMatch(content, /(create|work in|recommend)[^\n]*separate (Git )?worktree/i);
   }
   assert.doesNotMatch(agents.content, /apk(?:it)? switch/);
+});
+
+test("live CLI guidance does not recommend arbitrary separate worktrees", async () => {
+  const registry = await readFile(new URL("../../cli/command-registry.ts", import.meta.url), "utf8");
+  assert.doesNotMatch(registry, /use (a )?separate (Git )?worktrees?/i);
+  assert.doesNotMatch(registry, /(create|work in|recommend)[^\n]*separate (Git )?worktree/i);
+  assert.match(registry, /workspaces prepare/);
 });
 
 test("canonical agent policy requires safe commit hygiene for successful tasks", async () => {

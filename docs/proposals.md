@@ -171,10 +171,10 @@ proof.
 The command never pushes, force-pushes, rewrites history, merges automatically, or bypasses branch
 protection. Unrelated staged files, untracked files, and dirty working-tree files do not enter the
 proposal commit. If the proposal path itself has conflicting staged state, or an isolated index
-cannot be used safely, the operation fails closed and recommends a separate Git worktree.
+cannot be used safely, the operation fails closed and points to the coordinator `apk workspaces prepare` path.
 
 Proposal commits are ordinary Git commits. They remain visible to task provenance and are not an
-exception to scope or candidate-freshness checks. For parallel work, use a separate Git worktree:
+exception to scope or candidate-freshness checks. For parallel work, use the coordinator `apk workspaces prepare` path:
 one worktree may hold an unfinished executable task while another creates and commits proposals.
 A remote branch update is not fetched or merged by this command; push or open a pull request only
 through an explicit, policy-approved manual step. Protected `main` requires a separate branch and
