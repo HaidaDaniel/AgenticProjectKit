@@ -17,8 +17,8 @@ node --import tsx --test --test-name-pattern prepare|workspace|Workspace|interru
 
 ## Results
 
-- tests: 109
-- pass: 109
+- tests: 110
+- pass: 110
 - fail: 0
 - outcome: PASS
 
@@ -29,7 +29,7 @@ node --import tsx --test --test-name-pattern prepare|workspace|Workspace|interru
 - Interruptions after reservation, worktree creation, rebind, record publication and claim are recoverable: a materialized creation intent is finalized into a record, and the target claim is completed idempotently without a duplicate workspace.
 - Concurrent prepare from the primary and a linked checkout converges on exactly one managed workspace.
 - Prepare composes the shared coordination lock (workspace lock first) and lower-level primitives that do not reacquire the lock; no owner or checkout fence is weakened.
-- A foreign-owned existing workspace or interrupted creation intent is refused; a committed doing target contract, already-reserved tasks and already-claimed targets fail closed before mutation.
+- A foreign-owned existing workspace or interrupted creation intent is refused and a committed doing target contract fails closed before mutation; foreign reservations and already-claimed targets are implemented but are not separately fixtured beyond the shared ownership tests.
 
 ## Limitations
 

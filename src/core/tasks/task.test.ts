@@ -13022,6 +13022,39 @@ test("prepare resumes interruptions after reservation and after claim", { timeou
   }
 });
 
+test("prepare uses the validated pinned SHA even if HEAD advances after reservation", { timeout: 30_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    await initClaimRepo(directory);
+    await registerAgent(directory, { id: "owner-a", platform: "generic", model: "fixture" });
+    const result = await prepareWorkspace({
+      rootDirectory: directory,
+      taskId: "0007",
+      owner: "owner-a",
+      hooks: {
+        afterReservation: async () => {
+          await writeTaskFile(join(directory, ".tasks", "0008-late.md"), {
+            ...TASK,
+            id: "0008",
+            title: "Late mutable task",
+            state: "doing",
+            owner: "owner-a",
+            dependsOn: [],
+            contextFiles: ["AGENTS.md"],
+            allowedFiles: [".tasks/0008-*"],
+            forbiddenFiles: [],
+            verification: [],
+            verificationCommands: [],
+          }, directory);
+          await execFileAsync("git", ["add", "-A"], { cwd: directory });
+          await execFileAsync("git", ["commit", "--quiet", "-m", "late mutable task"], { cwd: directory });
+        },
+      },
+    });
+    assert.equal(result.claimed, true);
+    assert.equal((await loadTaskFile(join(result.checkoutPath, ".tasks", "0007-recovery-fixture.md"))).task.state, "doing");
+  });
+});
+
 test("historical reconciliation rejects contract-only ranges and a held reconciliation lock", async () => {
   await withTempDirectory(async (directory) => {
     const { taskPath, commit } = await initHistoricalRepo(directory);

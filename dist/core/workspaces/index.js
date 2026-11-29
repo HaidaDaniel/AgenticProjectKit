@@ -1164,6 +1164,7 @@ export async function prepareWorkspace(options) {
     }
     const recordsRoot = canonical.primaryRoot;
     return withWorkspaceLock(canonical.primaryRoot, options.taskId, "workspace prepare", () => withCommonTaskLock(options.rootDirectory, options.taskId, "prepare", async () => {
+        const lockedCanonical = await canonicalContext(options.rootDirectory);
         const currentTask = (await loadTaskFile(await findTaskFile(options.rootDirectory, options.taskId, config.taskDirectory))).task;
         if (currentTask.state !== "todo" || currentTask.owner !== "none") {
             throw new WorkspaceSafetyError(`Task ${task.id} changed to ${currentTask.state}/${currentTask.owner}; prepare requires an unclaimed todo task.`);
@@ -1246,7 +1247,7 @@ export async function prepareWorkspace(options) {
             return { record: existingRecord, checkoutPath: existingRecord.worktreePath, claimed: true };
         }
         if (pendingIntent) {
-            const entry = findWorktreeEntry(canonical.worktrees, pendingIntent.worktreePath);
+            const entry = findWorktreeEntry(lockedCanonical.worktrees, pendingIntent.worktreePath);
             if (entry && !entry.prunable && !entry.locked && (await pathExists(pendingIntent.worktreePath))) {
                 const record = await finalizePreparedWorkspace(pendingIntent, recordsRoot);
                 const targetId = await checkoutIdForPath(record.worktreePath);
@@ -1285,7 +1286,7 @@ export async function prepareWorkspace(options) {
             owner: options.owner,
             ...(options.branch ? { branch: options.branch } : {}),
             name,
-            ...(options.baseline ? { baseline: options.baseline } : {}),
+            baseline: baselineSha,
             allowTodoTask: true,
             coordinationHeld: true,
             prepareHooks: options.hooks,
