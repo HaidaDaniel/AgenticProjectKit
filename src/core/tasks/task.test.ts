@@ -8,7 +8,7 @@ import { createHash } from "node:crypto";
 import fsPromises, { appendFile, chmod, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, symlink, unlink, writeFile } from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, relative } from "node:path";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { promisify } from "node:util";
@@ -12231,6 +12231,19 @@ async function initClaimRepo(directory: string): Promise<{ taskPath: string }> {
   return { taskPath };
 }
 
+async function setupCanonicalCleanupFixture(directory: string): Promise<{ created: Awaited<ReturnType<typeof createWorkspace>>; linked: string }> {
+  const { taskPath } = await initClaimRepo(directory);
+  await execFileAsync("git", ["rm", "--cached", relative(directory, taskPath)], { cwd: directory });
+  await execFileAsync("git", ["commit", "--quiet", "-m", "remove task from the workspace baseline"], { cwd: directory });
+  await registerAgent(directory, { id: "owner-a", platform: "generic", model: "fixture" });
+  const { task } = await loadTaskFile(taskPath);
+  await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" });
+  const created = await createWorkspace({ rootDirectory: directory, taskId: "0007", owner: "owner-a", name: "cleanup" });
+  await writeTaskFile(taskPath, { ...task, state: "done", owner: "owner-a" }, directory);
+  const linked = await createLinkedClaimCheckout(directory);
+  return { created, linked };
+}
+
 async function createLinkedClaimCheckout(directory: string): Promise<string> {
   const linked = await mkdtemp(join(tmpdir(), "apk-linked-"));
   await rm(linked, { recursive: true, force: true });
@@ -12773,6 +12786,43 @@ test("missing-workspace cleanup releases the branch reservation from any checkou
     assert.equal(removed.removed, true);
     assert.equal(await readTaskReservation(directory, branchId), undefined);
     assert.equal((await readAllWorkspaceRecords(directory)).records.length, 0);
+  });
+});
+
+test("full cleanup from a linked checkout retires the canonical record", { timeout: 30_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    const { created, linked } = await setupCanonicalCleanupFixture(directory);
+    const removed = await removeWorkspace({ rootDirectory: linked, id: created.record.id, apply: true });
+    assert.equal(removed.removed, true);
+    assert.equal((await readAllWorkspaceRecords(directory)).records.length, 0);
+  });
+});
+
+test("full cleanup from the managed workspace retires the canonical record", { timeout: 30_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    const { created } = await setupCanonicalCleanupFixture(directory);
+    const removed = await removeWorkspace({ rootDirectory: created.record.worktreePath, id: created.record.id, apply: true });
+    assert.equal(removed.removed, true);
+    assert.equal((await readAllWorkspaceRecords(directory)).records.length, 0);
+  });
+});
+
+test("concurrent create from primary and linked checkouts keeps one workspace", { timeout: 30_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    const { taskPath } = await initClaimRepo(directory);
+    const linked = await createLinkedClaimCheckout(directory);
+    await registerAgent(directory, { id: "owner-a", platform: "generic", model: "fixture" });
+    await registerAgent(linked, { id: "owner-a", platform: "generic", model: "fixture" });
+    await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" });
+    const { task } = await loadTaskFile(taskPath);
+    await writeTaskFile(join(linked, ".tasks", basename(taskPath)), task, linked);
+
+    const results = await Promise.allSettled([
+      createWorkspace({ rootDirectory: directory, taskId: "0007", owner: "owner-a", name: "concurrent-primary" }),
+      createWorkspace({ rootDirectory: linked, taskId: "0007", owner: "owner-a", name: "concurrent-linked" }),
+    ]);
+    assert.equal(results.filter((result) => result.status === "fulfilled").length, 1);
+    assert.equal((await readAllWorkspaceRecords(directory)).records.length, 1);
   });
 });
 

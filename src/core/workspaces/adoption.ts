@@ -14,6 +14,7 @@ import {
   hashText,
   listGitWorktrees,
   normalizePathCase,
+  readAllWorkspaceRecords,
   resolveCanonicalWorkspaceContext,
   readWorkspaceMarker,
   WORKSPACE_MARKER_FILE,
@@ -154,6 +155,13 @@ async function prepareAdoption(options: AdoptWorkspaceOptions): Promise<Adoption
   if (await pathExists(workspaceRecordPath(canonical.primaryRoot, options.id))) {
     throw new WorkspaceSafetyError(`An APK workspace record already exists for ${options.id}.`);
   }
+  const existingForTask = (await readAllWorkspaceRecords(canonical.primaryRoot)).records
+    .filter((record) => record.taskId === options.taskId && record.id !== options.id);
+  if (existingForTask.length > 0) {
+    throw new WorkspaceSafetyError(
+      `Task ${options.taskId} already has managed workspace ${existingForTask[0].id}; clean it up before adopting another.`,
+    );
+  }
 
   const config = await readAgenticConfigFile(options.rootDirectory);
   const taskPath = await findTaskFile(options.rootDirectory, options.taskId, config.taskDirectory);
@@ -236,6 +244,13 @@ export async function adoptWorkspace(options: AdoptWorkspaceOptions): Promise<Ad
   if (!currentBaseline || (preview.baselineId !== undefined && currentBaseline.baselineId !== preview.baselineId)) {
     throw new WorkspaceSafetyError(
       `Task ${options.taskId} claim baseline changed during adoption; refresh and recompute the authorization digest.`,
+    );
+  }
+  const currentForTask = (await readAllWorkspaceRecords(canonical.primaryRoot)).records
+    .filter((record) => record.taskId === options.taskId && record.id !== preview.workspaceId);
+  if (currentForTask.length > 0) {
+    throw new WorkspaceSafetyError(
+      `Task ${options.taskId} already has managed workspace ${currentForTask[0].id}; clean it up before adopting another.`,
     );
   }
   const gitDir = await worktreeGitDirectory(preview.path);

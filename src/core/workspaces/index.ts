@@ -651,10 +651,20 @@ async function resolveCleanupTaskState(rootDirectory: string, taskId: string): P
   }
 }
 
-async function releaseBranchReservation(rootDirectory: string, branch: string, owner: string): Promise<void> {
+async function releaseBranchReservation(
+  rootDirectory: string,
+  branch: string,
+  owner: string,
+  options: { strict?: boolean } = {},
+): Promise<void> {
   try {
     await forceReleaseTaskReservation(rootDirectory, branchReservationId(branch), owner);
   } catch (error: unknown) {
+    if (options.strict) {
+      throw new WorkspaceSafetyError(
+        `Branch reservation for ${branch} could not be released: ${error instanceof Error ? error.message : String(error)}. Inspect the shared reservation before retrying cleanup.`,
+      );
+    }
     if (!(error instanceof TaskReservationError)) throw error;
   }
 }
@@ -883,9 +893,10 @@ export async function withWorkspaceLock<T>(
     const canonical = await resolveCanonicalWorkspaceContext(rootDirectory);
     path = join(canonical.commonDir, "apk-workspace-locks", "workspace.lock");
   } catch (error: unknown) {
-    if (!(error instanceof UnsupportedWorkspaceLayoutError)) throw error;
-    await resolveContainedAgenticPath(rootDirectory, ".agentic/workspace-locks", "directory");
-    path = join(rootDirectory, ".agentic", "workspace-locks", "workspace.lock");
+    if (error instanceof UnsupportedWorkspaceLayoutError) {
+      throw new WorkspaceSafetyError(`Unsupported workspace layout: ${error.message}`);
+    }
+    throw error;
   }
   return withLocalMutationLock({
     path,
@@ -1452,8 +1463,14 @@ async function resolveTaskRoot(record: WorkspaceRecord, primaryRoot: string, inv
 }
 
 async function hasLegacySideWorkspace(pathValue: string): Promise<boolean> {
-  return (await pathExists(join(pathValue, DEFAULT_WORKSPACE_BASE)))
-    || (await pathExists(join(pathValue, WORKSPACE_RECORDS_DIR)));
+  if ((await pathExists(join(pathValue, DEFAULT_WORKSPACE_BASE)))
+    || (await pathExists(join(pathValue, WORKSPACE_RECORDS_DIR)))) return true;
+  const normalized = pathValue.replace(/\\/g, "/");
+  const marker = `/${DEFAULT_WORKSPACE_BASE}/`;
+  const index = normalized.indexOf(marker);
+  if (index <= 0) return false;
+  const ownerCheckout = normalized.slice(0, index);
+  return pathExists(join(ownerCheckout, WORKSPACE_RECORDS_DIR));
 }
 
 export const WORKTREE_INVENTORY_PROTOCOL = "apk-worktree-inventory-v1";
@@ -1764,10 +1781,10 @@ async function removeWorkspaceLocked(options: RemoveWorkspaceOptions): Promise<R
     if (recheck.state !== "missing" || !recheck.safeToCleanup) {
       throw new WorkspaceSafetyError(`Refusing to retire workspace ${record.id} after final recheck: ${recheck.reason}`);
     }
+    if (record.owner) await releaseBranchReservation(recordsRoot, record.branch, record.owner, { strict: true });
     const stalePath = workspaceRecordPath(recordsRoot, record.id);
     await resolveContainedAgenticPath(recordsRoot, relative(recordsRoot, stalePath).replace(/\\/g, "/"), "file");
     await rm(stalePath, { force: true });
-    if (record.owner) await releaseBranchReservation(recordsRoot, record.branch, record.owner);
     return { applied: true, removed: true, state: structural.state, reason: "Retired stale APK workspace metadata; no Git administration was changed.", record };
   }
 
@@ -1808,16 +1825,14 @@ async function removeWorkspaceLocked(options: RemoveWorkspaceOptions): Promise<R
     throw new WorkspaceSafetyError(`Refusing to remove workspace ${record.id}: exact native worktree removal failed before any APK metadata change: ${detail}`);
   }
   try {
-    const cleanupPath = workspaceRecordPath(options.rootDirectory, record.id);
-    await resolveContainedAgenticPath(options.rootDirectory, relative(options.rootDirectory, cleanupPath).replace(/\\/g, "/"), "file");
+    if (record.owner) await releaseBranchReservation(recordsRoot, record.branch, record.owner, { strict: true });
+    const cleanupPath = workspaceRecordPath(recordsRoot, record.id);
+    await resolveContainedAgenticPath(recordsRoot, relative(recordsRoot, cleanupPath).replace(/\\/g, "/"), "file");
     await rm(cleanupPath, { force: true });
   } catch (error: unknown) {
     throw new WorkspaceSafetyError(
-      `Workspace ${record.id} native removal succeeded but metadata retirement failed; inspect manually. ${error instanceof Error ? error.message : String(error)}`,
+      `Workspace ${record.id} native removal succeeded but branch-reservation or metadata retirement failed; inspect manually. ${error instanceof Error ? error.message : String(error)}`,
     );
-  }
-  if (record.owner) {
-    await releaseBranchReservation(recordsRoot, record.branch, record.owner);
   }
   return {
     applied: true,
