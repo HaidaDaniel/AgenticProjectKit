@@ -10,7 +10,7 @@ import {
   type RegisteredAgent,
   type RunEventType,
 } from "../agents/index.js";
-import { acquireTaskReservationDetailed, currentTaskCheckoutId, forceReleaseTaskReservation, legacyTaskCheckoutId, readTaskReservation, releaseTaskReservation, resolveReservationContext, TaskReservationError } from "../workspaces/reservations.js";
+import { acquireTaskReservationDetailed, currentTaskCheckoutId, forceReleaseTaskReservation, legacyTaskCheckoutId, readTaskReservation, releaseTaskReservation, reservationCheckoutBinding, resolveReservationContext, TaskReservationError } from "../workspaces/reservations.js";
 import { withCommonTaskLock, type TaskCoordinationOptions } from "./common-lock.js";
 import { appendTaskEvidence } from "./evidence.js";
 import {
@@ -174,6 +174,17 @@ async function releaseTerminalReservation(rootDirectory: string, taskId: string,
     remaining = undefined;
   }
   if (!releaseError && !remaining) return;
+  if (!remaining) {
+    throw new Error(
+      `Reservation release failed (${releaseError instanceof Error ? releaseError.message : String(releaseError)}); the shared reservation is unreadable. Inspect it before retrying.`,
+    );
+  }
+  const binding = await reservationCheckoutBinding(rootDirectory, remaining).catch(() => undefined);
+  if (!binding?.invoking) {
+    throw new Error(
+      `Reservation release failed: task ${taskId} is reserved in another checkout (${binding?.checkoutPath ?? "unknown"}). The checkout fence is preserved; run the transition from the owning checkout.`,
+    );
+  }
   try {
     await forceReleaseTaskReservation(rootDirectory, taskId, owner);
   } catch (forceError: unknown) {
@@ -213,6 +224,11 @@ async function transitionLocked(
       await requireNoOtherMutableTask(options.rootDirectory, options.taskDirectory, task.id);
     } else if (task.owner !== "none") {
       await requireReservationOwner(options.rootDirectory, task.id, options.owner);
+    } else {
+      const reservation = await readTaskReservation(options.rootDirectory, task.id);
+      if (reservation) {
+        await requireReservationOwner(options.rootDirectory, task.id, options.owner);
+      }
     }
     const nextTask = await update(task, agent);
     const taskRelativePath = relative(options.rootDirectory, taskPath).replace(/\\/g, "/");
@@ -342,7 +358,7 @@ export async function claimTask(options: TaskTransitionOptions): Promise<Project
         }
         if (!keepReservation) {
           try {
-            await releaseTaskReservation(options.rootDirectory, options.taskId, options.owner);
+            await releaseTerminalReservation(options.rootDirectory, options.taskId, options.owner);
           } catch (releaseError: unknown) {
             throw new Error(
               `${error instanceof Error ? error.message : String(error)}; releasing the failed claim reservation also failed `

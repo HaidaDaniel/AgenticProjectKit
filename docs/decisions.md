@@ -2457,7 +2457,7 @@ The v0.6.3 residual reassessment confirmed WS-6 and WS-7. Claim appended its bas
 
 ### Decision
 
-Claim writes the task state first and appends the baseline from the original contract snapshot second. If the baseline append fails, the original todo task is restored and the self-created reservation is released. Done, cancel, release and block capture a run-log failure, attempt an owner-fenced release (falling back to an owner-fenced force release when the checkout-fenced release refuses), and then surface the combined run-log and/or release error. If both the run log and the reservation release fail at the OS level, the command reports both and names the reservation for manual inspection. Owner and checkout fencing are unchanged.
+Claim writes the task state first and appends the baseline from the original contract snapshot second. If the baseline append fails, the original todo task is restored and the self-created reservation is released. Done, cancel, release and block capture a run-log failure, attempt an owner- and checkout-fenced release (falling back to a force release only when the reservation is still bound to the invoking checkout), and then surface the combined run-log and/or release error. If both the run log and the reservation release fail at the OS level, the command reports both and names the reservation for manual inspection. Owner and checkout fencing are unchanged.
 
 ### Consequences
 

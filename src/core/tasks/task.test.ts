@@ -13134,6 +13134,30 @@ test("terminal transition detects an unlink failure and reports both failures", 
   });
 });
 
+test("a sibling checkout cannot force-release a reservation through cancel or block", { timeout: 30_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    await initClaimRepo(directory);
+    const linked = await createLinkedClaimCheckout(directory);
+    await registerAgent(linked, { id: "owner-a", platform: "generic", model: "fixture" });
+    await claimTask({ rootDirectory: linked, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" });
+
+    await assert.rejects(
+      () => cancelTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" }),
+      /reserved in the shared Git scope|another checkout/,
+    );
+    await assert.rejects(
+      () => blockTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" }),
+      /reserved in the shared Git scope|another checkout/,
+    );
+    assert.equal((await loadTaskFile(join(directory, ".tasks", "0007-recovery-fixture.md"))).task.state, "todo");
+    assert.equal((await readTaskReservation(directory, "0007"))?.owner, "owner-a");
+
+    const released = await releaseTask({ rootDirectory: linked, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" });
+    assert.equal(released.state, "todo");
+    assert.equal(await readTaskReservation(directory, "0007"), undefined);
+  });
+});
+
 test("historical reconciliation rejects contract-only ranges and a held reconciliation lock", async () => {
   await withTempDirectory(async (directory) => {
     const { taskPath, commit } = await initHistoricalRepo(directory);
