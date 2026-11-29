@@ -9,7 +9,7 @@ import { withLocalMutationLock } from "../tasks/lock.js";
 import { withCommonTaskLock } from "../tasks/common-lock.js";
 import { isSafeRunId } from "../work/contract.js";
 import { resolveCanonicalRunBinding } from "../work/session.js";
-import { acquireTaskReservation, branchReservationId, forceReleaseTaskReservation, readTaskReservation, rebindTaskReservation, TaskReservationError } from "./reservations.js";
+import { acquireTaskReservation, branchReservationId, forceReleaseTaskReservation, readTaskReservation, rebindTaskReservation, reservationCheckoutBinding, TaskReservationError } from "./reservations.js";
 export const WORKSPACE_PROTOCOL = "apk-workspace-v1";
 export const WORKSPACE_RECORDS_DIR = ".agentic/workspaces";
 export const DEFAULT_WORKSPACE_BASE = ".apk-workspaces";
@@ -701,7 +701,6 @@ export async function resolveCanonicalWorkspaceContext(rootDirectory) {
     const repositoryId = `repository:${hashText(normalizePathCase(primaryRoot))}`;
     const repositoryIds = new Set([repositoryId]);
     repositoryIds.add(`repository:${hashText(normalizePathCase(resolve(entry.path)))}`);
-    repositoryIds.add(`repository:${hashText(normalizePathCase(top))}`);
     return {
         primaryRoot,
         primaryRegisteredPath: entry.path,
@@ -797,6 +796,18 @@ async function createWorkspaceLocked(options, onIntent, onError) {
     const reservation = await readTaskReservation(options.rootDirectory, task.id);
     if (reservation && reservation.owner !== options.owner) {
         throw new WorkspaceSafetyError(`Task ${task.id} is reserved in the shared Git scope by ${reservation.owner}; the caller ${options.owner} cannot create its workspace.`);
+    }
+    if (reservation) {
+        let binding;
+        try {
+            binding = await reservationCheckoutBinding(options.rootDirectory, reservation);
+        }
+        catch (error) {
+            throw new WorkspaceSafetyError(`Task ${task.id} reservation checkout cannot be verified: ${error instanceof Error ? error.message : String(error)}`);
+        }
+        if (!binding.invoking) {
+            throw new WorkspaceSafetyError(`Task ${task.id} reservation is bound to another checkout (${binding.checkoutPath ?? "unavailable"}); run workspace creation from that checkout or recover the task first.`);
+        }
     }
     if (options.runId !== undefined && !isSafeRunId(options.runId)) {
         throw new WorkspaceSafetyError(`Unsafe run id: ${options.runId}`);

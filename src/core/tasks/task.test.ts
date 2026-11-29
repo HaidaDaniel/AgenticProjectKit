@@ -134,6 +134,7 @@ import {
 import { withCommonTaskLock } from "./common-lock.js";
 import { acquireTaskReservation, branchReservationId, readTaskReservation, rebindTaskReservation } from "../workspaces/reservations.js";
 import { createWorkspace, listCommonGitWorktreeInventory, listWorkspaceStatuses, readAllWorkspaceRecords, removeWorkspace } from "../workspaces/index.js";
+import { adoptWorkspace } from "../workspaces/adoption.js";
 import {
   claimTask,
   blockTask,
@@ -12734,7 +12735,7 @@ test("a linked checkout creates a canonical workspace proved from every checkout
 
     await assert.rejects(
       () => createWorkspace({ rootDirectory: linked, taskId: "0007", owner: "owner-a", name: "duplicate" }),
-      /already has managed workspace/,
+      /already has managed workspace|bound to another checkout/,
     );
   });
 });
@@ -12756,18 +12757,22 @@ test("separate-git-dir and bare layouts fail closed for canonical workspaces", {
   });
 });
 
-test("inventory reports a legacy side-checkout workspace without reclassifying it", { timeout: 30_000 }, async () => {
+test("inventory reports legacy side-checkout workspaces without reclassifying them", { timeout: 30_000 }, async () => {
   await withTempDirectory(async (directory) => {
     await initClaimRepo(directory);
     const linked = await createLinkedClaimCheckout(directory);
-    await mkdir(join(linked, ".apk-workspaces", "legacy"), { recursive: true });
+    await mkdir(join(linked, ".apk-workspaces"), { recursive: true });
     await mkdir(join(linked, ".agentic", "workspaces"), { recursive: true });
-    const inventory = await listCommonGitWorktreeInventory(directory);
-    const legacy = inventory.entries.find((entry) => entry.state === "legacy-side-checkout");
-    assert.ok(legacy);
-    assert.match(legacy.reason, /Legacy side-checkout/);
-    assert.equal(legacy.ownership, "unknown");
-    assert.equal(legacy.workspaceId, undefined);
+    await execFileAsync("git", ["worktree", "add", "-q", "-b", "legacy-nested", join(linked, ".apk-workspaces", "legacy"), "HEAD"], { cwd: directory });
+    const inventory = await listCommonGitWorktreeInventory(directory, { includePaths: true });
+    const legacy = inventory.entries.filter((entry) => entry.state === "legacy-side-checkout");
+    assert.ok(legacy.length >= 2);
+    assert.ok(legacy.some((entry) => (entry.path ?? "").includes(".apk-workspaces/legacy")));
+    for (const entry of legacy) {
+      assert.match(entry.reason, /Legacy side-checkout/);
+      assert.equal(entry.ownership, "unknown");
+      assert.equal(entry.workspaceId, undefined);
+    }
   });
 });
 
@@ -12823,6 +12828,20 @@ test("concurrent create from primary and linked checkouts keeps one workspace", 
     ]);
     assert.equal(results.filter((result) => result.status === "fulfilled").length, 1);
     assert.equal((await readAllWorkspaceRecords(directory)).records.length, 1);
+  });
+});
+
+test("adoption refuses a second managed workspace for the same task", { timeout: 30_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    await initClaimRepo(directory);
+    await registerAgent(directory, { id: "owner-a", platform: "generic", model: "fixture" });
+    await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" });
+    await createWorkspace({ rootDirectory: directory, taskId: "0007", owner: "owner-a", name: "first" });
+    await execFileAsync("git", ["worktree", "add", "-q", "-b", "adopt-second", join(directory, ".apk-workspaces", "adopt-second"), "HEAD"], { cwd: directory });
+    await assert.rejects(
+      () => adoptWorkspace({ rootDirectory: directory, id: "adopt-second", taskId: "0007", owner: "owner-a", actor: "operator" }),
+      /already has managed workspace/,
+    );
   });
 });
 
