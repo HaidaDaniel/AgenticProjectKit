@@ -75,6 +75,8 @@ function isRecoveryRecord(value, lineNumber) {
                 previousReservation = {
                     owner: candidate.owner,
                     checkoutId: candidate.checkoutId,
+                    ...(typeof candidate.commonId === "string" ? { commonId: candidate.commonId } : {}),
+                    ...(typeof candidate.createdAt === "string" ? { createdAt: candidate.createdAt } : {}),
                     ...(typeof candidate.branch === "string" ? { branch: candidate.branch } : {}),
                     ...(typeof candidate.workspaceId === "string" ? { workspaceId: candidate.workspaceId } : {}),
                 };
@@ -344,7 +346,34 @@ async function recoverTerminalReservation(options, inspection) {
             `Task ${options.taskId} terminal reservation is held by ${reservation.owner}, not ${options.fromOwner}.`,
         ]);
     }
-    const transactionId = `${recoveryTransactionId({
+    const terminalRecords = (await readTaskRecoveries(options.rootDirectory)).records
+        .filter((record) => record.taskId === options.taskId
+        && record.toOwner === null
+        && (record.previousState === "done" || record.previousState === "canceled")
+        && (record.nextState === "done" || record.nextState === "canceled"));
+    if (terminalRecords.some((record) => record.status === "committed")) {
+        throw new TaskClaimRecoveryError([
+            `Task ${options.taskId} has a shared reservation after a previous terminal recovery; inspect it before retrying.`,
+        ]);
+    }
+    const matchingIntent = terminalRecords
+        .filter((record) => record.status === "intent")
+        .find((record) => {
+        const previous = record.previousReservation;
+        return previous !== undefined
+            && previous.owner === reservation.owner
+            && previous.checkoutId === reservation.checkoutId
+            && (previous.commonId === undefined || previous.commonId === reservation.commonId)
+            && (previous.createdAt === undefined || previous.createdAt === reservation.createdAt)
+            && previous.branch === reservation.branch
+            && previous.workspaceId === reservation.workspaceId;
+    });
+    if (terminalRecords.some((record) => record.status === "intent") && !matchingIntent) {
+        throw new TaskClaimRecoveryError([
+            `Task ${options.taskId} terminal reservation was replaced or changed since the interrupted recovery; inspect both the reservation and the recovery journal.`,
+        ]);
+    }
+    const transactionId = matchingIntent?.transactionId ?? `${recoveryTransactionId({
         taskId: options.taskId,
         actor: options.actor,
         reason: options.reason,
@@ -389,6 +418,8 @@ async function recoverTerminalReservation(options, inspection) {
             const previousReservation = {
                 owner: observed.owner,
                 checkoutId: observed.checkoutId,
+                commonId: observed.commonId,
+                createdAt: observed.createdAt,
                 ...(observed.branch ? { branch: observed.branch } : {}),
                 ...(observed.workspaceId ? { workspaceId: observed.workspaceId } : {}),
             };

@@ -13431,6 +13431,82 @@ test("terminal recovery rejects an unreadable reservation and retries without du
   });
 });
 
+test("terminal recovery refuses a replacement reservation", { timeout: 30_000 }, async () => {
+  if (process.platform === "win32" || process.getuid?.() === 0) return;
+  await withTempDirectory(async (directory) => {
+    const { taskPath } = await initClaimRepo(directory);
+    await registerAgent(directory, { id: "owner-a", platform: "generic", model: "fixture" });
+    await registerAgent(directory, { id: "owner-b", platform: "generic", model: "fixture" });
+    await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" });
+    const { task } = await loadTaskFile(taskPath);
+    await writeTaskFile(taskPath, { ...task, state: "canceled", owner: "none" }, directory);
+    const reservationDir = join(directory, ".git", "apk-reservations");
+    const reservationPath = join(reservationDir, "0007.json");
+    await chmod(reservationDir, 0o500);
+    try {
+      await assert.rejects(
+        () => recoverTaskClaim({
+          rootDirectory: directory,
+          taskDirectory: ".tasks",
+          taskId: "0007",
+          actor: "operator-recovery",
+          reason: "Replacement reservation check.",
+        }),
+        /Terminal reservation release failed/,
+      );
+    } finally {
+      await chmod(reservationDir, 0o755);
+    }
+    const original = JSON.parse(await readFile(reservationPath, "utf8")) as Record<string, unknown>;
+    await writeFile(reservationPath, JSON.stringify({
+      ...original,
+      owner: "owner-b",
+      createdAt: new Date(Date.now() + 1000).toISOString(),
+    }, null, 2), "utf8");
+    await assert.rejects(
+      () => recoverTaskClaim({
+        rootDirectory: directory,
+        taskDirectory: ".tasks",
+        taskId: "0007",
+        actor: "operator-recovery",
+        reason: "Replacement reservation check.",
+      }),
+      /replaced|changed/,
+    );
+    assert.equal((await readTaskReservation(directory, "0007"))?.owner, "owner-b");
+  });
+});
+
+test("terminal recovery refuses a new reservation after a committed recovery", { timeout: 30_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    const { taskPath } = await initClaimRepo(directory);
+    await registerAgent(directory, { id: "owner-a", platform: "generic", model: "fixture" });
+    await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" });
+    const { task } = await loadTaskFile(taskPath);
+    await writeTaskFile(taskPath, { ...task, state: "canceled", owner: "none" }, directory);
+    const first = await recoverTaskClaim({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+      actor: "operator-recovery",
+      reason: "First terminal recovery.",
+    });
+    assert.equal(first.applied, true);
+    await acquireTaskReservation(directory, "0007", "owner-a");
+    await assert.rejects(
+      () => recoverTaskClaim({
+        rootDirectory: directory,
+        taskDirectory: ".tasks",
+        taskId: "0007",
+        actor: "operator-recovery",
+        reason: "First terminal recovery.",
+      }),
+      /previous terminal recovery/,
+    );
+    assert.equal((await readTaskReservation(directory, "0007"))?.owner, "owner-a");
+  });
+});
+
 test("historical reconciliation rejects contract-only ranges and a held reconciliation lock", async () => {
   await withTempDirectory(async (directory) => {
     const { taskPath, commit } = await initHistoricalRepo(directory);
