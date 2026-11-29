@@ -1,6 +1,6 @@
 # Task 0334 - Harden canonical topology and workspace base containment
 
-State: doing
+State: done
 Owner: opencode-p1-corrective
 Mode: maintenance
 Lane: workspace-governance
