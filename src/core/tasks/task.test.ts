@@ -13108,6 +13108,32 @@ test("terminal transitions clear the reservation even when the run log fails", {
   });
 });
 
+test("terminal transition detects an unlink failure and reports both failures", { timeout: 30_000 }, async () => {
+  if (process.platform === "win32" || process.getuid?.() === 0) return;
+  await withTempDirectory(async (directory) => {
+    await initClaimRepo(directory);
+    await registerAgent(directory, { id: "owner-a", platform: "generic", model: "fixture" });
+    await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" });
+    const runsDir = join(directory, ".agentic", "runs");
+    await rm(runsDir, { recursive: true, force: true });
+    await writeFile(runsDir, "not a directory\n", "utf8");
+    const reservationDir = join(directory, ".git", "apk-reservations");
+    await chmod(reservationDir, 0o500);
+    try {
+      await assert.rejects(
+        () => releaseTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" }),
+        (error: unknown) => error instanceof Error
+          && /run log failed/.test(error.message)
+          && /Reservation release failed/.test(error.message),
+      );
+    } finally {
+      await chmod(reservationDir, 0o755);
+      await rm(runsDir, { force: true });
+    }
+    assert.notEqual(await readTaskReservation(directory, "0007"), undefined);
+  });
+});
+
 test("historical reconciliation rejects contract-only ranges and a held reconciliation lock", async () => {
   await withTempDirectory(async (directory) => {
     const { taskPath, commit } = await initHistoricalRepo(directory);

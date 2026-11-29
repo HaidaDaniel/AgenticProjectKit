@@ -87,18 +87,40 @@ async function requireNoOtherMutableTask(rootDirectory, taskDirectory, taskId) {
     }
 }
 async function releaseTerminalReservation(rootDirectory, taskId, owner) {
+    let releaseError;
     try {
         await releaseTaskReservation(rootDirectory, taskId, owner);
     }
     catch (error) {
-        try {
-            await forceReleaseTaskReservation(rootDirectory, taskId, owner);
-        }
-        catch (forceError) {
-            throw new Error(`Reservation release failed (${error instanceof Error ? error.message : String(error)}); `
-                + `owner-fenced force release also failed (${forceError instanceof Error ? forceError.message : String(forceError)}). `
-                + "Inspect the shared reservation before retrying.");
-        }
+        releaseError = error;
+    }
+    let remaining;
+    try {
+        remaining = await readTaskReservation(rootDirectory, taskId);
+    }
+    catch (error) {
+        releaseError = error;
+        remaining = undefined;
+    }
+    if (!releaseError && !remaining)
+        return;
+    try {
+        await forceReleaseTaskReservation(rootDirectory, taskId, owner);
+    }
+    catch (forceError) {
+        throw new Error(`Reservation release failed (${releaseError ? (releaseError instanceof Error ? releaseError.message : String(releaseError)) : "the shared reservation remained after the checkout-fenced release"}); `
+            + `owner-fenced force release also failed (${forceError instanceof Error ? forceError.message : String(forceError)}). `
+            + "Inspect the shared reservation before retrying.");
+    }
+    let after;
+    try {
+        after = await readTaskReservation(rootDirectory, taskId);
+    }
+    catch {
+        after = undefined;
+    }
+    if (after) {
+        throw new Error(`Reservation release failed: task ${taskId} still has a shared reservation after an owner-fenced force release. Inspect it before retrying.`);
     }
 }
 async function transitionLocked(options, event, update) {
