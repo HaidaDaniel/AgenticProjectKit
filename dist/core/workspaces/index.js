@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { mkdir, readFile, readdir, realpath, rm, stat, unlink, writeFile } from "node:fs/promises";
-import { isAbsolute, join, relative, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { readAgenticConfigFile } from "../config/index.js";
 import { resolveContainedAgenticPath } from "../config/paths.js";
 import { observedExecFile } from "../perf/index.js";
@@ -10,9 +10,6 @@ import { withCommonTaskLock } from "../tasks/common-lock.js";
 import { isSafeRunId } from "../work/contract.js";
 import { resolveCanonicalRunBinding } from "../work/session.js";
 import { acquireTaskReservation, branchReservationId, forceReleaseTaskReservation, readTaskReservation, rebindTaskReservation, TaskReservationError } from "./reservations.js";
-import { parseGitWorktreePorcelain } from "./git-worktree.js";
-import { resolveCanonicalWorkspaceContext, UnsupportedWorkspaceLayoutError } from "./canonical.js";
-export { parseGitWorktreePorcelain } from "./git-worktree.js";
 export const WORKSPACE_PROTOCOL = "apk-workspace-v1";
 export const WORKSPACE_RECORDS_DIR = ".agentic/workspaces";
 export const DEFAULT_WORKSPACE_BASE = ".apk-workspaces";
@@ -121,6 +118,58 @@ export async function resolveRepositoryRoot(rootDirectory) {
     catch (error) {
         throw new WorkspaceSafetyError(`Workspace operations require a Git repository with a resolvable root: ${error instanceof Error ? error.message : String(error)}`);
     }
+}
+export function parseGitWorktreePorcelain(output, nulDelimited) {
+    const fields = nulDelimited ? output.split("\0") : output.split(/\r?\n/);
+    const entries = [];
+    let current;
+    const push = () => {
+        if (current?.path) {
+            entries.push({
+                path: current.path,
+                ...(current.head ? { head: current.head } : {}),
+                ...(current.branch ? { branch: current.branch } : {}),
+                detached: current.detached ?? false,
+                ...(current.bare ? { bare: true } : {}),
+                ...(current.locked ? { locked: current.locked } : {}),
+                ...(current.prunable ? { prunable: current.prunable } : {}),
+            });
+        }
+        current = undefined;
+    };
+    for (const raw of fields) {
+        const line = nulDelimited ? raw : raw.trim();
+        if (!line) {
+            if (nulDelimited)
+                push();
+            continue;
+        }
+        if (line.startsWith("worktree ")) {
+            push();
+            const rawPath = line.slice("worktree ".length);
+            current = { path: nulDelimited ? rawPath : rawPath.trim() };
+        }
+        else if (line.startsWith("HEAD ") && current) {
+            current.head = line.slice("HEAD ".length).trim();
+        }
+        else if (line.startsWith("branch ") && current) {
+            current.branch = line.slice("branch ".length).trim();
+        }
+        else if (line === "detached" && current) {
+            current.detached = true;
+        }
+        else if (line === "bare" && current) {
+            current.bare = true;
+        }
+        else if (line.startsWith("locked") && current) {
+            current.locked = line.slice("locked".length).trim() || "locked";
+        }
+        else if (line.startsWith("prunable") && current) {
+            current.prunable = line.slice("prunable".length).trim() || "prunable";
+        }
+    }
+    push();
+    return entries;
 }
 export async function listGitWorktrees(repoRoot) {
     try {
@@ -557,6 +606,106 @@ export async function assessWorkspaceCleanup(rootDirectory, record, options = {}
         safeToCleanup: true,
         reason: `Integrated into ${target.ref} (${target.tip.slice(0, 12)}); task ${taskState}; ${contents.reason}`,
         nextAction: `apk workspaces cleanup ${record.id} --apply`,
+    };
+}
+export class UnsupportedWorkspaceLayoutError extends Error {
+    constructor(message) {
+        super(message);
+        this.name = "UnsupportedWorkspaceLayoutError";
+    }
+}
+async function registeredEntryForPrimary(worktrees, primaryRoot) {
+    const target = normalizePathCase(primaryRoot);
+    for (const entry of worktrees) {
+        if (normalizePathCase(resolve(entry.path)) === target)
+            return entry;
+        try {
+            if (normalizePathCase(await realpath(entry.path)) === target)
+                return entry;
+        }
+        catch {
+            // A missing registration cannot prove the primary checkout.
+        }
+    }
+    return undefined;
+}
+/** Resolve the one canonical primary checkout; bare/separate/ambiguous layouts fail closed. */
+export async function resolveCanonicalWorkspaceContext(rootDirectory) {
+    let top;
+    try {
+        top = await realpath((await git(rootDirectory, ["rev-parse", "--show-toplevel"])).trim());
+    }
+    catch {
+        throw new UnsupportedWorkspaceLayoutError("No worktree checkout is available (bare repository or outside Git).");
+    }
+    let commonRaw;
+    try {
+        commonRaw = (await git(rootDirectory, ["rev-parse", "--path-format=absolute", "--git-common-dir"])).trim();
+    }
+    catch {
+        commonRaw = (await git(rootDirectory, ["rev-parse", "--git-common-dir"])).trim();
+        if (!isAbsolute(commonRaw))
+            commonRaw = resolve(top, commonRaw);
+    }
+    const commonDir = await realpath(commonRaw).catch(() => {
+        throw new UnsupportedWorkspaceLayoutError("The Git common directory is unreadable.");
+    });
+    if (basename(commonDir) !== ".git") {
+        throw new UnsupportedWorkspaceLayoutError(`The Git common directory is not a primary .git store (${basename(commonDir)}); separate-git-dir layouts are unsupported.`);
+    }
+    const primaryRoot = await realpath(dirname(commonDir)).catch(() => {
+        throw new UnsupportedWorkspaceLayoutError("The primary checkout directory is unreadable.");
+    });
+    let primaryStat;
+    try {
+        primaryStat = await stat(primaryRoot);
+    }
+    catch {
+        throw new UnsupportedWorkspaceLayoutError("The primary checkout directory is unreadable.");
+    }
+    if (!primaryStat.isDirectory()) {
+        throw new UnsupportedWorkspaceLayoutError("The primary checkout is not a directory.");
+    }
+    let primaryGitDir;
+    let primaryCommon;
+    let primaryTop;
+    try {
+        primaryGitDir = await realpath((await git(primaryRoot, ["rev-parse", "--path-format=absolute", "--git-dir"])).trim());
+        primaryCommon = await realpath((await git(primaryRoot, ["rev-parse", "--path-format=absolute", "--git-common-dir"])).trim());
+        primaryTop = await realpath((await git(primaryRoot, ["rev-parse", "--show-toplevel"])).trim());
+    }
+    catch {
+        throw new UnsupportedWorkspaceLayoutError("The primary checkout Git identity is unreadable.");
+    }
+    if (normalizePathCase(primaryGitDir) !== normalizePathCase(commonDir)) {
+        throw new UnsupportedWorkspaceLayoutError("The resolved primary directory is a linked worktree or a separate Git directory, not the primary checkout.");
+    }
+    if (normalizePathCase(primaryCommon) !== normalizePathCase(commonDir)) {
+        throw new UnsupportedWorkspaceLayoutError("The primary checkout common identity is inconsistent.");
+    }
+    if (normalizePathCase(primaryTop) !== normalizePathCase(primaryRoot)) {
+        throw new UnsupportedWorkspaceLayoutError("The primary checkout top-level does not resolve to itself.");
+    }
+    const worktrees = await listGitWorktrees(primaryRoot);
+    const entry = await registeredEntryForPrimary(worktrees, primaryRoot);
+    if (!entry) {
+        throw new UnsupportedWorkspaceLayoutError("The primary checkout has no native worktree registration; ownership cannot be proved.");
+    }
+    if (entry.bare)
+        throw new UnsupportedWorkspaceLayoutError("The primary registration is bare.");
+    if (entry.prunable)
+        throw new UnsupportedWorkspaceLayoutError("The primary registration is prunable.");
+    const repositoryId = `repository:${hashText(normalizePathCase(primaryRoot))}`;
+    const repositoryIds = new Set([repositoryId]);
+    repositoryIds.add(`repository:${hashText(normalizePathCase(resolve(entry.path)))}`);
+    repositoryIds.add(`repository:${hashText(normalizePathCase(top))}`);
+    return {
+        primaryRoot,
+        primaryRegisteredPath: entry.path,
+        commonDir,
+        repositoryId,
+        repositoryIds: [...repositoryIds],
+        worktrees,
     };
 }
 export function workspaceBaseDirectory(repoRoot, baseDirectory) {

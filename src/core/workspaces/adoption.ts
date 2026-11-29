@@ -7,7 +7,6 @@ import { promisify } from "node:util";
 import { readAgenticConfigFile } from "../config/index.js";
 import { resolveContainedAgenticPath } from "../config/paths.js";
 import { findTaskFile, loadTaskFile, readTaskBaseline } from "../tasks/index.js";
-import { resolveCanonicalWorkspaceContext } from "./canonical.js";
 import { withWorkspaceLock } from "./index.js";
 import { withCommonTaskLock } from "../tasks/common-lock.js";
 import {
@@ -15,6 +14,7 @@ import {
   hashText,
   listGitWorktrees,
   normalizePathCase,
+  resolveCanonicalWorkspaceContext,
   readWorkspaceMarker,
   WORKSPACE_MARKER_FILE,
   WORKSPACE_PROTOCOL,
