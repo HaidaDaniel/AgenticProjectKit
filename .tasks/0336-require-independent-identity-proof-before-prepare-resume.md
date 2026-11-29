@@ -1,6 +1,6 @@
 # Task 0336 - Require independent identity proof before prepare resume
 
-State: doing
+State: done
 Owner: opencode-p1-corrective
 Mode: maintenance
 Lane: workspace-governance
