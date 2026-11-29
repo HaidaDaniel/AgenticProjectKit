@@ -2444,3 +2444,21 @@ The neutral `DEFAULT_AGENT_POLICY` replaces the vague worktree rule with the can
 ### Consequences
 
 Agents receive one unambiguous working-directory contract and are told not to create sibling copies or independent clones by default, while operators retain explicit control over external paths. The instruction layer remains advisory; it does not prevent arbitrary filesystem writes, delete external copies, or replace OS-level sandboxing. Vendor adapters stay thin and the single policy source remains authoritative.
+
+## ADR-0120 - Claim baselines never outlive an unpublished claim, and terminal transitions always release the reservation
+
+Status: accepted
+
+Date: 2026-11-28
+
+### Context
+
+The v0.6.3 residual reassessment confirmed WS-6 and WS-7. Claim appended its baseline before publishing the task state, so a later task write failure could leave an authoritative baseline for a claim that never existed. Done/cancel/release appended the run log before releasing the shared reservation, so a run-log failure could strand a terminal task with an unrecoverable reservation.
+
+### Decision
+
+Claim writes the task state first and appends the baseline from the original contract snapshot second. If the baseline append fails, the original todo task is restored and the self-created reservation is released. Done, cancel, release and block capture a run-log failure, still release the shared reservation, and then surface the run-log or reservation-release error. Owner and checkout fencing are unchanged.
+
+### Consequences
+
+A failed claim can no longer leave a baseline that a later owner inherits. A terminal transition can no longer leave a reservation that no CLI recovery path can clear. Successful lifecycle ordering, run-log content and gate evidence remain compatible; the run-log error is still reported to the caller.

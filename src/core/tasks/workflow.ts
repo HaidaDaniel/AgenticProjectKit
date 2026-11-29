@@ -179,16 +179,6 @@ async function transitionLocked(
     }
     const nextTask = await update(task, agent);
     const taskRelativePath = relative(options.rootDirectory, taskPath).replace(/\\/g, "/");
-    if (event === "claim") {
-      await ensureTaskBaseline(
-        options.rootDirectory,
-        task.id,
-        agent.id,
-        taskRelativePath,
-        taskContractHash(task),
-        taskContractSnapshot(task),
-      );
-    }
     if (event === "release" || event === "block") {
       await recordTaskHandoff(
         options.rootDirectory,
@@ -204,21 +194,45 @@ async function transitionLocked(
       : undefined;
 
     await writeTaskFile(taskPath, nextTask, options.rootDirectory);
-    await appendRunLog(options.rootDirectory, {
-      event,
-      agent,
-      task: task.id,
-      state: nextTask.state,
-      outcome: "ok",
-      reason: options.reason,
-      durationSec,
-    });
+    if (event === "claim") {
+      try {
+        await ensureTaskBaseline(
+          options.rootDirectory,
+          task.id,
+          agent.id,
+          taskRelativePath,
+          taskContractHash(task),
+          taskContractSnapshot(task),
+        );
+      } catch (error: unknown) {
+        // A baseline must never outlive a claim that did not publish.
+        await writeTaskFile(taskPath, task, options.rootDirectory).catch(() => undefined);
+        throw error;
+      }
+    }
 
+    let runLogError: unknown;
+    try {
+      await appendRunLog(options.rootDirectory, {
+        event,
+        agent,
+        task: task.id,
+        state: nextTask.state,
+        outcome: "ok",
+        reason: options.reason,
+        durationSec,
+      });
+    } catch (error: unknown) {
+      runLogError = error;
+    }
+
+    let releaseError: unknown;
     if (event === "release" || event === "block" || event === "cancel") {
       const releasingOwner = task.owner !== "none" ? task.owner : options.owner;
       try {
         await releaseTaskReservation(options.rootDirectory, task.id, releasingOwner);
       } catch (error: unknown) {
+        releaseError = error;
         await appendRunLog(options.rootDirectory, {
           event: "work",
           agent,
@@ -226,10 +240,12 @@ async function transitionLocked(
           state: nextTask.state,
           outcome: "error",
           reason: normalizeReasonText(`shared-scope reservation release failed: ${error instanceof Error ? error.message : String(error)}`),
-        });
+        }).catch(() => undefined);
       }
     }
 
+    if (runLogError) throw runLogError;
+    if (releaseError) throw releaseError;
     return nextTask;
   });
 }
@@ -428,20 +444,27 @@ export async function doneTask(options: TaskTransitionOptions): Promise<ProjectT
       state: "done" as const,
     };
     await writeTaskFile(taskPath, nextTask, options.rootDirectory);
-    await appendRunLog(options.rootDirectory, {
-      event: "done",
-      agent,
-      task: task.id,
-      runId: completionRunId,
-      state: nextTask.state,
-      outcome: "ok",
-      reason: options.reason,
-      durationSec,
-    });
+    let runLogError: unknown;
+    try {
+      await appendRunLog(options.rootDirectory, {
+        event: "done",
+        agent,
+        task: task.id,
+        runId: completionRunId,
+        state: nextTask.state,
+        outcome: "ok",
+        reason: options.reason,
+        durationSec,
+      });
+    } catch (error: unknown) {
+      runLogError = error;
+    }
 
+    let releaseError: unknown;
     try {
       await releaseTaskReservation(options.rootDirectory, task.id, agent.id);
     } catch (error: unknown) {
+      releaseError = error;
       await appendRunLog(options.rootDirectory, {
         event: "work",
         agent,
@@ -449,9 +472,11 @@ export async function doneTask(options: TaskTransitionOptions): Promise<ProjectT
         state: nextTask.state,
         outcome: "error",
         reason: normalizeReasonText(`shared-scope reservation release failed: ${error instanceof Error ? error.message : String(error)}`),
-      });
+      }).catch(() => undefined);
     }
 
+    if (runLogError) throw runLogError;
+    if (releaseError) throw releaseError;
     return nextTask;
   }), options.coordination);
 }

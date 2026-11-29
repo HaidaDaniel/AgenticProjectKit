@@ -13055,6 +13055,59 @@ test("prepare uses the validated pinned SHA even if HEAD advances after reservat
   });
 });
 
+test("a failed claim baseline leaves no reservation or authoritative baseline", { timeout: 30_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    const { taskPath } = await initClaimRepo(directory);
+    await registerAgent(directory, { id: "owner-a", platform: "generic", model: "fixture" });
+    const baselinePath = join(directory, ".agentic", "task-baselines.jsonl");
+    await mkdir(dirname(baselinePath), { recursive: true });
+    await rm(baselinePath, { force: true });
+    await mkdir(baselinePath);
+    await assert.rejects(
+      () => claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" }),
+    );
+    await rm(baselinePath, { recursive: true, force: true });
+    const task = (await loadTaskFile(taskPath)).task;
+    assert.equal(task.state, "todo");
+    assert.equal(task.owner, "none");
+    assert.equal(await readTaskReservation(directory, "0007"), undefined);
+    assert.equal(await readTaskBaseline(directory, "0007"), undefined);
+  });
+});
+
+test("terminal transitions clear the reservation even when the run log fails", { timeout: 30_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    const { taskPath } = await initClaimRepo(directory);
+    await registerAgent(directory, { id: "owner-a", platform: "generic", model: "fixture" });
+    await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" });
+    const runsDir = join(directory, ".agentic", "runs");
+    await rm(runsDir, { recursive: true, force: true });
+    await writeFile(runsDir, "not a directory\n", "utf8");
+    await assert.rejects(
+      () => releaseTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" }),
+    );
+    await rm(runsDir, { force: true });
+    await mkdir(runsDir, { recursive: true });
+    const released = (await loadTaskFile(taskPath)).task;
+    assert.equal(released.state, "todo");
+    assert.equal(released.owner, "none");
+    assert.equal(await readTaskReservation(directory, "0007"), undefined);
+
+    await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" });
+    await rm(runsDir, { recursive: true, force: true });
+    await writeFile(runsDir, "not a directory\n", "utf8");
+    await assert.rejects(
+      () => cancelTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" }),
+    );
+    await rm(runsDir, { force: true });
+    await mkdir(runsDir, { recursive: true });
+    const canceled = (await loadTaskFile(taskPath)).task;
+    assert.equal(canceled.state, "canceled");
+    assert.equal(canceled.owner, "none");
+    assert.equal(await readTaskReservation(directory, "0007"), undefined);
+  });
+});
+
 test("historical reconciliation rejects contract-only ranges and a held reconciliation lock", async () => {
   await withTempDirectory(async (directory) => {
     const { taskPath, commit } = await initHistoricalRepo(directory);
