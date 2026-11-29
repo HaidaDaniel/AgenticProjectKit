@@ -1140,10 +1140,13 @@ async function committedMutableTasks(rootDirectory, taskDirectory, taskId, basel
     }
     return blockers;
 }
-async function finalizePreparedWorkspace(intent, recordsRoot) {
+async function finalizePreparedWorkspace(intent, recordsRoot, baseReal) {
     const worktreeReal = await realpath(intent.worktreePath);
     if (normalizePathCase(worktreeReal) !== normalizePathCase(intent.worktreePath)) {
         throw new WorkspaceSafetyError(`Workspace ${intent.id} path resolves through a symlink; inspect it before prepare.`);
+    }
+    if (!isContainedWithin(baseReal, worktreeReal)) {
+        throw new WorkspaceSafetyError(`Workspace ${intent.id} destination is outside the canonical workspace base; inspect it.`);
     }
     const gitDir = await worktreeGitDirectory(worktreeReal);
     if (!gitDir)
@@ -1230,6 +1233,7 @@ export async function prepareWorkspace(options) {
     const recordsRoot = canonical.primaryRoot;
     return withWorkspaceLock(canonical.primaryRoot, options.taskId, "workspace prepare", () => withCommonTaskLock(options.rootDirectory, options.taskId, "prepare", async () => {
         const lockedCanonical = await canonicalContext(options.rootDirectory);
+        const canonicalBase = await resolveContainedWorkspaceBase(lockedCanonical.primaryRoot);
         const currentTask = (await loadTaskFile(await findTaskFile(options.rootDirectory, options.taskId, config.taskDirectory))).task;
         if (currentTask.state !== "todo" || currentTask.owner !== "none") {
             throw new WorkspaceSafetyError(`Task ${task.id} changed to ${currentTask.state}/${currentTask.owner}; prepare requires an unclaimed todo task.`);
@@ -1276,6 +1280,10 @@ export async function prepareWorkspace(options) {
             if (!(await pathExists(existingRecord.worktreePath))) {
                 throw new WorkspaceSafetyError(`Task ${task.id} has a managed workspace record ${existingRecord.id} but its checkout is missing; clean up or adopt it before prepare.`);
             }
+            const targetReal = await realpath(existingRecord.worktreePath);
+            if (!isContainedWithin(canonicalBase, targetReal)) {
+                throw new WorkspaceSafetyError(`Task ${task.id} managed workspace ${existingRecord.id} is outside the canonical workspace base; inspect it before prepare.`);
+            }
             await removeWorkspaceIntent(recordsRoot, existingRecord.id).catch(() => undefined);
             const targetId = await checkoutIdForPath(existingRecord.worktreePath);
             if (reservation?.checkoutId !== targetId) {
@@ -1312,9 +1320,17 @@ export async function prepareWorkspace(options) {
             return { record: existingRecord, checkoutPath: existingRecord.worktreePath, claimed: true };
         }
         if (pendingIntent) {
+            const intentBaseReal = await realpathAllowMissing(pendingIntent.base);
+            if (!isContainedWithin(lockedCanonical.primaryRoot, intentBaseReal)) {
+                throw new WorkspaceSafetyError(`Task ${task.id} interrupted workspace intent ${pendingIntent.id} targets a base outside the repository; inspect and preserve it.`);
+            }
+            const intentTargetReal = await realpathAllowMissing(pendingIntent.worktreePath);
+            if (!isContainedWithin(canonicalBase, intentTargetReal)) {
+                throw new WorkspaceSafetyError(`Task ${task.id} interrupted workspace intent ${pendingIntent.id} targets a destination outside the canonical workspace base; inspect and preserve it.`);
+            }
             const entry = findWorktreeEntry(lockedCanonical.worktrees, pendingIntent.worktreePath);
             if (entry && !entry.prunable && !entry.locked && (await pathExists(pendingIntent.worktreePath))) {
-                const record = await finalizePreparedWorkspace(pendingIntent, recordsRoot);
+                const record = await finalizePreparedWorkspace(pendingIntent, recordsRoot, canonicalBase);
                 const targetId = await checkoutIdForPath(record.worktreePath);
                 if (reservation?.checkoutId !== targetId) {
                     await rebindTaskReservation(options.rootDirectory, task.id, options.owner, {

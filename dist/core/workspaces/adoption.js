@@ -173,6 +173,31 @@ export async function adoptWorkspace(options) {
     const canonical = await resolveCanonicalWorkspaceContext(options.rootDirectory);
     return withWorkspaceLock(canonical.primaryRoot, preview.taskId, "workspace adopt", () => withCommonTaskLock(options.rootDirectory, preview.taskId, "adopt", async () => {
         await resolveContainedWorkspaceBase(canonical.primaryRoot);
+        const targetReal = await realpath(preview.path);
+        if (normalizePathCase(targetReal) !== normalizePathCase(preview.path)) {
+            throw new WorkspaceSafetyError("Adoption target resolves through a symlink; refresh and retry.");
+        }
+        const registration = findWorktreeEntry(canonical.worktrees, targetReal);
+        if (!registration || registration.bare || registration.locked || registration.prunable || registration.detached || !registration.branch) {
+            throw new WorkspaceSafetyError("Adoption target is no longer an attached, unlocked, non-prunable native worktree; refresh and retry.");
+        }
+        if (registration.branch.replace(/^refs\/heads\//, "") !== preview.branch || registration.head !== preview.head) {
+            throw new WorkspaceSafetyError("Adoption target branch or HEAD changed after preview; refresh and recompute the authorization digest.");
+        }
+        const preGitDir = await worktreeGitDirectory(targetReal);
+        if (!preGitDir)
+            throw new WorkspaceSafetyError("Adoption target Git administration is unreadable.");
+        const preAdmin = await realpath(preGitDir);
+        const adminRel = relative(canonical.commonDir, preAdmin);
+        if (!adminRel || adminRel.startsWith("..") || adminRel.includes("..")) {
+            throw new WorkspaceSafetyError("Adoption target administration is outside the canonical common store.");
+        }
+        const preMarker = await readWorkspaceMarker(preAdmin);
+        if (preMarker && (preMarker.id !== preview.workspaceId
+            || preMarker.taskId !== preview.taskId
+            || preMarker.worktreeId !== `worktree:${hashText(normalizePathCase(targetReal))}`)) {
+            throw new WorkspaceSafetyError("Adoption target marker changed after preview; refresh and retry.");
+        }
         const config = await readAgenticConfigFile(options.rootDirectory);
         const taskPath = await findTaskFile(options.rootDirectory, options.taskId, config.taskDirectory);
         const { task } = await loadTaskFile(taskPath);

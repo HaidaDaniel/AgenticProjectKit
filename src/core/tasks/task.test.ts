@@ -13212,6 +13212,61 @@ test("a symlinked base cannot authorize adoption or cleanup outside the reposito
   }
 });
 
+test("prepare rejects an existing record after the base is moved outside", { timeout: 30_000 }, async () => {
+  const outside = await mkdtemp(join(tmpdir(), "apk-outside-"));
+  try {
+    await withTempDirectory(async (directory) => {
+      const { taskPath } = await initClaimRepo(directory);
+      await registerAgent(directory, { id: "owner-a", platform: "generic", model: "fixture" });
+      await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" });
+      await createWorkspace({ rootDirectory: directory, taskId: "0007", owner: "owner-a", name: "existing" });
+      const { task } = await loadTaskFile(taskPath);
+      await writeTaskFile(taskPath, { ...task, state: "todo", owner: "none" }, directory);
+      await rename(join(directory, ".apk-workspaces"), join(outside, "moved-base"));
+      await symlink(join(outside, "moved-base"), join(directory, ".apk-workspaces"));
+      await assert.rejects(
+        () => prepareWorkspace({ rootDirectory: directory, taskId: "0007", owner: "owner-a" }),
+        /symbolic link|outside the repository|outside the canonical/i,
+      );
+    });
+  } finally {
+    await rm(outside, { recursive: true, force: true });
+  }
+});
+
+test("prepare rejects an interrupted intent whose destination is outside the canonical base", { timeout: 30_000 }, async () => {
+  const outside = await mkdtemp(join(tmpdir(), "apk-outside-"));
+  try {
+    await withTempDirectory(async (directory) => {
+      await initClaimRepo(directory);
+      await registerAgent(directory, { id: "owner-a", platform: "generic", model: "fixture" });
+      await assert.rejects(
+        () => prepareWorkspace({
+          rootDirectory: directory,
+          taskId: "0007",
+          owner: "owner-a",
+          hooks: { afterWorktree: () => { throw new Error("injected after worktree"); } },
+        }),
+        /injected after worktree/,
+      );
+      const intentDir = join(directory, ".agentic", "workspaces", "intents");
+      const [intentFile] = await readdir(intentDir);
+      assert.ok(intentFile);
+      const intentPath = join(intentDir, intentFile);
+      const intent = JSON.parse(await readFile(intentPath, "utf8")) as Record<string, unknown>;
+      const outsideTarget = join(outside, "intent-target");
+      await mkdir(outsideTarget, { recursive: true });
+      await writeFile(intentPath, JSON.stringify({ ...intent, worktreePath: outsideTarget }, null, 2), "utf8");
+      await assert.rejects(
+        () => prepareWorkspace({ rootDirectory: directory, taskId: "0007", owner: "owner-a" }),
+        /outside the canonical workspace base/,
+      );
+    });
+  } finally {
+    await rm(outside, { recursive: true, force: true });
+  }
+});
+
 test("historical reconciliation rejects contract-only ranges and a held reconciliation lock", async () => {
   await withTempDirectory(async (directory) => {
     const { taskPath, commit } = await initHistoricalRepo(directory);
