@@ -155,7 +155,7 @@ Additional failure rows: unreadable reservation, replacement reservation, re-orp
 
 ### Performance
 
-Against v0.6.2 on the 32-worktree fixture, candidate `status`/`provenance`/`gate` medians were neutral to slightly faster (e.g. status 740 vs 750 ms, status --json 740 vs 820 ms, gate 780 vs 800 ms). The ~79 MiB pathological fixture was faster with lower RSS. Real downstream medians were within roughly ±5%; nuts-garden lint was +31% but sub-second. No material regression.
+Measured at candidate `7293baa` (pre-0334) against v0.6.2 on the 32-worktree fixture; `status`/`provenance`/`gate` medians were neutral to slightly faster (e.g. status 740 vs 750 ms, status --json 740 vs 820 ms, gate 780 vs 800 ms). The ~79 MiB pathological fixture was faster with lower RSS. Real downstream medians were within roughly ±5%; nuts-garden lint was +31% but sub-second. No material regression.
 
 ### Remaining bounded limitations
 
@@ -170,8 +170,28 @@ Against v0.6.2 on the 32-worktree fixture, candidate `status`/`provenance`/`gate
 
 - [x] Six original P1s corrected in Tasks 0334–0337.
 - [x] Independent review passed for each corrective task.
-- [x] Main-tree canonical release gate at the final code candidate.
-- [x] Fresh clean-clone canonical release gate at the same SHA.
+- [ ] Main-tree canonical release gate at the final code candidate (recorded after the 0339 test-path correction).
+- [ ] Fresh clean-clone canonical release gate at the same SHA.
 - [ ] Decide whether to implement the narrow journal-archival command or keep the documented manual path.
 - [ ] Bump version/changelog/release note to 0.6.3, run hosted CI, tag immutably, update downstream pins and regenerate instructions with `apk sync --write`.
 - [ ] Do not push, tag, rewrite history or mutate downstream repositories until the operator authorizes publication.
+
+
+## 0339 — Canonical source-suite health for the registry guard
+
+### Pre-fix evidence
+
+`src/core/templates/renderer.test.ts` read the registry via `new URL("../../cli/command-registry.ts", import.meta.url)`. Under the canonical `test-source.mjs` compiled runner the test executes from a temporary `dist/core/templates` tree, so the URL resolved to a non-existent `.ts` file and `pnpm test:source` failed 1/1086 while the tsx-only focused run passed.
+
+### Correction
+
+The registry source path now resolves from `process.cwd()` (`<repo>/src/cli/command-registry.ts`), matching the other source reads in the test; the semantic checks are unchanged. The evidence release-gate checklist was corrected to mark the gates unverified until rerun, and the performance measurement SHA is now explicit.
+
+### Post-fix evidence
+
+```text
+$ node scripts/test-source.mjs src/core/templates/renderer.test.ts
+tests 47, pass 47, fail 0
+```
+
+The full `pnpm test:source` suite is the 0339 canonical verification check; results are recorded below after the gate.

@@ -1,7 +1,7 @@
 # Task 0338 - Establish the finite workspace invariant register and release-gate assurance
 
-State: doing
-Owner: opencode-p1-corrective
+State: blocked
+Owner: none
 Mode: maintenance
 Lane: governance
 Type: docs
@@ -94,3 +94,4 @@ Create the bounded invariant register and deterministic fault matrix, harden dis
 ## Notes
 
 - Final stabilization Phase 7. Docs/tests only; no production behavior changes.
+- block: Independent review found a P1 compiled-runner test-path failure outside the allowed files; corrective task 0339 created.

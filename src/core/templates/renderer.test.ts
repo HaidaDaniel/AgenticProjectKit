@@ -223,7 +223,7 @@ test("generated policy requires the canonical coordinator workspace contract", a
 });
 
 test("live CLI guidance does not recommend arbitrary separate worktrees", async () => {
-  const registry = await readFile(new URL("../../cli/command-registry.ts", import.meta.url), "utf8");
+  const registry = await readFile(join(process.cwd(), "src", "cli", "command-registry.ts"), "utf8");
   const registryPatterns = [
     /\b(?:sibling|independent)\b[^\n]{0,60}\b(worktrees?|clones?|cop(?:y|ies))\b/i,
     /\bseparate\b(?!-git-dir|\s+git\s+dir)[^\n]{0,60}\b(worktrees?|clones?|cop(?:y|ies))\b/i,
