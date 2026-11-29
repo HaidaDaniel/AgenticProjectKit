@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { mkdir, readFile, readdir, realpath, rm, stat, unlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, readdir, realpath, rm, stat, unlink, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 
 import { readAgenticConfigFile } from "../config/index.js";
@@ -793,6 +793,8 @@ export interface CanonicalWorkspaceContext {
   primaryRoot: string;
   primaryRegisteredPath: string;
   commonDir: string;
+  invokingTop: string;
+  invokingGitDir: string;
   repositoryId: string;
   repositoryIds: string[];
   worktrees: GitWorktreeEntry[];
@@ -834,6 +836,16 @@ export async function resolveCanonicalWorkspaceContext(
   const commonDir = await realpath(commonRaw).catch(() => {
     throw new UnsupportedWorkspaceLayoutError("The Git common directory is unreadable.");
   });
+  let invokingGitDirRaw: string;
+  try {
+    invokingGitDirRaw = (await git(rootDirectory, ["rev-parse", "--path-format=absolute", "--git-dir"])).trim();
+  } catch {
+    invokingGitDirRaw = (await git(rootDirectory, ["rev-parse", "--git-dir"])).trim();
+    if (!isAbsolute(invokingGitDirRaw)) invokingGitDirRaw = resolve(top, invokingGitDirRaw);
+  }
+  const invokingGitDir = await realpath(invokingGitDirRaw).catch(() => {
+    throw new UnsupportedWorkspaceLayoutError("The invoking checkout Git directory is unreadable.");
+  });
   if (basename(commonDir) !== ".git") {
     throw new UnsupportedWorkspaceLayoutError(
       `The Git common directory is not a primary .git store (${basename(commonDir)}); separate-git-dir layouts are unsupported.`,
@@ -870,7 +882,29 @@ export async function resolveCanonicalWorkspaceContext(
   if (normalizePathCase(primaryTop) !== normalizePathCase(primaryRoot)) {
     throw new UnsupportedWorkspaceLayoutError("The primary checkout top-level does not resolve to itself.");
   }
+  if (await pathExists(join(commonDir, "commondir"))) {
+    throw new UnsupportedWorkspaceLayoutError("The Git common directory is a linked-worktree administration directory, not a primary store.");
+  }
+  if (normalizePathCase(top) === normalizePathCase(primaryRoot)) {
+    if (normalizePathCase(invokingGitDir) !== normalizePathCase(commonDir)) {
+      throw new UnsupportedWorkspaceLayoutError("The invoking checkout top-level is the primary candidate but its Git directory is not the shared common store.");
+    }
+  } else {
+    if (!isContainedWithin(commonDir, invokingGitDir)) {
+      throw new UnsupportedWorkspaceLayoutError(
+        "The invoking checkout is not the registered primary and its Git directory is not a linked-worktree administration directory.",
+      );
+    }
+  }
   const worktrees = await listGitWorktrees(primaryRoot);
+  if (normalizePathCase(top) !== normalizePathCase(primaryRoot)) {
+    const invokingEntry = await registeredEntryForPrimary(worktrees, top);
+    if (!invokingEntry || invokingEntry.bare || invokingEntry.prunable) {
+      throw new UnsupportedWorkspaceLayoutError(
+        "The invoking checkout is not a live native worktree registration of the canonical primary.",
+      );
+    }
+  }
   const entry = await registeredEntryForPrimary(worktrees, primaryRoot);
   if (!entry) {
     throw new UnsupportedWorkspaceLayoutError("The primary checkout has no native worktree registration; ownership cannot be proved.");
@@ -884,6 +918,8 @@ export async function resolveCanonicalWorkspaceContext(
     primaryRoot,
     primaryRegisteredPath: entry.path,
     commonDir,
+    invokingTop: top,
+    invokingGitDir,
     repositoryId,
     repositoryIds: [...repositoryIds],
     worktrees,
@@ -904,6 +940,36 @@ async function canonicalContext(rootDirectory: string) {
     }
     throw error;
   }
+}
+
+export async function resolveContainedWorkspaceBase(repoRoot: string, baseDirectory?: string): Promise<string> {
+  const repoReal = await realpath(repoRoot);
+  const lexical = workspaceBaseDirectory(repoReal, baseDirectory);
+  if (!isContainedWithin(repoReal, resolve(lexical))) {
+    throw new WorkspaceSafetyError(`Workspace base must stay inside the repository: ${lexical}`);
+  }
+  const rel = relative(repoReal, resolve(lexical));
+  let current = repoReal;
+  for (const segment of rel.split(/[\\/]+/).filter(Boolean)) {
+    current = join(current, segment);
+    try {
+      const info = await lstat(current);
+      if (info.isSymbolicLink()) {
+        throw new WorkspaceSafetyError(`Workspace base component is a symbolic link: ${current}`);
+      }
+      if (!info.isDirectory()) {
+        throw new WorkspaceSafetyError(`Workspace base component is not a directory: ${current}`);
+      }
+    } catch (error: unknown) {
+      if (error && typeof error === "object" && "code" in error && error.code === "ENOENT") break;
+      throw error;
+    }
+  }
+  const baseReal = await realpathAllowMissing(lexical);
+  if (!isContainedWithin(repoReal, baseReal) && normalizePathCase(baseReal) !== normalizePathCase(repoReal)) {
+    throw new WorkspaceSafetyError(`Workspace base resolves outside the repository: ${baseReal}`);
+  }
+  return baseReal;
 }
 
 function newWorkspaceId(): string {
@@ -1061,11 +1127,8 @@ async function createWorkspaceLocked(
   // resource-level provenance.
   const effectiveResourceId = options.resourceId ?? canonicalResourceId;
 
-  const base = workspaceBaseDirectory(repoRoot, options.baseDirectory);
-  const baseReal = await realpathAllowMissing(base);
-  if (!isContainedWithin(await realpath(repoRoot), baseReal) && normalizePathCase(resolve(baseReal)) !== normalizePathCase(resolve(repoRoot))) {
-    throw new WorkspaceSafetyError(`Workspace base must stay inside the repository: ${base}`);
-  }
+  const baseReal = await resolveContainedWorkspaceBase(repoRoot, options.baseDirectory);
+  const base = baseReal;
 
   const id = newWorkspaceId();
   const name = requireSafeSegment(options.name ?? id);
@@ -1145,6 +1208,12 @@ async function createWorkspaceLocked(
       );
     }
     for (const prior of priorIntents.intents) {
+      const priorBaseReal = await realpathAllowMissing(prior.base);
+      if (!isContainedWithin(await realpath(repoRoot), priorBaseReal)) {
+        throw new WorkspaceSafetyError(
+          `Workspace creation intent ${prior.id} targets a base outside the repository (${prior.base}); inspect and preserve it manually.`,
+        );
+      }
       if (prior.taskId !== task.id && prior.branch !== branch && prior.worktreePath !== worktreeReal) continue;
       const diagnostic = await reconcileCreationFailure(recordsRoot, prior, repoRoot);
       if (diagnostic.materialized) {
@@ -1584,8 +1653,17 @@ export async function assessWorkspaceSafety(
     return { state: "foreign", safeToCleanup: false, reason: "Workspace record belongs to a different repository identity.", nextAction: "do not delete; inspect the record manually" };
   }
 
-  const base = workspaceBaseDirectory(repoRoot, options.baseDirectory);
-  const baseReal = await realpathAllowMissing(base);
+  let baseReal: string;
+  try {
+    baseReal = await resolveContainedWorkspaceBase(repoRoot, options.baseDirectory);
+  } catch (error: unknown) {
+    return {
+      state: "unsafe",
+      safeToCleanup: false,
+      reason: error instanceof Error ? error.message : String(error),
+      nextAction: "inspect the workspace base and the checkout manually; automatic cleanup is refused",
+    };
+  }
 
   const recordPathNormalized = normalizePathCase(resolve(record.worktreePath));
   if (recordPathNormalized === normalizePathCase(await realpath(repoRoot))) {
@@ -1919,7 +1997,13 @@ export async function listCommonGitWorktreeInventory(
   }
   const mainPath = canonical?.primaryRoot ?? repoRoot;
   const repositoryId = canonical?.repositoryId ?? "repository:unknown";
-  const baseReal = canonical ? await realpathAllowMissing(workspaceBaseDirectory(canonical.primaryRoot)) : await realpathAllowMissing(workspaceBaseDirectory(repoRoot));
+  let baseReal: string | undefined;
+  try {
+    baseReal = await resolveContainedWorkspaceBase(canonical?.primaryRoot ?? repoRoot);
+  } catch (error: unknown) {
+    baseReal = undefined;
+    diagnostics.push(`Workspace base containment failed: ${error instanceof Error ? error.message : String(error)}`);
+  }
   const recordsRoot = canonical?.primaryRoot ?? rootDirectory;
 
   const { records, malformed } = await readAllWorkspaceRecords(recordsRoot);
@@ -1931,7 +2015,7 @@ export async function listCommonGitWorktreeInventory(
   for (const entry of native) {
     const pathReal = await realpathAllowMissing(entry.path);
     const isPrimary = normalizePathCase(pathReal) === normalizePathCase(mainPath);
-    const insideBase = isPrimary || isContainedWithin(baseReal, pathReal);
+    const insideBase = isPrimary || (baseReal !== undefined && isContainedWithin(baseReal, pathReal));
     const record = byPath.get(normalizePathCase(pathReal));
     const includePath = (value: string) => (options.includePaths ? { path: value } : {});
 
@@ -2165,6 +2249,7 @@ async function removeWorkspaceLocked(options: RemoveWorkspaceOptions): Promise<R
     throw new WorkspaceSafetyError(`Refusing to remove workspace ${record.id} after final recheck: ${recheck.reason}`);
   }
 
+  await resolveContainedWorkspaceBase(repoRoot);
   let nativeRemoved = false;
   try {
     await git(repoRoot, ["worktree", "remove", record.worktreePath]);

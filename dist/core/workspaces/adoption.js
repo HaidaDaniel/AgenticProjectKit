@@ -8,7 +8,7 @@ import { resolveContainedAgenticPath } from "../config/paths.js";
 import { findTaskFile, loadTaskFile, readTaskBaseline } from "../tasks/index.js";
 import { withWorkspaceLock } from "./index.js";
 import { withCommonTaskLock } from "../tasks/common-lock.js";
-import { findWorktreeEntry, hashText, listGitWorktrees, normalizePathCase, readAllWorkspaceRecords, resolveCanonicalWorkspaceContext, readWorkspaceMarker, WORKSPACE_MARKER_FILE, WORKSPACE_PROTOCOL, WorkspaceSafetyError, worktreeGitDirectory, workspaceBaseDirectory, workspaceRecordPath, } from "./index.js";
+import { findWorktreeEntry, hashText, listGitWorktrees, normalizePathCase, readAllWorkspaceRecords, resolveCanonicalWorkspaceContext, resolveContainedWorkspaceBase, readWorkspaceMarker, WORKSPACE_MARKER_FILE, WORKSPACE_PROTOCOL, WorkspaceSafetyError, worktreeGitDirectory, workspaceRecordPath, } from "./index.js";
 import { acquireTaskReservation, checkoutIdForPath, forceReleaseTaskReservation, legacyCheckoutIdForPath, readTaskReservation, resolveReservationContext } from "./reservations.js";
 export const ADOPTION_PROOF_PROTOCOL = "apk-workspace-adoption-proof-v1";
 function hashValue(value) {
@@ -55,7 +55,7 @@ async function prepareAdoption(options) {
     if (!context)
         throw new WorkspaceSafetyError("Adoption requires a Git repository with a resolvable common directory.");
     const repositoryId = canonical.repositoryId;
-    const base = await realpath(workspaceBaseDirectory(repoRoot));
+    const base = await resolveContainedWorkspaceBase(repoRoot);
     const path = resolve(base, options.id);
     const pathReal = await realpath(path);
     if (normalizePathCase(pathReal) !== normalizePathCase(resolve(path))) {
@@ -172,6 +172,7 @@ export async function adoptWorkspace(options) {
     }
     const canonical = await resolveCanonicalWorkspaceContext(options.rootDirectory);
     return withWorkspaceLock(canonical.primaryRoot, preview.taskId, "workspace adopt", () => withCommonTaskLock(options.rootDirectory, preview.taskId, "adopt", async () => {
+        await resolveContainedWorkspaceBase(canonical.primaryRoot);
         const config = await readAgenticConfigFile(options.rootDirectory);
         const taskPath = await findTaskFile(options.rootDirectory, options.taskId, config.taskDirectory);
         const { task } = await loadTaskFile(taskPath);

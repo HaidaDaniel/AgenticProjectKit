@@ -2462,3 +2462,21 @@ Claim writes the task state first and appends the baseline from the original con
 ### Consequences
 
 A failed claim can no longer leave a baseline that a later owner inherits. A terminal transition can no longer leave a reservation that no CLI recovery path can clear. Successful lifecycle ordering, run-log content and gate evidence remain compatible; the run-log error is still reported to the caller.
+
+## ADR-0121 - Canonical topology is relationship-proven and the workspace base is contained before resolution
+
+Status: accepted
+
+Date: 2026-11-29
+
+### Context
+
+The integrated audit found that `git init --separate-git-dir "$admin/.git"` was accepted because the common directory basename was `.git`, and that a symlinked `.apk-workspaces` base let adoption and cleanup resolve outside the repository. The resolver derived the primary from the common directory parent without relating it to the invoking checkout, and the base was treated as a containment root without proving it was inside the repository.
+
+### Decision
+
+The canonical resolver now proves the relationship between the invoking top-level, invoking `--git-dir`, `--git-common-dir`, the primary candidate and the native registration set. A primary candidate must own the common store; a linked checkout must have an administration directory strictly inside the common store and a live registration; a non-primary invoking checkout whose Git directory is the shared common store fails closed. One `resolveContainedWorkspaceBase` gate rejects a lexical base outside the repository, any symlinked/junction ancestor, and a resolved base outside the repository. All workspace operations use the same gate, and adoption/cleanup revalidate under the lock and before native removal.
+
+### Consequences
+
+Separate-git-dir administrative directories cannot become the workspace base, and a symlinked base cannot authorize adoption or cleanup outside the repository. Normal, linked and independent-clone behavior remains unchanged. Unsupported or ambiguous topology fails closed before mutation, and outside data, refs and registrations are preserved.

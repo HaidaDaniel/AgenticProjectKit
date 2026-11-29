@@ -133,7 +133,7 @@ import {
 } from "./claim-recovery.js";
 import { withCommonTaskLock } from "./common-lock.js";
 import { acquireTaskReservation, branchReservationId, forceReleaseTaskReservation, readTaskReservation, rebindTaskReservation } from "../workspaces/reservations.js";
-import { createWorkspace, listCommonGitWorktreeInventory, listWorkspaceStatuses, prepareWorkspace, readAllWorkspaceRecords, removeWorkspace } from "../workspaces/index.js";
+import { createWorkspace, listCommonGitWorktreeInventory, listWorkspaceStatuses, prepareWorkspace, readAllWorkspaceRecords, removeWorkspace, workspaceRecordPath } from "../workspaces/index.js";
 import { adoptWorkspace } from "../workspaces/adoption.js";
 import {
   claimTask,
@@ -13156,6 +13156,60 @@ test("a sibling checkout cannot force-release a reservation through cancel or bl
     assert.equal(released.state, "todo");
     assert.equal(await readTaskReservation(directory, "0007"), undefined);
   });
+});
+
+test("separate-git-dir with an admin .git directory fails closed", { timeout: 30_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    const admin = join(directory, "admin");
+    const work = join(directory, "work");
+    await mkdir(admin, { recursive: true });
+    await mkdir(work, { recursive: true });
+    await execFileAsync("git", ["init", "--quiet", "--separate-git-dir", join(admin, ".git"), work]);
+    const inventory = await listCommonGitWorktreeInventory(work);
+    assert.equal(inventory.complete, false);
+    assert.match(inventory.diagnostics.join("\n"), /canonical primary checkout unsupported|linked-worktree|primary/i);
+    await assert.rejects(() => stat(join(admin, ".apk-workspaces")));
+    await assert.rejects(() => stat(join(admin, ".agentic", "workspaces")));
+  });
+});
+
+test("a symlinked base cannot authorize adoption or cleanup outside the repository", { timeout: 30_000 }, async () => {
+  const outside = await mkdtemp(join(tmpdir(), "apk-outside-"));
+  try {
+    await withTempDirectory(async (directory) => {
+      await initClaimRepo(directory);
+      await registerAgent(directory, { id: "owner-a", platform: "generic", model: "fixture" });
+      await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" });
+      const created = await createWorkspace({ rootDirectory: directory, taskId: "0007", owner: "owner-a", name: "normal" });
+      const baseRecord = (await readAllWorkspaceRecords(directory)).records.find((record) => record.id === created.record.id)!;
+      await rm(join(directory, ".apk-workspaces"), { recursive: true, force: true });
+      const external = join(outside, "adopted");
+      await execFileAsync("git", ["worktree", "add", "-q", "-b", "ext-branch", external, "HEAD"], { cwd: directory });
+      await writeFile(join(external, "OUTSIDE_SENTINEL.txt"), "keep\n", "utf8");
+      await symlink(outside, join(directory, ".apk-workspaces"));
+
+      await assert.rejects(
+        () => adoptWorkspace({ rootDirectory: directory, id: "adopted", taskId: "0007", owner: "owner-a", actor: "operator" }),
+        /symbolic link|outside the repository|containment/i,
+      );
+
+      await writeFile(workspaceRecordPath(directory, "outside"), JSON.stringify({
+        ...baseRecord,
+        id: "outside",
+        worktreePath: external,
+        worktreeId: `worktree:${"a".repeat(64)}`,
+      }, null, 2), "utf8");
+      await assert.rejects(
+        () => removeWorkspace({ rootDirectory: directory, id: "outside", apply: true }),
+        /symbolic link|outside the repository|unsafe|containment/i,
+      );
+      assert.equal(await readFile(join(external, "OUTSIDE_SENTINEL.txt"), "utf8"), "keep\n");
+      const worktrees = await execFileAsync("git", ["worktree", "list", "--porcelain"], { cwd: directory });
+      assert.match(worktrees.stdout, /adopted/);
+    });
+  } finally {
+    await rm(outside, { recursive: true, force: true });
+  }
 });
 
 test("historical reconciliation rejects contract-only ranges and a held reconciliation lock", async () => {

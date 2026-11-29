@@ -16,12 +16,12 @@ import {
   normalizePathCase,
   readAllWorkspaceRecords,
   resolveCanonicalWorkspaceContext,
+  resolveContainedWorkspaceBase,
   readWorkspaceMarker,
   WORKSPACE_MARKER_FILE,
   WORKSPACE_PROTOCOL,
   WorkspaceSafetyError,
   worktreeGitDirectory,
-  workspaceBaseDirectory,
   workspaceRecordPath,
   type WorkspaceMarkerFile,
   type WorkspaceRecord,
@@ -108,7 +108,7 @@ async function prepareAdoption(options: AdoptWorkspaceOptions): Promise<Adoption
   const context = await resolveReservationContext(options.rootDirectory);
   if (!context) throw new WorkspaceSafetyError("Adoption requires a Git repository with a resolvable common directory.");
   const repositoryId = canonical.repositoryId;
-  const base = await realpath(workspaceBaseDirectory(repoRoot));
+  const base = await resolveContainedWorkspaceBase(repoRoot);
   const path = resolve(base, options.id);
   const pathReal = await realpath(path);
   if (normalizePathCase(pathReal) !== normalizePathCase(resolve(path))) {
@@ -232,6 +232,7 @@ export async function adoptWorkspace(options: AdoptWorkspaceOptions): Promise<Ad
   const canonical = await resolveCanonicalWorkspaceContext(options.rootDirectory);
 
   return withWorkspaceLock(canonical.primaryRoot, preview.taskId, "workspace adopt", () => withCommonTaskLock(options.rootDirectory, preview.taskId, "adopt", async () => {
+  await resolveContainedWorkspaceBase(canonical.primaryRoot);
   const config = await readAgenticConfigFile(options.rootDirectory);
   const taskPath = await findTaskFile(options.rootDirectory, options.taskId, config.taskDirectory);
   const { task } = await loadTaskFile(taskPath);

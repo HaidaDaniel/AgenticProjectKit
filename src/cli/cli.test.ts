@@ -1880,7 +1880,7 @@ test("workspace creation refuses a symlinked base without touching the target", 
       await symlink(outside, join(directory, ".apk-workspaces"), "dir");
       const result = await runCli(["workspaces", "create", "--task", "0001", "--owner", "owner", "--json"], directory);
       assert.equal(result.exitCode, 1, `${result.stdout}${result.stderr}`);
-      assert.match(result.stderr, /inside the repository|escapes the allowed area/i);
+      assert.match(result.stderr, /inside the repository|escapes the allowed area|symbolic link/i);
       assert.equal((await readdir(outside)).filter((name) => name.startsWith("ws-")).length, 0, "outside target must stay untouched");
     } finally {
       await rm(outside, { recursive: true, force: true });
