@@ -1425,6 +1425,77 @@ async function finalizePreparedWorkspace(
   return record;
 }
 
+async function validateManagedResumeRecord(
+  record: WorkspaceRecord,
+  canonical: CanonicalWorkspaceContext,
+  baseReal: string,
+): Promise<string> {
+  if (!canonical.repositoryIds.includes(record.repositoryId)) {
+    throw new WorkspaceSafetyError(`Workspace ${record.id} belongs to a different repository identity; prepare fails closed.`);
+  }
+  const targetReal = await realpath(record.worktreePath);
+  if (!isContainedWithin(baseReal, targetReal)) {
+    throw new WorkspaceSafetyError(`Workspace ${record.id} target is outside the canonical workspace base; prepare fails closed.`);
+  }
+  if (record.worktreeId !== `worktree:${hashText(normalizePathCase(targetReal))}`) {
+    throw new WorkspaceSafetyError(`Workspace ${record.id} worktree identity does not match its path; prepare fails closed.`);
+  }
+  const entry = findWorktreeEntry(canonical.worktrees, targetReal);
+  if (!entry || entry.bare || entry.locked || entry.prunable || entry.detached || !entry.branch) {
+    throw new WorkspaceSafetyError(`Workspace ${record.id} has no live attached native registration; prepare fails closed.`);
+  }
+  if (entry.branch.replace(/^refs\/heads\//, "") !== record.branch) {
+    throw new WorkspaceSafetyError(`Workspace ${record.id} branch does not match its registration; prepare fails closed.`);
+  }
+  const gitDir = await worktreeGitDirectory(targetReal);
+  if (!gitDir) throw new WorkspaceSafetyError(`Workspace ${record.id} administration is unreadable; prepare fails closed.`);
+  const adminReal = await realpath(gitDir);
+  const adminRel = relative(canonical.commonDir, adminReal);
+  if (!adminRel || adminRel.startsWith("..") || adminRel.includes("..")) {
+    throw new WorkspaceSafetyError(`Workspace ${record.id} administration is outside the canonical common store; prepare fails closed.`);
+  }
+  const marker = await readWorkspaceMarker(adminReal);
+  if (!marker || marker.id !== record.id || marker.taskId !== record.taskId || marker.worktreeId !== record.worktreeId || marker.marker !== record.marker) {
+    throw new WorkspaceSafetyError(`Workspace ${record.id} ownership marker does not match its record; prepare fails closed.`);
+  }
+  return targetReal;
+}
+
+async function validatePendingIntent(
+  intent: WorkspaceCreationIntent,
+  canonical: CanonicalWorkspaceContext,
+  baseReal: string,
+): Promise<void> {
+  if (!canonical.repositoryIds.includes(intent.repositoryId)) {
+    throw new WorkspaceSafetyError(`Workspace intent ${intent.id} belongs to a different repository identity; prepare fails closed.`);
+  }
+  const targetReal = await realpathAllowMissing(intent.worktreePath);
+  if (!isContainedWithin(baseReal, targetReal)) {
+    throw new WorkspaceSafetyError(`Workspace intent ${intent.id} target is outside the canonical workspace base; prepare fails closed.`);
+  }
+  if (intent.worktreeId !== `worktree:${hashText(normalizePathCase(targetReal))}`) {
+    throw new WorkspaceSafetyError(`Workspace intent ${intent.id} worktree identity does not match its path; prepare fails closed.`);
+  }
+  const entry = findWorktreeEntry(canonical.worktrees, targetReal);
+  if (!entry || entry.bare || entry.locked || entry.prunable || entry.detached || !entry.branch) {
+    throw new WorkspaceSafetyError(`Workspace intent ${intent.id} has no live attached native registration; prepare fails closed.`);
+  }
+  if (entry.branch.replace(/^refs\/heads\//, "") !== intent.branch) {
+    throw new WorkspaceSafetyError(`Workspace intent ${intent.id} branch does not match its registration; prepare fails closed.`);
+  }
+  const gitDir = await worktreeGitDirectory(targetReal);
+  if (!gitDir) throw new WorkspaceSafetyError(`Workspace intent ${intent.id} administration is unreadable; prepare fails closed.`);
+  const adminReal = await realpath(gitDir);
+  const adminRel = relative(canonical.commonDir, adminReal);
+  if (!adminRel || adminRel.startsWith("..") || adminRel.includes("..")) {
+    throw new WorkspaceSafetyError(`Workspace intent ${intent.id} administration is outside the canonical common store; prepare fails closed.`);
+  }
+  const marker = await readWorkspaceMarker(adminReal);
+  if (marker && (marker.id !== intent.id || marker.taskId !== intent.taskId || marker.worktreeId !== intent.worktreeId)) {
+    throw new WorkspaceSafetyError(`Workspace intent ${intent.id} marker does not match the intent; prepare fails closed.`);
+  }
+}
+
 /**
  * One-step coordinator prepare: validate an unclaimed todo task in a pinned
  * snapshot, reserve it, create a canonical managed worktree, hand the
@@ -1507,6 +1578,8 @@ export async function prepareWorkspace(options: PrepareWorkspaceOptions): Promis
           `Task ${task.id} has an interrupted prepare intent owned by ${pendingIntent.owner}; the caller ${options.owner} cannot adopt it.`,
         );
       }
+      if (existingRecord) await validateManagedResumeRecord(existingRecord, lockedCanonical, canonicalBase);
+      if (pendingIntent) await validatePendingIntent(pendingIntent, lockedCanonical, canonicalBase);
       let reservation = await readTaskReservation(options.rootDirectory, task.id);
       if (reservation && reservation.owner !== options.owner) {
         throw new WorkspaceSafetyError(
@@ -1537,12 +1610,7 @@ export async function prepareWorkspace(options: PrepareWorkspaceOptions): Promis
             `Task ${task.id} has a managed workspace record ${existingRecord.id} but its checkout is missing; clean up or adopt it before prepare.`,
           );
         }
-        const targetReal = await realpath(existingRecord.worktreePath);
-        if (!isContainedWithin(canonicalBase, targetReal)) {
-          throw new WorkspaceSafetyError(
-            `Task ${task.id} managed workspace ${existingRecord.id} is outside the canonical workspace base; inspect it before prepare.`,
-          );
-        }
+        await validateManagedResumeRecord(existingRecord, lockedCanonical, canonicalBase);
         await removeWorkspaceIntent(recordsRoot, existingRecord.id).catch(() => undefined);
         const targetId = await checkoutIdForPath(existingRecord.worktreePath);
         if (reservation?.checkoutId !== targetId) {
@@ -1590,12 +1658,7 @@ export async function prepareWorkspace(options: PrepareWorkspaceOptions): Promis
             `Task ${task.id} interrupted workspace intent ${pendingIntent.id} targets a base outside the repository; inspect and preserve it.`,
           );
         }
-        const intentTargetReal = await realpathAllowMissing(pendingIntent.worktreePath);
-        if (!isContainedWithin(canonicalBase, intentTargetReal)) {
-          throw new WorkspaceSafetyError(
-            `Task ${task.id} interrupted workspace intent ${pendingIntent.id} targets a destination outside the canonical workspace base; inspect and preserve it.`,
-          );
-        }
+        await validatePendingIntent(pendingIntent, lockedCanonical, canonicalBase);
         const entry = findWorktreeEntry(lockedCanonical.worktrees, pendingIntent.worktreePath);
         if (entry && !entry.prunable && !entry.locked && (await pathExists(pendingIntent.worktreePath))) {
           const record = await finalizePreparedWorkspace(pendingIntent, recordsRoot, canonicalBase);

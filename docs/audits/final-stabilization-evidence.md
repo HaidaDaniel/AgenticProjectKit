@@ -66,3 +66,24 @@ I6 (durable intermediate state valid/recoverable/held), I7 (history cannot claim
 Terminal recovery also converges when a previous attempt wrote the intent but failed before the committed record: the deterministic transaction intent is reused, not duplicated, and a reservation already released by the failed attempt is completed from the pending intent. Regression tests force an unlink failure and then retry, and a real child process is SIGKILLed after publishing both `canceled` and `done`.
 
 Terminal recovery fails closed when the reservation is unreadable or malformed, and only completes a pending intent when reservation absence is proven under the lock. Regression coverage includes block-handoff failure, an unreadable-reservation refusal followed by a convergent retry, and real SIGKILL for both terminal states.
+
+## 0336 — Prepare resume identity proof
+
+### Pre-fix evidence
+
+A workspace record copied from independent repository A into repository B was accepted by `prepareWorkspace` in B: it returned `claimed: true`, bound B's reservation to A's checkout, and left B's own task `todo`.
+
+### Correction
+
+Before acquiring a reservation or rebinding, prepare now validates the existing record/intent against the canonical repository identity, base containment, exact path, worktree identity, live native registration, branch, administrative directory containment, ownership marker, task id and state. A foreign/copied record or tampered marker fails closed before mutation. Valid same-repository resume remains idempotent.
+
+### Post-fix evidence
+
+```text
+$ node --import tsx --test --test-name-pattern 'prepare refuses a copied|prepare refuses a tampered' src/core/tasks/task.test.ts
+tests 2, pass 2, fail 0
+```
+
+The copied-record test uses two independent repositories at the same commit, copies the record, and asserts B's prepare fails with no reservation and B's task still todo. The marker test tampers the admin marker and asserts refusal.
+
+Full focused set: task/cli/lifecycle/mutation-boundary = 637 pass, 0 fail. Static quality and build pass.

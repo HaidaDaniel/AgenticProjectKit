@@ -2498,3 +2498,21 @@ Release and block publish the task state first and append the handoff second; a 
 ### Consequences
 
 A failed or interrupted release/block no longer fabricates a clean lineage. A terminal transition killed between state and reservation unlink can be repaired without resurrecting the task, inventing a claim, or deleting a replacement reservation. Normal terminal behavior, owner/checkout fencing and lifecycle evidence remain unchanged.
+
+## ADR-0123 - Prepare resume trusts external Git and ownership witnesses, never a JSON record alone
+
+Status: accepted
+
+Date: 2026-11-29
+
+### Context
+
+The integrated audit found that `prepareWorkspace` resumed an existing workspace record by checking only task id and owner. A record copied from an independent repository at the same commit could make prepare bind the new repository's reservation to the foreign checkout.
+
+### Decision
+
+Before acquiring or rebinding a reservation, prepare validates the record or intent against the canonical repository identity, base containment, exact real path, worktree identity hash, live native registration, attached branch, administrative-directory containment, ownership marker, task id and target task state. Invalid, copied, foreign or ambiguous records fail closed before mutation; valid same-repository resume remains idempotent.
+
+### Consequences
+
+A JSON workspace record can no longer authorize cross-repository ownership or rebinding. Equal commits or branch names do not grant trust; the external Git registration, administration and marker must agree. Valid same-repository resume and retry remain unchanged.

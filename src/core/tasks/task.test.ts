@@ -13507,6 +13507,46 @@ test("terminal recovery refuses a new reservation after a committed recovery", {
   });
 });
 
+test("prepare refuses a copied workspace record from an independent repository", { timeout: 60_000 }, async () => {
+  await withTempDirectory(async (base) => {
+    const a = join(base, "a");
+    const b = join(base, "b");
+    await mkdir(a, { recursive: true });
+    await initClaimRepo(a);
+    await registerAgent(a, { id: "owner-a", platform: "generic", model: "fixture" });
+    const prepared = await prepareWorkspace({ rootDirectory: a, taskId: "0007", owner: "owner-a" });
+    await execFileAsync("git", ["clone", "--quiet", "--no-hardlinks", a, b], { cwd: base });
+    await registerAgent(b, { id: "owner-a", platform: "generic", model: "fixture" });
+    const record = (await readAllWorkspaceRecords(a)).records.find((entry) => entry.id === prepared.record.id)!;
+    await mkdir(join(b, ".agentic", "workspaces"), { recursive: true });
+    await writeFile(workspaceRecordPath(b, record.id), JSON.stringify(record, null, 2), "utf8");
+    await assert.rejects(
+      () => prepareWorkspace({ rootDirectory: b, taskId: "0007", owner: "owner-a" }),
+      /different repository identity|fails closed/,
+    );
+    assert.equal(await readTaskReservation(b, "0007"), undefined);
+    assert.equal((await loadTaskFile(join(b, ".tasks", "0007-recovery-fixture.md"))).task.state, "todo");
+  });
+});
+
+test("prepare refuses a tampered workspace marker", { timeout: 30_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    const { taskPath } = await initClaimRepo(directory);
+    await registerAgent(directory, { id: "owner-a", platform: "generic", model: "fixture" });
+    await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" });
+    const created = await createWorkspace({ rootDirectory: directory, taskId: "0007", owner: "owner-a", name: "marker" });
+    const { task } = await loadTaskFile(taskPath);
+    await writeTaskFile(taskPath, { ...task, state: "todo", owner: "none" }, directory);
+    const markerPath = join(directory, ".git", "worktrees", basename(created.record.worktreePath), "apk-workspace.json");
+    const marker = JSON.parse(await readFile(markerPath, "utf8")) as Record<string, unknown>;
+    await writeFile(markerPath, JSON.stringify({ ...marker, marker: "tampered" }, null, 2), "utf8");
+    await assert.rejects(
+      () => prepareWorkspace({ rootDirectory: directory, taskId: "0007", owner: "owner-a" }),
+      /marker|fails closed/,
+    );
+  });
+});
+
 test("historical reconciliation rejects contract-only ranges and a held reconciliation lock", async () => {
   await withTempDirectory(async (directory) => {
     const { taskPath, commit } = await initHistoricalRepo(directory);
