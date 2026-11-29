@@ -96,7 +96,7 @@ Live guidance still recommended an arbitrary “separate Git worktree” in the 
 
 ### Correction
 
-All live runtime messages, CLI registry/reference, live docs and committed dist now point to the coordinator `apk workspaces prepare`/canonical base/cwd/approval contract. The renderer test rejects imperative separate-worktree paraphrases in the policy and generated `AGENTS.md`, checks the registry source, and a docs consistency test scans all live guidance files; historical ADRs/audits/progress remain untouched.
+All live runtime messages, CLI registry/reference, live docs and committed dist now point to the coordinator `apk workspaces prepare`/canonical base/cwd/approval contract. The renderer test rejects imperative separate-worktree paraphrases in the policy and generated `AGENTS.md`, checks the registry source, and a docs consistency test scans the named live guidance files; historical ADRs/audits/progress remain untouched.
 
 ### Post-fix evidence
 

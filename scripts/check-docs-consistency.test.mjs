@@ -516,14 +516,19 @@ test("live workspace guidance does not recommend arbitrary separate worktrees", 
     "docs/agent-exporters.md",
     "docs/proposals.md",
     "docs/cli-commands.md",
+    "docs/task-system.md",
+    "docs/architecture.md",
     "src/cli/command-registry.ts",
     "src/core/tasks/workflow.ts",
     "src/core/work/index.ts",
     "src/core/proposals/git.ts",
   ];
+  const forbidden = /\b(use|create|make|spin up|set up|recommend)\b[^\n]*\b(separate|sibling|independent|parallel)\b[^\n]*\b(worktrees?|clones?|cop(?:y|ies))\b/i;
   for (const file of files) {
     const text = await readFile(new URL(`../${file}`, import.meta.url), "utf8");
-    assert.doesNotMatch(text, /use (a )?separate (Git )?worktrees?/i, file);
-    assert.doesNotMatch(text, /(create|work in|recommend)[^\n]*separate (Git )?worktree/i, file);
+    for (const line of text.split("\n")) {
+      if (/approval|do not|never|requires/i.test(line)) continue;
+      assert.doesNotMatch(line, forbidden, `${file}: ${line}`);
+    }
   }
 });

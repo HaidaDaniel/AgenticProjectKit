@@ -182,6 +182,8 @@ test("generated policy requires the canonical coordinator workspace contract", a
   const agents = exports.find((file) => file.outputPath === "AGENTS.md");
   assert.ok(agents);
 
+  const forbiddenWorktreeGuidance = /\b(use|create|make|spin up|set up|recommend)\b[^\n]*\b(separate|sibling|independent|parallel)\b[^\n]*\b(worktrees?|clones?|cop(?:y|ies))\b/i;
+  const allowsApprovalOrNegative = /approval|do not|never|requires|not\b[^\n]*\b(create|use)/i;
   for (const content of [rules, agents.content]) {
     assert.match(content, /Before claiming another mutable task in the same checkout/);
     assert.match(content, /release the current doing\/review task first/);
@@ -192,16 +194,31 @@ test("generated policy requires the canonical coordinator workspace contract", a
     assert.match(content, /explicit operator approval/);
     assert.match(content, /not OS-level sandboxing or filesystem isolation/);
     assert.doesNotMatch(content, /Use a separate Git worktree for true parallel mutable tasks/);
-    assert.doesNotMatch(content, /use (a )?separate (Git )?worktrees?/i);
-    assert.doesNotMatch(content, /(create|work in|recommend)[^\n]*separate (Git )?worktree/i);
+    for (const line of content.split("\n")) {
+      if (allowsApprovalOrNegative.test(line)) continue;
+      assert.doesNotMatch(line, forbiddenWorktreeGuidance, line);
+    }
+  }
+  for (const sample of [
+    "Use a separate Git worktree.",
+    "Use separate worktrees for parallel tasks.",
+    "Create a sibling clone for parallel work.",
+    "Use an independent clone for parallel work.",
+    "Create an independent worktree for parallel work.",
+    "Spin up a separate worktree for parallel work.",
+    "Make a separate Git worktree for this task.",
+  ]) {
+    assert.match(sample, forbiddenWorktreeGuidance, sample);
   }
   assert.doesNotMatch(agents.content, /apk(?:it)? switch/);
 });
 
 test("live CLI guidance does not recommend arbitrary separate worktrees", async () => {
   const registry = await readFile(new URL("../../cli/command-registry.ts", import.meta.url), "utf8");
-  assert.doesNotMatch(registry, /use (a )?separate (Git )?worktrees?/i);
-  assert.doesNotMatch(registry, /(create|work in|recommend)[^\n]*separate (Git )?worktree/i);
+  for (const line of registry.split("\n")) {
+    if (/approval|do not|never|requires/i.test(line)) continue;
+    assert.doesNotMatch(line, /\b(use|create|make|spin up|set up|recommend)\b[^\n]*\b(separate|sibling|independent|parallel)\b[^\n]*\b(worktrees?|clones?|cop(?:y|ies))\b/i, line);
+  }
   assert.match(registry, /workspaces prepare/);
 });
 

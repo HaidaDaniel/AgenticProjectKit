@@ -96,7 +96,7 @@ Resolve the stale-instruction P1 by removing contradictory separate-worktree gui
 ## Verification
 
 - `{"id":"policy-renderer","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"node --import tsx --test src/core/templates/renderer.test.ts"}`
-- `{"id":"policy-semantic","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"node --test scripts/check-docs-consistency.test.mjs scripts/check-test-discovery.test.mjs"}`
+- `{"id":"policy-semantic","type":"automated","required":true,"environment":"local","profile":"report","command":"node --test scripts/check-docs-consistency.test.mjs scripts/check-test-discovery.test.mjs","artifact":"docs/audits/final-stabilization-evidence.md","evidenceRef":"final-stabilization-evidence"}`
 - `{"id":"static","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"pnpm quality:static"}`
 - `{"id":"apk-contract","type":"automated","required":true,"environment":"local","profile":"deterministic","apkOperation":"lint"}`
 - `{"id":"sync-check","type":"automated","required":true,"environment":"local","profile":"deterministic","apkOperation":"sync-check"}`
