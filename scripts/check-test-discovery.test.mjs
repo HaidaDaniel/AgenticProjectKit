@@ -61,6 +61,8 @@ test("release-gate safety suites cannot silently disappear", async () => {
     "src/core/security/verdict-oracle.test.ts",
     "src/core/audit/lint.test.ts",
     "src/core/perf/index.test.ts",
+    "src/core/templates/renderer.test.ts",
+    "src/core/sync/sync.test.ts",
   ]) {
     assert.ok(
       selectedSourceTests(scripts["test:source"]).includes(path),
@@ -77,4 +79,9 @@ test("the discovery guard detects a newly added but unselected suite", () => {
     unselectedSourceTests(tracked, script, new Map([["src/core/new.test.ts", "documented reason"]])),
     [],
   );
+});
+
+test("test:docs runs the discovery guard itself", async () => {
+  const { scripts } = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
+  assert.match(scripts["test:docs"], /check-test-discovery\.test\.mjs/);
 });

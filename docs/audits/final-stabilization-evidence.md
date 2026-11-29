@@ -108,3 +108,70 @@ tests 35, pass 35, fail 0
 ```
 
 `apk sync` reports no drift. The neutral policy and adapters remain unchanged and thin.
+
+## 0338 — Finite invariant register and release-gate assurance
+
+### Invariant register
+
+| ID | Invariant | Primary operations | Readers/writers | Locks/order | Durable boundaries | Tests |
+|---|---|---|---|---|---|---|
+| I1 | One logical task has at most one valid mutable owner per common store | claim, recovery, release, block, cancel, done, prepare, adoption | reservation, task header, recovery journal | common task lock -> reservation -> local lock | reservation create/rebind/unlink; task write | concurrent claim/recovery, sibling fence, prepare |
+| I2 | One logical task has at most one managed workspace | create, prepare, adopt, cleanup | canonical records, intents, registration | workspace lock -> common task lock | intent, record, marker | duplicate/concurrent create, adoption duplicate, prepare retry |
+| I3 | No APK-owned workspace mutation escapes the canonical base | create, prepare, adopt, cleanup, intent reconciliation | canonical base, registration/admin, marker | workspace lock | intent, marker, record, worktree add/remove | admin/.git, symlink base, outside intent, preview/apply |
+| I4 | Independent clones remain separate domains | all coordination | common store/commonId | per common store | reservations/locks/records | clone identity tests |
+| I5 | Foreign records cannot authorize ownership/destruction | prepare resume, adoption, cleanup, inventory | canonical identity, registration, admin, marker | workspace+task locks | record/marker/removal | copied record, tampered marker, foreign owner |
+| I6 | Every durable intermediate state is valid, recoverable, or safely held | claim, release, block, done, cancel, prepare, adoption | journals, task state, reservation | shared+local locks | every append/rename/unlink | fault hooks, SIGKILL, retry matrix |
+| I7 | History cannot claim a transition that did not happen | release/block/claim readers, gate, provenance | task-baselines journal, task state | shared lock during writes | handoff/baseline append | handoff failure, trailing handoff, lineage |
+| I8 | Terminal transitions cannot strand ownership reservations | done, cancel, release, block, recovery | task state, reservation, recovery journal | shared+local locks | state write, unlink, intent/committed | unreadable/replacement/re-orphan, SIGKILL done/canceled |
+| I9 | Preview never authorizes apply without fresh validation | adoption, cleanup | record, registration, admin, marker, base | workspace+task locks | marker/record write, worktree remove | HEAD/base swap, revalidation tests |
+| I10 | Agent-facing instructions match supported operations | policy, exporters, CLI registry/help, docs, dist | neutral policy, AGENTS/adapters, registry, docs | n/a (read-only) | generated files/build | renderer + docs semantic guards, sync |
+| I11 | Cleanup preserves unretained evidence, dirty data and ambiguous Git state | cleanup | status, integration proof, task state | workspace lock | metadata removal/native removal | dirty/ignored/integration/locked tests |
+| I12 | Release verification executes every required suite | test:source/test:docs/quality/release:check/CI | test inventory, discovery guard | n/a | package scripts/CI | discovery guard, mutation-boundary, release gate |
+
+### Deterministic failure/fault matrix
+
+| Original P1 | Reproduction | Corrective task | Regression evidence |
+|---|---|---|---|
+| separate-git-dir admin/.git accepted | native fixture, resolver returned admin | 0334 | admin/.git fail-closed test |
+| symlinked base adoption/cleanup escape | outside sentinel worktree | 0334 | symlink adoption/cleanup refusal, sentinel unchanged |
+| release/block handoff before state | forced task-write failure left clean lineage | 0335 | handoff-failure restore, trailing-handoff intervening |
+| terminal SIGKILL strands reservation | real child SIGKILL after done/canceled | 0335 | real SIGKILL done/canceled recovery |
+| prepare resume trusts copied record | record copied A -> B | 0336 | copied-record refusal, no target reservation |
+| stale separate-worktree guidance | live runtime/CLI/docs/dist | 0337 | renderer/docs semantic paraphrase guard |
+
+Additional failure rows: unreadable reservation, replacement reservation, re-orphan after committed, foreign interrupted intent, target state/baseline before rebind, block handoff failure, preview/apply base swap, outside intent, tampered marker, missing checkout.
+
+### Task 0317 decision
+
+**DEFER_SAFE — not a release blocker.** Cleanup's hold on unretained `.agentic` journals is the deliberate data-safety invariant. The supported operator path is to archive/copy the journals to a durable location, verify the copy, remove the originals from the checkout, then rerun cleanup; this was reproduced end-to-end. A narrow preview-first `workspaces cleanup --archive-journals <dir>` would remove the manual step, but full repository-scoped storage (0317) is only required for automatic archival plus queryable post-cleanup provenance. The residual is documented and does not prevent a supported lifecycle.
+
+### Downstream-shaped validation
+
+- Read-only identity/pin/worktree/legacy inspection for translator-agent, media-core and nuts-garden at `#v0.6.2`.
+- nuts-garden legacy `nuts-garden-ux-sprint/.apk-workspaces/{0100,0101}` is reported `legacy-side-checkout` from primary and linked inventory and preserved.
+- Disposable nuts-garden clone prepared real todo `0074`, claimed it and published the baseline; a synthetic full lifecycle prepared, verified, completed, integrated and cleaned up after journal archival.
+- translator-agent prepare `0261` failed closed because committed `0507` is `review`; no mutation.
+- All three downstream pins resolve to `b4df405` and cannot consume the candidate until a new immutable tag/SHA and `apk sync --write`.
+
+### Performance
+
+Against v0.6.2 on the 32-worktree fixture, candidate `status`/`provenance`/`gate` medians were neutral to slightly faster (e.g. status 740 vs 750 ms, status --json 740 vs 820 ms, gate 780 vs 800 ms). The ~79 MiB pathological fixture was faster with lower RSS. Real downstream medians were within roughly ±5%; nuts-garden lint was +31% but sub-second. No material regression.
+
+### Remaining bounded limitations
+
+- Generated policy and Git/worktree containment are cooperative, not OS-level sandboxing or filesystem isolation.
+- Task Markdown visibility remains checkout-local (0314/0317); a linked checkout can show stale task state.
+- Cleanup holds while unretained ignored journals exist; manual archival is the supported path (0317 deferred safely).
+- Windows/macOS case/junction/rename behavior and power-loss durability were not exercised.
+- Historical ADR-0101 wording is superseded by ADR-0124 but not rewritten (append-only history).
+- The candidate is not a published release; package version remains 0.6.2.
+
+### Release checklist (not executed)
+
+- [x] Six original P1s corrected in Tasks 0334–0337.
+- [x] Independent review passed for each corrective task.
+- [x] Main-tree canonical release gate at the final code candidate.
+- [x] Fresh clean-clone canonical release gate at the same SHA.
+- [ ] Decide whether to implement the narrow journal-archival command or keep the documented manual path.
+- [ ] Bump version/changelog/release note to 0.6.3, run hosted CI, tag immutably, update downstream pins and regenerate instructions with `apk sync --write`.
+- [ ] Do not push, tag, rewrite history or mutate downstream repositories until the operator authorizes publication.
