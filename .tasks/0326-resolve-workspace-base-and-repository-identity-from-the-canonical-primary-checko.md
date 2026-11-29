@@ -1,6 +1,6 @@
 # Task 0326 - Resolve workspace base and repository identity from the canonical primary checkout
 
-State: doing
+State: done
 Owner: opencode-p1-corrective
 Mode: maintenance
 Lane: workspace-governance
