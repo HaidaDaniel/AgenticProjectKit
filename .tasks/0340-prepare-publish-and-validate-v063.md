@@ -1,6 +1,6 @@
 # Task 0340 - Prepare, publish, and validate v0.6.3
 
-State: doing
+State: done
 Owner: opencode-release-0340
 Mode: production
 Lane: implementation
