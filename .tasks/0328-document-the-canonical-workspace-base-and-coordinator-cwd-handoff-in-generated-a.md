@@ -1,6 +1,6 @@
 # Task 0328 - Document the canonical workspace base and coordinator cwd handoff in generated agent instructions
 
-State: doing
+State: done
 Owner: opencode-p1-corrective
 Mode: maintenance
 Lane: workspace-governance
