@@ -8,6 +8,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve } from "node:pat
 
 import { appendRunLog, readRunLog, requireAgent } from "../agents/index.js";
 import { resolveContainedAgenticPath, resolveContainedRepositoryPath } from "../config/paths.js";
+import { readAgenticConfigFile } from "../config/index.js";
 import {
   appendTaskEvidence,
   compareTaskEvidenceFreshness,
@@ -5399,6 +5400,21 @@ export async function readTaskBaseline(
     // A task still released has no active candidate to attribute. Its next claim
     // will validate the complete release interval against the recorded handoff.
     if (lastRecord.phase === "release" || lastRecord.phase === "block") {
+      let state: TaskState | undefined;
+      try {
+        const config = await readAgenticConfigFile(rootDirectory);
+        const taskPath = await findTaskFile(rootDirectory, taskId, config.taskDirectory);
+        state = (await loadTaskFile(taskPath)).task.state;
+      } catch {
+        state = undefined;
+      }
+      if (state === "doing" || state === "review") {
+        return {
+          ...authoritative,
+          lineageStatus: "intervening",
+          lineageDiagnostic: `Trailing ${lastRecord.phase} handoff exists while task ${taskId} is ${state}; lifecycle history is inconsistent.`,
+        };
+      }
       return { ...authoritative, lineageStatus: "clean" };
     }
     const lineage = await resolveTaskBaselineLineage(rootDirectory, authoritative, currentRecords, diagnosticSnapshot);

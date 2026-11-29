@@ -232,21 +232,26 @@ async function transitionLocked(
     }
     const nextTask = await update(task, agent);
     const taskRelativePath = relative(options.rootDirectory, taskPath).replace(/\\/g, "/");
-    if (event === "release" || event === "block") {
-      await recordTaskHandoff(
-        options.rootDirectory,
-        task.id,
-        agent.id,
-        taskRelativePath,
-        event,
-        taskContractHash(task),
-      );
-    }
     const durationSec = event === "done"
       ? await durationSinceLastClaim(options.rootDirectory, task.id, agent.id)
       : undefined;
 
     await writeTaskFile(taskPath, nextTask, options.rootDirectory);
+    if (event === "release" || event === "block") {
+      try {
+        await recordTaskHandoff(
+          options.rootDirectory,
+          task.id,
+          agent.id,
+          taskRelativePath,
+          event,
+          taskContractHash(task),
+        );
+      } catch (handoffError: unknown) {
+        await writeTaskFile(taskPath, task, options.rootDirectory).catch(() => undefined);
+        throw handoffError;
+      }
+    }
     if (event === "claim") {
       try {
         await ensureTaskBaseline(

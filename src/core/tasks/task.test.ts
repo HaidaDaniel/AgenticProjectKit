@@ -13267,6 +13267,92 @@ test("prepare rejects an interrupted intent whose destination is outside the can
   }
 });
 
+test("release handoff failure restores the doing state and keeps the reservation", { timeout: 30_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    const { taskPath } = await initClaimRepo(directory);
+    await registerAgent(directory, { id: "owner-a", platform: "generic", model: "fixture" });
+    await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" });
+    const baselinePath = join(directory, ".agentic", "task-baselines.jsonl");
+    const backup = await readFile(baselinePath);
+    await rm(baselinePath, { force: true });
+    await mkdir(baselinePath);
+    await assert.rejects(
+      () => releaseTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" }),
+    );
+    await rm(baselinePath, { recursive: true, force: true });
+    await writeFile(baselinePath, backup);
+    const task = (await loadTaskFile(taskPath)).task;
+    assert.equal(task.state, "doing");
+    assert.equal(task.owner, "owner-a");
+    assert.equal((await readTaskReservation(directory, "0007"))?.owner, "owner-a");
+  });
+});
+
+test("terminal orphan reservation recovery preserves terminal state and is idempotent", { timeout: 30_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    const { taskPath } = await initClaimRepo(directory);
+    await registerAgent(directory, { id: "owner-a", platform: "generic", model: "fixture" });
+    await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" });
+    const { task } = await loadTaskFile(taskPath);
+    await writeTaskFile(taskPath, { ...task, state: "canceled", owner: "none" }, directory);
+    const recovered = await recoverTaskClaim({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+      actor: "operator-recovery",
+      reason: "Terminal reservation left by an interrupted process.",
+    });
+    assert.equal(recovered.applied, true);
+    assert.equal((await loadTaskFile(taskPath)).task.state, "canceled");
+    assert.equal(await readTaskReservation(directory, "0007"), undefined);
+    const again = await recoverTaskClaim({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+      actor: "operator-recovery",
+      reason: "Terminal reservation left by an interrupted process.",
+    });
+    assert.equal(again.alreadyApplied, true);
+  });
+});
+
+test("terminal reservation recovery survives a real process kill after terminal publish", { timeout: 30_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    const { taskPath } = await initClaimRepo(directory);
+    await registerAgent(directory, { id: "owner-a", platform: "generic", model: "fixture" });
+    await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" });
+    const repo = process.cwd();
+    const code = `import { loadTaskFile, writeTaskFile } from "file://${repo}/dist/core/tasks/index.js";
+const root = process.env.APK_ROOT;
+const taskPath = process.env.APK_TASK;
+const { task } = await loadTaskFile(taskPath);
+await writeTaskFile(taskPath, { ...task, state: "canceled", owner: "none" }, root);
+process.kill(process.pid, "SIGKILL");`;
+    const outcome = await execFileAsync("node", ["--input-type=module", "--eval", code], {
+      cwd: directory,
+      env: { ...process.env, APK_ROOT: directory, APK_TASK: taskPath },
+    }).then(() => ({ ok: true as const }), (error: unknown) => ({
+      ok: false as const,
+      signal: error && typeof error === "object" && "signal" in error ? String(error.signal) : undefined,
+      code: error && typeof error === "object" && "code" in error ? String(error.code) : undefined,
+      stderr: error && typeof error === "object" && "stderr" in error ? String(error.stderr) : "",
+    }));
+    assert.equal(outcome.ok, false, outcome.ok ? "child unexpectedly survived" : outcome.stderr);
+    assert.equal(outcome.signal, "SIGKILL", outcome.stderr);
+    assert.equal((await loadTaskFile(taskPath)).task.state, "canceled");
+    assert.notEqual(await readTaskReservation(directory, "0007"), undefined);
+    const recovered = await recoverTaskClaim({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+      actor: "operator-recovery",
+      reason: "Recover a reservation left by a killed terminal transition.",
+    });
+    assert.equal(recovered.applied, true);
+    assert.equal(await readTaskReservation(directory, "0007"), undefined);
+  });
+});
+
 test("historical reconciliation rejects contract-only ranges and a held reconciliation lock", async () => {
   await withTempDirectory(async (directory) => {
     const { taskPath, commit } = await initHistoricalRepo(directory);

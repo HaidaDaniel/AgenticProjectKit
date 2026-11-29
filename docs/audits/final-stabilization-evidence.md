@@ -35,3 +35,30 @@ I3 (no APK-owned mutation escapes the canonical base), I4 (independent clones se
 ### 0334 metadata recovery
 
 The local claim baseline append for 0334 was interrupted and left a NUL line and an empty reservation file. The empty reservation was removed, the task was released and re-claimed at `6626509` (the implementation commit), and the canonical evidence was re-recorded. The implementation remains commit `6626509`; the re-claim baseline is the code-bearing commit, so this task's candidate evidence is documentation-only and the implementation is referenced by SHA in this report.
+
+## 0335 — Release/block handoff and terminal reservation recovery
+
+### Pre-fix evidence
+
+- Release/block appended the handoff record before publishing the task state; a forced task-write failure left `doing/owner-a` with a trailing `release` baseline and `lineageStatus=clean`, allowing a foreign in-scope commit to be attributed.
+- A real SIGKILL after publishing `canceled`/`done` before reservation unlink left the terminal task with a shared reservation; `task recover` refused terminal states.
+
+### Correction
+
+- Release/block now publish the task state first, then append the handoff; a handoff failure restores the prior task state. A trailing release/block handoff on a `doing`/`review` task now yields `lineageStatus=intervening` instead of `clean`.
+- A fenced terminal orphan-reservation recovery mode was added: explicit actor/reason, no `--to-owner`, full reservation identity comparison, shared-lock plus local-lock serialization, checkout-binding check, owner/branch/workspace-fenced release, intent/committed journal, no task-state change, idempotent repeat.
+
+### Post-fix evidence
+
+```text
+$ node --import tsx --test --test-name-pattern 'release handoff failure|terminal orphan reservation recovery|terminal reservation recovery survives' src/core/tasks/task.test.ts
+tests 3, pass 3, fail 0
+```
+
+The SIGKILL test runs a real child process that publishes `canceled` and kills itself before reservation release; the parent verifies the reservation survives, recovers it, and verifies terminal state is unchanged.
+
+Full focused set: task/cli/lifecycle/mutation-boundary = 630 pass, 0 fail. Static quality and build pass.
+
+### Related invariants
+
+I6 (durable intermediate state valid/recoverable/held), I7 (history cannot claim a transition that did not happen), I8 (terminal transitions cannot strand ownership reservations), I9 (preview/apply validation), I2/I5 (ownership/reservation fencing).

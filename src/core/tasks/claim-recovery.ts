@@ -326,18 +326,24 @@ export async function inspectTaskClaim(options: {
   }
   const hasClaim = task.state === "doing" || task.state === "review";
   const orphanReservation = task.state === "todo" && task.owner === "none" && reservation !== undefined;
-  if (task.state !== "doing" && task.state !== "review" && task.state !== "blocked" && !orphanReservation) {
+  const terminalReservation = (task.state === "done" || task.state === "canceled") && reservation !== undefined;
+  if (task.state !== "doing" && task.state !== "review" && task.state !== "blocked" && !orphanReservation && !terminalReservation) {
     blockers.push(`Task ${task.id} is ${task.state}; stale-claim recovery only applies to doing, review, or blocked tasks, or an orphan reservation on a todo task.`);
   }
   if (hasClaim && task.owner === "none") {
     blockers.push(`Task ${task.id} is ${task.state} without an owner; use the normal transition or operator decision path instead.`);
   }
-  if (!hasClaim && !reservation && !orphanReservation) {
+  if (!hasClaim && !reservation && !orphanReservation && !terminalReservation) {
     blockers.push(`Task ${task.id} is ${task.state} and has no shared-scope reservation; there is no claim to recover.`);
   }
   if (orphanReservation && reservation) {
     diagnostics.push(
       `Task ${task.id} is todo with no owner but still holds a reservation from ${reservation.owner}; an explicit recovery can clear the orphan reservation without inventing a claim.`,
+    );
+  }
+  if (terminalReservation && reservation) {
+    diagnostics.push(
+      `Task ${task.id} is ${task.state} but still holds a reservation from ${reservation.owner}; an explicit release-only recovery can clear the terminal orphan reservation without changing lifecycle state.`,
     );
   }
   const reservationOwnerMatches = !reservation || reservation.owner === task.owner;
@@ -408,10 +414,134 @@ async function findRegisteredAgent(rootDirectory: string, owner: string | undefi
   return findAgent(rootDirectory, owner).catch(() => undefined);
 }
 
+async function recoverTerminalReservation(
+  options: RecoverTaskClaimOptions,
+  inspection: TaskClaimInspection,
+): Promise<TaskClaimRecoveryResult> {
+  if (options.toOwner !== undefined) {
+    throw new TaskClaimRecoveryError(["--to-owner is not valid for a terminal orphan reservation; recovery only releases the reservation."]);
+  }
+  const terminalState = inspection.state === "done" || inspection.state === "canceled";
+  if (!terminalState) {
+    throw new TaskClaimRecoveryError([`Task ${options.taskId} is ${inspection.state}; terminal recovery requires done or canceled.`]);
+  }
+  if (!inspection.reservation) {
+    const last = inspection.lastRecovery;
+    if (last && last.status === "committed" && last.nextState === inspection.state && last.toOwner === null) {
+      return { applied: false, alreadyApplied: true, inspection, record: last, diagnostics: [] };
+    }
+    throw new TaskClaimRecoveryError([`Task ${options.taskId} is ${inspection.state} and has no shared reservation; there is no terminal reservation to recover.`]);
+  }
+  const reservation = inspection.reservation;
+  if (options.fromOwner !== undefined && options.fromOwner !== reservation.owner) {
+    throw new TaskClaimRecoveryError([
+      `Task ${options.taskId} terminal reservation is held by ${reservation.owner}, not ${options.fromOwner}.`,
+    ]);
+  }
+  const transactionId = `${recoveryTransactionId({
+    taskId: options.taskId,
+    actor: options.actor,
+    reason: options.reason,
+    fromOwner: reservation.owner,
+    toOwner: null,
+  })}#terminal`;
+  return withCommonTaskLock(options.rootDirectory, options.taskId, "terminal-reservation-recovery", async () => {
+    const taskPath = await findTaskFile(options.rootDirectory, options.taskId, options.taskDirectory);
+    const directory = dirname(taskPath);
+    const taskDirectory = relative(options.rootDirectory, directory).replace(/\\/g, "/");
+    return withTaskMutationLock(
+      options.rootDirectory,
+      taskDirectory === "." ? options.taskDirectory : taskDirectory,
+      "recovery",
+      options.taskId,
+      async () => {
+        const { task } = await loadTaskFile(taskPath);
+        if (task.state !== inspection.state) {
+          throw new TaskClaimRecoveryError([`Task ${task.id} changed to ${task.state}; terminal recovery fails closed.`]);
+        }
+        const current = await inspectTaskClaim(options);
+        if (!current.reservation) {
+          const last = current.lastRecovery;
+          if (last && last.status === "committed" && last.nextState === task.state && last.toOwner === null) {
+            return { applied: false, alreadyApplied: true, inspection: current, record: last, diagnostics: [] };
+          }
+          throw new TaskClaimRecoveryError([`Task ${task.id} no longer has a terminal reservation.`]);
+        }
+        const observed = current.reservation;
+        if (
+          observed.owner !== reservation.owner
+          || observed.checkoutId !== reservation.checkoutId
+          || observed.commonId !== reservation.commonId
+          || observed.createdAt !== reservation.createdAt
+          || observed.branch !== reservation.branch
+          || observed.workspaceId !== reservation.workspaceId
+        ) {
+          throw new TaskClaimRecoveryError([`Task ${task.id} reservation changed since inspection; terminal recovery fails closed.`]);
+        }
+        const binding = await reservationCheckoutBinding(options.rootDirectory, observed);
+        if (!binding.invoking && binding.known) {
+          throw new TaskClaimRecoveryError([
+            `Task ${task.id} reservation is bound to another live checkout (${binding.checkoutPath}); run terminal recovery from that checkout.`,
+          ]);
+        }
+        const previousReservation = {
+          owner: observed.owner,
+          checkoutId: observed.checkoutId,
+          ...(observed.branch ? { branch: observed.branch } : {}),
+          ...(observed.workspaceId ? { workspaceId: observed.workspaceId } : {}),
+        };
+        const intent: TaskRecoveryRecord = {
+          protocol: TASK_RECOVERY_PROTOCOL,
+          id: recoveryRecordId(transactionId, "intent"),
+          transactionId,
+          status: "intent",
+          taskId: task.id,
+          actor: options.actor,
+          reason: options.reason,
+          fromOwner: observed.owner,
+          toOwner: null,
+          previousState: task.state,
+          nextState: task.state,
+          previousReservation,
+          time: new Date().toISOString(),
+        };
+        await appendRecoveryRecord(options.rootDirectory, intent);
+        try {
+          await forceReleaseTaskReservation(options.rootDirectory, task.id, observed.owner, {
+            ...(observed.branch ? { branch: observed.branch } : {}),
+            ...(observed.workspaceId ? { workspaceId: observed.workspaceId } : {}),
+          });
+        } catch (error: unknown) {
+          throw new TaskClaimRecoveryError([
+            `Terminal reservation release failed (${error instanceof Error ? error.message : String(error)}); the task state was not changed.`,
+          ]);
+        }
+        const committed: TaskRecoveryRecord = {
+          ...intent,
+          id: recoveryRecordId(transactionId, "committed"),
+          status: "committed",
+          time: new Date().toISOString(),
+        };
+        await appendRecoveryRecord(options.rootDirectory, committed);
+        return {
+          applied: true,
+          alreadyApplied: false,
+          inspection: await inspectTaskClaim(options),
+          record: committed,
+          diagnostics: [`Released the terminal orphan reservation for ${task.state} state without changing lifecycle evidence.`],
+        };
+      },
+    );
+  }, { timeoutMs: 0 });
+}
+
 export async function recoverTaskClaim(options: RecoverTaskClaimOptions): Promise<TaskClaimRecoveryResult> {
   if (options.actor.trim().length === 0) throw new TaskClaimRecoveryError(["An explicit operator --actor is required."]);
   if (options.reason.trim().length === 0) throw new TaskClaimRecoveryError(["An explicit --reason is required so the recovery stays auditable."]);
   const inspection = await inspectTaskClaim(options);
+  if (inspection.state === "done" || inspection.state === "canceled") {
+    return await recoverTerminalReservation(options, inspection);
+  }
 
   const fromOwner = options.fromOwner ?? inspection.owner;
   const expectedOwner = options.toOwner ?? "none";

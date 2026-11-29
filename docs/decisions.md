@@ -2480,3 +2480,21 @@ The canonical resolver now proves the relationship between the invoking top-leve
 ### Consequences
 
 Separate-git-dir administrative directories cannot become the workspace base, and a symlinked base cannot authorize adoption or cleanup outside the repository. Normal, linked and independent-clone behavior remains unchanged. Unsupported or ambiguous topology fails closed before mutation, and outside data, refs and registrations are preserved.
+
+## ADR-0122 - Release/block handoffs follow state publication, and terminal orphan reservations have a release-only recovery
+
+Status: accepted
+
+Date: 2026-11-29
+
+### Context
+
+The integrated audit found that release/block handoffs were appended before task state publication, so a failed task write could leave a trailing handoff while the task remained doing and make lineage falsely clean. It also found that a real SIGKILL between publishing done/canceled and unlinking the shared reservation left a terminal task with a reservation that `task recover` refused.
+
+### Decision
+
+Release and block publish the task state first and append the handoff second; a handoff failure restores the prior task state. A trailing release/block handoff on a doing/review task is reported as `intervening`, never `clean`. A terminal orphan reservation (done/canceled with a reservation) can be released through an explicit actor/reason recovery that requires no `--to-owner`, compares the full reservation identity, serializes under the shared and local locks, refuses a live sibling checkout, releases only the exact owner/branch/workspace, writes intent/committed recovery records, never changes task state, and is idempotent.
+
+### Consequences
+
+A failed or interrupted release/block no longer fabricates a clean lineage. A terminal transition killed between state and reservation unlink can be repaired without resurrecting the task, inventing a claim, or deleting a replacement reservation. Normal terminal behavior, owner/checkout fencing and lifecycle evidence remain unchanged.
