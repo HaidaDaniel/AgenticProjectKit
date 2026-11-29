@@ -1,6 +1,6 @@
 # Task 0327 - Add a one-step coordinator workspace prepare that claims the task in the new checkout
 
-State: doing
+State: done
 Owner: opencode-p1-corrective
 Mode: maintenance
 Lane: workspace-governance
