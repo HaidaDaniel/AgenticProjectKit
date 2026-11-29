@@ -1,6 +1,6 @@
 # Task 0335 - Make release/block handoff and terminal reservation recovery atomic
 
-State: doing
+State: done
 Owner: opencode-p1-corrective
 Mode: maintenance
 Lane: workspace-governance
