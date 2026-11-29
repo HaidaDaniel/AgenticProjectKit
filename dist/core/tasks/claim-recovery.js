@@ -299,11 +299,29 @@ async function recoverTerminalReservation(options, inspection) {
         throw new TaskClaimRecoveryError([`Task ${options.taskId} is ${inspection.state}; terminal recovery requires done or canceled.`]);
     }
     if (!inspection.reservation) {
-        const last = inspection.lastRecovery;
-        if (last && last.status === "committed" && last.nextState === inspection.state && last.toOwner === null) {
-            return { applied: false, alreadyApplied: true, inspection, record: last, diagnostics: [] };
-        }
-        throw new TaskClaimRecoveryError([`Task ${options.taskId} is ${inspection.state} and has no shared reservation; there is no terminal reservation to recover.`]);
+        return withCommonTaskLock(options.rootDirectory, options.taskId, "terminal-recovery-commit", async () => {
+            const records = (await readTaskRecoveries(options.rootDirectory)).records
+                .filter((record) => record.taskId === options.taskId
+                && record.toOwner === null
+                && record.previousState === inspection.state
+                && record.nextState === inspection.state);
+            const committed = [...records].reverse().find((record) => record.status === "committed");
+            if (committed) {
+                return { applied: false, alreadyApplied: true, inspection, record: committed, diagnostics: [] };
+            }
+            const pending = [...records].reverse().find((record) => record.status === "intent");
+            if (!pending) {
+                throw new TaskClaimRecoveryError([`Task ${options.taskId} is ${inspection.state} and has no shared reservation; there is no terminal reservation to recover.`]);
+            }
+            const completed = {
+                ...pending,
+                id: recoveryRecordId(pending.transactionId, "committed"),
+                status: "committed",
+                time: new Date().toISOString(),
+            };
+            await appendRecoveryRecord(options.rootDirectory, completed);
+            return { applied: true, alreadyApplied: false, inspection: await inspectTaskClaim(options), record: completed, diagnostics: ["Completed a previously released terminal reservation recovery."] };
+        }, { timeoutMs: 0 });
     }
     const reservation = inspection.reservation;
     if (options.fromOwner !== undefined && options.fromOwner !== reservation.owner) {
@@ -356,7 +374,14 @@ async function recoverTerminalReservation(options, inspection) {
                 ...(observed.branch ? { branch: observed.branch } : {}),
                 ...(observed.workspaceId ? { workspaceId: observed.workspaceId } : {}),
             };
-            const intent = {
+            const existing = (await readTaskRecoveries(options.rootDirectory)).records
+                .filter((record) => record.taskId === task.id && record.transactionId === transactionId);
+            const committedNow = existing.find((record) => record.status === "committed");
+            if (committedNow) {
+                return { applied: false, alreadyApplied: true, inspection: current, record: committedNow, diagnostics: [] };
+            }
+            const priorIntent = existing.find((record) => record.status === "intent");
+            const intent = priorIntent ?? {
                 protocol: TASK_RECOVERY_PROTOCOL,
                 id: recoveryRecordId(transactionId, "intent"),
                 transactionId,
@@ -371,7 +396,8 @@ async function recoverTerminalReservation(options, inspection) {
                 previousReservation,
                 time: new Date().toISOString(),
             };
-            await appendRecoveryRecord(options.rootDirectory, intent);
+            if (!priorIntent)
+                await appendRecoveryRecord(options.rootDirectory, intent);
             try {
                 await forceReleaseTaskReservation(options.rootDirectory, task.id, observed.owner, {
                     ...(observed.branch ? { branch: observed.branch } : {}),
@@ -382,6 +408,11 @@ async function recoverTerminalReservation(options, inspection) {
                 throw new TaskClaimRecoveryError([
                     `Terminal reservation release failed (${error instanceof Error ? error.message : String(error)}); the task state was not changed.`,
                 ]);
+            }
+            const committedExisting = (await readTaskRecoveries(options.rootDirectory)).records
+                .find((record) => record.taskId === task.id && record.transactionId === transactionId && record.status === "committed");
+            if (committedExisting) {
+                return { applied: false, alreadyApplied: true, inspection: await inspectTaskClaim(options), record: committedExisting, diagnostics: [] };
             }
             const committed = {
                 ...intent,

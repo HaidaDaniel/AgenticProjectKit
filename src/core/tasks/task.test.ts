@@ -13316,41 +13316,44 @@ test("terminal orphan reservation recovery preserves terminal state and is idemp
   });
 });
 
-test("terminal reservation recovery survives a real process kill after terminal publish", { timeout: 30_000 }, async () => {
-  await withTempDirectory(async (directory) => {
-    const { taskPath } = await initClaimRepo(directory);
-    await registerAgent(directory, { id: "owner-a", platform: "generic", model: "fixture" });
-    await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" });
-    const repo = process.cwd();
-    const code = `import { loadTaskFile, writeTaskFile } from "file://${repo}/dist/core/tasks/index.js";
+test("terminal reservation recovery survives a real process kill for done and canceled", { timeout: 60_000 }, async () => {
+  for (const terminalState of ["canceled", "done"] as const) {
+    await withTempDirectory(async (directory) => {
+      const { taskPath } = await initClaimRepo(directory);
+      await registerAgent(directory, { id: "owner-a", platform: "generic", model: "fixture" });
+      await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" });
+      const repo = process.cwd();
+      const code = `import { loadTaskFile, writeTaskFile } from "file://${repo}/dist/core/tasks/index.js";
 const root = process.env.APK_ROOT;
 const taskPath = process.env.APK_TASK;
+const terminalState = process.env.APK_STATE;
 const { task } = await loadTaskFile(taskPath);
-await writeTaskFile(taskPath, { ...task, state: "canceled", owner: "none" }, root);
+await writeTaskFile(taskPath, { ...task, state: terminalState, owner: terminalState === "canceled" ? "none" : task.owner }, root);
 process.kill(process.pid, "SIGKILL");`;
-    const outcome = await execFileAsync("node", ["--input-type=module", "--eval", code], {
-      cwd: directory,
-      env: { ...process.env, APK_ROOT: directory, APK_TASK: taskPath },
-    }).then(() => ({ ok: true as const }), (error: unknown) => ({
-      ok: false as const,
-      signal: error && typeof error === "object" && "signal" in error ? String(error.signal) : undefined,
-      code: error && typeof error === "object" && "code" in error ? String(error.code) : undefined,
-      stderr: error && typeof error === "object" && "stderr" in error ? String(error.stderr) : "",
-    }));
-    assert.equal(outcome.ok, false, outcome.ok ? "child unexpectedly survived" : outcome.stderr);
-    assert.equal(outcome.signal, "SIGKILL", outcome.stderr);
-    assert.equal((await loadTaskFile(taskPath)).task.state, "canceled");
-    assert.notEqual(await readTaskReservation(directory, "0007"), undefined);
-    const recovered = await recoverTaskClaim({
-      rootDirectory: directory,
-      taskDirectory: ".tasks",
-      taskId: "0007",
-      actor: "operator-recovery",
-      reason: "Recover a reservation left by a killed terminal transition.",
+      const outcome = await execFileAsync("node", ["--input-type=module", "--eval", code], {
+        cwd: directory,
+        env: { ...process.env, APK_ROOT: directory, APK_TASK: taskPath, APK_STATE: terminalState },
+      }).then(() => ({ ok: true as const }), (error: unknown) => ({
+        ok: false as const,
+        signal: error && typeof error === "object" && "signal" in error ? String(error.signal) : undefined,
+        stderr: error && typeof error === "object" && "stderr" in error ? String(error.stderr) : "",
+      }));
+      assert.equal(outcome.ok, false, outcome.ok ? "child unexpectedly survived" : outcome.stderr);
+      assert.equal(outcome.signal, "SIGKILL", outcome.stderr);
+      assert.equal((await loadTaskFile(taskPath)).task.state, terminalState);
+      assert.notEqual(await readTaskReservation(directory, "0007"), undefined);
+      const recovered = await recoverTaskClaim({
+        rootDirectory: directory,
+        taskDirectory: ".tasks",
+        taskId: "0007",
+        actor: "operator-recovery",
+        reason: `Recover a reservation left by a killed ${terminalState} transition.`,
+      });
+      assert.equal(recovered.applied, true);
+      assert.equal((await loadTaskFile(taskPath)).task.state, terminalState);
+      assert.equal(await readTaskReservation(directory, "0007"), undefined);
     });
-    assert.equal(recovered.applied, true);
-    assert.equal(await readTaskReservation(directory, "0007"), undefined);
-  });
+  }
 });
 
 test("historical reconciliation rejects contract-only ranges and a held reconciliation lock", async () => {
