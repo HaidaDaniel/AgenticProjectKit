@@ -2,6 +2,7 @@ import { resolve } from "node:path";
 
 import {
   createWorkspace,
+  prepareWorkspace,
   listCommonGitWorktreeInventory,
   listWorkspaceStatuses,
   removeWorkspace,
@@ -17,6 +18,7 @@ const WORKSPACES_HELP_TEXT = [
   "",
   "Usage:",
   "  apk workspaces create --task <task-id> --owner <agent-id> [--resource <worker-id>] [--run <run-id>] [--branch <name>] [--name <dir>] [--baseline <ref>] [--json]",
+  "  apk workspaces prepare --task <task-id> --owner <agent-id> [--branch <name>] [--name <dir>] [--baseline <ref>] [--json]",
   "  apk workspaces list [--json]",
   "  apk workspaces status [--json]",
   "  apk workspaces inventory [--json] [--paths]",
@@ -107,6 +109,46 @@ async function runCreate(argv: string[]): Promise<number> {
   return 0;
 }
 
+async function runPrepare(argv: string[]): Promise<number> {
+  const known = ["--task", "--owner", "--branch", "--name", "--baseline", "--json"];
+  if (argv.includes("--base")) {
+    throw new Error("--base is not supported; managed workspaces stay inside the canonical primary base. Use --name for the directory name.");
+  }
+  rejectUnknown(argv, known);
+  if (positionalArgs(argv, ["--task", "--owner", "--branch", "--name", "--baseline"]).length > 0) {
+    throw new Error("workspaces prepare takes no positional arguments.");
+  }
+  const taskId = parseFlag(argv, "--task");
+  const owner = parseFlag(argv, "--owner");
+  if (!taskId || !owner) throw new Error("--task and --owner are required for workspace prepare.");
+  const result = await prepareWorkspace({
+    rootDirectory: resolve(process.cwd()),
+    taskId,
+    owner,
+    branch: parseFlag(argv, "--branch"),
+    name: parseFlag(argv, "--name"),
+    baseline: parseFlag(argv, "--baseline"),
+  });
+  if (argv.includes("--json")) {
+    console.log(JSON.stringify({
+      protocol: "apk-workspace-state-v1",
+      workspace: result.record,
+      checkoutPath: result.checkoutPath,
+      claimed: result.claimed,
+    }, null, 2));
+  } else {
+    console.log([
+      `Workspace: ${result.record.id}`,
+      `Task: ${result.record.taskId}`,
+      `Branch: ${result.record.branch}`,
+      `Checkout: ${result.checkoutPath}`,
+      `Claimed: ${result.claimed}`,
+      "",
+    ].join("\n"));
+  }
+  return 0;
+}
+
 async function runListOrStatus(argv: string[]): Promise<number> {
   rejectUnknown(argv, ["--json"]);
   if (positionalArgs(argv, []).length > 0) {
@@ -191,6 +233,7 @@ export async function runWorkspacesCommand(argv: string[]): Promise<number> {
     }
     const [subcommand, ...subArgs] = argv;
     if (subcommand === "create") return await runCreate(subArgs);
+    if (subcommand === "prepare") return await runPrepare(subArgs);
     if (subcommand === "list" || subcommand === "status") return await runListOrStatus(subArgs);
     if (subcommand === "inventory") return await runInventory(subArgs);
     if (subcommand === "adopt") return await runAdopt(subArgs);

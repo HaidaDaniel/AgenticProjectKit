@@ -42,6 +42,8 @@ export interface TaskTransitionOptions {
   owner: string;
   reason?: string;
   coordination?: TaskCoordinationOptions;
+  /** Caller already holds the shared task coordination lock. */
+  coordinationHeld?: boolean;
 }
 
 export interface TaskEpochOptions extends TaskTransitionOptions {
@@ -251,7 +253,7 @@ export async function claimTask(options: TaskTransitionOptions): Promise<Project
   // recovery and sibling checkouts, then the shared reservation is acquired,
   // then the checkout-local task mutation lock guards the file write.
   let reserved = false;
-  return withCommonTaskLock(options.rootDirectory, options.taskId, "claim", async () => {
+  const run = async () => {
     try {
       const acquired = await acquireTaskReservationDetailed(options.rootDirectory, options.taskId, options.owner);
       // Only release a reservation that this attempt created. An idempotent
@@ -287,7 +289,9 @@ export async function claimTask(options: TaskTransitionOptions): Promise<Project
       if (error instanceof TaskReservationError) throw new Error(error.message);
       throw error;
     }
-  }, options.coordination);
+  };
+  if (options.coordinationHeld) return run();
+  return withCommonTaskLock(options.rootDirectory, options.taskId, "claim", run, options.coordination);
 }
 
 export async function startTaskEpoch(options: TaskEpochOptions): Promise<TaskClaimBaseline> {

@@ -121,12 +121,15 @@ The command synopsis and option list below are rendered from `src/cli/command-re
 - `apkit work result <task-id> --owner <agent-id> --result-json <json> [--json]` - submit the complete JSON-compatible result instead of individual result fields.
 - `apkit workers [--json]` - project declared availability/capacity and canonical issued sessions; does not claim live process state.
 - `apkit workspaces create --task <task-id> --owner <agent-id> [--resource <worker-id>] [--run <run-id>] [--branch <name>] [--name <dir>] [--baseline <ref>] [--json]` - create a worktree after validating task/run/resource binding and path ownership; returns the usable checkout path.
+- `apkit workspaces prepare --task <task-id> --owner <agent-id> [--branch <name>] [--name <dir>] [--baseline <ref>] [--json]` - one-step coordinator prepare: reserve, create the canonical worktree, claim and return the exact cwd.
 - `apkit workspaces list [--json]` - list bounded APK-managed workspace state.
 - `apkit workspaces status [--json]` - inspect one or all managed workspace states.
 - `apkit workspaces inventory [--json] [--paths]` - read-only view of native Git common-store worktree registrations and proved APK ownership.
 - `apkit workspaces adopt <workspace-id> --task <task-id> --owner <agent-id> --actor <operator-id> [--authorization <sha256>] [--apply] [--json]` - preview or register exact in-base ownership only with independently verifiable operator proof.
 - `apkit workspaces cleanup <workspace-id> [--apply] [--target <local-branch>] [--json]` - read-only preview by default; apply removes only an integrated, settled APK-owned worktree.
 <!-- END GENERATED CLI COMMAND REFERENCE -->
+
+`workspaces prepare` is the coordinator path: it reserves an unclaimed todo task, creates the canonical managed worktree, claims and publishes the baseline in the target checkout, and returns the exact cwd. It refuses a committed mutable task in the pinned snapshot and retries record/claim interruptions idempotently.
 
 `workspaces create`, `adopt`, `cleanup`, `status` and `inventory` all resolve the same canonical primary checkout and record store. Bare and separate-git-dir layouts fail closed; a legacy side-checkout `.apk-workspaces` directory is reported read-only as `legacy-side-checkout` and is not migrated or deleted automatically.
 

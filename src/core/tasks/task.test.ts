@@ -133,7 +133,7 @@ import {
 } from "./claim-recovery.js";
 import { withCommonTaskLock } from "./common-lock.js";
 import { acquireTaskReservation, branchReservationId, readTaskReservation, rebindTaskReservation } from "../workspaces/reservations.js";
-import { createWorkspace, listCommonGitWorktreeInventory, listWorkspaceStatuses, readAllWorkspaceRecords, removeWorkspace } from "../workspaces/index.js";
+import { createWorkspace, listCommonGitWorktreeInventory, listWorkspaceStatuses, prepareWorkspace, readAllWorkspaceRecords, removeWorkspace } from "../workspaces/index.js";
 import { adoptWorkspace } from "../workspaces/adoption.js";
 import {
   claimTask,
@@ -12842,6 +12842,100 @@ test("adoption refuses a second managed workspace for the same task", { timeout:
       () => adoptWorkspace({ rootDirectory: directory, id: "adopt-second", taskId: "0007", owner: "owner-a", actor: "operator" }),
       /already has managed workspace/,
     );
+  });
+});
+
+test("prepare claims a todo task while the primary holds an uncommitted mutable task", { timeout: 30_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    const { taskPath } = await initClaimRepo(directory);
+    await registerAgent(directory, { id: "owner-a", platform: "generic", model: "fixture" });
+    await writeTaskFile(join(directory, ".tasks", "0008-uncommitted.md"), {
+      ...TASK,
+      id: "0008",
+      title: "Uncommitted",
+      state: "doing",
+      owner: "owner-a",
+      dependsOn: [],
+      contextFiles: ["AGENTS.md"],
+      allowedFiles: [".tasks/0008-*"],
+      forbiddenFiles: [],
+      verification: [],
+      verificationCommands: [],
+    }, directory);
+
+    const result = await prepareWorkspace({ rootDirectory: directory, taskId: "0007", owner: "owner-a" });
+    assert.ok(result.checkoutPath.includes(".apk-workspaces"));
+    assert.equal(result.claimed, true);
+    const targetTask = (await loadTaskFile(join(result.checkoutPath, ".tasks", basename(taskPath)))).task;
+    assert.equal(targetTask.state, "doing");
+    assert.equal(targetTask.owner, "owner-a");
+    assert.equal((await loadTaskFile(taskPath)).task.state, "todo");
+    assert.equal((await readTaskReservation(directory, "0007"))?.owner, "owner-a");
+    assert.equal((await listWorkspaceStatuses(directory)).find((entry) => entry.taskId === "0007")?.state, "active");
+  });
+});
+
+test("prepare fails closed when the pinned snapshot contains another mutable task", { timeout: 30_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    await initClaimRepo(directory);
+    await registerAgent(directory, { id: "owner-a", platform: "generic", model: "fixture" });
+    await writeTaskFile(join(directory, ".tasks", "0008-committed.md"), {
+      ...TASK,
+      id: "0008",
+      title: "Committed",
+      state: "doing",
+      owner: "owner-a",
+      dependsOn: [],
+      contextFiles: ["AGENTS.md"],
+      allowedFiles: [".tasks/0008-*"],
+      forbiddenFiles: [],
+      verification: [],
+      verificationCommands: [],
+    }, directory);
+    await execFileAsync("git", ["add", "-A"], { cwd: directory });
+    await execFileAsync("git", ["commit", "--quiet", "-m", "committed mutable task"], { cwd: directory });
+    await assert.rejects(
+      () => prepareWorkspace({ rootDirectory: directory, taskId: "0007", owner: "owner-a" }),
+      /pinned snapshot already contains mutable task/,
+    );
+  });
+});
+
+test("prepare resumes an interruption after the workspace record and claim are published", { timeout: 30_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    await initClaimRepo(directory);
+    await registerAgent(directory, { id: "owner-a", platform: "generic", model: "fixture" });
+    await assert.rejects(
+      () => prepareWorkspace({
+        rootDirectory: directory,
+        taskId: "0007",
+        owner: "owner-a",
+        hooks: { afterRecord: () => { throw new Error("injected interruption"); } },
+      }),
+      /injected interruption/,
+    );
+    const records = (await readAllWorkspaceRecords(directory)).records.filter((record) => record.taskId === "0007");
+    assert.equal(records.length, 1);
+    const retried = await prepareWorkspace({ rootDirectory: directory, taskId: "0007", owner: "owner-a" });
+    assert.equal(retried.record.id, records[0].id);
+    assert.equal(retried.claimed, true);
+    assert.equal((await readAllWorkspaceRecords(directory)).records.filter((record) => record.taskId === "0007").length, 1);
+  });
+});
+
+test("concurrent prepare converges on one managed workspace", { timeout: 30_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    await initClaimRepo(directory);
+    const linked = await createLinkedClaimCheckout(directory);
+    await registerAgent(directory, { id: "owner-a", platform: "generic", model: "fixture" });
+    await registerAgent(linked, { id: "owner-a", platform: "generic", model: "fixture" });
+    const results = await Promise.allSettled([
+      prepareWorkspace({ rootDirectory: directory, taskId: "0007", owner: "owner-a" }),
+      prepareWorkspace({ rootDirectory: linked, taskId: "0007", owner: "owner-a" }),
+    ]);
+    const fulfilled = results.filter((result) => result.status === "fulfilled");
+    assert.ok(fulfilled.length >= 1);
+    assert.equal((await readAllWorkspaceRecords(directory)).records.filter((record) => record.taskId === "0007").length, 1);
   });
 });
 

@@ -2408,3 +2408,21 @@ The canonical primary checkout is the real parent of the shared common `.git` st
 ### Consequences
 
 A workspace created from any linked checkout is proved managed from primary, linked and managed checkouts, and one task cannot get two managed workspaces across the common store. Unsupported layouts fail closed instead of placing worktrees inside Git administration. Existing primary records keep their identity; legacy linked-checkout records are preserved and actionable. Independent clones remain separate. Cross-worktree task Markdown visibility remains a separate checkout-local limitation (0314/0317), not an ownership authority.
+
+## ADR-0118 - Coordinator prepare is one shared-lock pipeline with an explicit reentrancy seam
+
+Status: accepted
+
+Date: 2026-11-28
+
+### Context
+
+Task 0327 required a one-step coordinator operation that turns an unclaimed todo task into a ready managed checkout from any checkout, while another task may be active in the primary checkout. The corrected contract distinguished committed mutable occupancy in the pinned snapshot from an uncommitted active task, required reservation-before-mutation, pinned worktree creation, atomic rebind, target claim and baseline, idempotent retry, interruption recovery, and no nested acquisition of the shared task lock.
+
+### Decision
+
+`apk workspaces prepare` acquires the canonical workspace mutation lock first and then the shared task coordination lock. It validates an unclaimed todo task, requires the task contract at the pinned commit, refuses a pinned snapshot that already contains another doing/review task, reserves the logical task for the invoking checkout, creates the worktree through the existing canonical creation primitive with an `allowTodoTask` seam, atomically rebinds the reservation to the new checkout, claims the task and publishes its baseline in the target, and returns the exact checkout path. The creation and claim primitives accept a `coordinationHeld` seam so prepare can compose them without reacquiring the shared lock. Prepare uses a deterministic `prepare-<task-id>` name by default, supports phase hooks for deterministic interruption tests, and resumes an existing managed record idempotently. An interruption after record publication or claim converges on retry; an interruption before record publication leaves the surviving worktree and creation intent for inspection and fails closed rather than creating a duplicate. The primary checkout may hold an uncommitted doing task; a committed mutable task in the pinned snapshot blocks prepare.
+
+### Consequences
+
+A coordinator no longer needs to claim in the primary checkout and then hand off manually. Concurrent prepares converge on one managed workspace, interrupted record/claim states retry idempotently, and committed occupancy fails closed before mutation. The command remains a composition of the existing reservation, workspace and claim authorities; it adds no scheduler, PTY, remote executor, or second ownership store. A materialized creation intent remains an explicit inspection/resume boundary rather than an automatic destructive repair.

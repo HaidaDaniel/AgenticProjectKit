@@ -7,10 +7,11 @@ import { resolveContainedAgenticPath } from "../config/paths.js";
 import { observedExecFile } from "../perf/index.js";
 import { findTaskFile, loadTaskFile, type TaskState } from "../tasks/index.js";
 import { withLocalMutationLock } from "../tasks/lock.js";
-import { withCommonTaskLock } from "../tasks/common-lock.js";
+import { withCommonTaskLock, type TaskCoordinationOptions } from "../tasks/common-lock.js";
+import { claimTask } from "../tasks/workflow.js";
 import { isSafeRunId } from "../work/contract.js";
 import { resolveCanonicalRunBinding } from "../work/session.js";
-import { acquireTaskReservation, branchReservationId, forceReleaseTaskReservation, readTaskReservation, rebindTaskReservation, reservationCheckoutBinding, TaskReservationError } from "./reservations.js";
+import { acquireTaskReservation, branchReservationId, checkoutIdForPath, forceReleaseTaskReservation, readTaskReservation, rebindTaskReservation, reservationCheckoutBinding, TaskReservationError } from "./reservations.js";
 
 export const WORKSPACE_PROTOCOL = "apk-workspace-v1";
 export const WORKSPACE_RECORDS_DIR = ".agentic/workspaces";
@@ -101,6 +102,14 @@ export interface WorkspaceStatusEntry {
   nextAction: string;
 }
 
+export interface WorkspacePrepareHooks {
+  afterReservation?: () => void | Promise<void>;
+  afterWorktree?: () => void | Promise<void>;
+  afterRebind?: () => void | Promise<void>;
+  afterRecord?: () => void | Promise<void>;
+  afterClaim?: () => void | Promise<void>;
+}
+
 export interface CreateWorkspaceOptions {
   rootDirectory: string;
   taskId: string;
@@ -112,6 +121,26 @@ export interface CreateWorkspaceOptions {
   name?: string;
   baseline?: string;
   baseDirectory?: string;
+  /** Internal prepare seam: allow an unclaimed todo task and do not reacquire the shared lock. */
+  allowTodoTask?: boolean;
+  coordinationHeld?: boolean;
+  prepareHooks?: WorkspacePrepareHooks;
+}
+
+export interface PrepareWorkspaceOptions {
+  rootDirectory: string;
+  taskId: string;
+  owner: string;
+  branch?: string;
+  name?: string;
+  baseline?: string;
+  coordination?: TaskCoordinationOptions;
+  hooks?: WorkspacePrepareHooks;
+}
+
+export interface PrepareWorkspaceResult extends CreateWorkspaceResult {
+  checkoutPath: string;
+  claimed: boolean;
 }
 
 export interface CreateWorkspaceResult {
@@ -948,13 +977,19 @@ async function createWorkspaceLocked(
 
   const taskPath = await findTaskFile(options.rootDirectory, options.taskId, taskDirectory);
   const { task } = await loadTaskFile(taskPath);
-  if (task.owner !== options.owner || task.owner === "none") {
-    throw new WorkspaceSafetyError(
-      `Task ${task.id} is owned by ${task.owner}, not ${options.owner}; claim it before creating a workspace.`,
-    );
-  }
-  if (task.state !== "doing" && task.state !== "review") {
-    throw new WorkspaceSafetyError(`Task ${task.id} is ${task.state}; expected doing or review for workspace creation.`);
+  if (options.allowTodoTask) {
+    if (task.state !== "todo") {
+      throw new WorkspaceSafetyError(`Task ${task.id} is ${task.state}; workspace prepare requires a todo task.`);
+    }
+  } else {
+    if (task.owner !== options.owner || task.owner === "none") {
+      throw new WorkspaceSafetyError(
+        `Task ${task.id} is owned by ${task.owner}, not ${options.owner}; claim it before creating a workspace.`,
+      );
+    }
+    if (task.state !== "doing" && task.state !== "review") {
+      throw new WorkspaceSafetyError(`Task ${task.id} is ${task.state}; expected doing or review for workspace creation.`);
+    }
   }
 
   const reservation = await readTaskReservation(options.rootDirectory, task.id);
@@ -1130,6 +1165,7 @@ async function createWorkspaceLocked(
   }
   try {
     await git(repoRoot, ["worktree", "add", "-b", branch, worktreePath, baselineHeadSha]);
+    await options.prepareHooks?.afterWorktree?.();
   } catch (error: unknown) {
     const detail = error && typeof error === "object" && "stderr" in error
       ? String((error as { stderr?: unknown }).stderr ?? "").trim()
@@ -1150,7 +1186,7 @@ async function createWorkspaceLocked(
       throw new WorkspaceSafetyError("Cannot resolve the new worktree Git directory.");
     }
     const adminDir = await verifyWorktreeAdministration(repoRoot, worktreePath, worktreeRealAfter, gitDir, worktreeId);
-    await withCommonTaskLock(options.rootDirectory, task.id, "workspace-handoff", async () => {
+    const handoff = async () => {
       const currentReservation = await readTaskReservation(options.rootDirectory, task.id);
       if (!currentReservation) return;
       if (currentReservation.owner !== options.owner) {
@@ -1167,7 +1203,10 @@ async function createWorkspaceLocked(
       });
       handedOff = true;
       handoffPath = worktreeRealAfter;
-    }, { timeoutMs: 5_000 });
+      await options.prepareHooks?.afterRebind?.();
+    };
+    if (options.coordinationHeld) await handoff();
+    else await withCommonTaskLock(options.rootDirectory, task.id, "workspace-handoff", handoff, { timeoutMs: 5_000 });
     const marker = randomBytes(16).toString("hex");
     const candidateRevision = (await git(worktreePath, ["rev-parse", "HEAD"])).trim();
     const markerFile: WorkspaceMarkerFile = {
@@ -1202,13 +1241,14 @@ async function createWorkspaceLocked(
     await mkdir(join(recordsRoot, WORKSPACE_RECORDS_DIR), { recursive: true });
     await writeFile(recordPath, `${JSON.stringify(record, null, 2)}\n`, { encoding: "utf8", flag: "wx" });
     recordPublished = true;
+    await options.prepareHooks?.afterRecord?.();
     await removeWorkspaceIntent(recordsRoot, id);
     return { record };
   } catch (error: unknown) {
     let detail = error instanceof Error ? error.message : String(error);
     if (handedOff && !recordPublished && previousReservation && handoffPath) {
       try {
-        await withCommonTaskLock(options.rootDirectory, task.id, "workspace-handoff-restore", () => rebindTaskReservation(
+        const restore = () => rebindTaskReservation(
           options.rootDirectory,
           task.id,
           options.owner,
@@ -1218,7 +1258,9 @@ async function createWorkspaceLocked(
             branch: previousReservation?.branch ?? null,
             workspaceId: previousReservation?.workspaceId ?? null,
           },
-        ));
+        );
+        if (options.coordinationHeld) await restore();
+        else await withCommonTaskLock(options.rootDirectory, task.id, "workspace-handoff-restore", restore);
       } catch (restoreError: unknown) {
         detail += `; reservation restore failed: ${restoreError instanceof Error ? restoreError.message : String(restoreError)}. Run apk task recover ${task.id} --actor <operator> --reason "<reason>" --apply after inspection.`;
       }
@@ -1227,6 +1269,169 @@ async function createWorkspaceLocked(
     onError?.(`Workspace creation did not complete: ${detail}`);
     throw new WorkspaceSafetyError(`Workspace creation did not complete: ${detail}`);
   }
+}
+
+async function committedMutableTasks(
+  rootDirectory: string,
+  taskDirectory: string,
+  taskId: string,
+  baselineSha: string,
+): Promise<string[]> {
+  const output = await git(rootDirectory, ["ls-tree", "-r", "--name-only", "-z", baselineSha, "--", taskDirectory]);
+  const paths = output.split("\0").filter((path) => path.endsWith(".md") && !path.includes("/archive/"));
+  if (paths.length > 500) {
+    throw new WorkspaceSafetyError("The pinned snapshot contains too many task contracts to validate safely.");
+  }
+  const blockers: string[] = [];
+  for (const path of paths) {
+    let text: string;
+    try {
+      text = await git(rootDirectory, ["show", `${baselineSha}:${path}`]);
+    } catch {
+      continue;
+    }
+    const id = text.match(/^#\s+Task\s+(\d+)/m)?.[1];
+    const state = text.match(/^State:\s*(\w+)/m)?.[1];
+    if (id && id !== taskId && (state === "doing" || state === "review")) {
+      blockers.push(`${id} (${state})`);
+    }
+  }
+  return blockers;
+}
+
+/**
+ * One-step coordinator prepare: validate an unclaimed todo task in a pinned
+ * snapshot, reserve it, create a canonical managed worktree, hand the
+ * reservation to the new checkout, and claim it there. The caller holds the
+ * canonical workspace lock and then the shared task coordination lock.
+ */
+export async function prepareWorkspace(options: PrepareWorkspaceOptions): Promise<PrepareWorkspaceResult> {
+  const canonical = await canonicalContext(options.rootDirectory);
+  const config = await readAgenticConfigFile(options.rootDirectory);
+  const taskPath = await findTaskFile(options.rootDirectory, options.taskId, config.taskDirectory);
+  const { task } = await loadTaskFile(taskPath);
+  if (task.state !== "todo" || task.owner !== "none") {
+    throw new WorkspaceSafetyError(
+      `Task ${task.id} is ${task.state}/${task.owner}; prepare requires an unclaimed todo task.`,
+    );
+  }
+  const baseline = options.baseline ?? "HEAD";
+  let baselineSha: string;
+  try {
+    baselineSha = (await git(options.rootDirectory, ["rev-parse", "--verify", `${baseline}^{commit}`])).trim();
+  } catch {
+    throw new WorkspaceSafetyError(`Unknown prepare baseline revision: ${baseline}`);
+  }
+  const taskRel = relative(options.rootDirectory, taskPath).replace(/\\/g, "/");
+  try {
+    await git(options.rootDirectory, ["cat-file", "-e", `${baselineSha}:${taskRel}`]);
+  } catch {
+    throw new WorkspaceSafetyError(
+      `Task ${task.id} contract is not present at ${baselineSha.slice(0, 12)}; commit the task before prepare.`,
+    );
+  }
+  const blockers = await committedMutableTasks(options.rootDirectory, config.taskDirectory, task.id, baselineSha);
+  if (blockers.length > 0) {
+    throw new WorkspaceSafetyError(
+      `The pinned snapshot already contains mutable task(s): ${blockers.join(", ")}. Release them before prepare.`,
+    );
+  }
+
+  const recordsRoot = canonical.primaryRoot;
+  return withWorkspaceLock(canonical.primaryRoot, options.taskId, "workspace prepare", () => withCommonTaskLock(
+    options.rootDirectory,
+    options.taskId,
+    "prepare",
+    async () => {
+      const existingRecords = (await readAllWorkspaceRecords(recordsRoot)).records
+        .filter((record) => record.taskId === task.id);
+      if (existingRecords.length > 1) {
+        throw new WorkspaceSafetyError(`Task ${task.id} has multiple managed workspaces; inspect them before prepare.`);
+      }
+      const existingRecord = existingRecords[0];
+      let reservation = await readTaskReservation(options.rootDirectory, task.id);
+      if (reservation && reservation.owner !== options.owner) {
+        throw new WorkspaceSafetyError(
+          `Task ${task.id} is reserved in the shared Git scope by ${reservation.owner}; the caller ${options.owner} cannot prepare it.`,
+        );
+      }
+      if (reservation) {
+        const binding = await reservationCheckoutBinding(options.rootDirectory, reservation);
+        const targetId = existingRecord ? await checkoutIdForPath(existingRecord.worktreePath) : undefined;
+        if (!binding.invoking && reservation.checkoutId !== targetId) {
+          throw new WorkspaceSafetyError(
+            `Task ${task.id} reservation is bound to another checkout (${binding.checkoutPath ?? "unavailable"}); recover it first.`,
+          );
+        }
+      } else {
+        await acquireTaskReservation(options.rootDirectory, task.id, options.owner);
+        reservation = await readTaskReservation(options.rootDirectory, task.id);
+        await options.hooks?.afterReservation?.();
+      }
+
+      if (existingRecord) {
+        if (!(await pathExists(existingRecord.worktreePath))) {
+          throw new WorkspaceSafetyError(
+            `Task ${task.id} has a managed workspace record ${existingRecord.id} but its checkout is missing; clean up or adopt it before prepare.`,
+          );
+        }
+        const targetId = await checkoutIdForPath(existingRecord.worktreePath);
+        if (reservation?.checkoutId !== targetId) {
+          await rebindTaskReservation(options.rootDirectory, task.id, options.owner, {
+            checkoutPath: existingRecord.worktreePath,
+            sourceCheckoutPath: options.rootDirectory,
+          });
+        }
+        let targetTask;
+        try {
+          const targetTaskPath = await findTaskFile(existingRecord.worktreePath, task.id, config.taskDirectory);
+          targetTask = (await loadTaskFile(targetTaskPath)).task;
+        } catch {
+          throw new WorkspaceSafetyError(
+            `Task ${task.id} has a managed workspace but its task contract is unreadable; inspect it before prepare.`,
+          );
+        }
+        if (targetTask.state === "todo") {
+          await claimTask({
+            rootDirectory: existingRecord.worktreePath,
+            taskDirectory: config.taskDirectory,
+            taskId: task.id,
+            owner: options.owner,
+            coordinationHeld: true,
+          });
+        } else if (targetTask.state !== "doing" || targetTask.owner !== options.owner) {
+          throw new WorkspaceSafetyError(
+            `Task ${task.id} workspace is ${targetTask.state}/${targetTask.owner}; prepare cannot adopt it.`,
+          );
+        }
+        await options.hooks?.afterClaim?.();
+        return { record: existingRecord, checkoutPath: existingRecord.worktreePath, claimed: true };
+      }
+
+      const name = options.name ?? `prepare-${task.id}`;
+      const created = await createWorkspaceLocked({
+        rootDirectory: options.rootDirectory,
+        taskId: options.taskId,
+        owner: options.owner,
+        ...(options.branch ? { branch: options.branch } : {}),
+        name,
+        ...(options.baseline ? { baseline: options.baseline } : {}),
+        allowTodoTask: true,
+        coordinationHeld: true,
+        prepareHooks: options.hooks,
+      });
+      await claimTask({
+        rootDirectory: created.record.worktreePath,
+        taskDirectory: config.taskDirectory,
+        taskId: task.id,
+        owner: options.owner,
+        coordinationHeld: true,
+      });
+      await options.hooks?.afterClaim?.();
+      return { record: created.record, checkoutPath: created.record.worktreePath, claimed: true };
+    },
+    options.coordination,
+  ));
 }
 
 interface SafetyAssessment {
