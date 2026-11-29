@@ -6,7 +6,7 @@ The current package/candidate version is `0.6.3`.
 The latest validated tagged release is [v0.6.3](v0.6.3.md), with the separate
 [post-tag validation record](../delivery/workflow-v0.6.3-post-release.md).
 Its annotated tag object is `7a10aa937c8419a1a1ea8bf1bbe74b057533fcc2` and peels to candidate
-`aee63e91a1decd57598e376bfd94ba4fb7f21b55`. The prior v0.6.1, v0.6.0, v0.5.2, v0.5.1, v0.5.0
+`aee63e91a1decd57598e376bfd94ba4fb7f21b55`. The prior v0.6.2, v0.6.1, v0.6.0, v0.5.2, v0.5.1, v0.5.0
 and v0.4.9 releases remain immutable historical evidence.
 
 This index lists tags and committed release documentation; the documentation consistency
