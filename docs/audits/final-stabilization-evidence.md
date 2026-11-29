@@ -170,7 +170,7 @@ Measured at candidate `7293baa` (pre-0334) against v0.6.2 on the 32-worktree fix
 
 - [x] Six original P1s corrected in Tasks 0334–0337.
 - [x] Independent review passed for each corrective task.
-- [ ] Main-tree canonical release gate at the final code candidate (recorded after the 0339 test-path correction).
+- [x] Main-tree canonical release gate at `7c15d61` (1086/1086, coverage 90.80/81.74/98.05/90.80, sync clean).
 - [ ] Fresh clean-clone canonical release gate at the same SHA.
 - [ ] Decide whether to implement the narrow journal-archival command or keep the documented manual path.
 - [ ] Bump version/changelog/release note to 0.6.3, run hosted CI, tag immutably, update downstream pins and regenerate instructions with `apk sync --write`.
@@ -194,4 +194,4 @@ $ node scripts/test-source.mjs src/core/templates/renderer.test.ts
 tests 47, pass 47, fail 0
 ```
 
-The full `pnpm test:source` suite is the 0339 canonical verification check; results are recorded below after the gate.
+Full canonical source suite: `tests 1086, pass 1086, fail 0`. Main-tree canonical release gate at `7c15d61`: exit 0; coverage 90.80 % statements/lines, 81.74 % branches, 98.05 % functions; generated files in sync; audit warnings only; quality policy pass. The clean-clone gate is recorded after the final documentation commit.
