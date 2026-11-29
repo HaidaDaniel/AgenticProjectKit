@@ -1223,6 +1223,28 @@ async function validateManagedResumeRecord(record, canonical, baseReal) {
     }
     return targetReal;
 }
+async function validateResumableTarget(rootDirectory, taskId, taskDirectory, owner, expectedBaseline) {
+    let task;
+    try {
+        const taskPath = await findTaskFile(rootDirectory, taskId, taskDirectory);
+        task = (await loadTaskFile(taskPath)).task;
+    }
+    catch {
+        throw new WorkspaceSafetyError(`Task ${taskId} has a managed workspace but its task contract is unreadable; inspect it before prepare.`);
+    }
+    if (task.state === "todo")
+        return;
+    if (task.state === "doing" && task.owner === owner) {
+        const baseline = await readTaskBaseline(rootDirectory, taskId);
+        if (!baseline)
+            throw new WorkspaceSafetyError(`Task ${taskId} workspace is doing but has no claim baseline; inspect it before prepare.`);
+        if (expectedBaseline && baseline.headSha && baseline.headSha !== expectedBaseline) {
+            throw new WorkspaceSafetyError(`Task ${taskId} claim baseline does not match the workspace record; inspect it before prepare.`);
+        }
+        return;
+    }
+    throw new WorkspaceSafetyError(`Task ${taskId} workspace is ${task.state}/${task.owner}; prepare cannot adopt it.`);
+}
 async function validatePendingIntent(intent, canonical, baseReal) {
     if (!canonical.repositoryIds.includes(intent.repositoryId)) {
         throw new WorkspaceSafetyError(`Workspace intent ${intent.id} belongs to a different repository identity; prepare fails closed.`);
@@ -1319,10 +1341,20 @@ export async function prepareWorkspace(options) {
         if (pendingIntent && pendingIntent.owner !== options.owner) {
             throw new WorkspaceSafetyError(`Task ${task.id} has an interrupted prepare intent owned by ${pendingIntent.owner}; the caller ${options.owner} cannot adopt it.`);
         }
-        if (existingRecord)
+        if (existingRecord) {
+            if (!(await pathExists(existingRecord.worktreePath))) {
+                throw new WorkspaceSafetyError(`Task ${task.id} has a managed workspace record ${existingRecord.id} but its checkout is missing; clean up or adopt it before prepare.`);
+            }
             await validateManagedResumeRecord(existingRecord, lockedCanonical, canonicalBase);
-        if (pendingIntent)
+            await validateResumableTarget(existingRecord.worktreePath, task.id, config.taskDirectory, options.owner, existingRecord.baselineHeadSha);
+        }
+        if (pendingIntent) {
             await validatePendingIntent(pendingIntent, lockedCanonical, canonicalBase);
+            const previewEntry = findWorktreeEntry(lockedCanonical.worktrees, pendingIntent.worktreePath);
+            if (previewEntry && !previewEntry.prunable && !previewEntry.locked && (await pathExists(pendingIntent.worktreePath))) {
+                await validateResumableTarget(pendingIntent.worktreePath, task.id, config.taskDirectory, options.owner, pendingIntent.baselineHeadSha);
+            }
+        }
         let reservation = await readTaskReservation(options.rootDirectory, task.id);
         if (reservation && reservation.owner !== options.owner) {
             throw new WorkspaceSafetyError(`Task ${task.id} is reserved in the shared Git scope by ${reservation.owner}; the caller ${options.owner} cannot prepare it.`);

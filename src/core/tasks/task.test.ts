@@ -13547,6 +13547,30 @@ test("prepare refuses a tampered workspace marker", { timeout: 30_000 }, async (
   });
 });
 
+test("prepare validates the target task state before rebinding the reservation", { timeout: 30_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    const { taskPath } = await initClaimRepo(directory);
+    await registerAgent(directory, { id: "owner-a", platform: "generic", model: "fixture" });
+    await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" });
+    const created = await createWorkspace({ rootDirectory: directory, taskId: "0007", owner: "owner-a", name: "blocked-target" });
+    await rebindTaskReservation(directory, "0007", "owner-a", {
+      checkoutPath: directory,
+      sourceCheckoutPath: created.record.worktreePath,
+    });
+    const before = (await readTaskReservation(directory, "0007"))?.checkoutId;
+    const targetTaskPath = join(created.record.worktreePath, ".tasks", "0007-recovery-fixture.md");
+    const { task: targetTask } = await loadTaskFile(targetTaskPath);
+    await writeTaskFile(targetTaskPath, { ...targetTask, state: "blocked", owner: "none" }, created.record.worktreePath);
+    const { task } = await loadTaskFile(taskPath);
+    await writeTaskFile(taskPath, { ...task, state: "todo", owner: "none" }, directory);
+    await assert.rejects(
+      () => prepareWorkspace({ rootDirectory: directory, taskId: "0007", owner: "owner-a" }),
+      /cannot adopt|blocked/,
+    );
+    assert.equal((await readTaskReservation(directory, "0007"))?.checkoutId, before);
+  });
+});
+
 test("historical reconciliation rejects contract-only ranges and a held reconciliation lock", async () => {
   await withTempDirectory(async (directory) => {
     const { taskPath, commit } = await initHistoricalRepo(directory);
