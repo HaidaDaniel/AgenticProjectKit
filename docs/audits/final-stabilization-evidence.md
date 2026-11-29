@@ -64,3 +64,5 @@ Full focused set: task/cli/lifecycle/mutation-boundary = 630 pass, 0 fail. Stati
 I6 (durable intermediate state valid/recoverable/held), I7 (history cannot claim a transition that did not happen), I8 (terminal transitions cannot strand ownership reservations), I9 (preview/apply validation), I2/I5 (ownership/reservation fencing).
 
 Terminal recovery also converges when a previous attempt wrote the intent but failed before the committed record: the deterministic transaction intent is reused, not duplicated, and a reservation already released by the failed attempt is completed from the pending intent. Regression tests force an unlink failure and then retry, and a real child process is SIGKILLed after publishing both `canceled` and `done`.
+
+Terminal recovery fails closed when the reservation is unreadable or malformed, and only completes a pending intent when reservation absence is proven under the lock. Regression coverage includes block-handoff failure, an unreadable-reservation refusal followed by a convergent retry, and real SIGKILL for both terminal states.

@@ -414,6 +414,14 @@ async function findRegisteredAgent(rootDirectory: string, owner: string | undefi
   return findAgent(rootDirectory, owner).catch(() => undefined);
 }
 
+function terminalReservationUnsafe(inspection: TaskClaimInspection): boolean {
+  return inspection.diagnostics.some((diagnostic) => (
+    /Shared-scope reservation is unreadable|reservation .*unreadable|reservation .*malformed/i.test(diagnostic)
+  )) || inspection.blockers.some((blocker) => (
+    /reservation/i.test(blocker) && /unreadable|malformed/i.test(blocker)
+  ));
+}
+
 async function recoverTerminalReservation(
   options: RecoverTaskClaimOptions,
   inspection: TaskClaimInspection,
@@ -425,8 +433,20 @@ async function recoverTerminalReservation(
   if (!terminalState) {
     throw new TaskClaimRecoveryError([`Task ${options.taskId} is ${inspection.state}; terminal recovery requires done or canceled.`]);
   }
+  if (terminalReservationUnsafe(inspection)) {
+    throw new TaskClaimRecoveryError([
+      `Task ${options.taskId} shared reservation is unreadable or malformed; terminal recovery fails closed until it is inspected.`,
+    ]);
+  }
   if (!inspection.reservation) {
     return withCommonTaskLock(options.rootDirectory, options.taskId, "terminal-recovery-commit", async () => {
+      const current = await inspectTaskClaim(options);
+      if (current.reservation) {
+        throw new TaskClaimRecoveryError([`Task ${options.taskId} reservation appeared while completing terminal recovery; retry from the reservation path.`]);
+      }
+      if (terminalReservationUnsafe(current)) {
+        throw new TaskClaimRecoveryError([`Task ${options.taskId} shared reservation is unreadable or malformed; terminal recovery fails closed.`]);
+      }
       const records = (await readTaskRecoveries(options.rootDirectory)).records
         .filter((record) => record.taskId === options.taskId
           && record.toOwner === null
@@ -478,6 +498,9 @@ async function recoverTerminalReservation(
           throw new TaskClaimRecoveryError([`Task ${task.id} changed to ${task.state}; terminal recovery fails closed.`]);
         }
         const current = await inspectTaskClaim(options);
+        if (terminalReservationUnsafe(current)) {
+          throw new TaskClaimRecoveryError([`Task ${task.id} shared reservation is unreadable or malformed; terminal recovery fails closed.`]);
+        }
         if (!current.reservation) {
           const last = current.lastRecovery;
           if (last && last.status === "committed" && last.nextState === task.state && last.toOwner === null) {

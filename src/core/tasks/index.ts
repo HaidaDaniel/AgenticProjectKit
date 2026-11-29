@@ -5408,11 +5408,19 @@ export async function readTaskBaseline(
       } catch {
         state = undefined;
       }
-      if (state === "doing" || state === "review") {
+      if (state === undefined) {
+        return {
+          ...authoritative,
+          lineageStatus: "unresolved",
+          lineageDiagnostic: `Trailing ${lastRecord.phase} handoff exists but the current task state is unreadable; lineage cannot be proven.`,
+        };
+      }
+      const expectedState = lastRecord.phase === "release" ? "todo" : "blocked";
+      if (state !== expectedState) {
         return {
           ...authoritative,
           lineageStatus: "intervening",
-          lineageDiagnostic: `Trailing ${lastRecord.phase} handoff exists while task ${taskId} is ${state}; lifecycle history is inconsistent.`,
+          lineageDiagnostic: `Trailing ${lastRecord.phase} handoff exists while task ${taskId} is ${state}; expected ${expectedState}.`,
         };
       }
       return { ...authoritative, lineageStatus: "clean" };

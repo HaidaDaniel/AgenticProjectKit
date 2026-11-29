@@ -248,7 +248,14 @@ async function transitionLocked(
           taskContractHash(task),
         );
       } catch (handoffError: unknown) {
-        await writeTaskFile(taskPath, task, options.rootDirectory).catch(() => undefined);
+        try {
+          await writeTaskFile(taskPath, task, options.rootDirectory);
+        } catch (restoreError: unknown) {
+          throw new Error(
+            `${event} handoff failed (${handoffError instanceof Error ? handoffError.message : String(handoffError)}) and restoring the prior task state also failed `
+            + `(${restoreError instanceof Error ? restoreError.message : String(restoreError)}); inspect the task and reservation.`,
+          );
+        }
         throw handoffError;
       }
     }

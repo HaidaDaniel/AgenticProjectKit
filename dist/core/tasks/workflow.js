@@ -158,7 +158,13 @@ async function transitionLocked(options, event, update) {
                 await recordTaskHandoff(options.rootDirectory, task.id, agent.id, taskRelativePath, event, taskContractHash(task));
             }
             catch (handoffError) {
-                await writeTaskFile(taskPath, task, options.rootDirectory).catch(() => undefined);
+                try {
+                    await writeTaskFile(taskPath, task, options.rootDirectory);
+                }
+                catch (restoreError) {
+                    throw new Error(`${event} handoff failed (${handoffError instanceof Error ? handoffError.message : String(handoffError)}) and restoring the prior task state also failed `
+                        + `(${restoreError instanceof Error ? restoreError.message : String(restoreError)}); inspect the task and reservation.`);
+                }
                 throw handoffError;
             }
         }

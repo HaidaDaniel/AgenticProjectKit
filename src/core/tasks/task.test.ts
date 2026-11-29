@@ -13356,6 +13356,81 @@ process.kill(process.pid, "SIGKILL");`;
   }
 });
 
+test("block handoff failure restores the doing state", { timeout: 30_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    const { taskPath } = await initClaimRepo(directory);
+    await registerAgent(directory, { id: "owner-a", platform: "generic", model: "fixture" });
+    await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" });
+    const baselinePath = join(directory, ".agentic", "task-baselines.jsonl");
+    const backup = await readFile(baselinePath);
+    await rm(baselinePath, { force: true });
+    await mkdir(baselinePath);
+    await assert.rejects(
+      () => blockTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a", reason: "blocked" }),
+    );
+    await rm(baselinePath, { recursive: true, force: true });
+    await writeFile(baselinePath, backup);
+    const task = (await loadTaskFile(taskPath)).task;
+    assert.equal(task.state, "doing");
+    assert.equal(task.owner, "owner-a");
+    assert.equal((await readTaskReservation(directory, "0007"))?.owner, "owner-a");
+  });
+});
+
+test("terminal recovery rejects an unreadable reservation and retries without duplicate intent", { timeout: 30_000 }, async () => {
+  if (process.platform === "win32" || process.getuid?.() === 0) return;
+  await withTempDirectory(async (directory) => {
+    const { taskPath } = await initClaimRepo(directory);
+    await registerAgent(directory, { id: "owner-a", platform: "generic", model: "fixture" });
+    await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" });
+    const { task } = await loadTaskFile(taskPath);
+    await writeTaskFile(taskPath, { ...task, state: "canceled", owner: "none" }, directory);
+    const reservationDir = join(directory, ".git", "apk-reservations");
+    const reservationPath = join(reservationDir, "0007.json");
+    await chmod(reservationDir, 0o500);
+    try {
+      await assert.rejects(
+        () => recoverTaskClaim({
+          rootDirectory: directory,
+          taskDirectory: ".tasks",
+          taskId: "0007",
+          actor: "operator-recovery",
+          reason: "Retry terminal recovery after a failed release.",
+        }),
+        /Terminal reservation release failed/,
+      );
+    } finally {
+      await chmod(reservationDir, 0o755);
+    }
+    await chmod(reservationPath, 0o000);
+    await assert.rejects(
+      () => recoverTaskClaim({
+        rootDirectory: directory,
+        taskDirectory: ".tasks",
+        taskId: "0007",
+        actor: "operator-recovery",
+        reason: "Retry terminal recovery after a failed release.",
+      }),
+      /unreadable|fails closed/i,
+    );
+    await chmod(reservationPath, 0o600);
+    await rm(reservationPath, { force: true });
+    const recovered = await recoverTaskClaim({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+      actor: "operator-recovery",
+      reason: "Retry terminal recovery after a failed release.",
+    });
+    assert.equal(recovered.applied, true);
+    assert.equal((await loadTaskFile(taskPath)).task.state, "canceled");
+    assert.equal(await readTaskReservation(directory, "0007"), undefined);
+    const records = await readTaskRecoveries(directory);
+    assert.equal(records.records.filter((record) => record.taskId === "0007" && record.status === "committed").length, 1);
+    assert.equal(records.records.filter((record) => record.taskId === "0007" && record.status === "intent").length, 1);
+  });
+});
+
 test("historical reconciliation rejects contract-only ranges and a held reconciliation lock", async () => {
   await withTempDirectory(async (directory) => {
     const { taskPath, commit } = await initHistoricalRepo(directory);
