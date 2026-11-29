@@ -1183,6 +1183,9 @@ export async function prepareWorkspace(options) {
             throw new WorkspaceSafetyError(`Task ${task.id} has multiple creation intents; inspect them before prepare.`);
         }
         const pendingIntent = existingRecord ? undefined : intents[0];
+        if (pendingIntent && pendingIntent.owner !== options.owner) {
+            throw new WorkspaceSafetyError(`Task ${task.id} has an interrupted prepare intent owned by ${pendingIntent.owner}; the caller ${options.owner} cannot adopt it.`);
+        }
         let reservation = await readTaskReservation(options.rootDirectory, task.id);
         if (reservation && reservation.owner !== options.owner) {
             throw new WorkspaceSafetyError(`Task ${task.id} is reserved in the shared Git scope by ${reservation.owner}; the caller ${options.owner} cannot prepare it.`);

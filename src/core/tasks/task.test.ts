@@ -12961,26 +12961,28 @@ test("prepare resumes an interruption after worktree creation or rebind", { time
   }
 });
 
-test("prepare refuses a foreign-owned managed workspace after the reservation is lost", { timeout: 30_000 }, async () => {
-  await withTempDirectory(async (directory) => {
-    await initClaimRepo(directory);
-    await registerAgent(directory, { id: "owner-a", platform: "generic", model: "fixture" });
-    await registerAgent(directory, { id: "owner-b", platform: "generic", model: "fixture" });
-    await assert.rejects(
-      () => prepareWorkspace({
-        rootDirectory: directory,
-        taskId: "0007",
-        owner: "owner-b",
-        hooks: { afterRecord: () => { throw new Error("injected after record"); } },
-      }),
-      /injected after record/,
-    );
-    await forceReleaseTaskReservation(directory, "0007", "owner-b");
-    await assert.rejects(
-      () => prepareWorkspace({ rootDirectory: directory, taskId: "0007", owner: "owner-a" }),
-      /owned by owner-b/,
-    );
-  });
+test("prepare refuses foreign-owned records and interrupted intents", { timeout: 60_000 }, async () => {
+  for (const phase of ["afterWorktree", "afterRecord"] as const) {
+    await withTempDirectory(async (directory) => {
+      await initClaimRepo(directory);
+      await registerAgent(directory, { id: "owner-a", platform: "generic", model: "fixture" });
+      await registerAgent(directory, { id: "owner-b", platform: "generic", model: "fixture" });
+      await assert.rejects(
+        () => prepareWorkspace({
+          rootDirectory: directory,
+          taskId: "0007",
+          owner: "owner-b",
+          hooks: { [phase]: () => { throw new Error(`injected ${phase}`); } },
+        }),
+        new RegExp(`injected ${phase}`),
+      );
+      await forceReleaseTaskReservation(directory, "0007", "owner-b");
+      await assert.rejects(
+        () => prepareWorkspace({ rootDirectory: directory, taskId: "0007", owner: "owner-a" }),
+        /owned by owner-b/,
+      );
+    });
+  }
 });
 
 test("prepare refuses a committed doing target contract before mutation", { timeout: 30_000 }, async () => {
