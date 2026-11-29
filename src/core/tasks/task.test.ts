@@ -132,7 +132,7 @@ import {
   TASK_RECOVERIES_PATH,
 } from "./claim-recovery.js";
 import { withCommonTaskLock } from "./common-lock.js";
-import { acquireTaskReservation, branchReservationId, readTaskReservation, rebindTaskReservation } from "../workspaces/reservations.js";
+import { acquireTaskReservation, branchReservationId, forceReleaseTaskReservation, readTaskReservation, rebindTaskReservation } from "../workspaces/reservations.js";
 import { createWorkspace, listCommonGitWorktreeInventory, listWorkspaceStatuses, prepareWorkspace, readAllWorkspaceRecords, removeWorkspace } from "../workspaces/index.js";
 import { adoptWorkspace } from "../workspaces/adoption.js";
 import {
@@ -12937,6 +12937,87 @@ test("concurrent prepare converges on one managed workspace", { timeout: 30_000 
     assert.ok(fulfilled.length >= 1);
     assert.equal((await readAllWorkspaceRecords(directory)).records.filter((record) => record.taskId === "0007").length, 1);
   });
+});
+
+test("prepare resumes an interruption after worktree creation or rebind", { timeout: 60_000 }, async () => {
+  for (const phase of ["afterWorktree", "afterRebind"] as const) {
+    await withTempDirectory(async (directory) => {
+      await initClaimRepo(directory);
+      await registerAgent(directory, { id: "owner-a", platform: "generic", model: "fixture" });
+      await assert.rejects(
+        () => prepareWorkspace({
+          rootDirectory: directory,
+          taskId: "0007",
+          owner: "owner-a",
+          hooks: { [phase]: () => { throw new Error(`injected ${phase}`); } },
+        }),
+        new RegExp(`injected ${phase}`),
+      );
+      const retried = await prepareWorkspace({ rootDirectory: directory, taskId: "0007", owner: "owner-a" });
+      assert.equal(retried.claimed, true);
+      assert.equal((await readAllWorkspaceRecords(directory)).records.filter((record) => record.taskId === "0007").length, 1);
+      assert.equal((await loadTaskFile(join(retried.checkoutPath, ".tasks", "0007-recovery-fixture.md"))).task.state, "doing");
+    });
+  }
+});
+
+test("prepare refuses a foreign-owned managed workspace after the reservation is lost", { timeout: 30_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    await initClaimRepo(directory);
+    await registerAgent(directory, { id: "owner-a", platform: "generic", model: "fixture" });
+    await registerAgent(directory, { id: "owner-b", platform: "generic", model: "fixture" });
+    await assert.rejects(
+      () => prepareWorkspace({
+        rootDirectory: directory,
+        taskId: "0007",
+        owner: "owner-b",
+        hooks: { afterRecord: () => { throw new Error("injected after record"); } },
+      }),
+      /injected after record/,
+    );
+    await forceReleaseTaskReservation(directory, "0007", "owner-b");
+    await assert.rejects(
+      () => prepareWorkspace({ rootDirectory: directory, taskId: "0007", owner: "owner-a" }),
+      /owned by owner-b/,
+    );
+  });
+});
+
+test("prepare refuses a committed doing target contract before mutation", { timeout: 30_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    const { taskPath } = await initClaimRepo(directory);
+    await registerAgent(directory, { id: "owner-a", platform: "generic", model: "fixture" });
+    const { task } = await loadTaskFile(taskPath);
+    await writeTaskFile(taskPath, { ...task, state: "doing", owner: "owner-a" }, directory);
+    await execFileAsync("git", ["add", "-A"], { cwd: directory });
+    await execFileAsync("git", ["commit", "--quiet", "-m", "doing target"], { cwd: directory });
+    await writeTaskFile(taskPath, { ...task, state: "todo", owner: "none" }, directory);
+    await assert.rejects(
+      () => prepareWorkspace({ rootDirectory: directory, taskId: "0007", owner: "owner-a" }),
+      /pinned snapshot; prepare requires an unclaimed todo task/,
+    );
+  });
+});
+
+test("prepare resumes interruptions after reservation and after claim", { timeout: 60_000 }, async () => {
+  for (const phase of ["afterReservation", "afterClaim"] as const) {
+    await withTempDirectory(async (directory) => {
+      await initClaimRepo(directory);
+      await registerAgent(directory, { id: "owner-a", platform: "generic", model: "fixture" });
+      await assert.rejects(
+        () => prepareWorkspace({
+          rootDirectory: directory,
+          taskId: "0007",
+          owner: "owner-a",
+          hooks: { [phase]: () => { throw new Error(`injected ${phase}`); } },
+        }),
+        new RegExp(`injected ${phase}`),
+      );
+      const retried = await prepareWorkspace({ rootDirectory: directory, taskId: "0007", owner: "owner-a" });
+      assert.equal(retried.claimed, true);
+      assert.equal((await readAllWorkspaceRecords(directory)).records.filter((record) => record.taskId === "0007").length, 1);
+    });
+  }
 });
 
 test("historical reconciliation rejects contract-only ranges and a held reconciliation lock", async () => {

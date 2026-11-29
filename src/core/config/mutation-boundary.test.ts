@@ -7,7 +7,7 @@ import test from "node:test";
 
 import { resolveContainedAgenticPath, resolveContainedDeleteBatch, resolveContainedWriteBatch } from "./paths.js";
 
-const EXPECTED_CALL_SITE_FINGERPRINT = "13174db1180909cf8282297f1dbc0f72bcaa5d28da4f06c7369eef05d5ad7059";
+const EXPECTED_CALL_SITE_FINGERPRINT = "8bf355e6ae395feb2e0d3d562af1cdbf5f8bf8108b206b535ee2ec79cf26f8a4";
 
 const SITE_BOUNDARIES: Record<string, string> = {
   "src/core/agents/index.ts::migrateAgentLogs::rm": "repository-contained",
@@ -103,6 +103,8 @@ const SITE_BOUNDARIES: Record<string, string> = {
   "src/core/workspaces/index.ts::removeWorkspaceIntent::unlink": "repository-contained",
   "src/core/workspaces/index.ts::writeWorkspaceIntent::mkdir": "repository-contained",
   "src/core/workspaces/index.ts::writeWorkspaceIntent::writeFile": "repository-contained",
+  "src/core/workspaces/index.ts::finalizePreparedWorkspace::mkdir": "repository-contained",
+  "src/core/workspaces/index.ts::finalizePreparedWorkspace::writeFile": "external-owned",
   "src/core/workspaces/index.ts::createWorkspaceLocked::mkdir": "external-owned",
   "src/core/workspaces/index.ts::createWorkspaceLocked::writeFile": "external-owned",
   "src/core/workspaces/index.ts::removeWorkspaceLocked::rm": "external-owned",
