@@ -1,6 +1,6 @@
 # Task 0333 - Harden claim baseline and terminal reservation atomicity
 
-State: doing
+State: done
 Owner: opencode-p1-corrective
 Mode: maintenance
 Lane: workspace-governance
