@@ -94,7 +94,7 @@ Prepare the v0.6.3 release metadata/notes, verify the exact candidate, publish b
 
 ## Verification
 
-- `{"id":"check-1","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"pnpm release:check"}`
+- `{"id":"check-1","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"NODE_OPTIONS=--max-old-space-size=4096 pnpm release:check"}`
 
 ## Documentation updates
 
