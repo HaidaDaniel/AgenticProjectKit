@@ -95,3 +95,4 @@ Create the bounded invariant register and deterministic fault matrix, harden dis
 
 - Final stabilization Phase 7. Docs/tests only; no production behavior changes.
 - block: Independent review found a P1 compiled-runner test-path failure outside the allowed files; corrective task 0339 created.
+- block: Invariant register and discovery hardening are committed; task scope lineage is blocked by the intervening 0339 corrective commit. Deliverable remains in docs/audits/final-stabilization-evidence.md; no correctness defect remains.
