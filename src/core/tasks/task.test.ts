@@ -5980,7 +5980,7 @@ test("verification rejects invalid command timeout and output limits", async () 
         changedFiles: ["src/core/tasks/index.ts"],
         commandTimeoutMs: 0,
       }),
-      /commandTimeoutMs must be a positive finite number/,
+      /commandTimeoutMs must be a positive finite integer/,
     );
     await assert.rejects(
       verifyTask({
@@ -5992,6 +5992,55 @@ test("verification rejects invalid command timeout and output limits", async () 
       }),
       /maxOutputBytes must be an integer between/,
     );
+    await assert.rejects(
+      verifyTask({
+        rootDirectory: directory,
+        taskDirectory: ".tasks",
+        taskId: "0007",
+        changedFiles: ["src/core/tasks/index.ts"],
+        commandTimeoutMs: 1.5,
+      }),
+      /commandTimeoutMs must be a positive finite integer/,
+    );
+    await assert.rejects(
+      verifyTask({
+        rootDirectory: directory,
+        taskDirectory: ".tasks",
+        taskId: "0007",
+        changedFiles: ["src/core/tasks/index.ts"],
+        maxOutputBytes: 2048.5,
+      }),
+      /maxOutputBytes must be an integer between/,
+    );
+  });
+});
+
+test("verification output logs refuse hardlink aliases", async () => {
+  await withTempDirectory(async (directory) => {
+    await mkdir(join(directory, ".agentic", "verify"), { recursive: true });
+    const targetPath = join(directory, "original-target.txt");
+    await writeFile(targetPath, "original-evidence\n", "utf8");
+    await fsPromises.link(targetPath, join(directory, ".agentic", "verify", "alias.log"));
+    await writeTaskFile(join(directory, ".tasks", "0007-runner.md"), {
+      ...TASK,
+      risk: "low",
+      dependsOn: [],
+      allowedFiles: ["src/core/tasks/**"],
+      forbiddenFiles: [],
+      verificationCommands: [`node -e "process.stdout.write('should-not-run')"`],
+    });
+    await assert.rejects(
+      verifyTask({
+        rootDirectory: directory,
+        taskDirectory: ".tasks",
+        taskId: "0007",
+        changedFiles: ["src/core/tasks/index.ts"],
+        commandTimeoutMs: 5_000,
+        outputLogPath: ".agentic/verify/alias.log",
+      }),
+      /regular single-link file under \.agentic\/verify\//,
+    );
+    assert.equal(await readFile(targetPath, "utf8"), "original-evidence\n");
   });
 });
 

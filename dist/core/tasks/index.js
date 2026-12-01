@@ -4951,7 +4951,14 @@ async function runTaskCommand(rootDirectory, command, options) {
     let outputLogError;
     if (options.outputLogPath) {
         await mkdir(dirname(options.outputLogPath), { recursive: true });
-        logHandle = await open(options.outputLogPath, constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW, 0o600);
+        logHandle = await open(options.outputLogPath, constants.O_WRONLY | constants.O_CREAT | constants.O_NOFOLLOW, 0o600);
+        const logStat = await logHandle.stat();
+        if (!logStat.isFile() || logStat.nlink > 1) {
+            await logHandle.close().catch(() => undefined);
+            logHandle = undefined;
+            throw new Error("outputLogPath must resolve to a regular single-link file under .agentic/verify/; lifecycle journals and hardlink aliases are refused.");
+        }
+        await logHandle.truncate(0);
         await logHandle.chmod(0o600).catch(() => undefined);
     }
     if (options.signal?.aborted) {
@@ -5374,11 +5381,11 @@ export async function verifyTask(options) {
         && (attributionApproved
             || (scope.outOfScopeFiles.length === 0 && scope.forbiddenTouchedFiles.length === 0));
     const commandTimeoutMs = options.commandTimeoutMs ?? DEFAULT_TASK_COMMAND_TIMEOUT_MS;
-    if (!Number.isFinite(commandTimeoutMs) || commandTimeoutMs <= 0 || commandTimeoutMs > MAX_TASK_COMMAND_TIMEOUT_MS) {
-        throw new Error(`commandTimeoutMs must be a positive finite number of at most ${MAX_TASK_COMMAND_TIMEOUT_MS}; set --command-timeout-ms or taskVerification.commandTimeoutMs.`);
+    if (!Number.isInteger(commandTimeoutMs) || commandTimeoutMs <= 0 || commandTimeoutMs > MAX_TASK_COMMAND_TIMEOUT_MS) {
+        throw new Error(`commandTimeoutMs must be a positive finite integer of at most ${MAX_TASK_COMMAND_TIMEOUT_MS}; set --command-timeout-ms or taskVerification.commandTimeoutMs.`);
     }
     const maxOutputBytes = options.maxOutputBytes ?? DEFAULT_TASK_OUTPUT_CAPTURE_BYTES;
-    if (!Number.isFinite(maxOutputBytes) || maxOutputBytes < MIN_TASK_OUTPUT_CAPTURE_BYTES || maxOutputBytes > MAX_TASK_OUTPUT_CAPTURE_BYTES) {
+    if (!Number.isInteger(maxOutputBytes) || maxOutputBytes < MIN_TASK_OUTPUT_CAPTURE_BYTES || maxOutputBytes > MAX_TASK_OUTPUT_CAPTURE_BYTES) {
         throw new Error(`maxOutputBytes must be an integer between ${MIN_TASK_OUTPUT_CAPTURE_BYTES} and ${MAX_TASK_OUTPUT_CAPTURE_BYTES}; set --max-output-bytes.`);
     }
     if (options.outputLogPath) {
@@ -5390,6 +5397,16 @@ export async function verifyTask(options) {
     const outputLogPath = options.outputLogPath
         ? await resolveContainedAgenticPath(options.rootDirectory, options.outputLogPath, "file")
         : undefined;
+    if (outputLogPath) {
+        const existingLog = await lstat(outputLogPath).catch((error) => {
+            if (error && typeof error === "object" && "code" in error && error.code === "ENOENT")
+                return undefined;
+            throw error;
+        });
+        if (existingLog && (!existingLog.isFile() || existingLog.nlink > 1)) {
+            throw new Error("outputLogPath must resolve to a regular single-link file under .agentic/verify/; lifecycle journals and hardlink aliases are refused.");
+        }
+    }
     for (const check of checks) {
         let status = "not-run";
         let reason;
