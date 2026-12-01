@@ -81,7 +81,10 @@ completion from registered, owner-bound, current evidence.
 
 Partial `--profile` and `--check-files-only` runs do not append `not-run`
 records for intentionally unselected checks, so they cannot shadow a current
-pass. They still fail on their own when a required check was not selected.
+pass. A partial `--profile` run still fails on its own when a required check was
+not selected. A `--check-files-only` run reports only its file-scope result and
+may return its own pass, but it never satisfies required checks or the
+completion gate.
 
 ## Decision tree
 
@@ -212,7 +215,10 @@ Keep `.agentic/` journals in place.
 
 2. Upgrade the repository to an APK release containing the timeout, output,
    resume, and evidence-integrity fixes, using the project's exact-pin install
-   and upgrade process. Do not import internal `dist` modules.
+   and upgrade process. Do not import internal `dist` modules. The upgrade commit
+   changes the candidate/HEAD, so prior evidence normally becomes stale; plan a
+   fresh verification after the upgrade rather than assuming old evidence is
+   current.
 
 3. If a current gate-eligible PASS exists for every required check, run
    `task gate` and `done`. If a later timeout appended a current failure, that
@@ -221,13 +227,26 @@ Keep `.agentic/` journals in place.
 4. If the task is `blocked` or its claim is stale, release/reclaim or run the
    operator recovery in step 4 above.
 
-5. If the existing declared check is legitimately longer than ten minutes,
+5. If the candidate is unchanged and a required check already has a current
+   owner PASS, reuse it safely instead of rerunning:
+
+   ```sh
+   pnpm exec apkit task verify 0195 --owner <agent-id> --resume
+   ```
+
+   `--resume` reruns anything stale, changed, failed, unknown, or not owned by
+   the task owner.
+
+6. If the existing declared check is legitimately longer than ten minutes,
    either rerun with a bounded higher `--command-timeout-ms`, or use the
    operator-approved amendment epoch to narrow or split the check while keeping
-   the required behavior. Then run the full required verification, independent
-   review if required, gate, and done.
+   the required behavior. The `task amendment preview` and `task epoch`
+   commands are documented in [the task system](../task-system.md#profile-aware-verification)
+   and in `apk task --help`; they are not in the generated command synopsis
+   block. Then run the full required verification, independent review if
+   required, gate, and done.
 
-6. If the old contract cannot be preserved, cancel 0195 after preserving its
+7. If the old contract cannot be preserved, cancel 0195 after preserving its
    evidence and create a proportional successor. Optionally reconcile the
    already-integrated history on the successor, then verify, review, gate, and
    complete the successor normally.
