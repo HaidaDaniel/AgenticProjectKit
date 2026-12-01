@@ -6767,7 +6767,7 @@ export async function verifyTask(options: TaskVerifyOptions): Promise<TaskVerify
       || (scope.outOfScopeFiles.length === 0 && scope.forbiddenTouchedFiles.length === 0));
 
   const reusableChecks = new Map<string, TaskEvidenceRecord>();
-  if (options.resume && !ownerMismatch) {
+  if (options.resume && ownerAgent && !ownerMismatch) {
     const records = await readTaskEvidence(options.rootDirectory, task.id);
     const { readTaskReconciliation } = await import("./reconciliation.js");
     const reconciliation = (await readTaskReconciliation(options.rootDirectory, task.id)).record;

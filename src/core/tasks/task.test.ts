@@ -6292,6 +6292,40 @@ test("resume is not used for a non-owner diagnostic run", async () => {
   });
 });
 
+test("ownerless resume does not reuse owner evidence", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupClaimedVerificationTask(directory, [{
+      id: "check",
+      type: "automated",
+      required: true,
+      environment: "local",
+      profile: "deterministic",
+      command: "pass",
+    }]);
+    assert.equal((await verifyTask({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+      owner: "agent-a",
+      runCommand: async () => 0,
+    })).passed, true);
+    let calls = 0;
+    const resumed = await verifyTask({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+      resume: true,
+      runCommand: async () => {
+        calls += 1;
+        return 0;
+      },
+    });
+    assert.equal(calls, 1, "ownerless resume must rerun instead of reusing owner evidence");
+    assert.equal(resumed.checkResults[0]?.reusedFromEvidenceId, undefined);
+    assert.equal((await readTaskEvidence(directory, "0007")).at(-1)?.gateEligible, false);
+  });
+});
+
 test("partial profile verification does not shadow an existing current pass", async () => {
   await withTempDirectory(async (directory) => {
     await setupClaimedVerificationTask(directory, [{
