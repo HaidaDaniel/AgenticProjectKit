@@ -148,6 +148,8 @@ Run the declared verification with the registered owner:
 pnpm exec apkit task verify 0002 --owner codex-a
 ```
 
+For a long-running check or a verification run that leaves the task blocked, follow [verification timeout and interrupted-run recovery](guides/verification-timeout-recovery.md).
+
 For this sample, the expected result includes `File scope: pass`, `check-1: pass`, and `Result: pass`. Verification evidence is bound to the task and current candidate.
 
 If policy or the gate requires an independent review, first move the verified task to review. Use a different registered identity for the reviewer:

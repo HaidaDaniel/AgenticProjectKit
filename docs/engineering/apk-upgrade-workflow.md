@@ -76,7 +76,7 @@ ResLedger Task 0032 is the positive example of a bounded tooling migration. Its 
 
 The recorded candidate/completion history also exposes an important limit: a tooling commit can intersect with another active task's baseline/candidate attribution. A clean doctor/lint after the upgrade does not make stale task evidence current and does not authorize baseline reset or historical rebinding.
 
-This is evidence for a repository-aware workflow, not for a universal upgrade command.
+This is evidence for a repository-aware workflow, not for a universal upgrade command. If an upgrade interrupts a downstream task verification with a timeout, output limit, or blocked lifecycle, use [verification timeout and interrupted-run recovery](../guides/verification-timeout-recovery.md) instead of importing internal APK modules or weakening evidence.
 
 ### Translator-agent
 

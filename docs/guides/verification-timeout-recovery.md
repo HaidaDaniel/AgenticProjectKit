@@ -1,0 +1,248 @@
+# Verification timeout and interrupted-run recovery
+
+This guide covers long-running task verification, interrupted `apk task verify`
+runs, and the supported recovery path for a downstream task whose lifecycle is
+blocked after implementation. It applies to APK v0.6.4 and later; v0.6.3 exposed
+the failure described below without the timeout and output controls documented
+here.
+
+## What changed
+
+`apk task verify` executes each declared check with a bounded command runner.
+
+- The default per-command timeout is **10 minutes** (`600000` ms).
+- `--command-timeout-ms <ms>` or `taskVerification.commandTimeoutMs` overrides
+  the timeout from `1000` ms to 24 hours. The default stays bounded; zero,
+  negative, fractional, non-finite, and excessive values are rejected.
+- stdout and stderr are always drained. A bounded sample is retained for
+  diagnostics; verbose output never fails a command that exited successfully.
+- `--max-output-bytes <bytes>` changes the capture bound from 1024 bytes to
+  64 MiB. Truncation is reported in the result metadata.
+- `--output-log .agentic/verify/<name>.log` writes an explicit, bounded copy
+  with mode `0600`. Lifecycle journals and hardlink aliases are refused. Raw
+  output can contain secrets, so this is opt-in and is not stored in evidence.
+- On timeout or cancellation APK terminates the child process group with
+  `SIGTERM`, escalates to `SIGKILL`, and still drains the pipes.
+
+Use the repository root and the configured repository-relative
+`taskDirectory`. An absolute `taskDirectory`, a `..` segment, or an internal
+`dist` module import is unsupported and fails validation.
+
+## Read the diagnostic first
+
+`apk task verify` reports the process outcome and reason separately from the
+compatibility exit code.
+
+| Outcome | Meaning | Remediation |
+| --- | --- | --- |
+| `timeout` | The configured limit elapsed. | Raise `--command-timeout-ms` or `taskVerification.commandTimeoutMs` if the check is legitimately longer; otherwise narrow the check. |
+| `output-overflow` | A legacy capture bound rejected raw output. | Redirect or reduce output, or raise `--max-output-bytes`. The current runner drains rather than failing on volume. |
+| `signal` | The process ended from an external signal. | Inspect the harness, terminal, container, or supervisor. If it may have been a timeout, set an explicit limit. |
+| `cancelled` | The run was aborted. | Rerun when ready. |
+| `spawn-failure` | The command could not start. | Fix the tool, path, or working directory. |
+| `exit` | The command returned an observed nonzero code. | Fix the failing check. |
+| `unknown` | No supported classification matched. | Keep the diagnostic and inspect the command and runner environment. |
+
+Duration, configured limits, and truncation metadata are preserved in the
+result. A failure also suggests inspecting `apk task gate` and recording an
+explicit blocker when the failure is environmental or repeats.
+
+First gather read-only facts:
+
+```sh
+pnpm exec apkit task evidence <task-id>
+pnpm exec apkit task provenance <task-id> --json
+pnpm exec apkit task gate <task-id>
+pnpm exec apkit task policy <task-id>
+pnpm exec apkit task recover <task-id>
+```
+
+## Safe continuation and resume
+
+`apk task verify <task-id> --resume --owner <task-owner>` may reuse an existing
+gate-eligible PASS instead of rerunning an expensive check. Reuse is allowed
+only when all of the following are still true:
+
+- the run is made by the registered task owner;
+- the material task contract and authoritative claim/epoch are unchanged;
+- the candidate subject is unchanged;
+- the latest current gate-eligible record for that check is a PASS;
+- the check id, exact command, artifact reference, and freshness match;
+- no newer reconciliation intervenes.
+
+A reused check does not append fabricated PASS evidence; it reports the source
+evidence id. A newer current failure, a changed candidate or contract, an epoch
+change, an owner mismatch, a command or artifact change, or an unknown record
+forces a normal rerun. Builtin `apkOperation` checks always rerun. Dependency
+completion is rechecked by the completion gate.
+
+Resume is an optimization, not a proof boundary: `apk task gate` still decides
+completion from registered, owner-bound, current evidence.
+
+Partial `--profile` and `--check-files-only` runs do not append `not-run`
+records for intentionally unselected checks, so they cannot shadow a current
+pass. They still fail on their own when a required check was not selected.
+
+## Decision tree
+
+### 1. A current PASS already satisfies the gate
+
+If the latest current record for every required check is a PASS, do not rerun.
+Confirm the task is `doing` or `review` under its registered owner, then:
+
+```sh
+pnpm exec apkit task gate <task-id>
+pnpm exec apkit done <task-id> --owner <agent-id>
+```
+
+A later failing verification appends a newer current record and shadows the
+older PASS, so a failed retry must be followed by a fresh passing run.
+
+### 2. The failure is environmental and the candidate is unchanged
+
+Fix the environment (tool version, disk, memory, network, service), then rerun
+with an explicit limit and, when appropriate, resume:
+
+```sh
+pnpm exec apkit task verify <task-id> --owner <agent-id> \
+  --command-timeout-ms 1800000 \
+  --resume
+```
+
+Use `--output-log .agentic/verify/<task-id>.log` only when you need a bounded
+artifact for diagnosis. Do not treat the log as trusted evidence.
+
+### 3. The verification command cannot honestly fit the limit
+
+Changing a declared check is a material task-contract change after claim. Use
+the operator-approved amendment epoch; do not delete required coverage or
+record a manual/CI/benchmark pass for an ordinary automated check.
+
+1. Reclaim the task if needed (see step 4).
+2. Narrow or split the check so it still proves the changed behavior and fits
+   the limit. Keep the acceptance criteria and required evidence intact.
+3. Preview the exact contract transition:
+
+   ```sh
+   pnpm exec apkit task amendment preview <task-id> \
+     --actor <human-operator> \
+     --reason "Correct verification scope for a long-running check"
+   ```
+
+4. The operator reviews the complete before/after contract and approval digest,
+   then applies the epoch:
+
+   ```sh
+   pnpm exec apkit task epoch <task-id> --owner <agent-id> \
+     --reason "Correct verification scope for a long-running check" \
+     --actor <human-operator> \
+     --approval-digest <sha256-from-preview> \
+     [--prior-snapshot <path>]
+   ```
+
+5. Rerun verification, review, gate, and done:
+
+   ```sh
+   pnpm exec apkit task verify <task-id> --owner <agent-id>
+   pnpm exec apkit review <task-id> --owner <agent-id>    # when review is required
+   pnpm exec apkit task gate <task-id>
+   pnpm exec apkit done <task-id> --owner <agent-id>
+   ```
+
+The epoch is an audited contract correction, never a completion bypass.
+
+### 4. The task is blocked or the claim is stale
+
+A plain `blocked` task has no active reservation. Release it to `todo` and
+reclaim with the same authoritative baseline:
+
+```sh
+pnpm exec apkit release <task-id> --owner <agent-id>
+pnpm exec apkit claim <task-id> --owner <agent-id>
+```
+
+For a stale or foreign claim, inspect first, then let an operator recover it:
+
+```sh
+pnpm exec apkit task recover <task-id> --json
+pnpm exec apkit task recover <task-id> \
+  --actor <human-operator> --reason "<reason>" \
+  [--from-owner <old-owner>] [--to-owner <agent-id>] --apply
+```
+
+Commit task-owned work before the handoff so reclaim sees stable fingerprints.
+Recovery never writes verification, review, or completion evidence.
+
+### 5. The current task cannot be completed honestly
+
+Preserve the journals and current state, then create a proportional successor:
+
+```sh
+pnpm exec apkit task provenance <task-id> --json
+pnpm exec apkit task evidence <task-id>
+pnpm exec apkit cancel <task-id> --owner <agent-id> --reason "<reason>"
+pnpm exec apkit task create --title "<successor>" ... \
+  --verification-json '[{"id":"focused","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"<focused command>"}]'
+```
+
+If the old work is already integrated and the successor must link it, use
+`apk task reconcile` on the successor after releasing any active claim. The
+successor still needs fresh verification and review. A successor does not prove
+the old task's completion.
+
+## Nuts Garden task 0195
+
+The downstream report is consistent with the v0.6.3 fixed ten-minute timeout:
+`pnpm quality:gate` passed directly, but a single over-broad verification
+command exceeded the timeout and the old runner reported it as
+`outcome=signal`. The absolute `taskDirectory` deep import produced `Task file
+not found`; it is not a supported API.
+
+Run all commands from the Nuts Garden repository root with its pinned APK.
+Keep `.agentic/` journals in place.
+
+1. Capture facts and confirm the blocker:
+
+   ```sh
+   pnpm exec apkit task evidence 0195
+   pnpm exec apkit task provenance 0195 --json
+   pnpm exec apkit task gate 0195
+   pnpm exec apkit task recover 0195
+   ```
+
+2. Upgrade the repository to an APK release containing the timeout, output,
+   resume, and evidence-integrity fixes, using the project's exact-pin install
+   and upgrade process. Do not import internal `dist` modules.
+
+3. If a current gate-eligible PASS exists for every required check, run
+   `task gate` and `done`. If a later timeout appended a current failure, that
+   failure shadows the older pass; continue with a fresh run.
+
+4. If the task is `blocked` or its claim is stale, release/reclaim or run the
+   operator recovery in step 4 above.
+
+5. If the existing declared check is legitimately longer than ten minutes,
+   either rerun with a bounded higher `--command-timeout-ms`, or use the
+   operator-approved amendment epoch to narrow or split the check while keeping
+   the required behavior. Then run the full required verification, independent
+   review if required, gate, and done.
+
+6. If the old contract cannot be preserved, cancel 0195 after preserving its
+   evidence and create a proportional successor. Optionally reconcile the
+   already-integrated history on the successor, then verify, review, gate, and
+   complete the successor normally.
+
+## Forbidden shortcuts
+
+- Do not import `dist/core/tasks/index.js` or pass an absolute
+  `taskDirectory`.
+- Do not edit `.agentic/evidence.jsonl`, create PASS records by hand, backdate
+  evidence, or write a command output log over a lifecycle journal.
+- Do not use `apk task decision --result accept-current` to bypass verification;
+  it resolves only review-budget exhaustion.
+- Do not delete required checks, relabel an automated check as manual, live,
+  CI, or benchmark, or use an epoch to hide a timeout.
+- Do not treat `--check-files-only`, a partial profile, a hook, or hosted CI as a
+  substitute for the required current verification evidence.
+- Do not force-push, amend, or rewrite a candidate after evidence is bound to
+  its commit.
