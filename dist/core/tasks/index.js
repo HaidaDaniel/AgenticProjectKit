@@ -9,6 +9,7 @@ import { resolveContainedAgenticPath, resolveContainedRepositoryPath, repository
 import { readAgenticConfigFile } from "../config/index.js";
 import { appendTaskEvidence, compareTaskEvidenceFreshness, readTaskEvidence, TASK_EVIDENCE_REFERENCE_MAX_LENGTH, TASK_EVIDENCE_SUMMARY_MAX_LENGTH, } from "./evidence.js";
 import { TASK_APK_OPERATIONS, runTaskApkOperation, } from "./apk-verification.js";
+import { taskEvidenceCategoryBlockers, taskEvidenceCategoryRemediation } from "./policy.js";
 import { readLifecycleTextFiles } from "../repository/lifecycle-sources.js";
 import { withLocalMutationLock } from "./lock.js";
 import { inspectArchiveGitSafety } from "./archive-git-safety.js";
@@ -1655,6 +1656,12 @@ export async function createTaskUnderTaskLock(rootDirectory, taskDirectory, inpu
         documentationUpdates: input.documentationUpdates,
         notes: input.notes,
     };
+    const evidenceCategoryBlockers = taskEvidenceCategoryBlockers(task);
+    if (evidenceCategoryBlockers.length > 0) {
+        const err = new Error(`Task contract is not authoring-ready: ${taskEvidenceCategoryRemediation(evidenceCategoryBlockers)}`);
+        err.name = "TaskCreateError";
+        throw err;
+    }
     const invalidPathPatterns = [
         ...task.allowedFiles.map((pattern) => ({ kind: "allowed", pattern })),
         ...task.forbiddenFiles.map((pattern) => ({ kind: "forbidden", pattern })),
@@ -2454,9 +2461,9 @@ function normalizeBaseline(value, lineNumber) {
     }
     return baseline;
 }
-export async function captureTaskBaseline(rootDirectory, taskId, owner, taskFile, phase = "claim", epoch, validation, taskContractHash, taskContractSnapshot) {
+export async function captureTaskBaseline(rootDirectory, taskId, owner, taskFile, phase = "claim", epoch, validation, taskContractHash, taskContractSnapshot, additionalDiagnostics = []) {
     let changedFiles = [];
-    const diagnostics = [];
+    const diagnostics = [...additionalDiagnostics];
     try {
         changedFiles = await listGitChangedFiles(rootDirectory);
     }
@@ -2536,7 +2543,18 @@ export async function captureTaskBaseline(rootDirectory, taskId, owner, taskFile
 export async function ensureTaskBaseline(rootDirectory, taskId, owner, taskFile, taskContractHash, taskContractSnapshot) {
     const records = await readAllTaskBaselineRecords(rootDirectory);
     const epoch = latestTaskEpoch(records.filter((record) => record.taskId === taskId));
-    return captureTaskBaseline(rootDirectory, taskId, owner, taskFile, "claim", epoch ?? (taskContractHash ? { taskContractHash } : undefined), undefined, taskContractHash, taskContractSnapshot);
+    const claimDiagnostics = [];
+    try {
+        const { task } = await loadTaskFile(join(rootDirectory, taskFile));
+        const blockers = taskEvidenceCategoryBlockers(task);
+        if (blockers.length > 0) {
+            claimDiagnostics.push(`Claim preflight: ${taskEvidenceCategoryRemediation(blockers)}`);
+        }
+    }
+    catch {
+        // Baseline capture still reports its own readability diagnostics.
+    }
+    return captureTaskBaseline(rootDirectory, taskId, owner, taskFile, "claim", epoch ?? (taskContractHash ? { taskContractHash } : undefined), undefined, taskContractHash, taskContractSnapshot, claimDiagnostics);
 }
 /** Record a release/block handoff snapshot used to detect intervening work. */
 export async function recordTaskHandoff(rootDirectory, taskId, owner, taskFile, phase, taskContractHash) {
@@ -2800,7 +2818,15 @@ async function readMergedTaskBaselineData(rootDirectory, diagnosticSnapshot) {
         const records = [...byId.values()]
             .map((entry) => entry.record)
             .sort((left, right) => left.time.localeCompare(right.time) || left.baselineId.localeCompare(right.baselineId));
-        return { records, diagnostics: files.diagnostics };
+        const latestByTask = new Map();
+        for (const record of records) {
+            const existing = latestByTask.get(record.taskId);
+            if (!existing || record.time.localeCompare(existing.time) >= 0)
+                latestByTask.set(record.taskId, record);
+        }
+        const claimPreflight = [...latestByTask.values()]
+            .flatMap((record) => record.diagnostics.filter((diagnostic) => diagnostic.startsWith("Claim preflight:")));
+        return { records, diagnostics: [...files.diagnostics, ...claimPreflight] };
     };
     return diagnosticSnapshot
         ? diagnosticSnapshot.memo(rootDirectory, "merged-baseline-data", load)

@@ -377,6 +377,32 @@ test("contract lint flags exact repeated command lines as advisory info", async 
   });
 });
 
+test("contract lint reports a high-risk task without a declared evidence category", async () => {
+  await withTempDirectory(async (directory) => {
+    await initProject(directory);
+    await writeAllAgentExports(directory, undefined, { force: true });
+    await writeTask(directory, "0002-high-risk.md", task("0002", {
+      risk: "high",
+      verificationCommands: [],
+      verification: [{
+        id: "check",
+        type: "automated",
+        required: true,
+        environment: "local",
+        profile: "deterministic",
+        command: "pnpm test",
+      }],
+    }));
+
+    const result = await lintRepositoryContracts(directory);
+    const finding = result.findings.find((entry) => (
+      entry.taskId === "0002" && entry.code === "policy-blocker" && /evidence category/i.test(entry.message)
+    ));
+    assert.ok(finding, result.findings.map((entry) => `${entry.code}:${entry.message}`).join("; "));
+    assert.equal(finding.level, "warning");
+  });
+});
+
 test("contract lint flags generated legacy policy copies as advisory info without failing", async () => {
   await withTempDirectory(async (directory) => {
     await initProject(directory);

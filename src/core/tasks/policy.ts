@@ -353,6 +353,25 @@ export function resolveTaskPolicy(
   };
 }
 
+const TASK_EVIDENCE_CATEGORY_AUTHORING_BLOCKER = "Declare at least one evidence category in verification checks.";
+
+/**
+ * Authoring-time blockers that can be fixed by declaring a real report,
+ * manual, live, CI, benchmark, artifact, or evidence reference in the task
+ * contract. Completion policy remains authoritative; this helper only lets
+ * creation and claim surface the deficiency before implementation.
+ */
+export function taskEvidenceCategoryBlockers(task: ProjectTask): string[] {
+  return resolveTaskPolicy(task).blockers.filter((blocker) => (
+    blocker === TASK_EVIDENCE_CATEGORY_AUTHORING_BLOCKER
+    || /^Evidence category .+ is required but not declared\.$/.test(blocker)
+  ));
+}
+
+export function taskEvidenceCategoryRemediation(blockers: readonly string[]): string {
+  return `${blockers.join(" ")} Declare a real required check with environment "ci" or "live", profile "report", type "manual", evidenceType "benchmark", or an artifact/evidence reference before implementation; do not weaken the completion policy.`;
+}
+
 export function renderTaskPolicy(policy: EffectiveTaskPolicy): string {
   const lines = [
     `Task: ${policy.taskId}`,

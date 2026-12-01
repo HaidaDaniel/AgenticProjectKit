@@ -9212,6 +9212,56 @@ test("createTask writes a valid task file with auto-generated id", async () => {
   });
 });
 
+test("createTask rejects a high-risk task without a declared evidence category", async () => {
+  await withTempDirectory(async (directory) => {
+    await mkdir(join(directory, ".agentic"), { recursive: true });
+    await writeFile(join(directory, ".agentic", "config.json"), JSON.stringify({}), "utf8");
+    await assert.rejects(
+      createTask(directory, ".tasks", {
+        title: "High risk without evidence",
+        mode: "maintenance",
+        lane: "verification",
+        scope: ["verification"],
+        risk: "high",
+        parallel: false,
+        dependsOn: [],
+        tags: [],
+        goal: "Exercise authoring preflight.",
+        contextFiles: ["AGENTS.md"],
+        allowedFiles: ["src/example.ts"],
+        forbiddenFiles: ["package.json"],
+        steps: ["Do work."],
+        acceptanceCriteria: ["Work is done."],
+        verificationCommands: ["pnpm test"],
+        documentationUpdates: ["docs/progress.md"],
+        notes: [],
+      }),
+      /not authoring-ready: Declare at least one evidence category.*do not weaken the completion policy/,
+    );
+    await assert.rejects(readFile(join(directory, ".tasks", "0001-high-risk-without-evidence.md")), { code: "ENOENT" });
+  });
+});
+
+test("claim records a preflight diagnostic for a legacy high-risk task without evidence categories", async () => {
+  await withTempDirectory(async (directory) => {
+    await writeTaskFile(join(directory, ".tasks", "0007-legacy-high.md"), {
+      ...TASK,
+      risk: "high",
+      state: "todo",
+      owner: "none",
+      dependsOn: [],
+      allowedFiles: ["src/core/tasks/**"],
+      forbiddenFiles: [],
+      verificationCommands: ["pnpm test"],
+    });
+    await registerAgent(directory, { id: "agent-a", developer: "alice", platform: "codex", model: "gpt-5" });
+    const claimed = await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a" });
+    assert.equal(claimed.state, "doing");
+    const diagnostics = await readTaskBaselineDiagnostics(directory);
+    assert.ok(diagnostics.some((diagnostic) => /Claim preflight: Declare at least one evidence category/.test(diagnostic)));
+  });
+});
+
 test("createTask rejects missing dependency id", async () => {
   await withTempDirectory(async (directory) => {
     await mkdir(join(directory, ".agentic"), { recursive: true });

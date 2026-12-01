@@ -26,6 +26,7 @@ import {
   type TaskApkOperation,
   type TaskApkOperationRunner,
 } from "./apk-verification.js";
+import { taskEvidenceCategoryBlockers, taskEvidenceCategoryRemediation } from "./policy.js";
 import { readLifecycleTextFiles } from "../repository/lifecycle-sources.js";
 import { withLocalMutationLock } from "./lock.js";
 import { inspectArchiveGitSafety } from "./archive-git-safety.js";
@@ -2402,6 +2403,13 @@ export async function createTaskUnderTaskLock(
       notes: input.notes,
     };
 
+    const evidenceCategoryBlockers = taskEvidenceCategoryBlockers(task);
+    if (evidenceCategoryBlockers.length > 0) {
+      const err = new Error(`Task contract is not authoring-ready: ${taskEvidenceCategoryRemediation(evidenceCategoryBlockers)}`) as TaskCreateError;
+      err.name = "TaskCreateError";
+      throw err;
+    }
+
     const invalidPathPatterns = [
       ...task.allowedFiles.map((pattern) => ({ kind: "allowed", pattern })),
       ...task.forbiddenFiles.map((pattern) => ({ kind: "forbidden", pattern })),
@@ -3264,9 +3272,10 @@ export async function captureTaskBaseline(
   },
   taskContractHash?: string,
   taskContractSnapshot?: string,
+  additionalDiagnostics: readonly string[] = [],
 ): Promise<TaskClaimBaseline> {
   let changedFiles: string[] = [];
-  const diagnostics: string[] = [];
+  const diagnostics: string[] = [...additionalDiagnostics];
   try {
     changedFiles = await listGitChangedFiles(rootDirectory);
   } catch (error: unknown) {
@@ -3354,6 +3363,16 @@ export async function ensureTaskBaseline(
 ): Promise<TaskClaimBaseline> {
   const records = await readAllTaskBaselineRecords(rootDirectory);
   const epoch = latestTaskEpoch(records.filter((record) => record.taskId === taskId));
+  const claimDiagnostics: string[] = [];
+  try {
+    const { task } = await loadTaskFile(join(rootDirectory, taskFile));
+    const blockers = taskEvidenceCategoryBlockers(task);
+    if (blockers.length > 0) {
+      claimDiagnostics.push(`Claim preflight: ${taskEvidenceCategoryRemediation(blockers)}`);
+    }
+  } catch {
+    // Baseline capture still reports its own readability diagnostics.
+  }
   return captureTaskBaseline(
     rootDirectory,
     taskId,
@@ -3364,6 +3383,7 @@ export async function ensureTaskBaseline(
     undefined,
     taskContractHash,
     taskContractSnapshot,
+    claimDiagnostics,
   );
 }
 
@@ -3702,7 +3722,14 @@ async function readMergedTaskBaselineData(
     const records = [...byId.values()]
       .map((entry) => entry.record)
       .sort((left, right) => left.time.localeCompare(right.time) || left.baselineId.localeCompare(right.baselineId));
-    return { records, diagnostics: files.diagnostics };
+    const latestByTask = new Map<string, TaskClaimBaseline>();
+    for (const record of records) {
+      const existing = latestByTask.get(record.taskId);
+      if (!existing || record.time.localeCompare(existing.time) >= 0) latestByTask.set(record.taskId, record);
+    }
+    const claimPreflight = [...latestByTask.values()]
+      .flatMap((record) => record.diagnostics.filter((diagnostic) => diagnostic.startsWith("Claim preflight:")));
+    return { records, diagnostics: [...files.diagnostics, ...claimPreflight] };
   };
   return diagnosticSnapshot
     ? diagnosticSnapshot.memo(rootDirectory, "merged-baseline-data", load)
