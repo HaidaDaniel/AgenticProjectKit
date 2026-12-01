@@ -4950,7 +4950,9 @@ async function runTaskCommand(rootDirectory, command, options) {
     let logChain = Promise.resolve();
     let outputLogError;
     if (options.outputLogPath) {
+        await mkdir(dirname(options.outputLogPath), { recursive: true });
         logHandle = await open(options.outputLogPath, constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW, 0o600);
+        await logHandle.chmod(0o600).catch(() => undefined);
     }
     if (options.signal?.aborted) {
         if (logHandle)
@@ -5055,6 +5057,12 @@ async function runTaskCommand(rootDirectory, command, options) {
             if (settled)
                 return;
             settled = true;
+            if (timedOut || cancelled) {
+                // The direct child may already be gone while a SIGTERM-ignoring
+                // descendant remains in the process group. Escalate unconditionally
+                // before considering the command settled.
+                terminate("SIGKILL");
+            }
             clearTimeout(timeoutTimer);
             if (hardKillTimer)
                 clearTimeout(hardKillTimer);
@@ -5373,6 +5381,12 @@ export async function verifyTask(options) {
     if (!Number.isFinite(maxOutputBytes) || maxOutputBytes < MIN_TASK_OUTPUT_CAPTURE_BYTES || maxOutputBytes > MAX_TASK_OUTPUT_CAPTURE_BYTES) {
         throw new Error(`maxOutputBytes must be an integer between ${MIN_TASK_OUTPUT_CAPTURE_BYTES} and ${MAX_TASK_OUTPUT_CAPTURE_BYTES}; set --max-output-bytes.`);
     }
+    if (options.outputLogPath) {
+        const normalizedLogPath = options.outputLogPath.replace(/\\/g, "/");
+        if (!normalizedLogPath.startsWith(".agentic/verify/")) {
+            throw new Error("outputLogPath must be a repository-relative path under .agentic/verify/; lifecycle journals and other .agentic files are never valid command logs.");
+        }
+    }
     const outputLogPath = options.outputLogPath
         ? await resolveContainedAgenticPath(options.rootDirectory, options.outputLogPath, "file")
         : undefined;
@@ -5471,6 +5485,7 @@ export async function verifyTask(options) {
                 ...(usedDefaultRunner && durationMs !== undefined ? { durationMs } : {}),
                 ...(usedDefaultRunner && outputBytes !== undefined ? { outputBytes } : {}),
                 ...(usedDefaultRunner && outputTruncated !== undefined ? { outputTruncated } : {}),
+                ...(usedDefaultRunner ? { outputLimitBytes: maxOutputBytes } : {}),
                 ...(check.apkOperation ? { apkOperation: check.apkOperation } : {}),
                 ...(resolvedApkIdentity ? { resolvedApkIdentity } : {}),
             });
@@ -5493,6 +5508,7 @@ export async function verifyTask(options) {
             ...(processOutcome ? { processOutcome } : {}),
             ...(usedDefaultRunner && durationMs !== undefined ? { durationMs } : {}),
             ...(usedDefaultRunner && outputTruncated !== undefined ? { outputTruncated } : {}),
+            ...(usedDefaultRunner ? { outputLimitBytes: maxOutputBytes } : {}),
         });
     }
     let afterSnapshot = await captureTaskScope({

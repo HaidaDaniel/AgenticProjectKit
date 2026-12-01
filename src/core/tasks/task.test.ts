@@ -5804,6 +5804,7 @@ test("verification command runner distinguishes timeout, cancellation, signals, 
     assert.equal(noisy.commandsRun[0]?.exitCode, 0);
     assert.equal(noisy.commandsRun[0]?.processOutcome, undefined);
     assert.equal(noisy.commandsRun[0]?.outputTruncated, true);
+    assert.equal(noisy.commandsRun[0]?.outputLimitBytes, 2 * 1024 * 1024);
     assert.ok(noisy.diagnostics.some((diagnostic) => /capture limit; output was drained and truncated/.test(diagnostic)));
 
     await writeFixture(`kill -TERM $$`);
@@ -5828,6 +5829,79 @@ test("verification command runner distinguishes timeout, cancellation, signals, 
     assert.equal(missing.commandsRun[0]?.processOutcome?.kind, "exit");
     assert.equal(missing.commandsRun[0]?.exitCode, 127);
     assert.equal(missing.commandsRun[0]?.exitCodeObserved, true);
+  });
+});
+
+test("verification escalates timeout and cancellation to kill SIGTERM-ignoring descendants", async () => {
+  await withTempDirectory(async (directory) => {
+    const processIsAlive = (pid: number): boolean => {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    const waitForDeath = async (pid: number): Promise<boolean> => {
+      for (let attempt = 0; attempt < 60; attempt += 1) {
+        if (!processIsAlive(pid)) return true;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      return false;
+    };
+    const writeDescendantFixture = async (pidFile: string) => {
+      const script = [
+        "const {spawn}=require('node:child_process');",
+        "const fs=require('node:fs');",
+        "const child=spawn(process.execPath,['-e','process.on(\"SIGTERM\",()=>{});setInterval(()=>{},1000)'],{stdio:'ignore'});",
+        "fs.writeFileSync(process.argv[2],String(child.pid));",
+        "process.on('SIGTERM',()=>{});",
+        "setInterval(()=>{},1000);",
+      ].join("");
+      await writeFile(join(directory, "descendant.cjs"), script, "utf8");
+      await writeTaskFile(join(directory, ".tasks", "0007-runner.md"), {
+        ...TASK,
+        risk: "low",
+        dependsOn: [],
+        allowedFiles: ["src/core/tasks/**"],
+        forbiddenFiles: [],
+        verificationCommands: [`node descendant.cjs ${pidFile}`],
+      });
+    };
+
+    const timeoutPidFile = join(directory, "timeout-descendant.pid");
+    await writeDescendantFixture(timeoutPidFile);
+    const timeout = await verifyTask({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+      changedFiles: ["src/core/tasks/index.ts"],
+      commandTimeoutMs: 1_000,
+    });
+    assert.equal(timeout.commandsRun[0]?.processOutcome?.kind, "timeout");
+    const timeoutPid = Number(await readFile(timeoutPidFile, "utf8"));
+    const timeoutDead = await waitForDeath(timeoutPid);
+    if (!timeoutDead) process.kill(timeoutPid, "SIGKILL");
+    assert.equal(timeoutDead, true, "timeout left a SIGTERM-ignoring descendant alive");
+
+    const cancelPidFile = join(directory, "cancel-descendant.pid");
+    await writeDescendantFixture(cancelPidFile);
+    const controller = new AbortController();
+    const pending = verifyTask({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+      changedFiles: ["src/core/tasks/index.ts"],
+      commandTimeoutMs: 5_000,
+      signal: controller.signal,
+    });
+    setTimeout(() => controller.abort(), 400);
+    const cancelled = await pending;
+    assert.equal(cancelled.commandsRun[0]?.processOutcome?.kind, "cancelled");
+    const cancelPid = Number(await readFile(cancelPidFile, "utf8"));
+    const cancelDead = await waitForDeath(cancelPid);
+    if (!cancelDead) process.kill(cancelPid, "SIGKILL");
+    assert.equal(cancelDead, true, "cancellation left a SIGTERM-ignoring descendant alive");
   });
 });
 
@@ -5870,10 +5944,21 @@ test("verification command runner supports cancellation and explicit bounded out
       taskId: "0007",
       changedFiles: ["src/core/tasks/index.ts"],
       commandTimeoutMs: 5_000,
-      outputLogPath: ".agentic/verify-command.log",
+      outputLogPath: ".agentic/verify/command.log",
     });
     assert.equal(logged.passed, true);
-    assert.match(await readFile(join(directory, ".agentic", "verify-command.log"), "utf8"), /hello-log/);
+    assert.match(await readFile(join(directory, ".agentic", "verify", "command.log"), "utf8"), /hello-log/);
+    await assert.rejects(
+      verifyTask({
+        rootDirectory: directory,
+        taskDirectory: ".tasks",
+        taskId: "0007",
+        changedFiles: ["src/core/tasks/index.ts"],
+        commandTimeoutMs: 5_000,
+        outputLogPath: ".agentic/evidence.jsonl",
+      }),
+      /outputLogPath must be a repository-relative path under \.agentic\/verify\//,
+    );
   });
 });
 

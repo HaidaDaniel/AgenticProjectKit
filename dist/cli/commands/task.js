@@ -180,7 +180,7 @@ const TASK_VERIFY_HELP_TEXT = [
     "Checks changed files against task allowed/forbidden files.",
     "Runs selected eligible automated checks and records per-check evidence.",
     "The default per-command timeout is 10 minutes (600000 ms); override it with --command-timeout-ms or taskVerification.commandTimeoutMs, bounded from 1000 ms to 24 hours.",
-    "Command output is drained and bounded at 2 MiB by default; a verbose command is never failed solely for output volume. Use --max-output-bytes (1024 to 64 MiB) or --output-log <repository .agentic/... path> for explicit bounded capture.",
+    "Command output is drained and bounded at 2 MiB by default; a verbose command is never failed solely for output volume. Use --max-output-bytes (1024 to 64 MiB) or --output-log <repository .agentic/verify/... path> for explicit bounded capture.",
     "Timeout, output overflow, external signal, cancellation, spawn failure, and observed exit are reported distinctly with duration and configured limits.",
     "Manual/live and unselected checks remain visible as unavailable or not-run.",
     "Use --record for an externally observed manual/live result or a check explicitly declared evidenceType=benchmark; records bind to the current candidate.",

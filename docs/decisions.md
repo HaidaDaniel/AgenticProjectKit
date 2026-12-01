@@ -2547,7 +2547,7 @@ A downstream APK v0.6.3 task passed its full quality gate directly but repeated 
 
 ### Decision
 
-Task verification executes every shell check with a bounded spawn-based runner. The default per-command timeout remains ten minutes; `--command-timeout-ms` and `taskVerification.commandTimeoutMs` may raise or lower it only within a validated 1000 ms to 24-hour bound. stdout and stderr are always drained, only a bounded sample is retained, and a successful command is never failed solely because its output exceeded the capture limit. `--max-output-bytes` bounds the in-memory sample and `--output-log` writes an explicit, contained, mode-0600 bounded copy under `.agentic/`.
+Task verification executes every shell check with a bounded spawn-based runner. The default per-command timeout remains ten minutes; `--command-timeout-ms` and `taskVerification.commandTimeoutMs` may raise or lower it only within a validated 1000 ms to 24-hour bound. stdout and stderr are always drained, only a bounded sample is retained, and a successful command is never failed solely because its output exceeded the capture limit. `--max-output-bytes` bounds the in-memory sample and `--output-log` writes an explicit, contained, mode-0600 bounded copy under `.agentic/verify/`, refusing lifecycle journals and tightening an existing log to mode `0600`.
 
 Timeout, output overflow, external signal, cancellation, spawn failure, and observed exit are distinct process outcomes that record duration and configured limits. On timeout or cancellation APK terminates the POSIX child process group with `SIGTERM` and escalates to `SIGKILL` after a short grace period. Verification failure guidance points to gate inspection and explicit blocking when the failure is environmental or repeats.
 

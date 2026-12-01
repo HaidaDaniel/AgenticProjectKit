@@ -2188,6 +2188,7 @@ export interface TaskVerifyCommandResult {
   durationMs?: number;
   outputBytes?: number;
   outputTruncated?: boolean;
+  outputLimitBytes?: number;
   apkOperation?: TaskApkOperation;
   resolvedApkIdentity?: string;
 }
@@ -2218,6 +2219,7 @@ export interface TaskVerifyCheckResult {
   processOutcome?: TaskVerificationProcessOutcome;
   durationMs?: number;
   outputTruncated?: boolean;
+  outputLimitBytes?: number;
   reusedFromEvidenceId?: string;
 }
 
@@ -6191,11 +6193,13 @@ async function runTaskCommand(
   let outputLogError: string | undefined;
 
   if (options.outputLogPath) {
+    await mkdir(dirname(options.outputLogPath), { recursive: true });
     logHandle = await open(
       options.outputLogPath,
       constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW,
       0o600,
     );
+    await logHandle.chmod(0o600).catch(() => undefined);
   }
 
   if (options.signal?.aborted) {
@@ -6302,6 +6306,12 @@ async function runTaskCommand(
     const finish = (code: number | null, signal: NodeJS.Signals | null) => {
       if (settled) return;
       settled = true;
+      if (timedOut || cancelled) {
+        // The direct child may already be gone while a SIGTERM-ignoring
+        // descendant remains in the process group. Escalate unconditionally
+        // before considering the command settled.
+        terminate("SIGKILL");
+      }
       clearTimeout(timeoutTimer);
       if (hardKillTimer) clearTimeout(hardKillTimer);
       if (exitSettleTimer) clearTimeout(exitSettleTimer);
@@ -6661,6 +6671,12 @@ export async function verifyTask(options: TaskVerifyOptions): Promise<TaskVerify
   if (!Number.isFinite(maxOutputBytes) || maxOutputBytes < MIN_TASK_OUTPUT_CAPTURE_BYTES || maxOutputBytes > MAX_TASK_OUTPUT_CAPTURE_BYTES) {
     throw new Error(`maxOutputBytes must be an integer between ${MIN_TASK_OUTPUT_CAPTURE_BYTES} and ${MAX_TASK_OUTPUT_CAPTURE_BYTES}; set --max-output-bytes.`);
   }
+  if (options.outputLogPath) {
+    const normalizedLogPath = options.outputLogPath.replace(/\\/g, "/");
+    if (!normalizedLogPath.startsWith(".agentic/verify/")) {
+      throw new Error("outputLogPath must be a repository-relative path under .agentic/verify/; lifecycle journals and other .agentic files are never valid command logs.");
+    }
+  }
   const outputLogPath = options.outputLogPath
     ? await resolveContainedAgenticPath(options.rootDirectory, options.outputLogPath, "file")
     : undefined;
@@ -6754,6 +6770,7 @@ export async function verifyTask(options: TaskVerifyOptions): Promise<TaskVerify
         ...(usedDefaultRunner && durationMs !== undefined ? { durationMs } : {}),
         ...(usedDefaultRunner && outputBytes !== undefined ? { outputBytes } : {}),
         ...(usedDefaultRunner && outputTruncated !== undefined ? { outputTruncated } : {}),
+        ...(usedDefaultRunner ? { outputLimitBytes: maxOutputBytes } : {}),
         ...(check.apkOperation ? { apkOperation: check.apkOperation } : {}),
         ...(resolvedApkIdentity ? { resolvedApkIdentity } : {}),
       });
@@ -6777,6 +6794,7 @@ export async function verifyTask(options: TaskVerifyOptions): Promise<TaskVerify
       ...(processOutcome ? { processOutcome } : {}),
       ...(usedDefaultRunner && durationMs !== undefined ? { durationMs } : {}),
       ...(usedDefaultRunner && outputTruncated !== undefined ? { outputTruncated } : {}),
+      ...(usedDefaultRunner ? { outputLimitBytes: maxOutputBytes } : {}),
     });
   }
 
