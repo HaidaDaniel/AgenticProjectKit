@@ -12,8 +12,14 @@ import { TASK_APK_OPERATIONS, runTaskApkOperation, } from "./apk-verification.js
 import { readLifecycleTextFiles } from "../repository/lifecycle-sources.js";
 import { withLocalMutationLock } from "./lock.js";
 import { inspectArchiveGitSafety } from "./archive-git-safety.js";
-import { observedExec, observedExecFile, withPerfSpan } from "../perf/index.js";
+import { observedExecFile, withPerfSpan } from "../perf/index.js";
 const DEFAULT_TASK_COMMAND_TIMEOUT_MS = 10 * 60 * 1000;
+const MAX_TASK_COMMAND_TIMEOUT_MS = 24 * 60 * 60 * 1000;
+const DEFAULT_TASK_OUTPUT_CAPTURE_BYTES = 2 * 1024 * 1024;
+const MIN_TASK_OUTPUT_CAPTURE_BYTES = 1024;
+const MAX_TASK_OUTPUT_CAPTURE_BYTES = 64 * 1024 * 1024;
+const TASK_COMMAND_DRAIN_SETTLE_MS = 250;
+const TASK_COMMAND_DETAIL_EXCERPT_BYTES = 512;
 export const TASK_VERIFICATION_REFERENCE_MAX_LENGTH = TASK_EVIDENCE_REFERENCE_MAX_LENGTH;
 export const TASK_VERIFICATION_SUMMARY_MAX_LENGTH = TASK_EVIDENCE_SUMMARY_MAX_LENGTH;
 const MAX_TASK_ATTRIBUTION_COMMITS = 128;
@@ -4899,17 +4905,249 @@ export async function captureTaskEvidenceSubject(rootDirectory, task, changedFil
         worktreeId,
     };
 }
-async function defaultRunCommand(rootDirectory, command, timeoutMs = DEFAULT_TASK_COMMAND_TIMEOUT_MS) {
-    await observedExec(command, {
-        cwd: rootDirectory,
-        windowsHide: true,
-        timeout: timeoutMs,
-        maxBuffer: 2 * 1024 * 1024,
+function taskCommandKillGraceMs(timeoutMs) {
+    return Math.min(2_000, Math.max(100, Math.floor(timeoutMs / 2)));
+}
+function taskCommandError(message, fields) {
+    return Object.assign(new Error(message), fields);
+}
+function terminateTaskProcessTree(child, signal) {
+    if (!child.pid)
+        return;
+    if (process.platform === "win32") {
+        try {
+            spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
+        }
+        catch {
+            // Best effort only; the verification result still reports the termination reason.
+        }
+        return;
+    }
+    try {
+        process.kill(-child.pid, signal);
+    }
+    catch {
+        try {
+            child.kill(signal);
+        }
+        catch {
+            // The process tree may already be gone.
+        }
+    }
+}
+function taskCommandDetail(sample) {
+    const text = sample.toString("utf8").replace(/\s+/g, " ").trim();
+    return text ? text.slice(-TASK_COMMAND_DETAIL_EXCERPT_BYTES) : undefined;
+}
+async function runTaskCommand(rootDirectory, command, options) {
+    const timeoutMs = options.timeoutMs;
+    const captureLimit = options.maxOutputBytes;
+    const startedAt = Date.now();
+    let logHandle;
+    let logRemaining = captureLimit;
+    let logBytes = 0;
+    let logMarkerWritten = false;
+    let logChain = Promise.resolve();
+    let outputLogError;
+    if (options.outputLogPath) {
+        logHandle = await open(options.outputLogPath, constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW, 0o600);
+    }
+    if (options.signal?.aborted) {
+        if (logHandle)
+            await logHandle.close().catch(() => undefined);
+        throw taskCommandError("Command was cancelled before it started.", {
+            code: "APK_CANCELLED",
+            cancelled: true,
+            durationMs: 0,
+        });
+    }
+    return new Promise((resolve, reject) => {
+        const child = spawn(command, {
+            cwd: rootDirectory,
+            shell: true,
+            windowsHide: true,
+            detached: process.platform !== "win32",
+            stdio: ["ignore", "pipe", "pipe"],
+            env: process.env,
+        });
+        let settled = false;
+        let timedOut = false;
+        let cancelled = false;
+        let spawnError;
+        let capturedBytes = 0;
+        let outputBytes = 0;
+        let outputTruncated = false;
+        let sample = Buffer.alloc(0);
+        let exitCode = null;
+        let exitSignal = null;
+        let exitSettleTimer;
+        let hardKillTimer;
+        const appendLog = (chunk) => {
+            if (!logHandle)
+                return;
+            if (logRemaining > 0) {
+                const slice = chunk.subarray(0, logRemaining);
+                logRemaining -= slice.length;
+                logBytes += slice.length;
+                logChain = logChain
+                    .then(() => logHandle.write(slice))
+                    .then(() => undefined)
+                    .catch((error) => {
+                    outputLogError ??= error instanceof Error ? error.message : String(error);
+                });
+            }
+            if (logRemaining === 0 && !logMarkerWritten) {
+                logMarkerWritten = true;
+                const marker = Buffer.from("\n[apk: output log truncated at the configured capture limit]\n");
+                logChain = logChain
+                    .then(() => logHandle.write(marker))
+                    .then(() => undefined)
+                    .catch((error) => {
+                    outputLogError ??= error instanceof Error ? error.message : String(error);
+                });
+            }
+        };
+        const record = (chunk) => {
+            outputBytes += chunk.length;
+            if (capturedBytes < captureLimit) {
+                const slice = chunk.subarray(0, captureLimit - capturedBytes);
+                sample = Buffer.concat([sample, slice]);
+                capturedBytes += slice.length;
+                if (slice.length < chunk.length)
+                    outputTruncated = true;
+            }
+            else {
+                outputTruncated = true;
+            }
+            appendLog(chunk);
+        };
+        child.stdout?.on("data", record);
+        child.stderr?.on("data", record);
+        const terminate = (signal) => {
+            terminateTaskProcessTree(child, signal);
+        };
+        const scheduleHardKill = () => {
+            if (hardKillTimer)
+                return;
+            hardKillTimer = setTimeout(() => {
+                if (!settled)
+                    terminate("SIGKILL");
+            }, taskCommandKillGraceMs(timeoutMs));
+            hardKillTimer.unref?.();
+        };
+        const onAbort = () => {
+            if (settled || cancelled)
+                return;
+            cancelled = true;
+            terminate("SIGTERM");
+            scheduleHardKill();
+        };
+        options.signal?.addEventListener("abort", onAbort, { once: true });
+        const timeoutTimer = setTimeout(() => {
+            if (settled || timedOut)
+                return;
+            timedOut = true;
+            terminate("SIGTERM");
+            scheduleHardKill();
+        }, timeoutMs);
+        timeoutTimer.unref?.();
+        const finish = (code, signal) => {
+            if (settled)
+                return;
+            settled = true;
+            clearTimeout(timeoutTimer);
+            if (hardKillTimer)
+                clearTimeout(hardKillTimer);
+            if (exitSettleTimer)
+                clearTimeout(exitSettleTimer);
+            options.signal?.removeEventListener("abort", onAbort);
+            const durationMs = Date.now() - startedAt;
+            const detail = taskCommandDetail(sample);
+            const logError = outputLogError ? ` Output log error: ${outputLogError}` : "";
+            const base = {
+                durationMs,
+                ...(detail ? { detail: `${detail}${logError}`.slice(0, 500) } : logError ? { detail: logError.trim().slice(0, 500) } : {}),
+            };
+            child.stdout?.destroy();
+            child.stderr?.destroy();
+            void (async () => {
+                await logChain.catch(() => undefined);
+                if (logHandle)
+                    await logHandle.close().catch(() => undefined);
+                if (spawnError) {
+                    const fields = isRecord(spawnError) ? spawnError : {};
+                    reject(taskCommandError(spawnError instanceof Error ? spawnError.message : String(spawnError), { ...fields, ...base }));
+                    return;
+                }
+                if (timedOut) {
+                    reject(taskCommandError(`Command timed out after ${timeoutMs} ms.`, {
+                        code: "ETIMEDOUT",
+                        timedOut: true,
+                        timeoutMs,
+                        signal: "SIGTERM",
+                        killed: true,
+                        ...base,
+                    }));
+                    return;
+                }
+                if (cancelled) {
+                    reject(taskCommandError("Command was cancelled.", {
+                        code: "APK_CANCELLED",
+                        cancelled: true,
+                        signal: "SIGTERM",
+                        ...base,
+                    }));
+                    return;
+                }
+                if (signal) {
+                    reject(taskCommandError(`Command was terminated by ${signal}.`, {
+                        code: null,
+                        signal,
+                        killed: false,
+                        ...base,
+                    }));
+                    return;
+                }
+                if (typeof code === "number") {
+                    resolve({
+                        exitCode: code,
+                        durationMs,
+                        outputBytes,
+                        outputTruncated,
+                        ...(options.outputLogPath ? { outputLogPath: options.outputLogPath } : {}),
+                        ...(logHandle ? { outputLogBytes: logBytes } : {}),
+                        ...(outputLogError ? { outputLogError } : {}),
+                    });
+                    return;
+                }
+                reject(taskCommandError("Command finished without an observable exit code or signal.", {
+                    ...base,
+                }));
+            })();
+        };
+        child.once("error", (error) => {
+            spawnError = error;
+            finish(null, null);
+        });
+        child.once("exit", (code, signal) => {
+            exitCode = code;
+            exitSignal = signal;
+            if (exitSettleTimer)
+                return;
+            exitSettleTimer = setTimeout(() => finish(code, signal), TASK_COMMAND_DRAIN_SETTLE_MS);
+            exitSettleTimer.unref?.();
+        });
+        child.once("close", (code, signal) => {
+            finish(code ?? exitCode, signal ?? exitSignal);
+        });
     });
-    return 0;
 }
 function processErrorDetail(error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const fields = isRecord(error) ? error : {};
+    const explicit = typeof fields.detail === "string" && fields.detail.trim().length > 0
+        ? fields.detail
+        : undefined;
+    const message = explicit ?? (error instanceof Error ? error.message : String(error));
     const normalized = message.replace(/\s+/g, " ").trim();
     return normalized ? normalized.slice(0, 500) : undefined;
 }
@@ -4932,34 +5170,64 @@ function taskVerificationProcessOutcome(error) {
         && fields.timeoutMs > 0
         ? fields.timeoutMs
         : undefined;
+    const durationMs = typeof fields.durationMs === "number"
+        && Number.isFinite(fields.durationMs)
+        && fields.durationMs >= 0
+        ? fields.durationMs
+        : undefined;
+    const outputLimitBytes = typeof fields.outputLimitBytes === "number"
+        && Number.isFinite(fields.outputLimitBytes)
+        && fields.outputLimitBytes > 0
+        ? fields.outputLimitBytes
+        : undefined;
     const timeoutCode = code === "ETIMEDOUT";
     const timeoutFlag = fields.timedOut === true;
     const hasSpawnCode = typeof code === "string"
         && /^E[A-Z0-9]+$/.test(code)
         && (typeof fields.path === "string"
             || (typeof fields.syscall === "string" && fields.syscall.startsWith("spawn")));
+    const outputOverflow = code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER"
+        || (typeof code === "string" && /MAXBUFFER/i.test(code));
+    if (fields.cancelled === true || code === "APK_CANCELLED") {
+        return {
+            kind: "cancelled",
+            ...(signal ? { signal } : {}),
+            ...(durationMs !== undefined ? { durationMs } : {}),
+            ...(detail ? { detail } : {}),
+        };
+    }
+    if (outputOverflow) {
+        return {
+            kind: "output-overflow",
+            ...(outputLimitBytes ? { outputLimitBytes } : {}),
+            ...(durationMs !== undefined ? { durationMs } : {}),
+            ...(detail ? { detail } : {}),
+        };
+    }
     if ((fields.timedOut === false && timeoutCode)
         || ((timeoutFlag || timeoutCode)
             && (typeof code === "number" || hasSpawnCode))) {
-        return { kind: "unknown", ...(detail ? { detail } : {}) };
+        return { kind: "unknown", ...(durationMs !== undefined ? { durationMs } : {}), ...(detail ? { detail } : {}) };
     }
     if (timeoutFlag || timeoutCode) {
         return {
             kind: "timeout",
             ...(signal ? { signal } : {}),
             ...(timeoutMs ? { timeoutMs } : {}),
+            ...(durationMs !== undefined ? { durationMs } : {}),
             ...(detail ? { detail } : {}),
         };
     }
     if (typeof code === "number" && Number.isInteger(code) && code > 0
         && !signal && fields.killed !== true) {
-        return { kind: "exit", exitCode: code, ...(detail ? { detail } : {}) };
+        return { kind: "exit", exitCode: code, ...(durationMs !== undefined ? { durationMs } : {}), ...(detail ? { detail } : {}) };
     }
     if (hasSpawnCode && typeof code === "string" && !signal && fields.killed !== true) {
         return {
             kind: "spawn-failure",
             errorCode: code,
             ...(typeof fields.path === "string" ? { path: fields.path.slice(0, 300) } : {}),
+            ...(durationMs !== undefined ? { durationMs } : {}),
             ...(detail ? { detail } : {}),
         };
     }
@@ -4967,20 +5235,25 @@ function taskVerificationProcessOutcome(error) {
         return {
             kind: "signal",
             signal,
-            ...(fields.killed === true ? { timeoutUnconfirmed: true } : {}),
+            ...(fields.killed === true && fields.timedOut !== true ? { timeoutUnconfirmed: true } : {}),
+            ...(durationMs !== undefined ? { durationMs } : {}),
             ...(detail ? { detail } : {}),
         };
     }
-    return { kind: "unknown", ...(detail ? { detail } : {}) };
+    return { kind: "unknown", ...(durationMs !== undefined ? { durationMs } : {}), ...(detail ? { detail } : {}) };
 }
 function processOutcomeReason(outcome) {
     switch (outcome.kind) {
         case "exit":
             return `command exited with code ${outcome.exitCode}`;
         case "timeout":
-            return `command timed out${outcome.timeoutMs ? ` after ${outcome.timeoutMs} ms` : ""}${outcome.signal ? ` (terminated with ${outcome.signal})` : ""}`;
+            return `command timed out${outcome.timeoutMs ? ` after ${outcome.timeoutMs} ms` : ""}${outcome.signal ? ` (terminated with ${outcome.signal})` : ""}; increase --command-timeout-ms or taskVerification.commandTimeoutMs if this check is legitimately longer`;
+        case "output-overflow":
+            return `command output exceeded the ${outcome.outputLimitBytes ? `${outcome.outputLimitBytes} byte ` : ""}capture limit; redirect verbose output inside the command or raise --max-output-bytes`;
         case "signal":
-            return `command was terminated by ${outcome.signal}${outcome.timeoutUnconfirmed ? "; the runner did not identify the cause as a timeout" : ""}`;
+            return `command was terminated by ${outcome.signal}${outcome.timeoutUnconfirmed ? "; the runner did not identify the cause as a timeout" : ""}${outcome.timeoutUnconfirmed ? "; if this was a timeout, set --command-timeout-ms or taskVerification.commandTimeoutMs" : ""}`;
+        case "cancelled":
+            return `command was cancelled${outcome.signal ? ` with ${outcome.signal}` : ""}; rerun verification when ready`;
         case "spawn-failure":
             return `command failed to start (${outcome.errorCode})${outcome.path ? `: ${outcome.path}` : ""}`;
         case "unknown":
@@ -4989,7 +5262,8 @@ function processOutcomeReason(outcome) {
 }
 function verifyNextStep(result) {
     if (!result.passed) {
-        return "fix failures and rerun verify";
+        const owner = result.owner ? ` --owner ${result.owner}` : " --owner <agent-id>";
+        return `fix failures and rerun verify; if the failure is environmental or repeats, inspect pnpm exec apk task gate ${result.taskId} and record a blocker with pnpm exec apk block ${result.taskId}${owner} --reason "<reason>"`;
     }
     if (result.owner) {
         return `pnpm exec apk review ${result.taskId} --owner ${result.owner}`;
@@ -5091,6 +5365,17 @@ export async function verifyTask(options) {
     let passed = (beforeSnapshot.comparisonKnown || attributionApproved)
         && (attributionApproved
             || (scope.outOfScopeFiles.length === 0 && scope.forbiddenTouchedFiles.length === 0));
+    const commandTimeoutMs = options.commandTimeoutMs ?? DEFAULT_TASK_COMMAND_TIMEOUT_MS;
+    if (!Number.isFinite(commandTimeoutMs) || commandTimeoutMs <= 0 || commandTimeoutMs > MAX_TASK_COMMAND_TIMEOUT_MS) {
+        throw new Error(`commandTimeoutMs must be a positive finite number of at most ${MAX_TASK_COMMAND_TIMEOUT_MS}; set --command-timeout-ms or taskVerification.commandTimeoutMs.`);
+    }
+    const maxOutputBytes = options.maxOutputBytes ?? DEFAULT_TASK_OUTPUT_CAPTURE_BYTES;
+    if (!Number.isFinite(maxOutputBytes) || maxOutputBytes < MIN_TASK_OUTPUT_CAPTURE_BYTES || maxOutputBytes > MAX_TASK_OUTPUT_CAPTURE_BYTES) {
+        throw new Error(`maxOutputBytes must be an integer between ${MIN_TASK_OUTPUT_CAPTURE_BYTES} and ${MAX_TASK_OUTPUT_CAPTURE_BYTES}; set --max-output-bytes.`);
+    }
+    const outputLogPath = options.outputLogPath
+        ? await resolveContainedAgenticPath(options.rootDirectory, options.outputLogPath, "file")
+        : undefined;
     for (const check of checks) {
         let status = "not-run";
         let reason;
@@ -5098,6 +5383,10 @@ export async function verifyTask(options) {
         let exitCodeObserved;
         let processOutcome;
         let resolvedApkIdentity;
+        let durationMs;
+        let outputBytes;
+        let outputTruncated;
+        let usedDefaultRunner = false;
         if (!passed) {
             reason = "file scope failed";
         }
@@ -5126,29 +5415,52 @@ export async function verifyTask(options) {
                     exitCode = operationResult.exitCode;
                     resolvedApkIdentity = operationResult.resolvedApkIdentity;
                 }
+                else if (options.runCommand) {
+                    exitCode = await options.runCommand(check.command);
+                }
                 else {
-                    try {
-                        exitCode = await (options.runCommand ?? ((cmd) => defaultRunCommand(options.rootDirectory, cmd, options.commandTimeoutMs)))(check.command);
+                    usedDefaultRunner = true;
+                    const execution = await runTaskCommand(options.rootDirectory, check.command, {
+                        timeoutMs: commandTimeoutMs,
+                        maxOutputBytes,
+                        ...(outputLogPath ? { outputLogPath } : {}),
+                        ...(options.signal ? { signal: options.signal } : {}),
+                    });
+                    exitCode = execution.exitCode;
+                    exitCodeObserved = true;
+                    durationMs = execution.durationMs;
+                    outputBytes = execution.outputBytes;
+                    outputTruncated = execution.outputTruncated;
+                    if (execution.exitCode !== 0) {
+                        processOutcome = { kind: "exit", exitCode: execution.exitCode, durationMs: execution.durationMs };
                     }
-                    catch (error) {
-                        processOutcome = taskVerificationProcessOutcome(error);
-                        if (processOutcome.kind === "exit") {
-                            exitCode = processOutcome.exitCode;
-                            exitCodeObserved = true;
-                        }
-                        else {
-                            // TaskVerifyCommandResult keeps its historical numeric field. The
-                            // explicit metadata marks this compatibility projection as synthetic.
-                            exitCode = 1;
-                            exitCodeObserved = false;
-                        }
-                        reason = processOutcomeReason(processOutcome);
+                    if (execution.outputTruncated) {
+                        diagnostics.push(`Check ${check.id} output exceeded the ${maxOutputBytes}-byte capture limit; output was drained and truncated for diagnostics.`);
+                    }
+                    if (execution.outputLogError) {
+                        diagnostics.push(`Check ${check.id} output log error: ${execution.outputLogError}`);
                     }
                 }
             }
             catch (error) {
+                processOutcome = taskVerificationProcessOutcome(error);
+                durationMs = processOutcome.durationMs;
+                if (processOutcome.kind === "exit") {
+                    exitCode = processOutcome.exitCode;
+                    exitCodeObserved = true;
+                }
+                else {
+                    // TaskVerifyCommandResult keeps its historical numeric field. The
+                    // explicit metadata marks this compatibility projection as synthetic.
+                    exitCode = 1;
+                    exitCodeObserved = false;
+                }
+                reason = processOutcomeReason(processOutcome);
+            }
+            if (exitCode === undefined) {
                 exitCode = 1;
-                reason = `command execution failed: ${error instanceof Error ? error.message : String(error)}`;
+                exitCodeObserved = false;
+                reason ??= "command execution failed without an observable exit code";
             }
             status = exitCode === 0 ? "pass" : "fail";
             commandsRun.push({
@@ -5156,6 +5468,9 @@ export async function verifyTask(options) {
                 exitCode,
                 ...(exitCodeObserved !== undefined ? { exitCodeObserved } : {}),
                 ...(processOutcome ? { processOutcome } : {}),
+                ...(usedDefaultRunner && durationMs !== undefined ? { durationMs } : {}),
+                ...(usedDefaultRunner && outputBytes !== undefined ? { outputBytes } : {}),
+                ...(usedDefaultRunner && outputTruncated !== undefined ? { outputTruncated } : {}),
                 ...(check.apkOperation ? { apkOperation: check.apkOperation } : {}),
                 ...(resolvedApkIdentity ? { resolvedApkIdentity } : {}),
             });
@@ -5176,6 +5491,8 @@ export async function verifyTask(options) {
             ...(reason ? { reason } : {}),
             ...(exitCodeObserved !== undefined ? { exitCodeObserved } : {}),
             ...(processOutcome ? { processOutcome } : {}),
+            ...(usedDefaultRunner && durationMs !== undefined ? { durationMs } : {}),
+            ...(usedDefaultRunner && outputTruncated !== undefined ? { outputTruncated } : {}),
         });
     }
     let afterSnapshot = await captureTaskScope({
@@ -5333,7 +5650,9 @@ export function renderTaskVerifyResult(result) {
             const projected = command.exitCodeObserved === false
                 ? ` (compatibility exit code ${command.exitCode}; not observed)`
                 : "";
-            lines.push(`  - ${command.exitCode === 0 ? "pass" : "fail"} ${command.command}${outcome}${projected}${command.resolvedApkIdentity ? ` (${command.resolvedApkIdentity})` : ""}`);
+            const timing = command.durationMs !== undefined ? ` duration=${command.durationMs}ms` : "";
+            const output = command.outputTruncated ? " output=truncated" : "";
+            lines.push(`  - ${command.exitCode === 0 ? "pass" : "fail"} ${command.command}${outcome}${projected}${timing}${output}${command.resolvedApkIdentity ? ` (${command.resolvedApkIdentity})` : ""}`);
         }
     }
     lines.push("Checks:");

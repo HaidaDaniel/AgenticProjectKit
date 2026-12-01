@@ -55,6 +55,11 @@ export interface AgenticConfig {
   agentStyle: AgentStyle;
   taskDirectory: string;
   docsDirectory: string;
+  /** Optional bounded task-verification command execution limits. */
+  taskVerification?: {
+    commandTimeoutMs?: number;
+    maxOutputBytes?: number;
+  };
   resources?: ResourceRegistry;
   executionProfile?: ExecutionProfile;
   executionOverrides?: ExecutionOverride;

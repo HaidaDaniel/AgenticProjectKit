@@ -2534,3 +2534,23 @@ Every live user/agent-facing source names the coordinator `apk workspaces prepar
 ### Consequences
 
 Agents no longer receive contradictory instruction to create arbitrary separate worktrees. The policy stays vendor-neutral and thin, historical documentation is preserved, and the semantic guard is broader than one exact sentence.
+
+## ADR-0125 - Verification command execution is bounded, observable, and tree-terminating
+
+Status: accepted
+
+Date: 2026-12-01
+
+### Context
+
+A downstream APK v0.6.3 task passed its full quality gate directly but repeated `apk task verify` runs failed with `outcome=signal (compatibility exit code 1; not observed)`. The ten-minute child-process timeout was reported as an unidentified external SIGTERM, and a separate 2 MiB `exec` maxBuffer overflow failed a verbose command that had exited successfully. The old runner also terminated only the shell, leaving descendant build/test processes alive, and exposed no supported timeout override.
+
+### Decision
+
+Task verification executes every shell check with a bounded spawn-based runner. The default per-command timeout remains ten minutes; `--command-timeout-ms` and `taskVerification.commandTimeoutMs` may raise or lower it only within a validated 1000 ms to 24-hour bound. stdout and stderr are always drained, only a bounded sample is retained, and a successful command is never failed solely because its output exceeded the capture limit. `--max-output-bytes` bounds the in-memory sample and `--output-log` writes an explicit, contained, mode-0600 bounded copy under `.agentic/`.
+
+Timeout, output overflow, external signal, cancellation, spawn failure, and observed exit are distinct process outcomes that record duration and configured limits. On timeout or cancellation APK terminates the POSIX child process group with `SIGTERM` and escalates to `SIGKILL` after a short grace period. Verification failure guidance points to gate inspection and explicit blocking when the failure is environmental or repeats.
+
+### Consequences
+
+Genuine timeouts are no longer mislabeled as external signals, verbose successful checks pass, and long integration/e2e/build workloads do not leave orphaned descendants. Operators retain the ten-minute safe default while a repository can declare a longer bounded limit. Raw command output is still not stored in evidence by default; an explicit output log may contain secrets and is therefore opt-in.

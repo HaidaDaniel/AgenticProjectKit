@@ -254,11 +254,14 @@ const TASK_VERIFY_HELP_TEXT = [
   "Agentic Project Kit",
   "",
   "Usage:",
-  "  apk task verify <task-id> [--check-files-only] [--profile <profile|all>] [--owner <agent-id>]",
+  "  apk task verify <task-id> [--check-files-only] [--profile <profile|all>] [--owner <agent-id>] [--command-timeout-ms <ms>] [--max-output-bytes <bytes>] [--output-log <path>]",
   "  apk task verify <task-id> --record --owner <agent-id> --check <check-id> --result <pass|fail> --evidence <reference> [--summary <text>]",
   "",
   "Checks changed files against task allowed/forbidden files.",
   "Runs selected eligible automated checks and records per-check evidence.",
+  "The default per-command timeout is 10 minutes (600000 ms); override it with --command-timeout-ms or taskVerification.commandTimeoutMs, bounded from 1000 ms to 24 hours.",
+  "Command output is drained and bounded at 2 MiB by default; a verbose command is never failed solely for output volume. Use --max-output-bytes (1024 to 64 MiB) or --output-log <repository .agentic/... path> for explicit bounded capture.",
+  "Timeout, output overflow, external signal, cancellation, spawn failure, and observed exit are reported distinctly with duration and configured limits.",
   "Manual/live and unselected checks remain visible as unavailable or not-run.",
   "Use --record for an externally observed manual/live result or a check explicitly declared evidenceType=benchmark; records bind to the current candidate.",
   "For a check with artifact, --record stores the declared artifact reference separately from the required --evidence observer reference; references are short single-line locators (at most 240 characters), while --summary carries bounded narrative.",
@@ -315,6 +318,25 @@ function parseFlag(argv: string[], flag: string): string | undefined {
   }
 
   return argv[index + 1];
+}
+
+function parseBoundedIntegerFlag(
+  argv: string[],
+  flag: string,
+  min: number,
+  max: number,
+  unit: string,
+): number | undefined {
+  const value = parseFlag(argv, flag);
+  if (value === undefined) return undefined;
+  if (!/^[0-9]+$/.test(value)) {
+    throw new Error(`${flag} must be an integer number of ${unit}.`);
+  }
+  const parsed = Number(value);
+  if (!Number.isSafeInteger(parsed) || parsed < min || parsed > max) {
+    throw new Error(`${flag} must be an integer between ${min} and ${max} ${unit}.`);
+  }
+  return parsed;
 }
 
 function parseCsvFlag(value: string | undefined): string[] {
@@ -1087,7 +1109,8 @@ async function runVerifySubcommand(argv: string[]): Promise<number> {
 
   const recording = hasFlag(argv, "--record");
   const knownVerifyFlags = new Set([
-    "--check-files-only", "--profile", "--owner", "--help", "-h",
+    "--check-files-only", "--profile", "--owner", "--command-timeout-ms", "--max-output-bytes", "--output-log",
+    "--help", "-h",
     ...(recording ? ["--record", "--check", "--result", "--evidence", "--summary"] : []),
   ]);
   for (const arg of argv) {
@@ -1099,7 +1122,7 @@ async function runVerifySubcommand(argv: string[]): Promise<number> {
   const valueFlags = new Set(
     recording
       ? ["--owner", "--profile", "--check", "--result", "--evidence", "--summary"]
-      : ["--owner", "--profile"],
+      : ["--owner", "--profile", "--command-timeout-ms", "--max-output-bytes", "--output-log"],
   );
   const positional = argv.filter((arg, index) => (
     !arg.startsWith("-") && !valueFlags.has(argv[index - 1] ?? "")
@@ -1139,6 +1162,21 @@ async function runVerifySubcommand(argv: string[]): Promise<number> {
   ) {
     throw new Error(`--profile must be one of: all, ${TASK_VERIFICATION_PROFILES.join(", ")}.`);
   }
+  const commandTimeoutMs = parseBoundedIntegerFlag(
+    argv,
+    "--command-timeout-ms",
+    1_000,
+    24 * 60 * 60 * 1000,
+    "milliseconds",
+  );
+  const maxOutputBytes = parseBoundedIntegerFlag(
+    argv,
+    "--max-output-bytes",
+    1024,
+    64 * 1024 * 1024,
+    "bytes",
+  );
+  const outputLogPath = parseFlag(argv, "--output-log");
   const result = await verifyTask({
     rootDirectory,
     taskDirectory: config.taskDirectory,
@@ -1146,6 +1184,13 @@ async function runVerifySubcommand(argv: string[]): Promise<number> {
     owner: parseFlag(argv, "--owner"),
     checkFilesOnly: hasFlag(argv, "--check-files-only"),
     profile: profile as (typeof TASK_VERIFICATION_PROFILES)[number] | "all" | undefined,
+    ...(commandTimeoutMs !== undefined || config.taskVerification?.commandTimeoutMs !== undefined
+      ? { commandTimeoutMs: commandTimeoutMs ?? config.taskVerification?.commandTimeoutMs }
+      : {}),
+    ...(maxOutputBytes !== undefined || config.taskVerification?.maxOutputBytes !== undefined
+      ? { maxOutputBytes: maxOutputBytes ?? config.taskVerification?.maxOutputBytes }
+      : {}),
+    ...(outputLogPath ? { outputLogPath } : {}),
   });
 
   console.log(renderTaskVerifyResult(result));

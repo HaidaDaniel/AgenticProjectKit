@@ -5756,6 +5756,160 @@ test("verifyTask preserves numeric callback results and reports observed default
   });
 });
 
+test("verification command runner distinguishes timeout, cancellation, signals, and verbose success", async () => {
+  await withTempDirectory(async (directory) => {
+    const writeFixture = (command: string) => writeTaskFile(join(directory, ".tasks", "0007-runner.md"), {
+      ...TASK,
+      risk: "low",
+      dependsOn: [],
+      allowedFiles: ["src/core/tasks/**"],
+      forbiddenFiles: [],
+      verificationCommands: [command],
+    });
+
+    await writeFixture(`node -e "setTimeout(()=>{}, 5000)"`);
+    const timeout = await verifyTask({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+      changedFiles: ["src/core/tasks/index.ts"],
+      commandTimeoutMs: 200,
+    });
+    assert.equal(timeout.passed, false);
+    assert.equal(timeout.commandsRun[0]?.processOutcome?.kind, "timeout");
+    assert.equal(timeout.commandsRun[0]?.exitCodeObserved, false);
+    assert.match(timeout.checkResults[0]?.reason ?? "", /command timed out after 200 ms/);
+    assert.equal(typeof timeout.commandsRun[0]?.durationMs, "number");
+
+    await writeFixture(`node -e "process.on('SIGTERM',()=>{}); setTimeout(()=>{}, 5000)"`);
+    const trapped = await verifyTask({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+      changedFiles: ["src/core/tasks/index.ts"],
+      commandTimeoutMs: 150,
+    });
+    assert.equal(trapped.commandsRun[0]?.processOutcome?.kind, "timeout");
+    assert.ok((trapped.commandsRun[0]?.durationMs ?? 10_000) < 4_000);
+
+    await writeFixture(`node -e "process.stdout.write('x'.repeat(3*1024*1024))"`);
+    const noisy = await verifyTask({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+      changedFiles: ["src/core/tasks/index.ts"],
+      commandTimeoutMs: 5_000,
+    });
+    assert.equal(noisy.passed, true, noisy.checkResults[0]?.reason);
+    assert.equal(noisy.commandsRun[0]?.exitCode, 0);
+    assert.equal(noisy.commandsRun[0]?.processOutcome, undefined);
+    assert.equal(noisy.commandsRun[0]?.outputTruncated, true);
+    assert.ok(noisy.diagnostics.some((diagnostic) => /capture limit; output was drained and truncated/.test(diagnostic)));
+
+    await writeFixture(`kill -TERM $$`);
+    const signalled = await verifyTask({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+      changedFiles: ["src/core/tasks/index.ts"],
+      commandTimeoutMs: 5_000,
+    });
+    assert.equal(signalled.commandsRun[0]?.processOutcome?.kind, "signal");
+    assert.equal(signalled.commandsRun[0]?.processOutcome?.kind === "signal" && signalled.commandsRun[0].processOutcome.signal, "SIGTERM");
+
+    await writeFixture(`definitely-missing-command-xyz`);
+    const missing = await verifyTask({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+      changedFiles: ["src/core/tasks/index.ts"],
+      commandTimeoutMs: 5_000,
+    });
+    assert.equal(missing.commandsRun[0]?.processOutcome?.kind, "exit");
+    assert.equal(missing.commandsRun[0]?.exitCode, 127);
+    assert.equal(missing.commandsRun[0]?.exitCodeObserved, true);
+  });
+});
+
+test("verification command runner supports cancellation and explicit bounded output logs", async () => {
+  await withTempDirectory(async (directory) => {
+    await mkdir(join(directory, ".agentic"), { recursive: true });
+    await writeTaskFile(join(directory, ".tasks", "0007-runner.md"), {
+      ...TASK,
+      risk: "low",
+      dependsOn: [],
+      allowedFiles: ["src/core/tasks/**"],
+      forbiddenFiles: [],
+      verificationCommands: [`node -e "setTimeout(()=>{}, 5000)"`],
+    });
+    const controller = new AbortController();
+    const pending = verifyTask({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+      changedFiles: ["src/core/tasks/index.ts"],
+      commandTimeoutMs: 5_000,
+      signal: controller.signal,
+    });
+    setTimeout(() => controller.abort(), 100);
+    const cancelled = await pending;
+    assert.equal(cancelled.commandsRun[0]?.processOutcome?.kind, "cancelled");
+    assert.match(cancelled.checkResults[0]?.reason ?? "", /command was cancelled/);
+
+    await writeTaskFile(join(directory, ".tasks", "0007-runner.md"), {
+      ...TASK,
+      risk: "low",
+      dependsOn: [],
+      allowedFiles: ["src/core/tasks/**"],
+      forbiddenFiles: [],
+      verificationCommands: [`node -e "process.stdout.write('hello-log')"`],
+    });
+    const logged = await verifyTask({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+      changedFiles: ["src/core/tasks/index.ts"],
+      commandTimeoutMs: 5_000,
+      outputLogPath: ".agentic/verify-command.log",
+    });
+    assert.equal(logged.passed, true);
+    assert.match(await readFile(join(directory, ".agentic", "verify-command.log"), "utf8"), /hello-log/);
+  });
+});
+
+test("verification rejects invalid command timeout and output limits", async () => {
+  await withTempDirectory(async (directory) => {
+    await writeTaskFile(join(directory, ".tasks", "0007-runner.md"), {
+      ...TASK,
+      risk: "low",
+      dependsOn: [],
+      allowedFiles: ["src/core/tasks/**"],
+      forbiddenFiles: [],
+      verificationCommands: ["pass"],
+    });
+    await assert.rejects(
+      verifyTask({
+        rootDirectory: directory,
+        taskDirectory: ".tasks",
+        taskId: "0007",
+        changedFiles: ["src/core/tasks/index.ts"],
+        commandTimeoutMs: 0,
+      }),
+      /commandTimeoutMs must be a positive finite number/,
+    );
+    await assert.rejects(
+      verifyTask({
+        rootDirectory: directory,
+        taskDirectory: ".tasks",
+        taskId: "0007",
+        changedFiles: ["src/core/tasks/index.ts"],
+        maxOutputBytes: 1,
+      }),
+      /maxOutputBytes must be an integer between/,
+    );
+  });
+});
+
 test("verification keeps the ten-minute timeout and lint does not execute task commands", async () => {
   const source = await readFile(join(process.cwd(), "src/core/tasks/index.ts"), "utf8");
   assert.match(source, /const DEFAULT_TASK_COMMAND_TIMEOUT_MS = 10 \* 60 \* 1000;/);

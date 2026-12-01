@@ -77,6 +77,48 @@ function readDirectoryPath(
   return canonicalRepositoryRelativeDirectory(text);
 }
 
+const TASK_VERIFICATION_TIMEOUT_MIN_MS = 1_000;
+const TASK_VERIFICATION_TIMEOUT_MAX_MS = 24 * 60 * 60 * 1000;
+const TASK_VERIFICATION_OUTPUT_MIN_BYTES = 1024;
+const TASK_VERIFICATION_OUTPUT_MAX_BYTES = 64 * 1024 * 1024;
+
+function readTaskVerification(
+  value: unknown,
+  issues: string[],
+): AgenticConfig["taskVerification"] | undefined {
+  if (value === undefined) return undefined;
+  if (!isPlainRecord(value)) {
+    issues.push("taskVerification must be an object.");
+    return undefined;
+  }
+  const result: NonNullable<AgenticConfig["taskVerification"]> = {};
+  if (value.commandTimeoutMs !== undefined) {
+    if (
+      typeof value.commandTimeoutMs !== "number"
+      || !Number.isInteger(value.commandTimeoutMs)
+      || value.commandTimeoutMs < TASK_VERIFICATION_TIMEOUT_MIN_MS
+      || value.commandTimeoutMs > TASK_VERIFICATION_TIMEOUT_MAX_MS
+    ) {
+      issues.push(`taskVerification.commandTimeoutMs must be an integer between ${TASK_VERIFICATION_TIMEOUT_MIN_MS} and ${TASK_VERIFICATION_TIMEOUT_MAX_MS}.`);
+    } else {
+      result.commandTimeoutMs = value.commandTimeoutMs;
+    }
+  }
+  if (value.maxOutputBytes !== undefined) {
+    if (
+      typeof value.maxOutputBytes !== "number"
+      || !Number.isInteger(value.maxOutputBytes)
+      || value.maxOutputBytes < TASK_VERIFICATION_OUTPUT_MIN_BYTES
+      || value.maxOutputBytes > TASK_VERIFICATION_OUTPUT_MAX_BYTES
+    ) {
+      issues.push(`taskVerification.maxOutputBytes must be an integer between ${TASK_VERIFICATION_OUTPUT_MIN_BYTES} and ${TASK_VERIFICATION_OUTPUT_MAX_BYTES}.`);
+    } else {
+      result.maxOutputBytes = value.maxOutputBytes;
+    }
+  }
+  return Object.keys(result).length > 0 ? result : undefined;
+}
+
 function readOneOf<T extends string>(
   value: unknown,
   allowed: readonly T[],
@@ -351,6 +393,8 @@ export function parseAgenticConfig(raw: unknown): AgenticConfig {
 
   const contextExcludes = readContextExcludes(raw.contextExcludes, issues);
 
+  const taskVerification = readTaskVerification(raw.taskVerification, issues);
+
   let runtimeManifestRole: AgenticConfig["runtimeManifestRole"];
   if (raw.runtimeManifestRole !== undefined) {
     runtimeManifestRole = asOneOf(raw.runtimeManifestRole, RUNTIME_MANIFEST_ROLES);
@@ -371,6 +415,7 @@ export function parseAgenticConfig(raw: unknown): AgenticConfig {
     agentStyle,
     taskDirectory,
     docsDirectory,
+    ...(taskVerification === undefined ? {} : { taskVerification }),
     ...(resources === undefined ? {} : { resources }),
     ...(executionProfile === undefined ? {} : { executionProfile }),
     ...(executionOverrides === undefined ? {} : { executionOverrides }),

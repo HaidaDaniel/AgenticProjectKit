@@ -202,6 +202,33 @@ test("config accepts valid nested repository-relative directories without rewrit
   assert.equal(defaults.docsDirectory, "docs");
 });
 
+test("config accepts bounded task verification limits and rejects unsafe values", () => {
+  const config = parseAgenticConfig({
+    taskVerification: { commandTimeoutMs: 1_800_000, maxOutputBytes: 4 * 1024 * 1024 },
+  });
+  assert.deepEqual(config.taskVerification, { commandTimeoutMs: 1_800_000, maxOutputBytes: 4 * 1024 * 1024 });
+  assert.equal(parseAgenticConfig({}).taskVerification, undefined);
+
+  for (const commandTimeoutMs of [0, -1, 999, 86_400_001, 1.5, "600000"]) {
+    assert.throws(
+      () => parseAgenticConfig({ taskVerification: { commandTimeoutMs } }),
+      /taskVerification.commandTimeoutMs must be an integer between/,
+      String(commandTimeoutMs),
+    );
+  }
+  for (const maxOutputBytes of [0, 1023, 64 * 1024 * 1024 + 1, 1.5, "2048"]) {
+    assert.throws(
+      () => parseAgenticConfig({ taskVerification: { maxOutputBytes } }),
+      /taskVerification.maxOutputBytes must be an integer between/,
+      String(maxOutputBytes),
+    );
+  }
+  assert.throws(
+    () => parseAgenticConfig({ taskVerification: "nope" }),
+    /taskVerification must be an object/,
+  );
+});
+
 test("parseAgenticConfig keeps execution profile separate from project mode", () => {
   const config = parseAgenticConfig({
     defaultMode: "production",
