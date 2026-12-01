@@ -2548,7 +2548,9 @@ export async function ensureTaskBaseline(rootDirectory, taskId, owner, taskFile,
         const { task } = await loadTaskFile(join(rootDirectory, taskFile));
         const blockers = taskEvidenceCategoryBlockers(task);
         if (blockers.length > 0) {
-            claimDiagnostics.push(`Claim preflight: ${taskEvidenceCategoryRemediation(blockers)}`);
+            const warning = `Claim preflight: ${taskEvidenceCategoryRemediation(blockers)}`;
+            claimDiagnostics.push(warning);
+            console.warn(warning);
         }
     }
     catch {
@@ -2818,15 +2820,7 @@ async function readMergedTaskBaselineData(rootDirectory, diagnosticSnapshot) {
         const records = [...byId.values()]
             .map((entry) => entry.record)
             .sort((left, right) => left.time.localeCompare(right.time) || left.baselineId.localeCompare(right.baselineId));
-        const latestByTask = new Map();
-        for (const record of records) {
-            const existing = latestByTask.get(record.taskId);
-            if (!existing || record.time.localeCompare(existing.time) >= 0)
-                latestByTask.set(record.taskId, record);
-        }
-        const claimPreflight = [...latestByTask.values()]
-            .flatMap((record) => record.diagnostics.filter((diagnostic) => diagnostic.startsWith("Claim preflight:")));
-        return { records, diagnostics: [...files.diagnostics, ...claimPreflight] };
+        return { records, diagnostics: files.diagnostics };
     };
     return diagnosticSnapshot
         ? diagnosticSnapshot.memo(rootDirectory, "merged-baseline-data", load)

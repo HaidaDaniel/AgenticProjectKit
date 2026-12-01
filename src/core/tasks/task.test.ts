@@ -9212,6 +9212,52 @@ test("createTask writes a valid task file with auto-generated id", async () => {
   });
 });
 
+test("createTask still accepts ready high-risk and ordinary low-risk contracts", async () => {
+  await withTempDirectory(async (directory) => {
+    await mkdir(join(directory, ".agentic"), { recursive: true });
+    await writeFile(join(directory, ".agentic", "config.json"), JSON.stringify({}), "utf8");
+    const base = {
+      mode: "maintenance" as const,
+      lane: "verification",
+      scope: ["verification"],
+      parallel: false,
+      dependsOn: [],
+      tags: [],
+      goal: "Exercise authoring preflight.",
+      contextFiles: ["AGENTS.md"],
+      allowedFiles: ["src/example.ts"],
+      forbiddenFiles: ["package.json"],
+      steps: ["Do work."],
+      acceptanceCriteria: ["Work is done."],
+      documentationUpdates: ["docs/progress.md"],
+      notes: [],
+    };
+    const ready = await createTask(directory, ".tasks", {
+      ...base,
+      title: "Ready high risk",
+      risk: "high",
+      verificationCommands: [],
+      verification: [{
+        id: "check",
+        type: "automated",
+        required: true,
+        environment: "local",
+        profile: "report",
+        command: "pnpm test",
+        artifact: "test-report:pnpm-test",
+      }],
+    });
+    assert.equal(ready.task.risk, "high");
+    const low = await createTask(directory, ".tasks", {
+      ...base,
+      title: "Ordinary low risk",
+      risk: "low",
+      verificationCommands: ["pnpm test"],
+    });
+    assert.equal(low.task.risk, "low");
+  });
+});
+
 test("createTask rejects a high-risk task without a declared evidence category", async () => {
   await withTempDirectory(async (directory) => {
     await mkdir(join(directory, ".agentic"), { recursive: true });
@@ -9255,10 +9301,19 @@ test("claim records a preflight diagnostic for a legacy high-risk task without e
       verificationCommands: ["pnpm test"],
     });
     await registerAgent(directory, { id: "agent-a", developer: "alice", platform: "codex", model: "gpt-5" });
-    const claimed = await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a" });
+    const warnings: string[] = [];
+    const originalWarn = console.warn;
+    console.warn = (...args: unknown[]) => { warnings.push(args.map(String).join(" ")); };
+    let claimed;
+    try {
+      claimed = await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a" });
+    } finally {
+      console.warn = originalWarn;
+    }
     assert.equal(claimed.state, "doing");
-    const diagnostics = await readTaskBaselineDiagnostics(directory);
-    assert.ok(diagnostics.some((diagnostic) => /Claim preflight: Declare at least one evidence category/.test(diagnostic)));
+    assert.ok(warnings.some((warning) => /Claim preflight: Declare at least one evidence category/.test(warning)));
+    const baseline = await readTaskBaseline(directory, "0007");
+    assert.ok(baseline?.diagnostics.some((diagnostic) => /Claim preflight: Declare at least one evidence category/.test(diagnostic)));
   });
 });
 
