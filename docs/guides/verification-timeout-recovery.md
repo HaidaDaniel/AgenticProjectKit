@@ -17,7 +17,7 @@ here.
 - stdout and stderr are always drained. A bounded sample is retained for
   diagnostics; verbose output never fails a command that exited successfully.
 - `--max-output-bytes <bytes>` changes the capture bound from 1024 bytes to
-  64 MiB. Truncation is reported in the result metadata.
+  64 MiB; the default is 2 MiB. Truncation is reported in the result metadata.
 - `--output-log .agentic/verify/<name>.log` writes an explicit, bounded copy
   with mode `0600`. Lifecycle journals and hardlink aliases are refused. Raw
   output can contain secrets, so this is opt-in and is not stored in evidence.
@@ -199,8 +199,15 @@ the exact linear range and explicit operator reason:
 pnpm exec apkit task reconcile <successor-id> \
   --base <base-ref> --head <head-ref> \
   --actor <human-operator> --reason "<historical linkage>" \
-  [--operator-confirm] --apply
+  --operator-confirm --apply
 ```
+
+`--operator-confirm` is required when the range does not touch the successor's
+own task contract, which is the normal successor case. The range must not touch
+another task's contract file, and the successor's `--scope` and `--allowed`
+paths must cover the reconciled implementation paths. Reconciliation links
+already-integrated implementation only; it never proves verification, review,
+or completion.
 
 The successor still needs fresh verification and review. A successor does not
 prove the old task's completion.
@@ -234,7 +241,9 @@ Keep `.agentic/` journals in place.
 
 3. If a current gate-eligible PASS exists for every required check, run
    `task gate` and `done`. If a later timeout appended a current failure, that
-   failure shadows the older pass; continue with a fresh run.
+   failure shadows the older pass; continue with a fresh run. Steps 3 and 5
+   apply only when the candidate was not changed by an upgrade; otherwise
+   complete a fresh verification first.
 
 4. If the task is `blocked` or its claim is stale, release/reclaim or run the
    operator recovery in step 4 above.
