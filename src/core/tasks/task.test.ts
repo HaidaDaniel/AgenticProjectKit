@@ -6214,6 +6214,84 @@ test("resume reuses current candidate passes and invalidates after candidate cha
   });
 });
 
+test("resume does not reuse an older pass when a newer current failure exists", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupClaimedVerificationTask(directory, [{
+      id: "check",
+      type: "automated",
+      required: true,
+      environment: "local",
+      profile: "deterministic",
+      command: "pass",
+    }]);
+    assert.equal((await verifyTask({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+      owner: "agent-a",
+      runCommand: async () => 0,
+    })).passed, true);
+    assert.equal((await verifyTask({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+      owner: "agent-a",
+      runCommand: async () => 1,
+    })).passed, false);
+
+    let calls = 0;
+    const resumed = await verifyTask({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+      owner: "agent-a",
+      resume: true,
+      runCommand: async () => {
+        calls += 1;
+        return 0;
+      },
+    });
+    assert.equal(calls, 1, "a newer current failure must force a rerun");
+    assert.equal(resumed.checkResults[0]?.reusedFromEvidenceId, undefined);
+    assert.equal(resumed.commandsRun.length, 1);
+  });
+});
+
+test("resume is not used for a non-owner diagnostic run", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupClaimedVerificationTask(directory, [{
+      id: "check",
+      type: "automated",
+      required: true,
+      environment: "local",
+      profile: "deterministic",
+      command: "pass",
+    }]);
+    assert.equal((await verifyTask({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+      owner: "agent-a",
+      runCommand: async () => 0,
+    })).passed, true);
+    let calls = 0;
+    const resumed = await verifyTask({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+      owner: "agent-b",
+      resume: true,
+      runCommand: async () => {
+        calls += 1;
+        return 0;
+      },
+    });
+    assert.equal(calls, 1, "non-owner resume must rerun instead of reusing owner evidence");
+    assert.equal(resumed.checkResults[0]?.reusedFromEvidenceId, undefined);
+    assert.equal((await readTaskEvidence(directory, "0007")).at(-1)?.gateEligible, false);
+  });
+});
+
 test("partial profile verification does not shadow an existing current pass", async () => {
   await withTempDirectory(async (directory) => {
     await setupClaimedVerificationTask(directory, [{

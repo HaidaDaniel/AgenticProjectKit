@@ -6650,21 +6650,21 @@ function findReusableVerificationEvidence(options: {
   }
   if (check.apkOperation || !check.command) return undefined;
   const expectedType = verificationEvidenceType(check);
-  const matches = options.records.filter((record) => (
+  const current = options.records.filter((record) => (
     record.taskId === task.id
     && record.checkId === check.id
-    && record.result === "pass"
     && record.gateEligible === true
     && record.agent === task.owner
-    && record.type === expectedType
-    && record.command === check.command
-    && (check.artifact ? record.artifact === check.artifact : true)
     && compareTaskEvidenceFreshness(record, options.subject).freshness === "current"
     && (!options.reconciliationTime || record.time > options.reconciliationTime)
   ));
-  return matches.sort((left, right) => (
+  const latest = current.sort((left, right) => (
     right.time.localeCompare(left.time) || right.id.localeCompare(left.id)
   ))[0];
+  if (!latest || latest.result !== "pass") return undefined;
+  if (latest.type !== expectedType || latest.command !== check.command) return undefined;
+  if (check.artifact && latest.artifact !== check.artifact) return undefined;
+  return latest;
 }
 
 function isSelectedVerificationProfile(
@@ -6767,7 +6767,7 @@ export async function verifyTask(options: TaskVerifyOptions): Promise<TaskVerify
       || (scope.outOfScopeFiles.length === 0 && scope.forbiddenTouchedFiles.length === 0));
 
   const reusableChecks = new Map<string, TaskEvidenceRecord>();
-  if (options.resume) {
+  if (options.resume && !ownerMismatch) {
     const records = await readTaskEvidence(options.rootDirectory, task.id);
     const { readTaskReconciliation } = await import("./reconciliation.js");
     const reconciliation = (await readTaskReconciliation(options.rootDirectory, task.id)).record;
