@@ -2554,3 +2554,23 @@ Timeout, output overflow, external signal, cancellation, spawn failure, and obse
 ### Consequences
 
 Genuine timeouts are no longer mislabeled as external signals, verbose successful checks pass, and long integration/e2e/build workloads do not leave orphaned descendants. Operators retain the ten-minute safe default while a repository can declare a longer bounded limit. Raw command output is still not stored in evidence by default; an explicit output log may contain secrets and is therefore opt-in.
+
+## ADR-0126 - Verification evidence is contract-pinned, owner-bound, and explicitly resumable
+
+Status: accepted
+
+Date: 2026-12-01
+
+### Context
+
+The verification reliability audit confirmed that a task owner could materially weaken its own task contract after claim and then re-verify, because verify and gate did not compare the current contract with the authoritative claim hash. A partial `--profile` rerun also appended `not-run` records that shadowed earlier current passes, and any registered agent could emit gate-eligible automated evidence for a task it did not own. Expensive checks therefore had no safe continuation path after a transient failure.
+
+### Decision
+
+Verify and gate compare the current material task contract with the authoritative claim or latest epoch hash/snapshot, or its Git historical contract. A proven mismatch blocks verification and completion until an explicit operator-authorized amendment epoch records the new contract; an unprovable legacy baseline remains claimable with a diagnostic so recovery is not wedged. Automated verification evidence is gate-eligible only when emitted by the registered task owner; other agents may run diagnostic verification.
+
+`apk task verify --resume` reuses an existing gate-eligible PASS only when the owner, material contract, candidate subject, check id, command or builtin operation, artifact reference, freshness, and reconciliation ordering match. It never appends fabricated PASS evidence; a reused check reports the source evidence id, while any changed, stale, unknown, failed, or ownership-mismatched condition forces a normal rerun. Partial profile and file-only runs no longer append `not-run` records for intentionally unselected checks, so they cannot shadow an existing current pass.
+
+### Consequences
+
+Contract weakening and non-owner evidence can no longer satisfy the completion gate. Interrupted expensive verification can continue safely when the candidate is unchanged, but evidence reuse never crosses a candidate, contract, epoch, dependency, owner, check, artifact, or reconciliation change. Legacy tasks remain recoverable through the existing claim and amendment epoch workflow.

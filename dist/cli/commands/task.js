@@ -174,7 +174,7 @@ const TASK_VERIFY_HELP_TEXT = [
     "Agentic Project Kit",
     "",
     "Usage:",
-    "  apk task verify <task-id> [--check-files-only] [--profile <profile|all>] [--owner <agent-id>] [--command-timeout-ms <ms>] [--max-output-bytes <bytes>] [--output-log <path>]",
+    "  apk task verify <task-id> [--check-files-only] [--profile <profile|all>] [--owner <agent-id>] [--resume] [--command-timeout-ms <ms>] [--max-output-bytes <bytes>] [--output-log <path>]",
     "  apk task verify <task-id> --record --owner <agent-id> --check <check-id> --result <pass|fail> --evidence <reference> [--summary <text>]",
     "",
     "Checks changed files against task allowed/forbidden files.",
@@ -183,6 +183,7 @@ const TASK_VERIFY_HELP_TEXT = [
     "Command output is drained and bounded at 2 MiB by default; a verbose command is never failed solely for output volume. Use --max-output-bytes (1024 to 64 MiB) or --output-log <repository .agentic/verify/... path> for explicit bounded capture.",
     "Timeout, output overflow, external signal, cancellation, spawn failure, and observed exit are reported distinctly with duration and configured limits.",
     "Manual/live and unselected checks remain visible as unavailable or not-run.",
+    "Use --resume to reuse existing gate-eligible PASS evidence for the unchanged current candidate instead of rerunning expensive checks; stale, changed, unknown, or failed checks still run.",
     "Use --record for an externally observed manual/live result or a check explicitly declared evidenceType=benchmark; records bind to the current candidate.",
     "For a check with artifact, --record stores the declared artifact reference separately from the required --evidence observer reference; references are short single-line locators (at most 240 characters), while --summary carries bounded narrative.",
     "APK records artifact references but does not verify external artifact existence or integrity.",
@@ -956,7 +957,7 @@ async function runVerifySubcommand(argv) {
     }
     const recording = hasFlag(argv, "--record");
     const knownVerifyFlags = new Set([
-        "--check-files-only", "--profile", "--owner", "--command-timeout-ms", "--max-output-bytes", "--output-log",
+        "--check-files-only", "--profile", "--owner", "--resume", "--command-timeout-ms", "--max-output-bytes", "--output-log",
         "--help", "-h",
         ...(recording ? ["--record", "--check", "--result", "--evidence", "--summary"] : []),
     ]);
@@ -1008,6 +1009,7 @@ async function runVerifySubcommand(argv) {
         owner: parseFlag(argv, "--owner"),
         checkFilesOnly: hasFlag(argv, "--check-files-only"),
         profile: profile,
+        resume: hasFlag(argv, "--resume"),
         ...(commandTimeoutMs !== undefined || config.taskVerification?.commandTimeoutMs !== undefined
             ? { commandTimeoutMs: commandTimeoutMs ?? config.taskVerification?.commandTimeoutMs }
             : {}),

@@ -5,7 +5,7 @@ import { appendFile, chmod, link, lstat, mkdir, open, readFile, readlink, readdi
 import { constants as osConstants } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { appendRunLog, readRunLog, requireAgent } from "../agents/index.js";
-import { resolveContainedAgenticPath, resolveContainedRepositoryPath } from "../config/paths.js";
+import { resolveContainedAgenticPath, resolveContainedRepositoryPath, repositoryRelativeDirectoryIssue } from "../config/paths.js";
 import { readAgenticConfigFile } from "../config/index.js";
 import { appendTaskEvidence, compareTaskEvidenceFreshness, readTaskEvidence, TASK_EVIDENCE_REFERENCE_MAX_LENGTH, TASK_EVIDENCE_SUMMARY_MAX_LENGTH, } from "./evidence.js";
 import { TASK_APK_OPERATIONS, runTaskApkOperation, } from "./apk-verification.js";
@@ -876,6 +876,7 @@ async function readTaskInventoryDirectory(read, directory) {
     }
 }
 export async function listTaskFiles(rootDirectory, taskDirectory = ".tasks", diagnosticSnapshot) {
+    assertTaskDirectoryInput(taskDirectory);
     return withPerfSpan("task-config", "task.list", async () => {
         const directory = join(rootDirectory, taskDirectory);
         const entries = await readTaskInventoryDirectory(() => diagnosticSnapshot?.memo(rootDirectory, `directory:${directory}`, () => readdir(directory)) ?? readdir(directory), directory);
@@ -890,6 +891,7 @@ export async function listTaskFiles(rootDirectory, taskDirectory = ".tasks", dia
     });
 }
 export async function listArchivedTaskFiles(rootDirectory, taskDirectory = ".tasks", excludedPaths = [], diagnosticSnapshot) {
+    assertTaskDirectoryInput(taskDirectory);
     return withPerfSpan("task-config", "task.archive-list", async () => {
         const archiveDirectory = join(rootDirectory, taskDirectory, "archive");
         const excluded = new Set(excludedPaths.map((path) => normalizeRepoPath(path)));
@@ -907,6 +909,7 @@ export async function listArchivedTaskFiles(rootDirectory, taskDirectory = ".tas
     });
 }
 export async function allTaskFiles(rootDirectory, taskDirectory = ".tasks", diagnosticSnapshot) {
+    assertTaskDirectoryInput(taskDirectory);
     diagnosticSnapshot?.assertLocation(rootDirectory, taskDirectory);
     const load = async () => {
         const [active, archived] = await Promise.all([
@@ -1328,7 +1331,14 @@ export async function archiveTask(rootDirectory, taskDirectory, taskId) {
 export async function archiveAllTasks(rootDirectory, taskDirectory) {
     return applyArchiveTasks(rootDirectory, taskDirectory);
 }
+function assertTaskDirectoryInput(taskDirectory) {
+    const issue = repositoryRelativeDirectoryIssue(taskDirectory);
+    if (issue) {
+        throw new Error(`Invalid taskDirectory ${JSON.stringify(taskDirectory)}: ${issue}. Use a repository-relative directory such as ".tasks".`);
+    }
+}
 export async function findTaskFile(rootDirectory, taskId, taskDirectory = ".tasks", diagnosticSnapshot) {
+    assertTaskDirectoryInput(taskDirectory);
     diagnosticSnapshot?.assertLocation(rootDirectory, taskDirectory);
     const directory = join(rootDirectory, taskDirectory);
     const entries = await readTaskInventoryDirectory(() => diagnosticSnapshot?.memo(rootDirectory, `directory:${directory}`, () => readdir(directory)) ?? readdir(directory), directory);
@@ -3355,6 +3365,45 @@ function comparableTaskContract(task) {
 export function taskContractHash(task) {
     return hashCandidatePart(taskContractSnapshot(task));
 }
+/**
+ * Compare the current material task contract with the authoritative claim or
+ * latest epoch. A proven mismatch requires an explicit operator-authorized
+ * amendment epoch; an unprovable legacy baseline stays recoverable with a
+ * diagnostic instead of blocking every historical task forever.
+ */
+export async function assessTaskContractPin(rootDirectory, task, baseline) {
+    if (!baseline)
+        return {};
+    const currentHash = taskContractHash(task);
+    const expectedHash = baseline.taskContractHash
+        ?? (baseline.taskContractSnapshot ? hashCandidatePart(baseline.taskContractSnapshot) : undefined);
+    if (expectedHash) {
+        if (expectedHash === currentHash)
+            return {};
+        return {
+            mismatch: "Task contract changed since the authoritative claim or latest epoch; start an operator-approved amendment epoch before verifying or completing this task.",
+        };
+    }
+    if (baseline.repository === "git" && baseline.headSha && baseline.taskFile) {
+        try {
+            const historicalMarkdown = await gitOutput(rootDirectory, ["show", `${baseline.headSha}:${baseline.taskFile}`]);
+            const historicalHash = taskContractHash(parseTaskMarkdown(historicalMarkdown));
+            if (historicalHash === currentHash)
+                return {};
+            return {
+                mismatch: "Task contract changed since the authoritative Git claim baseline; start an operator-approved amendment epoch before verifying or completing this task.",
+            };
+        }
+        catch {
+            return {
+                diagnostic: "Task contract pinning is unavailable for this legacy baseline because its historical contract cannot be read; claim the task with current metadata before relying on new evidence.",
+            };
+        }
+    }
+    return {
+        diagnostic: "Task contract pinning is unavailable for this legacy baseline; claim the task with current metadata before relying on new evidence.",
+    };
+}
 export async function previewTaskContractAmendment(options) {
     const taskPath = await findTaskFile(options.rootDirectory, options.taskId, options.taskDirectory);
     const { task } = await loadTaskFile(taskPath);
@@ -5312,6 +5361,28 @@ function isHostedCiCheck(check) {
 function verificationRunId() {
     return `verify-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
+function findReusableVerificationEvidence(options) {
+    const { check, task } = options;
+    if (task.owner === "none")
+        return undefined;
+    if (check.type !== "automated" || check.environment !== "local" || check.evidenceType === "benchmark") {
+        return undefined;
+    }
+    if (check.apkOperation || !check.command)
+        return undefined;
+    const expectedType = verificationEvidenceType(check);
+    const matches = options.records.filter((record) => (record.taskId === task.id
+        && record.checkId === check.id
+        && record.result === "pass"
+        && record.gateEligible === true
+        && record.agent === task.owner
+        && record.type === expectedType
+        && record.command === check.command
+        && (check.artifact ? record.artifact === check.artifact : true)
+        && compareTaskEvidenceFreshness(record, options.subject).freshness === "current"
+        && (!options.reconciliationTime || record.time > options.reconciliationTime)));
+    return matches.sort((left, right) => (right.time.localeCompare(left.time) || right.id.localeCompare(left.id)))[0];
+}
 function isSelectedVerificationProfile(check, profile) {
     return profile === undefined || profile === "all" || check.profile === profile;
 }
@@ -5339,6 +5410,11 @@ export async function verifyTask(options) {
     const ownerAgent = options.owner
         ? await requireAgent(options.rootDirectory, options.owner)
         : undefined;
+    const contractPin = await assessTaskContractPin(options.rootDirectory, task, baseline);
+    if (contractPin.mismatch) {
+        throw new Error(contractPin.mismatch);
+    }
+    const ownerMismatch = Boolean(ownerAgent) && task.owner !== "none" && task.owner !== ownerAgent.id;
     const beforeSnapshot = await captureTaskScope({
         rootDirectory: options.rootDirectory,
         task,
@@ -5350,6 +5426,11 @@ export async function verifyTask(options) {
     const runId = verificationRunId();
     let capturedSubject;
     const diagnostics = [...beforeSnapshot.diagnostics];
+    if (contractPin.diagnostic)
+        diagnostics.push(contractPin.diagnostic);
+    if (ownerMismatch) {
+        diagnostics.push(`Owner ${options.owner} cannot emit gate-eligible automated verification evidence for task ${task.id} owned by ${task.owner}; rerun verification as the task owner.`);
+    }
     try {
         capturedSubject = await captureTaskEvidenceSubject(options.rootDirectory, task, scope.changedFiles, baseline, { allowUnresolvedLineage: true, taskPath: relative(options.rootDirectory, taskPath) });
     }
@@ -5380,6 +5461,23 @@ export async function verifyTask(options) {
     let passed = (beforeSnapshot.comparisonKnown || attributionApproved)
         && (attributionApproved
             || (scope.outOfScopeFiles.length === 0 && scope.forbiddenTouchedFiles.length === 0));
+    const reusableChecks = new Map();
+    if (options.resume) {
+        const records = await readTaskEvidence(options.rootDirectory, task.id);
+        const { readTaskReconciliation } = await import("./reconciliation.js");
+        const reconciliation = (await readTaskReconciliation(options.rootDirectory, task.id)).record;
+        for (const check of checks) {
+            const reusable = findReusableVerificationEvidence({
+                check,
+                records,
+                subject,
+                task,
+                ...(reconciliation?.time ? { reconciliationTime: reconciliation.time } : {}),
+            });
+            if (reusable)
+                reusableChecks.set(check.id, reusable);
+        }
+    }
     const commandTimeoutMs = options.commandTimeoutMs ?? DEFAULT_TASK_COMMAND_TIMEOUT_MS;
     if (!Number.isInteger(commandTimeoutMs) || commandTimeoutMs <= 0 || commandTimeoutMs > MAX_TASK_COMMAND_TIMEOUT_MS) {
         throw new Error(`commandTimeoutMs must be a positive finite integer of at most ${MAX_TASK_COMMAND_TIMEOUT_MS}; set --command-timeout-ms or taskVerification.commandTimeoutMs.`);
@@ -5418,6 +5516,7 @@ export async function verifyTask(options) {
         let outputBytes;
         let outputTruncated;
         let usedDefaultRunner = false;
+        let reusedFromEvidenceId;
         if (!passed) {
             reason = "file scope failed";
         }
@@ -5438,6 +5537,14 @@ export async function verifyTask(options) {
         else if (!check.command && !check.apkOperation) {
             status = "unavailable";
             reason = "automated check has no command or apkOperation";
+        }
+        else if (options.resume && reusableChecks.has(check.id)) {
+            const reused = reusableChecks.get(check.id);
+            status = "pass";
+            reason = `reused current candidate evidence ${reused.id}`;
+            exitCode = 0;
+            exitCodeObserved = true;
+            reusedFromEvidenceId = reused.id;
         }
         else {
             try {
@@ -5526,6 +5633,7 @@ export async function verifyTask(options) {
             ...(usedDefaultRunner && durationMs !== undefined ? { durationMs } : {}),
             ...(usedDefaultRunner && outputTruncated !== undefined ? { outputTruncated } : {}),
             ...(usedDefaultRunner ? { outputLimitBytes: maxOutputBytes } : {}),
+            ...(reusedFromEvidenceId ? { reusedFromEvidenceId } : {}),
         });
     }
     let afterSnapshot = await captureTaskScope({
@@ -5583,6 +5691,15 @@ export async function verifyTask(options) {
     let evidenceWritten = 0;
     for (const [index, check] of checks.entries()) {
         const result = checkResults[index];
+        if (result.reusedFromEvidenceId) {
+            continue;
+        }
+        if (result.status === "not-run" && (result.reason === "file-only verification requested"
+            || (result.reason?.startsWith("profile ") && result.reason.endsWith(" not selected")))) {
+            // A partial run must not shadow a current pass for an intentionally
+            // unselected check.
+            continue;
+        }
         const hostedCheck = isHostedCiCheck(check);
         const localSummary = hostedCheck
             ? `${result.reason ? `${result.reason}; ` : ""}local diagnostic only; hosted ci evidence must be recorded externally`
@@ -5591,8 +5708,9 @@ export async function verifyTask(options) {
             taskId: task.id,
             runId,
             agent: options.owner ?? "unknown",
-            // A local run can never manufacture gate-eligible hosted CI proof.
-            gateEligible: Boolean(ownerAgent) && candidateStable && !hostedCheck,
+            // A local run can never manufacture gate-eligible hosted CI proof, and
+            // only the task owner can emit gate-eligible automated evidence.
+            gateEligible: Boolean(ownerAgent) && !ownerMismatch && candidateStable && !hostedCheck,
             type: verificationEvidenceType(check),
             result: result.status,
             subject,

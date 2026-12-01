@@ -199,6 +199,37 @@ async function withTempDirectory(
   }
 }
 
+async function setupClaimedVerificationTask(
+  directory: string,
+  verification: NonNullable<ProjectTask["verification"]>,
+  overrides: Partial<ProjectTask> = {},
+): Promise<void> {
+  const git = async (...args: string[]) => {
+    await execFileAsync("git", args, { cwd: directory });
+  };
+  await git("init", "--quiet");
+  await git("config", "user.email", "codex@example.test");
+  await git("config", "user.name", "Codex");
+  await mkdir(join(directory, ".tasks"), { recursive: true });
+  await writeTaskFile(join(directory, ".tasks", "0007-integrity.md"), {
+    ...TASK,
+    state: "todo",
+    owner: "none",
+    risk: "low",
+    dependsOn: [],
+    allowedFiles: ["src/core/tasks/**"],
+    forbiddenFiles: [],
+    verificationCommands: [],
+    verification,
+    ...overrides,
+  });
+  await git("add", ".");
+  await git("commit", "--quiet", "-m", "initial");
+  await registerAgent(directory, { id: "agent-a", developer: "alice", platform: "codex", model: "gpt-5" });
+  await registerAgent(directory, { id: "agent-b", developer: "bob", platform: "codex", model: "gpt-5" });
+  await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a" });
+}
+
 function testLockMetadata(overrides: Partial<LocalLockMetadata> = {}): LocalLockMetadata {
   return {
     schema: 1,
@@ -3938,6 +3969,21 @@ test("chain with a non-lifecycle task-file edit is not proven", async () => {
     await writeFile(taskPath, rewritten, "utf8");
     await execFileAsync("git", ["add", ".tasks/0008-bounded-task.md"], { cwd: directory });
     await execFileAsync("git", ["commit", "--quiet", "-m", "rename task contract"], { cwd: directory });
+    const amendment = await previewTaskContractAmendment({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0008",
+      actor: "operator-1",
+      reason: "Approve the intervening task-title contract rename.",
+    });
+    await startTaskEpoch({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0008",
+      owner,
+      reason: "Approve the intervening task-title contract rename.",
+      contractAmendment: { actor: amendment.actor, approvalDigest: amendment.approvalDigest },
+    });
     const verification = await verifyTask({
       rootDirectory: directory,
       taskDirectory: ".tasks",
@@ -4027,7 +4073,10 @@ test("reclaim fails closed when a released task contract widens", async () => {
     const baseline = await readTaskBaseline(directory, "0007");
     assert.equal(baseline?.lineageStatus, "intervening");
     assert.match(baseline?.lineageDiagnostic ?? "", /task contract|task-file|changed/i);
-    assert.equal((await verifyScopedTask(directory)).passed, false);
+    await assert.rejects(
+      verifyScopedTask(directory),
+      /Task contract changed since the authoritative/,
+    );
   });
 });
 
@@ -6041,6 +6090,203 @@ test("verification output logs refuse hardlink aliases", async () => {
       /regular single-link file under \.agentic\/verify\//,
     );
     assert.equal(await readFile(targetPath, "utf8"), "original-evidence\n");
+  });
+});
+
+test("verification and gate reject a post-claim material contract change without an amendment epoch", async () => {
+  await withTempDirectory(async (directory) => {
+    const verification = [{
+      id: "check",
+      type: "automated" as const,
+      required: true,
+      environment: "local" as const,
+      profile: "deterministic" as const,
+      command: "pass",
+    }];
+    await setupClaimedVerificationTask(directory, verification);
+    const taskPath = join(directory, ".tasks", "0007-integrity.md");
+    const weakened = (await readFile(taskPath, "utf8")).replace(
+      "- src/core/tasks/**",
+      "- src/**",
+    );
+    await writeFile(taskPath, weakened, "utf8");
+
+    await assert.rejects(
+      verifyTask({
+        rootDirectory: directory,
+        taskDirectory: ".tasks",
+        taskId: "0007",
+        owner: "agent-a",
+        runCommand: async () => 0,
+      }),
+      /Task contract changed since the authoritative/,
+    );
+    const gate = await evaluateTaskCompletionGate({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007" });
+    assert.equal(gate.passed, false);
+    assert.ok(gate.blockers.some((blocker) => /Task contract changed since the authoritative/.test(blocker)));
+  });
+});
+
+test("non-owner automated verification is diagnostic-only", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupClaimedVerificationTask(directory, [{
+      id: "check",
+      type: "automated",
+      required: true,
+      environment: "local",
+      profile: "deterministic",
+      command: "pass",
+    }]);
+    const verification = await verifyTask({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+      owner: "agent-b",
+      runCommand: async () => 0,
+    });
+    assert.equal(verification.passed, true);
+    assert.ok(verification.diagnostics.some((diagnostic) => /cannot emit gate-eligible automated verification evidence/.test(diagnostic)));
+    const evidence = await readTaskEvidence(directory, "0007");
+    assert.equal(evidence.at(-1)?.gateEligible, false);
+    const gate = await evaluateTaskCompletionGate({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007" });
+    assert.equal(gate.passed, false);
+  });
+});
+
+test("resume reuses current candidate passes and invalidates after candidate changes", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupClaimedVerificationTask(directory, [{
+      id: "check",
+      type: "automated",
+      required: true,
+      environment: "local",
+      profile: "deterministic",
+      command: "pass",
+    }]);
+    let calls = 0;
+    const first = await verifyTask({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+      owner: "agent-a",
+      runCommand: async () => {
+        calls += 1;
+        return 0;
+      },
+    });
+    assert.equal(first.passed, true);
+    assert.equal(calls, 1);
+    const evidenceAfterFirst = (await readTaskEvidence(directory, "0007")).length;
+
+    const resumed = await verifyTask({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+      owner: "agent-a",
+      resume: true,
+      runCommand: async () => {
+        calls += 1;
+        return 1;
+      },
+    });
+    assert.equal(resumed.passed, true);
+    assert.equal(calls, 1, "resume must not execute an already-passing current check");
+    assert.equal(resumed.commandsRun.length, 0);
+    assert.equal(resumed.checkResults[0]?.reusedFromEvidenceId !== undefined, true);
+    assert.equal((await readTaskEvidence(directory, "0007")).length, evidenceAfterFirst);
+
+    await mkdir(join(directory, "src", "core", "tasks"), { recursive: true });
+    await writeFile(join(directory, "src", "core", "tasks", "changed.ts"), "export const changed = true;\n", "utf8");
+    const changed = await verifyTask({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+      owner: "agent-a",
+      resume: true,
+      runCommand: async () => {
+        calls += 1;
+        return 0;
+      },
+    });
+    assert.equal(changed.passed, true);
+    assert.equal(calls, 2, "a changed candidate must not reuse stale evidence");
+    assert.equal(changed.checkResults[0]?.reusedFromEvidenceId, undefined);
+  });
+});
+
+test("partial profile verification does not shadow an existing current pass", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupClaimedVerificationTask(directory, [{
+      id: "unit",
+      type: "automated",
+      required: true,
+      environment: "local",
+      profile: "deterministic",
+      command: "pass",
+    }, {
+      id: "integration",
+      type: "automated",
+      required: true,
+      environment: "local",
+      profile: "integration",
+      command: "pass",
+    }]);
+    const full = await verifyTask({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+      owner: "agent-a",
+      runCommand: async () => 0,
+    });
+    assert.equal(full.passed, true);
+    const fullGate = await evaluateTaskCompletionGate({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007" });
+    assert.equal(fullGate.passed, true, fullGate.blockers.join("; "));
+
+    const partial = await verifyTask({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+      owner: "agent-a",
+      profile: "deterministic",
+      runCommand: async () => 0,
+    });
+    assert.equal(partial.passed, false, "a partial run cannot claim unselected required checks passed");
+    const gate = await evaluateTaskCompletionGate({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007" });
+    assert.equal(gate.passed, true, gate.blockers.join("; "));
+    assert.equal(gate.verification.find((check) => check.checkId === "integration")?.result, "pass");
+  });
+});
+
+test("task directory input rejects absolute and traversal paths before lookup", async () => {
+  await withTempDirectory(async (directory) => {
+    await writeTaskFile(join(directory, ".tasks", "0007-integrity.md"), {
+      ...TASK,
+      state: "todo",
+      owner: "none",
+      risk: "low",
+      dependsOn: [],
+      allowedFiles: ["src/core/tasks/**"],
+      forbiddenFiles: [],
+      verificationCommands: ["pass"],
+    });
+    await assert.rejects(
+      verifyTask({
+        rootDirectory: directory,
+        taskDirectory: join(directory, ".tasks"),
+        taskId: "0007",
+        changedFiles: [],
+      }),
+      /Invalid taskDirectory .*absolute path/,
+    );
+    await assert.rejects(
+      verifyTask({
+        rootDirectory: directory,
+        taskDirectory: "../tasks",
+        taskId: "0007",
+        changedFiles: [],
+      }),
+      /Invalid taskDirectory .*dot segments/,
+    );
   });
 });
 

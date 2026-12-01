@@ -6,6 +6,7 @@ import {
 } from "../agents/index.js";
 import {
   allTaskFiles,
+  assessTaskContractPin,
   captureTaskScope,
   captureTaskEvidenceSubject,
   currentTaskAttributionApproval,
@@ -422,12 +423,15 @@ export async function evaluateTaskCompletionGate(options: {
   const registeredAgents = new Set((await listAgents(options.rootDirectory, options.diagnosticSnapshot)).map((agent) => agent.id));
   const blockers = [...policy.blockers];
   const baselineDiagnostics = await readTaskBaselineDiagnostics(options.rootDirectory, options.diagnosticSnapshot);
+  const contractPin = await assessTaskContractPin(options.rootDirectory, task, candidate.baseline);
+  if (contractPin.mismatch) blockers.push(contractPin.mismatch);
   const diagnostics = [
     ...candidate.diagnostics,
     ...(scope.attribution?.diagnostics ?? []),
     ...policy.diagnostics,
     ...evidenceRead.diagnostics,
     ...baselineDiagnostics,
+    ...(contractPin.diagnostic ? [contractPin.diagnostic] : []),
     ...(evidenceRead.sourceCount > 1
       ? [`Lifecycle metadata was read from ${evidenceRead.sourceCount} linked Git worktrees; task identity remained bound to its canonical worktree, baseline, and candidate.`]
       : []),
