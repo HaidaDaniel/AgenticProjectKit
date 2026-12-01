@@ -184,14 +184,26 @@ Preserve the journals and current state, then create a proportional successor:
 pnpm exec apkit task provenance <task-id> --json
 pnpm exec apkit task evidence <task-id>
 pnpm exec apkit cancel <task-id> --owner <agent-id> --reason "<reason>"
-pnpm exec apkit task create --title "<successor>" ... \
+pnpm exec apkit task create --title "<successor>" \
+  --mode maintenance --lane verification --risk medium \
+  --scope <scope> --allowed <paths> \
+  --context "AGENTS.md,docs/task-system.md" \
   --verification-json '[{"id":"focused","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"<focused command>"}]'
 ```
 
 If the old work is already integrated and the successor must link it, use
-`apk task reconcile` on the successor after releasing any active claim. The
-successor still needs fresh verification and review. A successor does not prove
-the old task's completion.
+`apk task reconcile` on the successor after releasing any active claim. Supply
+the exact linear range and explicit operator reason:
+
+```sh
+pnpm exec apkit task reconcile <successor-id> \
+  --base <base-ref> --head <head-ref> \
+  --actor <human-operator> --reason "<historical linkage>" \
+  [--operator-confirm] --apply
+```
+
+The successor still needs fresh verification and review. A successor does not
+prove the old task's completion.
 
 ## Nuts Garden task 0195
 
