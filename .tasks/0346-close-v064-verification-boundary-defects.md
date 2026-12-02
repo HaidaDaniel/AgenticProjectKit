@@ -1,6 +1,6 @@
 # Task 0346 - Close v0.6.4 verification boundary defects
 
-State: doing
+State: done
 Owner: opencode-v064-correction
 Mode: maintenance
 Lane: verification
