@@ -950,6 +950,19 @@ async function runAmendmentSubcommand(argv) {
     ].join("\n"));
     return 0;
 }
+export function bindVerificationCancellation() {
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    process.once("SIGINT", abort);
+    process.once("SIGTERM", abort);
+    return {
+        signal: controller.signal,
+        dispose: () => {
+            process.removeListener("SIGINT", abort);
+            process.removeListener("SIGTERM", abort);
+        },
+    };
+}
 async function runVerifySubcommand(argv) {
     if (hasHelpFlag(argv)) {
         console.log(TASK_VERIFY_HELP_TEXT);
@@ -1002,24 +1015,31 @@ async function runVerifySubcommand(argv) {
     const commandTimeoutMs = parseBoundedIntegerFlag(argv, "--command-timeout-ms", 1_000, 24 * 60 * 60 * 1000, "milliseconds");
     const maxOutputBytes = parseBoundedIntegerFlag(argv, "--max-output-bytes", 1024, 64 * 1024 * 1024, "bytes");
     const outputLogPath = parseFlag(argv, "--output-log");
-    const result = await verifyTask({
-        rootDirectory,
-        taskDirectory: config.taskDirectory,
-        taskId: positional[0],
-        owner: parseFlag(argv, "--owner"),
-        checkFilesOnly: hasFlag(argv, "--check-files-only"),
-        profile: profile,
-        resume: hasFlag(argv, "--resume"),
-        ...(commandTimeoutMs !== undefined || config.taskVerification?.commandTimeoutMs !== undefined
-            ? { commandTimeoutMs: commandTimeoutMs ?? config.taskVerification?.commandTimeoutMs }
-            : {}),
-        ...(maxOutputBytes !== undefined || config.taskVerification?.maxOutputBytes !== undefined
-            ? { maxOutputBytes: maxOutputBytes ?? config.taskVerification?.maxOutputBytes }
-            : {}),
-        ...(outputLogPath ? { outputLogPath } : {}),
-    });
-    console.log(renderTaskVerifyResult(result));
-    return result.passed ? 0 : 1;
+    const cancellation = bindVerificationCancellation();
+    try {
+        const result = await verifyTask({
+            rootDirectory,
+            taskDirectory: config.taskDirectory,
+            taskId: positional[0],
+            owner: parseFlag(argv, "--owner"),
+            checkFilesOnly: hasFlag(argv, "--check-files-only"),
+            profile: profile,
+            resume: hasFlag(argv, "--resume"),
+            signal: cancellation.signal,
+            ...(commandTimeoutMs !== undefined || config.taskVerification?.commandTimeoutMs !== undefined
+                ? { commandTimeoutMs: commandTimeoutMs ?? config.taskVerification?.commandTimeoutMs }
+                : {}),
+            ...(maxOutputBytes !== undefined || config.taskVerification?.maxOutputBytes !== undefined
+                ? { maxOutputBytes: maxOutputBytes ?? config.taskVerification?.maxOutputBytes }
+                : {}),
+            ...(outputLogPath ? { outputLogPath } : {}),
+        });
+        console.log(renderTaskVerifyResult(result));
+        return result.passed ? 0 : 1;
+    }
+    finally {
+        cancellation.dispose();
+    }
 }
 const TASK_DECISION_HELP_TEXT = [
     "Agentic Project Kit",

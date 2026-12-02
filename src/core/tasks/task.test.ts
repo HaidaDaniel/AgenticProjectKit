@@ -6369,6 +6369,126 @@ test("partial profile verification does not shadow an existing current pass", as
   });
 });
 
+test("ownerless task verification is diagnostic-only and cannot satisfy the gate", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupClaimedVerificationTask(directory, [{
+      id: "check",
+      type: "automated",
+      required: true,
+      environment: "local",
+      profile: "deterministic",
+      command: "pass",
+    }]);
+    await releaseTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a" });
+
+    const verification = await verifyTask({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+      owner: "agent-b",
+      runCommand: async () => 0,
+    });
+    assert.equal(verification.passed, true);
+    assert.ok(verification.diagnostics.some((diagnostic) => /has no owner; automated verification evidence is diagnostic-only/.test(diagnostic)));
+    assert.equal((await readTaskEvidence(directory, "0007")).at(-1)?.gateEligible, false);
+
+    await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a" });
+    const gate = await evaluateTaskCompletionGate({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007" });
+    assert.equal(gate.passed, false);
+    assert.ok(gate.blockers.some((blocker) => /missing verification evidence/.test(blocker)));
+  });
+});
+
+test("a reclaimed task cannot consume another owner's verification evidence", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupClaimedVerificationTask(directory, [{
+      id: "check",
+      type: "automated",
+      required: true,
+      environment: "local",
+      profile: "deterministic",
+      command: "pass",
+    }]);
+    assert.equal((await verifyTask({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+      owner: "agent-a",
+      runCommand: async () => 0,
+    })).passed, true);
+
+    await releaseTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a" });
+    await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-b" });
+
+    const staleOwnerGate = await evaluateTaskCompletionGate({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007" });
+    assert.equal(staleOwnerGate.passed, false);
+    assert.ok(staleOwnerGate.blockers.some((blocker) => /missing verification evidence/.test(blocker)));
+
+    assert.equal((await verifyTask({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+      owner: "agent-b",
+      runCommand: async () => 0,
+    })).passed, true);
+    const freshOwnerGate = await evaluateTaskCompletionGate({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007" });
+    assert.equal(freshOwnerGate.passed, true, freshOwnerGate.blockers.join("; "));
+  });
+});
+
+test("output log revalidation refuses a mid-run parent symlink swap", async () => {
+  await withTempDirectory(async (directory) => {
+    await mkdir(join(directory, ".tasks"), { recursive: true });
+    await mkdir(join(directory, ".agentic", "verify"), { recursive: true });
+    await mkdir(join(directory, "src"), { recursive: true });
+    await writeFile(join(directory, ".agentic", "runs.jsonl"), "protected-lifecycle-data\n", "utf8");
+    await writeFile(join(directory, "src", "owned.ts"), "export const owned = true;\n", "utf8");
+    await writeTaskFile(join(directory, ".tasks", "0007-output-log.md"), {
+      ...TASK,
+      risk: "low",
+      dependsOn: [],
+      allowedFiles: ["src/**"],
+      forbiddenFiles: [],
+      verificationCommands: [],
+      verification: [
+        {
+          id: "swap",
+          type: "automated",
+          required: true,
+          environment: "local",
+          profile: "deterministic",
+          command: `rm -rf .agentic/verify && ln -s "$(pwd)/.agentic" .agentic/verify`,
+        },
+        {
+          id: "log",
+          type: "automated",
+          required: true,
+          environment: "local",
+          profile: "deterministic",
+          command: `node -e "process.stdout.write('should-not-overwrite')"`,
+        },
+      ],
+    });
+    await execFileAsync("git", ["init", "--quiet"], { cwd: directory });
+    await execFileAsync("git", ["config", "user.email", "codex@example.test"], { cwd: directory });
+    await execFileAsync("git", ["config", "user.name", "Codex"], { cwd: directory });
+    await execFileAsync("git", ["add", "."], { cwd: directory });
+    await execFileAsync("git", ["commit", "--quiet", "-m", "initial"], { cwd: directory });
+
+    await assert.rejects(
+      verifyTask({
+        rootDirectory: directory,
+        taskDirectory: ".tasks",
+        taskId: "0007",
+        changedFiles: ["src/owned.ts"],
+        outputLogPath: ".agentic/verify/runs.jsonl",
+      }),
+      /symbolic link|outputLogPath|Refusing/i,
+    );
+    assert.equal(await readFile(join(directory, ".agentic", "runs.jsonl"), "utf8"), "protected-lifecycle-data\n");
+  });
+});
+
 test("task directory input rejects absolute and traversal paths before lookup", async () => {
   await withTempDirectory(async (directory) => {
     await writeTaskFile(join(directory, ".tasks", "0007-integrity.md"), {

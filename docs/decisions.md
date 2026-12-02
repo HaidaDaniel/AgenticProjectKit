@@ -2574,3 +2574,25 @@ Verify and gate compare the current material task contract with the authoritativ
 ### Consequences
 
 Contract weakening and non-owner evidence can no longer satisfy the completion gate. Interrupted expensive verification can continue safely when the candidate is unchanged, but evidence reuse never crosses a candidate, contract, epoch, dependency contract, owner, check, artifact, or reconciliation change. Legacy tasks remain recoverable through the existing claim and amendment epoch workflow.
+
+## ADR-0127 - Ownerless verification is diagnostic-only, interrupted CLI runs abort their tree, and output logs are revalidated per check
+
+Status: accepted
+
+Date: 2026-12-02
+
+### Context
+
+The bounded v0.6.4 regression review reproduced three gaps in the verification reliability candidate. An ownerless task could still emit gate-eligible automated evidence when `--owner` was supplied, and a reclaim could consume the previous owner's evidence because the gate did not compare the recorded agent with the current task owner. A detached verification process group survived `SIGINT` from the CLI because no signal was forwarded to the runner's cancellation signal. The output-log containment path was validated once before the check loop, so a prior check could replace `.agentic/verify` with a symlink and let a later check truncate a lifecycle journal.
+
+### Decision
+
+Automated verification evidence is gate-eligible only when the task has an owner, the emitting agent is that current owner, the candidate is stable, and the check is not hosted CI. Ownerless verification remains useful for diagnosis but never satisfies the completion gate, and the gate rechecks the same owner binding when it selects current evidence. Manual, live, and externally recorded CI observations keep their existing external-observer paths.
+
+The CLI binds `SIGINT` and `SIGTERM` to an `AbortController` for the duration of `apk task verify`. The runner then terminates the detached process group with `SIGTERM`, escalates to `SIGKILL`, and drains the pipes as it does for a configured timeout. A second signal still takes the platform default after the one-shot handler is consumed.
+
+The output-log target is re-resolved and re-checked immediately before every check. An existing final symlink, any symlinked ancestor, or a multi-link file is refused, so a prior command cannot turn the log path into an alias for `.agentic` lifecycle journals.
+
+### Consequences
+
+The release note's owner-bound evidence claim is true even across release/reclaim, and a reclaimed owner must run the required checks again. Operator interruption no longer leaves build or test descendants running. The output-log containment guarantee holds across the whole check sequence rather than only at command start. Concurrent external replacement between the final recheck and the open remains the documented best-effort TOCTOU boundary, not an additional privilege boundary for the verification command, which already runs with repository write access.

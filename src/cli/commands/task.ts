@@ -1102,6 +1102,20 @@ async function runAmendmentSubcommand(argv: string[]): Promise<number> {
   return 0;
 }
 
+export function bindVerificationCancellation(): { signal: AbortSignal; dispose: () => void } {
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  process.once("SIGINT", abort);
+  process.once("SIGTERM", abort);
+  return {
+    signal: controller.signal,
+    dispose: () => {
+      process.removeListener("SIGINT", abort);
+      process.removeListener("SIGTERM", abort);
+    },
+  };
+}
+
 async function runVerifySubcommand(argv: string[]): Promise<number> {
   if (hasHelpFlag(argv)) {
     console.log(TASK_VERIFY_HELP_TEXT);
@@ -1178,25 +1192,31 @@ async function runVerifySubcommand(argv: string[]): Promise<number> {
     "bytes",
   );
   const outputLogPath = parseFlag(argv, "--output-log");
-  const result = await verifyTask({
-    rootDirectory,
-    taskDirectory: config.taskDirectory,
-    taskId: positional[0],
-    owner: parseFlag(argv, "--owner"),
-    checkFilesOnly: hasFlag(argv, "--check-files-only"),
-    profile: profile as (typeof TASK_VERIFICATION_PROFILES)[number] | "all" | undefined,
-    resume: hasFlag(argv, "--resume"),
-    ...(commandTimeoutMs !== undefined || config.taskVerification?.commandTimeoutMs !== undefined
-      ? { commandTimeoutMs: commandTimeoutMs ?? config.taskVerification?.commandTimeoutMs }
-      : {}),
-    ...(maxOutputBytes !== undefined || config.taskVerification?.maxOutputBytes !== undefined
-      ? { maxOutputBytes: maxOutputBytes ?? config.taskVerification?.maxOutputBytes }
-      : {}),
-    ...(outputLogPath ? { outputLogPath } : {}),
-  });
+  const cancellation = bindVerificationCancellation();
+  try {
+    const result = await verifyTask({
+      rootDirectory,
+      taskDirectory: config.taskDirectory,
+      taskId: positional[0],
+      owner: parseFlag(argv, "--owner"),
+      checkFilesOnly: hasFlag(argv, "--check-files-only"),
+      profile: profile as (typeof TASK_VERIFICATION_PROFILES)[number] | "all" | undefined,
+      resume: hasFlag(argv, "--resume"),
+      signal: cancellation.signal,
+      ...(commandTimeoutMs !== undefined || config.taskVerification?.commandTimeoutMs !== undefined
+        ? { commandTimeoutMs: commandTimeoutMs ?? config.taskVerification?.commandTimeoutMs }
+        : {}),
+      ...(maxOutputBytes !== undefined || config.taskVerification?.maxOutputBytes !== undefined
+        ? { maxOutputBytes: maxOutputBytes ?? config.taskVerification?.maxOutputBytes }
+        : {}),
+      ...(outputLogPath ? { outputLogPath } : {}),
+    });
 
-  console.log(renderTaskVerifyResult(result));
-  return result.passed ? 0 : 1;
+    console.log(renderTaskVerifyResult(result));
+    return result.passed ? 0 : 1;
+  } finally {
+    cancellation.dispose();
+  }
 }
 
 const TASK_DECISION_HELP_TEXT = [

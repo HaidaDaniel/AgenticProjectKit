@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { chmod, cp, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { hostname, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -717,7 +717,8 @@ for (const scenario of attentionReviewScenarios) {
       const status = await runCli(["status", "--detail"], directory);
       assert.equal(status.exitCode, 0, status.stderr);
       if (scenario.name === "blocked missing review") {
-        assert.match(status.stdout, /resolve: Missing independent review evidence/);
+        assert.match(status.stdout, /Missing independent review evidence/);
+        assert.match(status.stdout, /resolve: /);
       }
       if (scenario.blocked) {
         assert.match(status.stdout, /resolve: /);
@@ -4265,6 +4266,77 @@ test("CLI task verify --help shows usage", async () => {
   assert.match(result.stdout, /--check-files-only/);
   assert.match(result.stdout, /--profile <profile\|all>/);
   assert.match(result.stdout, /per-check evidence/);
+});
+
+test("CLI SIGINT aborts the active verification process group", { skip: process.platform === "win32", timeout: 30_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    await mkdir(join(directory, ".tasks"), { recursive: true });
+    await mkdir(join(directory, ".agentic"), { recursive: true });
+    await writeFile(join(directory, ".agentic", "config.json"), "{}\n", "utf8");
+    const pidFile = join(directory, "descendant.pid").replace(/\\/g, "/");
+    const command = `node -e "const {spawn}=require('child_process');const fs=require('fs');const c=spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:'ignore'});fs.writeFileSync('${pidFile}',String(c.pid));setInterval(()=>{},1000)"`;
+    const taskMarkdown = buildTaskMarkdown("0007", "Signal Task", "todo")
+      .replace("- pnpm test", `- ${command}`);
+    await writeFile(join(directory, ".tasks", "0007-signal-task.md"), taskMarkdown, "utf8");
+    await execFileAsync("git", ["init", "--quiet"], { cwd: directory });
+    await execFileAsync("git", ["config", "user.email", "codex@example.test"], { cwd: directory });
+    await execFileAsync("git", ["config", "user.name", "Codex"], { cwd: directory });
+    await execFileAsync("git", ["add", "."], { cwd: directory });
+    await execFileAsync("git", ["commit", "--quiet", "-m", "initial"], { cwd: directory });
+
+    const child = spawn(process.execPath, [
+      "--enable-source-maps",
+      freshCliPath,
+      "task", "verify", "0007",
+      "--command-timeout-ms", "60000",
+    ], { cwd: directory, stdio: ["ignore", "ignore", "pipe"] });
+    let stderr = "";
+    child.stderr?.on("data", (chunk) => { stderr += String(chunk); });
+
+    const waitFor = async (predicate: () => Promise<boolean>, timeoutMs: number): Promise<boolean> => {
+      const started = Date.now();
+      while (Date.now() - started < timeoutMs) {
+        if (await predicate()) return true;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      return false;
+    };
+    const pidReady = await waitFor(async () => {
+      try {
+        await readFile(pidFile);
+        return true;
+      } catch {
+        return false;
+      }
+    }, 10_000);
+    assert.equal(pidReady, true, `verification descendant never started: ${stderr}`);
+
+    const descendantPid = Number((await readFile(pidFile, "utf8")).trim());
+    const isAlive = (): boolean => {
+      try {
+        process.kill(descendantPid, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    child.kill("SIGINT");
+    const exited = await new Promise<boolean>((resolve) => {
+      const timer = setTimeout(() => {
+        child.kill("SIGKILL");
+        resolve(false);
+      }, 15_000);
+      timer.unref?.();
+      child.once("exit", () => {
+        clearTimeout(timer);
+        resolve(true);
+      });
+    });
+    const descendantDied = await waitFor(async () => !isAlive(), 5_000);
+    if (isAlive()) process.kill(descendantPid, "SIGKILL");
+    assert.equal(exited, true, "CLI did not exit after SIGINT");
+    assert.equal(descendantDied, true, "SIGINT left the detached verification descendant alive");
+  });
 });
 
 test("CLI task rejects unknown subcommand", async () => {

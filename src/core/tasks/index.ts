@@ -6737,6 +6737,7 @@ export async function verifyTask(options: TaskVerifyOptions): Promise<TaskVerify
     throw new Error(contractPin.mismatch);
   }
   const ownerMismatch = Boolean(ownerAgent) && task.owner !== "none" && task.owner !== ownerAgent!.id;
+  const ownerlessTask = task.owner === "none";
   const beforeSnapshot = await captureTaskScope({
     rootDirectory: options.rootDirectory,
     task,
@@ -6751,6 +6752,9 @@ export async function verifyTask(options: TaskVerifyOptions): Promise<TaskVerify
   if (contractPin.diagnostic) diagnostics.push(contractPin.diagnostic);
   if (ownerMismatch) {
     diagnostics.push(`Owner ${options.owner} cannot emit gate-eligible automated verification evidence for task ${task.id} owned by ${task.owner}; rerun verification as the task owner.`);
+  }
+  if (ownerlessTask && ownerAgent) {
+    diagnostics.push(`Task ${task.id} has no owner; automated verification evidence is diagnostic-only. Claim the task with a registered owner before recording gate-eligible evidence.`);
   }
   try {
     capturedSubject = await captureTaskEvidenceSubject(
@@ -6813,26 +6817,28 @@ export async function verifyTask(options: TaskVerifyOptions): Promise<TaskVerify
   if (!Number.isInteger(maxOutputBytes) || maxOutputBytes < MIN_TASK_OUTPUT_CAPTURE_BYTES || maxOutputBytes > MAX_TASK_OUTPUT_CAPTURE_BYTES) {
     throw new Error(`maxOutputBytes must be an integer between ${MIN_TASK_OUTPUT_CAPTURE_BYTES} and ${MAX_TASK_OUTPUT_CAPTURE_BYTES}; set --max-output-bytes.`);
   }
-  if (options.outputLogPath) {
+  const resolveValidatedOutputLogPath = async (): Promise<string | undefined> => {
+    if (!options.outputLogPath) return undefined;
     const normalizedLogPath = options.outputLogPath.replace(/\\/g, "/");
     if (!normalizedLogPath.startsWith(".agentic/verify/")) {
       throw new Error("outputLogPath must be a repository-relative path under .agentic/verify/; lifecycle journals and other .agentic files are never valid command logs.");
     }
-  }
-  const outputLogPath = options.outputLogPath
-    ? await resolveContainedAgenticPath(options.rootDirectory, options.outputLogPath, "file")
-    : undefined;
-  if (outputLogPath) {
-    const existingLog = await lstat(outputLogPath).catch((error: unknown) => {
+    const resolved = await resolveContainedAgenticPath(options.rootDirectory, options.outputLogPath, "file");
+    const existingLog = await lstat(resolved).catch((error: unknown) => {
       if (error && typeof error === "object" && "code" in error && error.code === "ENOENT") return undefined;
       throw error;
     });
     if (existingLog && (!existingLog.isFile() || existingLog.nlink > 1)) {
       throw new Error("outputLogPath must resolve to a regular single-link file under .agentic/verify/; lifecycle journals and hardlink aliases are refused.");
     }
-  }
+    return resolved;
+  };
+  let outputLogPath = await resolveValidatedOutputLogPath();
 
   for (const check of checks) {
+    // Revalidate immediately before each command: a prior check can replace the
+    // .agentic/verify directory or the log with a symlink or hardlink alias.
+    if (options.outputLogPath) outputLogPath = await resolveValidatedOutputLogPath();
     let status: TaskVerifyCheckStatus = "not-run";
     let reason: string | undefined;
     let exitCode: number | undefined;
@@ -7045,7 +7051,7 @@ export async function verifyTask(options: TaskVerifyOptions): Promise<TaskVerify
       agent: options.owner ?? "unknown",
       // A local run can never manufacture gate-eligible hosted CI proof, and
       // only the task owner can emit gate-eligible automated evidence.
-      gateEligible: Boolean(ownerAgent) && !ownerMismatch && candidateStable && !hostedCheck,
+      gateEligible: Boolean(ownerAgent) && !ownerlessTask && !ownerMismatch && candidateStable && !hostedCheck,
       type: verificationEvidenceType(check),
       result: result.status,
       subject,

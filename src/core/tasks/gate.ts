@@ -542,10 +542,15 @@ export async function evaluateTaskCompletionGate(options: {
   const verification: TaskGateVerification[] = [];
   for (const check of getTaskVerification(task)) {
     if (!check.required) continue;
+    // Local automated verification evidence is bound to the current task owner.
+    // Hosted CI trials are recorded externally, and manual/live observations may
+    // come from an operator or reviewer, so they stay outside this binding.
+    const ownerBoundAutomated = check.type === "automated" && check.environment !== "ci";
     const checkRecords = records.filter((record) => (
       record.type !== "review" &&
       record.type !== "completion" &&
       isGateEligibleEvidence(record, registeredAgents) &&
+      (!ownerBoundAutomated || (task.owner !== "none" && record.agent === task.owner)) &&
       record.checkId === check.id &&
       (check.environment !== "ci" || record.type === "ci") &&
       (check.evidenceType !== "benchmark" || record.type === "benchmark") &&
