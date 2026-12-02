@@ -1,6 +1,6 @@
 # Task 0348 - Promote v0.6.4 validated release and publish post-tag report
 
-State: doing
+State: done
 Owner: opencode-v064-correction
 Mode: production
 Lane: documentation
