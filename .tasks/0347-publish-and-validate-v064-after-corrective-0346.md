@@ -1,6 +1,6 @@
 # Task 0347 - Publish and validate v0.6.4 after corrective 0346
 
-State: doing
+State: done
 Owner: opencode-v064-correction
 Mode: production
 Lane: release
