@@ -1,14 +1,13 @@
 # Release index
 
-<!-- APK_VALIDATED_RELEASE: v0.6.3 -->
+<!-- APK_VALIDATED_RELEASE: v0.6.4 -->
 
 The current package/candidate version is `0.6.4`.
-The latest validated tagged release is [v0.6.3](v0.6.3.md), with the separate
-[post-tag validation record](../delivery/workflow-v0.6.3-post-release.md).
-Its annotated tag object is `7a10aa937c8419a1a1ea8bf1bbe74b057533fcc2` and peels to candidate
-`aee63e91a1decd57598e376bfd94ba4fb7f21b55`.
-The v0.6.4 candidate note is [v0.6.4](v0.6.4.md); it is not yet a tagged release.
-The prior v0.6.2, v0.6.1, v0.6.0, v0.5.2, v0.5.1, v0.5.0
+The latest validated tagged release is [v0.6.4](v0.6.4.md), with the separate
+[post-tag validation record](../delivery/workflow-v0.6.4-post-release.md).
+Its annotated tag object is `2e8785fb2961b6c9565c80f1b038cada6337cc5f` and peels to candidate
+`f52d3d63afef8f54eaafe8b488e6ad298a30861a`.
+The prior v0.6.3, v0.6.2, v0.6.1, v0.6.0, v0.5.2, v0.5.1, v0.5.0
 and v0.4.9 releases remain immutable historical evidence.
 
 This index lists tags and committed release documentation; the documentation consistency
@@ -29,6 +28,7 @@ post-tag results.
 
 | Tag | Tagged source | Canonical detailed note or retained historical detail | Additional delivery/evidence record |
 | --- | --- | --- | --- |
+| `v0.6.4` | [source](https://github.com/HaidaDaniel/AgenticProjectKit/tree/v0.6.4) | [v0.6.4 release note](v0.6.4.md) | [post-tag validation](../delivery/workflow-v0.6.4-post-release.md) |
 | `v0.6.3` | [source](https://github.com/HaidaDaniel/AgenticProjectKit/tree/v0.6.3) | [v0.6.3 release note](v0.6.3.md) | [post-tag validation](../delivery/workflow-v0.6.3-post-release.md) |
 | `v0.6.2` | [source](https://github.com/HaidaDaniel/AgenticProjectKit/tree/v0.6.2) | [v0.6.2 release note](v0.6.2.md) | [post-tag validation](../delivery/workflow-v0.6.2-post-release.md) |
 | `v0.6.1` | [source](https://github.com/HaidaDaniel/AgenticProjectKit/tree/v0.6.1) | [v0.6.1 release note](v0.6.1.md) | [post-tag validation](../delivery/workflow-v0.6.1-post-release.md) |

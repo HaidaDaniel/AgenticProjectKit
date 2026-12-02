@@ -39,7 +39,7 @@ Use this index to find the canonical guide for starting, understanding, adopting
 
 - [Changelog](../CHANGELOG.md) — find the latest validated release and release-note entrypoints.
 - [Release Index](releases/index.md) — browse versioned notes, tags, and separate validation records.
-- [Latest Release: v0.6.3](releases/v0.6.3.md) — review the current installable release and its validation record.
+- [Latest Release: v0.6.4](releases/v0.6.4.md) — review the current installable release and its validation record.
 - [Roadmap](roadmap.md) — distinguish shipped work, current public readiness, blocked items, and deferred plans.
 - [Historical Progress](history/progress-history.md) — locate older progress records.
 - [Delivery Milestones](delivery/milestones.md) — browse historical milestone plans and release evidence.
