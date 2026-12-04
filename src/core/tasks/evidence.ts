@@ -3,7 +3,7 @@ import { appendFile, mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import { resolveContainedAgenticPath } from "../config/paths.js";
-import { readMergedLifecycleJsonl } from "../repository/lifecycle-sources.js";
+import { readMergedLifecycleJsonl, type LifecycleSourceDiscovery } from "../repository/lifecycle-sources.js";
 import { withLocalMutationLock } from "./lock.js";
 import type { ResourceCostClass } from "../resources/index.js";
 import { TASK_APK_OPERATIONS, type TaskApkOperation } from "./apk-verification.js";
@@ -585,23 +585,14 @@ export async function readTaskEvidenceWithSources(
   rootDirectory: string,
   taskId?: string,
   diagnosticSnapshot?: TaskDiagnosticSnapshot,
+  discovery?: LifecycleSourceDiscovery,
 ): Promise<{
   records: TaskEvidenceRecord[];
+  complete: boolean;
   diagnostics: string[];
   sourceCount: number;
 }> {
-  if (diagnosticSnapshot) {
-    const merged = await diagnosticSnapshot.memo(
-      rootDirectory,
-      "evidence",
-      () => readTaskEvidenceWithSources(rootDirectory),
-    );
-    return {
-      ...merged,
-      records: taskId === undefined ? merged.records : filterTaskEvidence(merged.records, taskId),
-    };
-  }
-  const merged = await readMergedLifecycleJsonl({
+  const load = () => readMergedLifecycleJsonl({
     rootDirectory,
     relativePath: TASK_EVIDENCE_PATH,
     parse: (value, lineNumber) => normalizeEvidenceRecord(value, lineNumber),
@@ -609,6 +600,7 @@ export async function readTaskEvidenceWithSources(
     order: (record) => [record.time, record.id],
     onConflict: "error",
     snapshot: diagnosticSnapshot,
+    discovery,
     preserveSingleFileOrder: true,
     jsonError: (lineNumber, detail, current) => new TaskEvidenceFormatError([
       current
@@ -616,8 +608,10 @@ export async function readTaskEvidenceWithSources(
         : `Evidence line ${lineNumber} in a linked worktree must be valid JSON (${detail}).`,
     ]),
   });
+  const merged = diagnosticSnapshot && !discovery ? await diagnosticSnapshot.memo(rootDirectory, "evidence", load) : await load();
   return {
     records: taskId === undefined ? merged.records : filterTaskEvidence(merged.records, taskId),
+    complete: merged.complete,
     diagnostics: merged.diagnostics,
     sourceCount: merged.sources.length,
   };

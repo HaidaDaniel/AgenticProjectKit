@@ -5,7 +5,10 @@ import { dirname, join, relative } from "node:path";
 
 import { resolveContainedAgenticPath } from "../config/paths.js";
 import { observedExecFile } from "../perf/index.js";
-import { readMergedLifecycleJsonl } from "../repository/lifecycle-sources.js";
+import {
+  assertLifecycleSourceInventory, lifecycleGitArgs, lifecycleGitEnvironment, listLifecycleSources,
+  readMergedLifecycleJsonl, requireCompleteGitHistory,
+} from "../repository/lifecycle-sources.js";
 import { resolveReservationContext } from "../workspaces/reservations.js";
 import {
   findTaskFile,
@@ -86,8 +89,9 @@ function hashText(value: string): string {
 }
 
 async function gitText(rootDirectory: string, args: readonly string[]): Promise<string> {
-  return (await observedExecFile("git", [...args], {
+  return (await observedExecFile("git", lifecycleGitArgs(args), {
     cwd: rootDirectory,
+    env: lifecycleGitEnvironment(),
     maxBuffer: 4 * 1024 * 1024,
     windowsHide: true,
   })).stdout.trim();
@@ -111,8 +115,9 @@ async function resolveCommit(rootDirectory: string, ref: string): Promise<string
 async function isAncestor(rootDirectory: string, ancestor: string, descendant: string): Promise<boolean> {
   if (ancestor === descendant) return true;
   try {
-    await observedExecFile("git", ["merge-base", "--is-ancestor", ancestor, descendant], {
+    await observedExecFile("git", lifecycleGitArgs(["merge-base", "--is-ancestor", ancestor, descendant]), {
       cwd: rootDirectory,
+      env: lifecycleGitEnvironment(),
       windowsHide: true,
     });
     return true;
@@ -131,6 +136,7 @@ async function readLinearRange(
   }
   let lines: string[];
   try {
+    await requireCompleteGitHistory(rootDirectory);
     const output = await gitText(rootDirectory, [
       "rev-list", "--reverse", "--topo-order", "--parents", `${baseSha}..${headSha}`,
     ]);
@@ -182,10 +188,11 @@ async function readLinearRange(
 }
 
 async function readCommitFiles(rootDirectory: string, sha: string): Promise<string[]> {
-  const result = await observedExecFile("git", [
-    "diff-tree", "--no-commit-id", "--name-only", "--no-renames", "-r", "-z", sha,
-  ], {
+  const result = await observedExecFile("git", lifecycleGitArgs([
+    "diff-tree", "--no-commit-id", "--name-only", "--no-renames", "--no-ext-diff", "--ignore-submodules=none", "-r", "-z", sha,
+  ]), {
     cwd: rootDirectory,
+    env: lifecycleGitEnvironment(),
     maxBuffer: 4 * 1024 * 1024,
     windowsHide: true,
   });
@@ -336,9 +343,11 @@ function normalizeReconciliation(value: unknown, lineNumber: number): TaskReconc
 
 export async function readTaskReconciliations(rootDirectory: string): Promise<{
   records: TaskReconciliationRecord[];
+  complete: boolean;
   diagnostics: string[];
   sourceCount: number;
 }> {
+  const discovery = await listLifecycleSources(rootDirectory, true);
   const merged = await readMergedLifecycleJsonl({
     rootDirectory,
     relativePath: TASK_RECONCILIATIONS_PATH,
@@ -347,8 +356,10 @@ export async function readTaskReconciliations(rootDirectory: string): Promise<{
     order: (record) => [record.taskId, record.time],
     onConflict: "error",
     preserveSingleFileOrder: true,
+    discovery,
   });
-  return { records: merged.records, diagnostics: merged.diagnostics, sourceCount: merged.sources.length };
+  if (merged.complete) await assertLifecycleSourceInventory(rootDirectory, discovery);
+  return { records: merged.records, complete: merged.complete, diagnostics: merged.diagnostics, sourceCount: merged.sources.length };
 }
 
 export async function readTaskReconciliation(
@@ -356,6 +367,7 @@ export async function readTaskReconciliation(
   taskId: string,
 ): Promise<{ record?: TaskReconciliationRecord; diagnostics: string[] }> {
   const all = await readTaskReconciliations(rootDirectory);
+  if (!all.complete) throw new TaskReconciliationError(["Incomplete lifecycle source discovery.", ...all.diagnostics]);
   const records = all.records.filter((record) => record.taskId === taskId);
   if (records.length === 0) return { diagnostics: all.diagnostics };
   // The latest applied reconciliation is authoritative, but every prior record
@@ -527,6 +539,7 @@ async function acquireReconciliationLock(rootDirectory: string, taskId: string):
 export async function applyHistoricalReconciliation(
   options: PreviewHistoricalReconciliationOptions,
 ): Promise<TaskReconciliationPreview> {
+  await requireCompleteGitHistory(options.rootDirectory);
   const taskPath = await findTaskFile(options.rootDirectory, options.taskId, options.taskDirectory);
   const directory = dirname(taskPath);
   const taskDirectory = relative(options.rootDirectory, directory).replace(/\\/g, "/");

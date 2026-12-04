@@ -3,6 +3,7 @@ import { lstat, mkdir, readFile, realpath, rename, unlink, writeFile } from "nod
 import { isAbsolute, join, relative, resolve } from "node:path";
 
 import { observedExecFile } from "../perf/index.js";
+import { lifecycleGitArgs, lifecycleGitEnvironment, requireLifecycleCheckoutRoot } from "../repository/lifecycle-sources.js";
 
 export const TASK_RESERVATION_PROTOCOL = "apk-task-reservation-v1";
 export const COMMON_RESERVATIONS_DIR = "apk-reservations";
@@ -67,8 +68,9 @@ export interface ReservationCheckoutBinding {
 }
 
 async function listWorktreePaths(rootDirectory: string): Promise<string[]> {
-  const output = (await observedExecFile("git", ["worktree", "list", "--porcelain", "-z"], {
+  const output = (await observedExecFile("git", lifecycleGitArgs(["worktree", "list", "--porcelain", "-z"]), {
     cwd: rootDirectory,
+    env: lifecycleGitEnvironment(),
     maxBuffer: 2 * 1024 * 1024,
     windowsHide: true,
   })).stdout;
@@ -134,8 +136,9 @@ function safeId(value: string): string {
 }
 
 async function gitText(rootDirectory: string, args: readonly string[]): Promise<string> {
-  return (await observedExecFile("git", [...args], {
+  return (await observedExecFile("git", lifecycleGitArgs(args), {
     cwd: rootDirectory,
+    env: lifecycleGitEnvironment(),
     maxBuffer: 2 * 1024 * 1024,
     windowsHide: true,
   })).stdout.trim();
@@ -143,21 +146,15 @@ async function gitText(rootDirectory: string, args: readonly string[]): Promise<
 
 /** Resolve the shared Git common directory; returns undefined outside a Git store. */
 export async function resolveReservationContext(rootDirectory: string): Promise<ReservationContext | undefined> {
-  let top: string;
+  if (!(await requireLifecycleCheckoutRoot(rootDirectory, { allowNonGit: true }))) return undefined;
   let raw: string;
   try {
-    top = await gitText(rootDirectory, ["rev-parse", "--show-toplevel"]);
     raw = await gitText(rootDirectory, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
   } catch {
-    try {
-      raw = await gitText(rootDirectory, ["rev-parse", "--git-common-dir"]);
-    } catch {
-      return undefined;
-    }
-    top = resolve(rootDirectory);
+    raw = await gitText(rootDirectory, ["rev-parse", "--git-common-dir"]);
   }
-  if (!raw || !top) return undefined;
-  const resolved = isAbsolute(raw) ? raw : resolve(top, raw);
+  if (!raw) throw new TaskReservationError("Git common directory is unavailable; reservation authority fails closed.");
+  const resolved = isAbsolute(raw) ? raw : resolve(rootDirectory, raw);
   const commonDir = await realpath(resolved);
   return { commonDir, commonId: `common:${hashText(commonDir)}` };
 }

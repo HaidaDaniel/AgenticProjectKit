@@ -886,3 +886,5 @@ Reconciliation and recovery journals (`.agentic/task-reconciliations.jsonl`, `.a
 ## Failure atomicity
 
 Claim, adoption, and workspace preparation are failure-atomic: a failed claim keeps a consistent doing reservation when the state was published; adoption restores the exact prior reservation if marker/record publication fails; aborted workspace preparation releases its branch reservation; and current-checkout lifecycle/baseline journals must be regular files (symlinks and directories fail closed). See ADR-0113.
+
+An ownerless blocked task with no reservation has no claim for `apk task recover` to transfer. An existing registered agent can use the supported release and claim transitions to resume it. The transition retains historical records and still requires candidate-bound verification and review. The [merged integration investigation](guides/dag-integration-recovery.md) documents the additional constraints when predecessor branches have merged and the release depends on their completion records.

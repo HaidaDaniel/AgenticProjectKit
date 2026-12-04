@@ -7,7 +7,7 @@ import test from "node:test";
 
 import { resolveContainedAgenticPath, resolveContainedDeleteBatch, resolveContainedWriteBatch } from "./paths.js";
 
-const EXPECTED_CALL_SITE_FINGERPRINT = "ed2f78fe5ab094c0ebf2c4921eb421150e6419a954ce97cbfc4fc83762d9be99";
+const EXPECTED_CALL_SITE_FINGERPRINT = "b8bdb162187e4e2dcbc58bda3c39ba818ec61413cb008f463751c06549fdd4b3";
 
 const SITE_BOUNDARIES: Record<string, string> = {
   "src/core/agents/index.ts::migrateAgentLogs::rm": "repository-contained",
@@ -73,6 +73,9 @@ const SITE_BOUNDARIES: Record<string, string> = {
   "src/core/tasks/index.ts::applyArchiveTasks::mkdir": "repository-contained",
   "src/core/tasks/index.ts::captureTaskBaseline::appendFile": "repository-contained",
   "src/core/tasks/index.ts::captureTaskBaseline::mkdir": "repository-contained",
+  "src/core/tasks/index.ts::captureTaskBaseline::rename": "repository-contained",
+  "src/core/tasks/index.ts::captureTaskBaseline::rm": "repository-contained",
+  "src/core/tasks/index.ts::captureTaskBaseline::writeFile": "repository-contained",
   "src/core/tasks/index.ts::createTaskFileExclusive::mkdir": "repository-contained",
   "src/core/tasks/index.ts::createTaskFileExclusive::rm": "repository-contained",
   "src/core/tasks/index.ts::moveArchiveFile::link": "repository-contained",
@@ -159,7 +162,7 @@ const MUTATION_DECISIONS: Record<string, MutationDecision> = {
   "src/core/sync/index.ts": { category: "repository-contained", reason: "Generated writes are preflighted as one contained batch." },
   "src/core/tasks/dogfood.ts": { category: "repository-contained", reason: "Dogfood session files are written under the contained .agentic runtime directory." },
   "src/core/tasks/evidence.ts": { category: "repository-contained", reason: "Append-only evidence store uses the contained evidence path and lock." },
-  "src/core/tasks/index.ts": { category: "repository-contained", reason: "Task files use contained, exclusive publication and the task mutation lock." },
+  "src/core/tasks/index.ts": { category: "repository-contained", reason: "Task files use contained publication and the task mutation lock. Epoch journal replacement uses a contained, exclusively opened temporary file." },
   "src/core/tasks/lock.ts": { category: "repository-contained", reason: "Lock files are published under the contained task directory with exclusive linking." },
   "src/core/tasks/review.ts": { category: "repository-contained", reason: "Review sessions are written under the contained .agentic/reviews directory." },
   "src/core/tasks/workflow.ts": { category: "repository-contained", reason: "Stale-lock markers are written under the contained task directory." },

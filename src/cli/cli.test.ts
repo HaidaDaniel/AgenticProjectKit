@@ -4476,6 +4476,214 @@ test("CLI task epoch accepts flag values without treating them as task ids", asy
   });
 });
 
+test("workspace prepare refuses a task present only in a replacement baseline tree", async () => {
+  await withTempDirectory(async (directory) => {
+    const env = { ...process.env };
+    for (const key of Object.keys(env)) if (key.toUpperCase().startsWith("GIT_")) delete env[key];
+    const git = (...args: string[]) => execFileAsync("git", args, { cwd: directory, env });
+    await git("init", "--quiet");
+    await git("config", "user.email", "fixture@example.test");
+    await git("config", "user.name", "Fixture");
+    await writeFile(join(directory, "README.md"), "fixture\n", "utf8");
+    await git("add", "README.md");
+    await git("commit", "--quiet", "-m", "baseline without task");
+    const baseline = (await git("rev-parse", "HEAD")).stdout.trim();
+    const originalTree = (await git("rev-parse", "HEAD^{tree}")).stdout.trim();
+    await mkdir(join(directory, ".tasks"));
+    await writeFile(join(directory, ".tasks/0001-task.md"), buildTaskMarkdown("0001", "Workspace fixture", "todo"), "utf8");
+    await git("add", ".tasks/0001-task.md");
+    await git("commit", "--quiet", "-m", "add later task contract");
+    const replacementTree = (await git("rev-parse", "HEAD^{tree}")).stdout.trim();
+    await git("replace", originalTree, replacementTree);
+    const registration = await runCli(["agent", "register", "--id", "fixture-owner", "--platform", "codex", "--model", "fixture"], directory, env);
+    assert.equal(registration.exitCode, 0, registration.stderr);
+    const prepare = await runCli(["workspaces", "prepare", "--task", "0001", "--owner", "fixture-owner", "--baseline", baseline, "--json"], directory, env);
+    assert.equal(prepare.exitCode, 1);
+    assert.match(prepare.stderr, /contract is not present at/);
+    assert.equal((await git("worktree", "list", "--porcelain")).stdout.match(/^worktree /gm)?.length, 1);
+  });
+});
+
+test("CLI refuses merged epochs safely and surfaces dependency scope blockers", async () => {
+  await withTempDirectory(async (directory) => {
+    const fixtureEnv = { ...process.env };
+    for (const key of Object.keys(fixtureEnv)) {
+      if (key.toUpperCase().startsWith("GIT_")) delete fixtureEnv[key];
+    }
+    fixtureEnv.GIT_CONFIG_NOSYSTEM = "1";
+    fixtureEnv.GIT_CONFIG_GLOBAL = join(directory, "empty-gitconfig");
+    fixtureEnv.GIT_TEMPLATE_DIR = join(directory, "empty-template");
+    await writeFile(fixtureEnv.GIT_CONFIG_GLOBAL, "", "utf8");
+    await mkdir(fixtureEnv.GIT_TEMPLATE_DIR);
+    const git = async (...args: string[]) => execFileAsync("git", args, { cwd: directory, env: fixtureEnv });
+    const cli = async (args: string[], cwd = directory) => runCli(args, cwd, fixtureEnv);
+    await git("init", "-q");
+    await git("config", "user.email", "fixture@example.test");
+    await git("config", "user.name", "Fixture");
+    await writeFile(join(directory, ".gitignore"), ".apk-workspaces/\n.agentic/\nempty-gitconfig\nempty-template/\n", "utf8");
+    await writeFile(join(directory, "README.md"), "fixture\n", "utf8");
+    await mkdir(join(directory, ".tasks"), { recursive: true });
+    for (const [id, allowed, dependencies] of [
+      ["0001", "src/a.txt", "none"],
+      ["0002", "src/b.txt", "none"],
+      ["0003", "src/**", "0001,0002"],
+    ]) {
+      const contents = buildTaskMarkdown(id, `Fixture ${id}`, "todo")
+        .replace("Depends on: none", `Depends on: ${dependencies}`)
+        .replace(`- .tasks/${id}-task.md`, `- ${allowed}`)
+        .replace("- pnpm test", "- node -e \"process.exit(0)\"");
+      await writeFile(join(directory, ".tasks", `${id}-task.md`), contents, "utf8");
+    }
+    await git("add", ".gitignore", "README.md", ".tasks/0001-task.md", ".tasks/0002-task.md", ".tasks/0003-task.md");
+    await git("commit", "-q", "-m", "fixture contracts");
+    const baseSha = (await git("rev-parse", "HEAD")).stdout.trim();
+    await git("branch", "fixture-sibling");
+    for (const owner of ["fixture-a", "fixture-b", "fixture-integration"]) {
+      const registered = await cli(["agent", "register", "--id", owner, "--platform", "codex", "--model", "fixture"]);
+      assert.equal(registered.exitCode, 0, registered.stderr);
+    }
+    const workspaces: Array<{ id: string; owner: string; checkout: string; branch: string; candidate?: string }> = [];
+    for (const [id, owner] of [["0001", "fixture-a"], ["0002", "fixture-b"]]) {
+      const result = await cli(["workspaces", "prepare", "--task", id, "--owner", owner, "--json"]);
+      assert.equal(result.exitCode, 0, `${result.stdout}${result.stderr}`);
+      const prepared = JSON.parse(result.stdout) as { checkoutPath: string; workspace: { branch: string } };
+      workspaces.push({ id, owner, checkout: prepared.checkoutPath, branch: prepared.workspace.branch });
+    }
+    const claim = await cli(["claim", "0003", "--owner", "fixture-integration"]);
+    assert.equal(claim.exitCode, 0, `${claim.stdout}${claim.stderr}`);
+    await mkdir(join(directory, "src"), { recursive: true });
+    await writeFile(join(directory, "src/integration.txt"), "integration\n", "utf8");
+    await git("add", ".tasks/0003-task.md", "src/integration.txt");
+    await git("commit", "-q", "-m", "integration anchor");
+    const anchorSha = (await git("rev-parse", "HEAD")).stdout.trim();
+    const anchorBranch = (await git("branch", "--show-current")).stdout.trim();
+    const epoch = await cli(["task", "epoch", "0003", "--owner", "fixture-integration", "--reason", "fixture anchor"]);
+    assert.equal(epoch.exitCode, 0, `${epoch.stdout}${epoch.stderr}`);
+    await git("checkout", "-q", "fixture-sibling");
+    await mkdir(join(directory, "src"), { recursive: true });
+    await writeFile(join(directory, "src/sibling.txt"), "sibling\n", "utf8");
+    await git("add", "src/sibling.txt");
+    await git("commit", "-q", "-m", "sibling history");
+    const siblingSha = (await git("rev-parse", "HEAD")).stdout.trim();
+    await git("merge", "-q", "--no-ff", anchorBranch, "-m", "merge epoch anchor");
+    const joinParents = (await git("rev-list", "--parents", "-n", "1", "HEAD")).stdout.trim().split(" ");
+    assert.equal(joinParents[2], anchorSha, "the epoch anchor is the second merge parent");
+    const mergeShas = [joinParents[0]!];
+
+    for (const [index, workspace] of workspaces.entries()) {
+      const name = index === 0 ? "a" : "b";
+      const workspaceGit = async (...args: string[]) => execFileAsync("git", args, { cwd: workspace.checkout, env: fixtureEnv });
+      await mkdir(join(workspace.checkout, "src"), { recursive: true });
+      await writeFile(join(workspace.checkout, "src", `${name}.txt`), `${name}\n`, "utf8");
+      let dependencyDigest: string | undefined;
+      const dependencyReason = "fixture dependency amendment";
+      if (index === 1) {
+        const taskPath = join(workspace.checkout, ".tasks", `${workspace.id}-task.md`);
+        const task = await readFile(taskPath, "utf8");
+        await writeFile(taskPath, task.replace("- src/b.txt", "- src/b.txt\n- docs/dependency-b.md"), "utf8");
+        const preview = await cli(["task", "amendment", "preview", workspace.id, "--actor", "fixture-human", "--reason", dependencyReason], workspace.checkout);
+        assert.equal(preview.exitCode, 0, `${preview.stdout}${preview.stderr}`);
+        dependencyDigest = /^Exact operator approval digest: ([a-f0-9]{64})$/m.exec(preview.stdout)?.[1];
+        assert.ok(dependencyDigest);
+      }
+      await workspaceGit("add", `src/${name}.txt`, ...(dependencyDigest ? [`.tasks/${workspace.id}-task.md`] : []));
+      await workspaceGit("commit", "-q", "-m", `dependency ${name} candidate`);
+      workspace.candidate = (await workspaceGit("rev-parse", "HEAD")).stdout.trim();
+      if (dependencyDigest) {
+        // The final epoch is anchored at the committed candidate and carries
+        // the implementation, as in the 0208 completion record.
+        const amended = await cli(["task", "epoch", workspace.id, "--owner", workspace.owner, "--reason", dependencyReason, "--actor", "fixture-human", "--approval-digest", dependencyDigest], workspace.checkout);
+        assert.equal(amended.exitCode, 0, `${amended.stdout}${amended.stderr}`);
+        assert.match(amended.stdout, /Carried paths: 1/);
+        assert.equal((await workspaceGit("rev-parse", "HEAD")).stdout.trim(), workspace.candidate);
+      }
+      const verification = await cli(["task", "verify", workspace.id, "--owner", workspace.owner], workspace.checkout);
+      assert.equal(verification.exitCode, 0, `${verification.stdout}${verification.stderr}`);
+      const done = await cli(["done", workspace.id, "--owner", workspace.owner], workspace.checkout);
+      assert.equal(done.exitCode, 0, `${done.stdout}${done.stderr}`);
+      if (dependencyDigest) {
+        const baselineRecords = (await readFile(join(workspace.checkout, ".agentic/task-baselines.jsonl"), "utf8"))
+          .trim().split("\n").map((line) => JSON.parse(line) as {
+            phase?: string; baselineId: string; headSha?: string; carriedForwardFiles?: Array<{ path: string }>;
+          });
+        const epochRecord = baselineRecords.find((record) => record.phase === "epoch");
+        assert.ok(epochRecord);
+        assert.equal(epochRecord.headSha, workspace.candidate);
+        assert.deepEqual(epochRecord.carriedForwardFiles?.map(({ path }) => path), ["src/b.txt"]);
+        const evidence = (await readFile(join(workspace.checkout, ".agentic/evidence.jsonl"), "utf8"))
+          .trim().split("\n").map((line) => JSON.parse(line) as {
+            type: string; result: string; subject: { headSha?: string; baselineId: string };
+          });
+        const completion = evidence.find((record) => record.type === "completion" && record.result === "pass");
+        assert.ok(completion);
+        assert.equal(completion.subject.headSha, workspace.candidate);
+        assert.equal(completion.subject.baselineId, epochRecord.baselineId);
+      }
+      await workspaceGit("add", `.tasks/${workspace.id}-task.md`);
+      await workspaceGit("commit", "-q", "-m", `dependency ${name} completion`);
+    }
+    for (const workspace of workspaces) {
+      await git("merge", "-q", "--no-ff", workspace.branch, "-m", `merge ${workspace.id}`);
+      mergeShas.push((await git("rev-parse", "HEAD")).stdout.trim());
+    }
+
+    const scope = await cli(["task", "verify", "0003", "--owner", "fixture-integration", "--check-files-only"]);
+    assert.equal(scope.exitCode, 1);
+    assert.match(scope.stdout, /Out of allowed files:\s*\n\s*- \.tasks\/0001-task\.md\s*\n\s*- \.tasks\/0002-task\.md/);
+    const gate = await cli(["task", "gate", "0003"]);
+    assert.equal(gate.exitCode, 1);
+    assert.match(gate.stdout, /Scope violation: \.tasks\/0001-task\.md/);
+    assert.match(gate.stdout, /Scope violation: \.tasks\/0002-task\.md/);
+
+    // The actor and digest are synthetic fixture inputs, never real approval.
+    const integrationTaskPath = join(directory, ".tasks/0003-task.md");
+    const integrationTask = await readFile(integrationTaskPath, "utf8");
+    await writeFile(integrationTaskPath, integrationTask.replace("- src/**", "- src/**\n- docs/integration.md"), "utf8");
+    const amendmentReason = "fixture approved amendment";
+    const preview = await cli(["task", "amendment", "preview", "0003", "--actor", "fixture-human", "--reason", amendmentReason]);
+    assert.equal(preview.exitCode, 0, `${preview.stdout}${preview.stderr}`);
+    const digest = /^Exact operator approval digest: ([a-f0-9]{64})$/m.exec(preview.stdout)?.[1];
+    assert.ok(digest);
+    const amendmentArgs = ["--actor", "fixture-human", "--approval-digest", digest];
+    const baselinePath = join(directory, ".agentic/task-baselines.jsonl");
+    const beforeFailedEpoch = await readFile(baselinePath, "utf8");
+    const mergedEpoch = await cli(["task", "epoch", "0003", "--owner", "fixture-integration", "--reason", amendmentReason, ...amendmentArgs]);
+    assert.equal(mergedEpoch.exitCode, 1);
+    assert.equal(await readFile(baselinePath, "utf8"), beforeFailedEpoch);
+    assert.match(mergedEpoch.stderr, /does not support nonlinear predecessor history containing merge/i);
+    assert.match(mergedEpoch.stderr, /inspection found \d+ commits, 3 merges/i);
+    const reportedSha = /containing merge ([a-f0-9]{12})/i.exec(mergedEpoch.stderr)?.[1];
+    assert.ok(reportedSha);
+    assert.ok(mergeShas.some((sha) => sha.startsWith(reportedSha)));
+    const siblingParents = (await git("rev-list", "--parents", "-n", "1", siblingSha)).stdout.trim().split(" ");
+    assert.equal(siblingParents.length, 2, "the sibling commit has exactly one parent");
+    await assert.rejects(() => git("merge-base", "--is-ancestor", anchorSha, siblingSha), (error: unknown) => (
+      typeof error === "object" && error !== null && "code" in error && error.code === 1
+    ));
+    await git("merge-base", "--is-ancestor", anchorSha, "HEAD");
+    const blocked = await cli(["block", "0003", "--owner", "fixture-integration", "--reason", "fixture recovery"]);
+    assert.equal(blocked.exitCode, 0, `${blocked.stdout}${blocked.stderr}`);
+    const recover = await cli(["task", "recover", "0003", "--json"]);
+    assert.equal(recover.exitCode, 1);
+    assert.match(recover.stdout, /no claim to recover/i);
+    const reconcileArgs = ["task", "reconcile", "0003", "--base", baseSha, "--head", workspaces[0]!.candidate!, "--actor", "fixture-human", "--reason", "link completed dependency candidate", "--operator-confirm", "--apply", "--json"];
+    const reconciliation = await cli(reconcileArgs);
+    assert.equal(reconciliation.exitCode, 0, `${reconciliation.stdout}${reconciliation.stderr}`);
+    const repeatedReconciliation = await cli(reconcileArgs);
+    assert.equal(repeatedReconciliation.exitCode, 0, `${repeatedReconciliation.stdout}${repeatedReconciliation.stderr}`);
+    const reconciliationLines = (await readFile(join(directory, ".agentic/task-reconciliations.jsonl"), "utf8"))
+      .trim().split("\n");
+    assert.equal(reconciliationLines.length, 1, "reapplying the same historical link is idempotent");
+    const release = await cli(["release", "0003", "--owner", "fixture-integration"]);
+    assert.equal(release.exitCode, 0, `${release.stdout}${release.stderr}`);
+    const reclaim = await cli(["claim", "0003", "--owner", "fixture-integration"]);
+    assert.equal(reclaim.exitCode, 0, `${reclaim.stdout}${reclaim.stderr}`);
+    const retry = await cli(["task", "epoch", "0003", "--owner", "fixture-integration", "--reason", amendmentReason, ...amendmentArgs]);
+    assert.equal(retry.exitCode, 1);
+    assert.match(retry.stderr, /does not support nonlinear predecessor history containing merge/i);
+  });
+});
+
 test("CLI task decision --help exposes the operator decision surface", async () => {
   const result = await runCli(["task", "decision", "--help"]);
 

@@ -3,12 +3,14 @@ import { writeAnalyticsSummary } from "../analytics/index.js";
 import { summarizeStatus } from "../status/index.js";
 import { buildAttentionView } from "../status/attention.js";
 import type { ConfigReader } from "../config/file.js";
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import fsPromises, { appendFile, chmod, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, symlink, unlink, writeFile } from "node:fs/promises";
+import fsPromises, { appendFile, chmod, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, symlink, unlink, utimes, writeFile } from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
+import { assertLifecycleSourceInventory, listLifecycleSources, readLifecycleDirectoryFiles, readLifecycleTextFiles } from "../repository/lifecycle-sources.js";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative } from "node:path";
+import { pathToFileURL } from "node:url";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { promisify } from "node:util";
@@ -23,6 +25,7 @@ import {
   migrateAgentLogs,
   normalizeReasonText,
   readRunLog,
+  readAuthoritativeRunLog,
   REASON_DISPLAY_LIMIT,
   REASON_STORAGE_LIMIT,
   summarizeReasonText,
@@ -50,6 +53,7 @@ import {
   findTaskDependents,
   findTaskFile,
   getTaskVerification,
+  inspectTaskPredecessorDag,
   listArchivedTaskFiles,
   listTaskFiles,
   listTaskReviews,
@@ -197,6 +201,19 @@ async function withTempDirectory(
       retryDelay: 20,
     });
   }
+}
+
+async function fastImportFixture(directory: string, records: string[]): Promise<void> {
+  const child = spawn("git", ["fast-import", "--quiet"], { cwd: directory, stdio: ["pipe", "ignore", "pipe"] });
+  let stderr = "";
+  child.stderr.setEncoding("utf8");
+  child.stderr.on("data", (chunk: string) => { stderr += chunk; });
+  const finished = new Promise<void>((resolve, reject) => {
+    child.once("error", reject);
+    child.once("close", (code) => code === 0 ? resolve() : reject(new Error(`git fast-import failed: ${stderr}`)));
+  });
+  child.stdin.end(`${records.join("\n")}\ndone\n`);
+  await finished;
 }
 
 async function setupClaimedVerificationTask(
@@ -3493,6 +3510,7 @@ test("candidate freshness includes committed revisions in scoped submodules", as
       const submoduleGit = async (...args: string[]) => {
         await execFileAsync("git", args, { cwd: submoduleDirectory });
       };
+      const originalSubmoduleHead = (await execFileAsync("git", ["rev-parse", "HEAD"], { cwd: submoduleDirectory })).stdout.trim();
       await submoduleGit("config", "user.email", "submodule@example.test");
       await submoduleGit("config", "user.name", "Submodule Test");
       const { task } = await loadTaskFile(join(directory, ".tasks", "0008-bounded-task.md"));
@@ -3507,8 +3525,91 @@ test("candidate freshness includes committed revisions in scoped submodules", as
       assert.notEqual(after.candidateId, before.candidateId);
       assert.equal(after.headSha, before.headSha);
 
+      const stagedSubmoduleHead = (await execFileAsync("git", ["rev-parse", "HEAD"], { cwd: submoduleDirectory })).stdout.trim();
+      await execFileAsync("git", ["config", "submodule.src/submodule.ignore", "all"], { cwd: directory });
+      await submoduleGit("checkout", "--quiet", "--detach", originalSubmoduleHead);
+      await assert.rejects(() => captureTaskEvidenceSubject(directory, task, ["src/submodule"]), /Staged Git submodule revision differs/i);
+      await submoduleGit("checkout", "--quiet", "--detach", stagedSubmoduleHead);
+
       await writeFile(join(submoduleDirectory, "src", "index.ts"), "export const value = 3;\n", "utf8");
       await assert.rejects(() => captureTaskEvidenceSubject(directory, task, ["src/submodule"]));
+    });
+  });
+});
+
+test("ignored submodule changes are visible before and after staging", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupReclaimRepo(directory);
+    await withTempDirectory(async (sourceDirectory) => {
+      const sourceGit = async (...args: string[]) => execFileAsync("git", args, { cwd: sourceDirectory });
+      await sourceGit("init", "--quiet");
+      await sourceGit("config", "user.email", "fixture@example.test");
+      await sourceGit("config", "user.name", "Fixture");
+      await writeFile(join(sourceDirectory, "content.txt"), "baseline\n", "utf8");
+      await sourceGit("add", "content.txt");
+      await sourceGit("commit", "--quiet", "-m", "submodule baseline");
+      await execFileAsync("git", ["-c", "protocol.file.allow=always", "submodule", "add", sourceDirectory, "src/submodule"], { cwd: directory });
+      await execFileAsync("git", ["add", ".gitmodules", "src/submodule"], { cwd: directory });
+      await execFileAsync("git", ["commit", "--quiet", "-m", "submodule fixture"], { cwd: directory });
+      await execFileAsync("git", ["config", "submodule.src/submodule.ignore", "all"], { cwd: directory });
+      const submodule = join(directory, "src/submodule");
+      await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0008", owner: "agent-b" });
+      await writeFile(join(submodule, "content.txt"), "dirty content\n", "utf8");
+      await assert.rejects(
+        verifyTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0008", owner: "agent-b", checkFilesOnly: true }),
+        /submodule worktree has uncommitted changes/,
+      );
+      await execFileAsync("git", ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "commit", "-am", "new gitlink"], { cwd: submodule });
+      const baseline = await readTaskBaseline(directory, "0008");
+      assert.ok(baseline);
+      assert.ok((await listTaskChangedFilesSinceBaseline(directory, baseline)).includes("src/submodule"));
+      const taskPath = join(directory, ".tasks", "0008-bounded-task.md");
+      const task = (await loadTaskFile(taskPath)).task;
+      const scope = await captureTaskScope({ rootDirectory: directory, task, taskPath, baseline });
+      assert.ok(scope.outOfScopeFiles.includes("src/submodule"));
+      await execFileAsync("git", ["add", "src/submodule"], { cwd: directory });
+      assert.ok((await listTaskChangedFilesSinceBaseline(directory, baseline)).includes("src/submodule"));
+    });
+  });
+});
+
+test("scope refuses a dirty nested submodule despite configured ignore values", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupReclaimRepo(directory);
+    await withTempDirectory(async (sources) => {
+      const git = (cwd: string, ...args: string[]) => execFileAsync("git", args, { cwd });
+      const parent = join(sources, "parent");
+      const child = join(sources, "child");
+      for (const source of [parent, child]) {
+        await mkdir(source);
+        await git(source, "init", "--quiet");
+        await git(source, "config", "user.email", "fixture@example.test");
+        await git(source, "config", "user.name", "Fixture");
+        await writeFile(join(source, "content.txt"), "baseline\n", "utf8");
+        await git(source, "add", "content.txt");
+        await git(source, "commit", "--quiet", "-m", "source baseline");
+      }
+      await git(parent, "-c", "protocol.file.allow=always", "submodule", "add", child, "child");
+      await git(parent, "config", "-f", ".gitmodules", "submodule.child.ignore", "all");
+      await git(parent, "add", ".gitmodules", "child");
+      await git(parent, "commit", "--quiet", "-m", "add child");
+      await git(directory, "-c", "protocol.file.allow=always", "submodule", "add", parent, "src/parent");
+      await git(directory, "config", "-f", ".gitmodules", "submodule.src/parent.ignore", "all");
+      await git(directory, "add", ".gitmodules", "src/parent");
+      await git(directory, "commit", "--quiet", "-m", "add parent");
+      await git(directory, "-c", "protocol.file.allow=always", "submodule", "update", "--init", "--recursive");
+      await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0008", owner: "agent-b" });
+      await writeFile(join(directory, "src", "parent", "child", "content.txt"), "dirty nested worktree\n", "utf8");
+      assert.ok((await listGitChangedFiles(directory)).includes("src/parent"));
+      await assert.rejects(
+        verifyTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0008", owner: "agent-b", checkFilesOnly: true }),
+        /submodule worktree has uncommitted changes/,
+      );
+      const nested = join(directory, "src", "parent", "child");
+      await git(nested, "checkout", "--", "content.txt");
+      await git(nested, "config", "core.checkStat", "minimal");
+      await git(nested, "config", "core.trustctime", "false");
+      await assert.rejects(listGitChangedFiles(directory), /configuration weakens index stat checks/);
     });
   });
 });
@@ -3531,6 +3632,82 @@ test("candidate evidence fails closed when Git index and worktree diverge", asyn
       () => captureTaskEvidenceSubject(directory, task, ["docs/task-b/candidate.txt"]),
       /Staged scoped files differ between Git index and worktree/,
     );
+  });
+});
+
+test("candidate evidence rejects a restored source after a staged rename", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupReclaimRepo(directory);
+    const oldPath = "docs/task-b/old-name.txt";
+    const newPath = "docs/task-b/new-name.txt";
+    await writeFile(join(directory, oldPath), "original\n", "utf8");
+    await execFileAsync("git", ["add", oldPath], { cwd: directory });
+    await execFileAsync("git", ["commit", "--quiet", "-m", "rename baseline"], { cwd: directory });
+    const task = (await loadTaskFile(join(directory, ".tasks", "0008-bounded-task.md"))).task;
+    await execFileAsync("git", ["mv", oldPath, newPath], { cwd: directory });
+    await writeFile(join(directory, oldPath), "original\n", "utf8");
+    await assert.rejects(
+      () => captureTaskEvidenceSubject(directory, task, [oldPath, newPath]),
+      /Staged deletion has a worktree path/i,
+    );
+  });
+});
+
+test("staged candidate checks fail closed on EOL conversion and never run custom clean filters", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupReclaimRepo(directory);
+    await writeFile(join(directory, ".gitattributes"), "docs/task-b/*.txt text eol=lf\n", "utf8");
+    await execFileAsync("git", ["add", ".gitattributes"], { cwd: directory });
+    await execFileAsync("git", ["commit", "--quiet", "-m", "EOL attributes"], { cwd: directory });
+    const file = "docs/task-b/eol.txt";
+    await writeFile(join(directory, file), "first\r\nsecond\r\n", "utf8");
+    await execFileAsync("git", ["add", file], { cwd: directory });
+    const task = (await loadTaskFile(join(directory, ".tasks", "0008-bounded-task.md"))).task;
+    await assert.rejects(() => captureTaskEvidenceSubject(directory, task, [file]), /Staged scoped files differ/i);
+    await execFileAsync("git", ["commit", "--quiet", "-m", "commit EOL candidate"], { cwd: directory });
+    const subject = await captureTaskEvidenceSubject(directory, task, [file]);
+    assert.match(subject.candidateId, /^candidate:/);
+  });
+
+  for (const driver of ["fixture", "unset", "unspecified"]) await withTempDirectory(async (directory) => {
+    await setupReclaimRepo(directory);
+    await writeFile(join(directory, ".gitattributes"), `docs/task-b/*.txt filter=${driver}\n`, "utf8");
+    await execFileAsync("git", ["config", `filter.${driver}.clean`, "node -e \"process.stdin.on('data',c=>process.stdout.write(c.toString().toUpperCase()))\""], { cwd: directory });
+    await execFileAsync("git", ["add", ".gitattributes"], { cwd: directory });
+    await execFileAsync("git", ["commit", "--quiet", "-m", "filter attributes"], { cwd: directory });
+    const file = "docs/task-b/filter.txt";
+    await writeFile(join(directory, file), "lowercase\n", "utf8");
+    await execFileAsync("git", ["add", file], { cwd: directory });
+    await execFileAsync("git", ["config", `filter.${driver}.clean`, "node -e \"require('fs').writeFileSync('filter-marker','ran');process.exit(1)\""], { cwd: directory });
+    const task = (await loadTaskFile(join(directory, ".tasks", "0008-bounded-task.md"))).task;
+    await assert.rejects(() => captureTaskEvidenceSubject(directory, task, [file]), /Staged scoped files differ/i);
+    await assert.rejects(readFile(join(directory, "filter-marker")), { code: "ENOENT" });
+  });
+});
+
+test("candidate capture rejects staged worktree changes after index comparison", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupReclaimRepo(directory);
+    const file = "docs/task-b/race.txt";
+    const absolute = join(directory, file);
+    await writeFile(absolute, "staged bytes\n", "utf8");
+    await execFileAsync("git", ["add", file], { cwd: directory });
+    const task = (await loadTaskFile(join(directory, ".tasks", "0008-bounded-task.md"))).task;
+    const originalRead = fsPromises.readFile;
+    let fileReads = 0;
+    fsPromises.readFile = (async (...args: Parameters<typeof readFile>) => {
+      const result = await originalRead(...args);
+      if (String(args[0]) === absolute && ++fileReads === 2) await writeFile(absolute, "changed after comparison\n", "utf8");
+      return result;
+    }) as typeof readFile;
+    syncBuiltinESMExports();
+    try {
+      await assert.rejects(() => captureTaskEvidenceSubject(directory, task, [file]), /changed during candidate capture/i);
+      assert.ok(fileReads >= 2);
+    } finally {
+      fsPromises.readFile = originalRead;
+      syncBuiltinESMExports();
+    }
   });
 });
 
@@ -4622,6 +4799,61 @@ test("a clean merge of independently proven task history is attributed without b
   });
 });
 
+for (const scenario of ["attributes an independently completed task", "rejects reverted unproven work", "rejects discarding proven dependency content"]) test(`second-parent scope ${scenario}`, async () => {
+  await withTempDirectory(async (directory) => {
+    await setupReclaimRepo(directory);
+    const git = (...args: string[]) => execFileAsync("git", args, { cwd: directory });
+    const root = (await git("branch", "--show-current")).stdout.trim();
+    await git("branch", "completed-side");
+    const anchorPath = "src/core/tasks/anchor.ts";
+    await writeFile(join(directory, anchorPath), "export {};\n", "utf8");
+    await git("add", anchorPath);
+    await git("commit", "--quiet", "-m", "canonical integration anchor");
+    const anchor = (await git("rev-parse", "HEAD")).stdout.trim();
+    await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a" });
+    await git("add", ".tasks/0007-scoped-task.md");
+    await git("commit", "--quiet", "-m", "integration task claim");
+    await git("checkout", "--quiet", "completed-side");
+    const completed = await completeBoundedTaskB(directory);
+    if (scenario === "rejects reverted unproven work") {
+      const unknownPath = "src/core/tasks/unproven.ts";
+      await mkdir(join(directory, "src/core/tasks"), { recursive: true });
+      await writeFile(join(directory, unknownPath), "export {};\n", "utf8");
+      await git("add", unknownPath);
+      await git("commit", "--quiet", "-m", "unproven work within integration scope");
+      await git("revert", "--quiet", "--no-edit", "HEAD");
+    }
+    if (scenario === "rejects discarding proven dependency content") {
+      await git("merge", "--quiet", "--no-commit", "--no-ff", root);
+      await git("rm", completed.file);
+      await git("commit", "--quiet", "-m", "discard dependency runtime but retain its task record");
+    } else {
+      await git("merge", "--quiet", "--no-ff", root, "-m", "merge integration anchor as second parent");
+    }
+    const secondParent = (await git("rev-parse", "HEAD^2")).stdout.trim();
+    assert.ok(secondParent);
+    await git("merge-base", "--is-ancestor", anchor, secondParent);
+    const baseline = await readTaskBaseline(directory, "0007");
+    const verification = await verifyScopedTask(directory);
+    if (scenario === "rejects reverted unproven work") {
+      assert.equal(baseline?.lineageStatus, "intervening");
+      assert.match(baseline?.lineageDiagnostic ?? "", /unproven branch commit.*unproven\.ts/);
+      assert.equal(verification.passed, false);
+    } else if (scenario === "rejects discarding proven dependency content") {
+      assert.equal(baseline?.lineageStatus, "intervening");
+      assert.match(baseline?.lineageDiagnostic ?? "", /unresolved merge-resolution paths.*docs\/task-b\/change\.md/);
+      assert.equal(verification.passed, false);
+      const gate = await evaluateTaskCompletionGate({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007" });
+      assert.equal(gate.passed, false);
+    } else {
+      assert.equal(baseline?.lineageStatus, "attributed", baseline?.lineageDiagnostic);
+      assert.deepEqual(baseline?.provenOtherTaskCommits?.map(({ sha }) => sha), [completed.candidateSha, completed.bookkeepingSha]);
+      assert.equal(verification.passed, true, verification.diagnostics.join("; "));
+      assert.ok(verification.attribution?.excludedFiles.includes(".tasks/0008-bounded-task.md"));
+    }
+  });
+});
+
 test("a clean merge uses the bounded task range instead of repository-wide ancestry", async () => {
   await withTempDirectory(async (directory) => {
     await setupReclaimRepo(directory);
@@ -4666,7 +4898,7 @@ test("a merge cannot hide a reverted first-parent forbidden change", async () =>
 
     const baseline = await readTaskBaseline(directory, "0007");
     assert.equal(baseline?.lineageStatus, "intervening");
-    assert.match(baseline?.lineageDiagnostic ?? "", /first-parent.*hidden-merge-leak\.txt|hidden-merge-leak\.txt.*first-parent/i);
+    assert.match(baseline?.lineageDiagnostic ?? "", /anchor-side.*hidden-merge-leak\.txt/i);
     const result = await verifyScopedTask(directory);
     assert.equal(result.passed, false);
     assert.equal(result.attribution?.lineageStatus, "intervening");
@@ -5072,6 +5304,145 @@ test("verification epoch preserves a carried forbidden path as a blocker", async
   });
 });
 
+test("staged content differing from a pre-existing dirty worktree remains in scope across an epoch", async () => {
+  for (const flag of [undefined, "--assume-unchanged", "--skip-worktree", "--force-remove", "stat-cache"]) await withTempDirectory(async (directory) => {
+    await setupReclaimRepo(directory);
+    const file = "secrets/config.txt";
+    const prior = flag === "stat-cache" ? "AAAAAAAAAA\n" : "pre-existing dirty content\n";
+    const staged = flag === "stat-cache" ? "BBBBBBBBBB\n" : "new staged content\n";
+    await writeFile(join(directory, file), prior, "utf8");
+    await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a" });
+    if (flag === "stat-cache") {
+      await execFileAsync("git", ["config", "core.checkStat", "minimal"], { cwd: directory });
+      await execFileAsync("git", ["config", "core.trustctime", "false"], { cwd: directory });
+    }
+    await writeFile(join(directory, file), staged, "utf8");
+    if (flag === "stat-cache") await utimes(join(directory, file), 1577836800, 1577836800);
+    await execFileAsync("git", ["add", file], { cwd: directory });
+    if (flag && flag !== "stat-cache") await execFileAsync("git", ["update-index", flag, file], { cwd: directory });
+    await writeFile(join(directory, file), prior, "utf8");
+    if (flag === "stat-cache") await utimes(join(directory, file), 1577836800, 1577836800);
+    const taskPath = join(directory, ".tasks", "0007-scoped-task.md");
+    const task = (await loadTaskFile(taskPath)).task;
+
+    const baseline = await readTaskBaseline(directory, "0007");
+    await assert.rejects(
+      () => captureTaskEvidenceSubject(directory, task, [], baseline, { taskPath }),
+      /excluded as pre-existing without an index baseline; attribution fails closed/i,
+    );
+    await assert.rejects(
+      () => captureTaskEvidenceSubject(directory, task, [file], baseline, { taskPath }),
+      /Staged (?:scoped files differ|path|Git mode|content|deletion)/i,
+    );
+    const before = await captureTaskScope({ rootDirectory: directory, task, taskPath, baseline });
+    assert.ok(before.forbiddenTouchedFiles.includes(file));
+    const epoch = await startTaskEpoch({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+      owner: "agent-a",
+      reason: "retain staged differences in the fixture",
+    });
+    assert.ok(epoch.carriedForwardFiles?.some(({ path }) => path === file));
+    const after = await captureTaskScope({ rootDirectory: directory, task, taskPath, baseline: await readTaskBaseline(directory, "0007") });
+    assert.ok(after.forbiddenTouchedFiles.includes(file));
+    const verification = await verifyTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a", runCommand: async () => 0 });
+    assert.equal(verification.passed, false);
+    const gate = await evaluateTaskCompletionGate({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007" });
+    assert.equal(gate.passed, false);
+  });
+});
+
+test("a staged divergence already present at claim is conservatively attributed", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupReclaimRepo(directory);
+    const file = "secrets/config.txt";
+    await writeFile(join(directory, file), "pre-existing staged content\n", "utf8");
+    await execFileAsync("git", ["add", file], { cwd: directory });
+    await writeFile(join(directory, file), "pre-existing worktree content\n", "utf8");
+    await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a" });
+    const taskPath = join(directory, ".tasks", "0007-scoped-task.md");
+    const task = (await loadTaskFile(taskPath)).task;
+    const scope = await captureTaskScope({ rootDirectory: directory, task, taskPath, baseline: await readTaskBaseline(directory, "0007") });
+    assert.ok(scope.forbiddenTouchedFiles.includes(file));
+  });
+});
+
+test("a pre-existing staged file with matching worktree is conservatively attributed", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupReclaimRepo(directory);
+    const file = "secrets/config.txt";
+    await writeFile(join(directory, file), "pre-existing staged content\n", "utf8");
+    await execFileAsync("git", ["add", file], { cwd: directory });
+    await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a" });
+    const taskPath = join(directory, ".tasks", "0007-scoped-task.md");
+    const task = (await loadTaskFile(taskPath)).task;
+    const scope = await captureTaskScope({ rootDirectory: directory, task, taskPath, baseline: await readTaskBaseline(directory, "0007") });
+    assert.ok(scope.forbiddenTouchedFiles.includes(file));
+  });
+});
+
+test("epoch snapshot validation rejects index content or flag changes on the same paths", async () => {
+  for (const change of ["content", "flag"]) await withTempDirectory(async (directory) => {
+    await setupReclaimRepo(directory);
+    const file = "secrets/config.txt";
+    await writeFile(join(directory, file), "staged before claim\n", "utf8");
+    await execFileAsync("git", ["add", file], { cwd: directory });
+    await writeFile(join(directory, file), "worktree before claim\n", "utf8");
+    await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a" });
+    const baseline = await readTaskBaseline(directory, "0007");
+    assert.ok(baseline?.headSha);
+    const paths = Object.keys(baseline.dirtyFiles).sort();
+    const pathspecs = paths.map((path) => `:(literal)${path}`);
+    const entriesOutput = (await execFileAsync("git", ["ls-files", "--stage", "-z", "--", ...pathspecs], { cwd: directory })).stdout;
+    const indexEntries = entriesOutput.split("\0").filter(Boolean).map((entry) => {
+      const match = /^(\d{6}) ([0-9a-f]+) ([0-3])\t([\s\S]+)$/.exec(entry);
+      assert.ok(match);
+      return { mode: match[1]!, objectSha: match[2]!, stage: Number(match[3]), path: match[4]! };
+    });
+    const flagsOutput = (await execFileAsync("git", ["ls-files", "-v", "-z", "--", ...pathspecs], { cwd: directory })).stdout;
+    const indexFlags = flagsOutput.split("\0").filter(Boolean);
+    const before = await readTaskBaselineHistory(directory, "0007");
+    if (change === "content") {
+      await writeFile(join(directory, file), "restaged content\n", "utf8");
+      await execFileAsync("git", ["add", file], { cwd: directory });
+      await writeFile(join(directory, file), "worktree before claim\n", "utf8");
+    } else {
+      await execFileAsync("git", ["update-index", "--assume-unchanged", file], { cwd: directory });
+    }
+    await assert.rejects(
+      () => captureTaskBaseline(directory, "0007", "agent-a", ".tasks/0007-scoped-task.md", "claim", undefined, {
+        headSha: baseline.headSha!, changedFiles: paths, dirtyFiles: baseline.dirtyFiles, indexEntries, indexFlags,
+      }),
+      /index.*changed/i,
+    );
+    assert.equal((await readTaskBaselineHistory(directory, "0007")).length, before.length);
+  });
+});
+
+test("epoch snapshots batch long Git pathspecs while preserving every changed path", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupReclaimRepo(directory);
+    const paths = Array.from({ length: 140 }, (_, index) => (
+      `src/core/tasks/${String(index).padStart(3, "0")}-${"long-name-".repeat(9)}.ts`
+    ));
+    for (const file of paths) await writeFile(join(directory, file), "baseline\n", "utf8");
+    await execFileAsync("git", ["add", ...paths], { cwd: directory });
+    await execFileAsync("git", ["commit", "--quiet", "-m", "batch fixture"], { cwd: directory });
+    await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a" });
+    for (const file of paths) await writeFile(join(directory, file), "candidate\n", "utf8");
+    const epoch = await startTaskEpoch({
+      rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a", reason: "retain batched fixture paths",
+    });
+    assert.deepEqual(epoch.carriedForwardFiles?.map(({ path }) => path), paths);
+    await execFileAsync("git", ["add", ...paths], { cwd: directory });
+    const taskPath = join(directory, ".tasks", "0007-scoped-task.md");
+    const task = (await loadTaskFile(taskPath)).task;
+    const subject = await captureTaskEvidenceSubject(directory, task, paths, await readTaskBaseline(directory, "0007"), { taskPath });
+    assert.match(subject.candidateId, /^candidate:/);
+  });
+});
+
 test("verification epoch carries paths that history later deletes", async () => {
   await withTempDirectory(async (directory) => {
     await setupReclaimRepo(directory);
@@ -5131,6 +5502,374 @@ test("verification epoch rejects merge ancestry instead of resetting scope", asy
   });
 });
 
+test("read-only predecessor DAG inspection accounts for second-parent and nested merges", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupReclaimRepo(directory);
+    const git = async (...args: string[]) => execFileAsync("git", args, { cwd: directory });
+    const shared = "docs/task-b/shared.txt";
+    await writeFile(join(directory, shared), "base\n", "utf8");
+    await git("add", shared);
+    await git("commit", "--quiet", "-m", "merge base");
+    const main = (await git("branch", "--show-current")).stdout.trim();
+    await git("branch", "anchor-side");
+    await git("branch", "nested-side");
+    const revertedPath = "src/core/tasks/reverted.ts";
+    await writeFile(join(directory, revertedPath), "temporary main change\n", "utf8");
+    await git("add", revertedPath);
+    await git("commit", "--quiet", "-m", "introduce a transient path");
+    const transientCommit = (await git("rev-parse", "HEAD")).stdout.trim();
+    await git("revert", "--no-edit", transientCommit);
+    await mkdir(join(directory, "src/core/tasks"), { recursive: true });
+    await writeFile(join(directory, shared), "main\n", "utf8");
+    const modePath = "src/core/tasks/mode.ts";
+    await writeFile(join(directory, modePath), "mode\n", "utf8");
+    await chmod(join(directory, modePath), 0o755);
+    await git("add", shared, modePath);
+    await git("update-index", "--chmod=+x", modePath);
+    await git("commit", "--quiet", "-m", "main work");
+    const mainCommit = (await git("rev-parse", "HEAD")).stdout.trim();
+    await git("checkout", "--quiet", "anchor-side");
+    await writeFile(join(directory, shared), "side\n", "utf8");
+    await git("add", shared);
+    await git("commit", "--quiet", "-m", "anchor work");
+    const anchor = (await git("rev-parse", "HEAD")).stdout.trim();
+    await git("checkout", "--quiet", main);
+    await assert.rejects(() => git("merge", "--no-ff", "anchor-side", "-m", "conflicting merge"));
+    await writeFile(join(directory, shared), "new merge resolution\n", "utf8");
+    await git("add", shared);
+    await git("commit", "--quiet", "-m", "resolve merge");
+    const merge = (await git("rev-parse", "HEAD")).stdout.trim();
+    await git("checkout", "--quiet", "nested-side");
+    const nestedPath = "docs/task-b/nested.txt";
+    await writeFile(join(directory, nestedPath), "nested\n", "utf8");
+    await writeFile(join(directory, shared), "nested branch version\n", "utf8");
+    await git("add", nestedPath, shared);
+    await git("commit", "--quiet", "-m", "nested work");
+    const nested = (await git("rev-parse", "HEAD")).stdout.trim();
+    await git("checkout", "--quiet", main);
+    await assert.rejects(() => git("merge", "--no-ff", "nested-side", "-m", "nested merge"));
+    await writeFile(join(directory, shared), "new merge resolution\n", "utf8");
+    await git("add", shared);
+    await git("commit", "--quiet", "-m", "select first-parent version");
+    const target = (await git("rev-parse", "HEAD")).stdout.trim();
+
+    const inspected = await inspectTaskPredecessorDag(directory, anchor, target);
+    assert.equal(inspected.ownership, "unproven");
+    assert.equal(new Set(inspected.nodes.map(({ sha }) => sha)).size, inspected.nodes.length);
+    assert.ok(inspected.nodes.some(({ sha }) => sha === mainCommit));
+    assert.ok(inspected.nodes.some(({ sha }) => sha === nested));
+    const joinNode = inspected.nodes.find(({ sha }) => sha === merge);
+    assert.equal(joinNode?.parents[1], anchor);
+    assert.ok(joinNode?.mergeBase);
+    assert.deepEqual(joinNode?.novelMergePaths, [shared]);
+    assert.deepEqual(joinNode?.bothParentNetChangedPaths, [shared]);
+    assert.ok(!joinNode?.parentNetChangesFromBase?.some(({ changes }) => changes.some(({ path }) => path === revertedPath)));
+    const transientEdges = inspected.nodes.flatMap(({ edges }) => edges)
+      .flatMap(({ changes }) => changes).filter(({ path }) => path === revertedPath);
+    assert.deepEqual(transientEdges.map(({ status }) => status).sort(), ["A", "D"]);
+    assert.ok(joinNode?.edges.every(({ changes }) => changes.some(({ path }) => path === shared)));
+    const mainNode = inspected.nodes.find(({ sha }) => sha === mainCommit);
+    assert.ok(mainNode?.edges.flatMap(({ changes }) => changes).some(({ path, afterMode }) => path === modePath && afterMode === "100755"));
+    assert.ok(inspected.nodes.some(({ sha }) => sha === target));
+    const nestedMerge = inspected.nodes.find(({ sha }) => sha === target);
+    assert.ok(nestedMerge?.bothParentNetChangedPaths.includes(shared));
+    assert.ok(!nestedMerge?.novelMergePaths.includes(shared));
+
+    await git("commit", "--quiet", "--allow-empty", "-m", "advance live HEAD");
+    assert.deepEqual(await inspectTaskPredecessorDag(directory, anchor, target), inspected);
+    const later = (await git("rev-parse", "HEAD")).stdout.trim();
+    await git("replace", target, later);
+    assert.deepEqual(await inspectTaskPredecessorDag(directory, anchor, target), inspected);
+    await assert.rejects(() => inspectTaskPredecessorDag(directory, target, anchor), /not a proven ancestor/i);
+    await assert.rejects(() => inspectTaskPredecessorDag(directory, "0".repeat(40), target));
+  });
+});
+
+test("read-only predecessor DAG inspection rejects grafted history", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupReclaimRepo(directory);
+    const head = (await execFileAsync("git", ["rev-parse", "HEAD"], { cwd: directory })).stdout.trim();
+    await mkdir(join(directory, ".git", "info"), { recursive: true });
+    await writeFile(join(directory, ".git", "info", "grafts"), `${head}\n`, "utf8");
+    await assert.rejects(() => inspectTaskPredecessorDag(directory, head, head), /graft/i);
+  });
+});
+
+test("read-only predecessor DAG inspection rejects shallow history", async () => {
+  await withTempDirectory(async (source) => {
+    await setupReclaimRepo(source);
+    await execFileAsync("git", ["commit", "--quiet", "--allow-empty", "-m", "extra history"], { cwd: source });
+    await withTempDirectory(async (parent) => {
+      const clone = join(parent, "shallow");
+      await execFileAsync("git", ["clone", "--quiet", "--depth=1", pathToFileURL(source).href, clone], { cwd: parent });
+      const head = (await execFileAsync("git", ["rev-parse", "HEAD"], { cwd: clone })).stdout.trim();
+      await assert.rejects(() => inspectTaskPredecessorDag(clone, head, head), /shallow/i);
+    });
+  });
+});
+
+test("read-only predecessor DAG inspection bounds total ancestry", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupReclaimRepo(directory);
+    const base = (await execFileAsync("git", ["rev-parse", "HEAD"], { cwd: directory })).stdout.trim();
+    const records: string[] = [];
+    for (let index = 0; index < 4097; index += 1) {
+      const message = `fixture-${index}`;
+      records.push([
+        "commit refs/heads/longhistory",
+        `mark :${index + 1}`,
+        "committer Fixture <fixture@example.test> 1700000000 +0000",
+        `data ${Buffer.byteLength(message)}`,
+        message,
+        `from ${index === 0 ? base : `:${index}`}`,
+        "",
+      ].join("\n"));
+    }
+    await fastImportFixture(directory, records);
+    const target = (await execFileAsync("git", ["rev-parse", "refs/heads/longhistory"], { cwd: directory })).stdout.trim();
+    await assert.rejects(() => inspectTaskPredecessorDag(directory, base, target), /bounded total ancestry limit/i);
+  });
+});
+
+test("read-only predecessor DAG inspection bounds merge-heavy histories", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupReclaimRepo(directory);
+    const base = (await execFileAsync("git", ["rev-parse", "HEAD"], { cwd: directory })).stdout.trim();
+    const records = [
+      ["commit refs/heads/fixture-side", "mark :1", "committer Fixture <fixture@example.test> 1700000000 +0000", "data 4", "side", `from ${base}`, ""].join("\n"),
+    ];
+    for (let index = 0; index < 129; index += 1) {
+      const message = `merge-${index}`;
+      records.push([
+        "commit refs/heads/mergeheavy", `mark :${index + 2}`,
+        "committer Fixture <fixture@example.test> 1700000000 +0000",
+        `data ${Buffer.byteLength(message)}`, message,
+        `from ${index === 0 ? base : `:${index + 1}`}`, "merge :1", "",
+      ].join("\n"));
+    }
+    await fastImportFixture(directory, records);
+    const target = (await execFileAsync("git", ["rev-parse", "refs/heads/mergeheavy"], { cwd: directory })).stdout.trim();
+    await assert.rejects(() => inspectTaskPredecessorDag(directory, base, target), /bounded merge count/i);
+  });
+});
+
+test("read-only predecessor DAG inspection rejects missing changed blobs", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupReclaimRepo(directory);
+    const base = (await execFileAsync("git", ["rev-parse", "HEAD"], { cwd: directory })).stdout.trim();
+    const child = spawn("git", ["mktree", "--missing"], { cwd: directory, stdio: ["pipe", "pipe", "pipe"] });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
+    child.stdout.on("data", (chunk: string) => { stdout += chunk; });
+    child.stderr.on("data", (chunk: string) => { stderr += chunk; });
+    const finished = new Promise<void>((resolve, reject) => {
+      child.once("error", reject);
+      child.once("close", (code) => code === 0 ? resolve() : reject(new Error(`git mktree failed: ${stderr}`)));
+    });
+    child.stdin.end(`100644 blob ${"1".repeat(base.length)}\tmissing.txt\n`);
+    await finished;
+    const target = (await execFileAsync("git", ["commit-tree", stdout.trim(), "-p", base, "-m", "missing blob fixture"], { cwd: directory })).stdout.trim();
+    await assert.rejects(() => inspectTaskPredecessorDag(directory, base, target), /missing or invalid endpoint tree or changed object/i);
+  });
+});
+
+test("verification epoch rejects a non-ancestor anchor without appending an epoch", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupReclaimRepo(directory);
+    await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a" });
+    const original = await readTaskBaseline(directory, "0007");
+    const history = await readTaskBaselineHistory(directory, "0007");
+    await execFileAsync("git", ["checkout", "--quiet", "--orphan", "unrelated-history"], { cwd: directory });
+    await execFileAsync("git", ["commit", "--quiet", "-m", "unrelated root"], { cwd: directory });
+
+    await assert.rejects(
+      () => startTaskEpoch({
+        rootDirectory: directory,
+        taskDirectory: ".tasks",
+        taskId: "0007",
+        owner: "agent-a",
+        reason: "reject unrelated fixture history",
+      }),
+      /predecessor HEAD to be an ancestor/i,
+    );
+    assert.equal((await readTaskBaselineHistory(directory, "0007")).length, history.length);
+    assert.equal((await readTaskBaseline(directory, "0007"))?.baselineId, original?.baselineId);
+  });
+});
+
+test("epoch carries canonical committed changes even when Git has a replacement ref", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupReclaimRepo(directory);
+    const git = async (...args: string[]) => execFileAsync("git", args, { cwd: directory });
+    const file = "secrets/config.txt";
+    const parent = (await git("rev-parse", "HEAD")).stdout.trim();
+    await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a" });
+    await writeFile(join(directory, file), "canonical changed content\n", "utf8");
+    await git("add", file);
+    await git("commit", "-qm", "change forbidden fixture file");
+    const head = (await git("rev-parse", "HEAD")).stdout.trim();
+    const tree = (await git("rev-parse", `${parent}^{tree}`)).stdout.trim();
+    const replacement = (await git("commit-tree", tree, "-p", parent, "-m", "replacement fixture")).stdout.trim();
+    await git("replace", head, replacement);
+    await git("restore", "--source=HEAD", "--staged", "--worktree", "--", file);
+    const epoch = await startTaskEpoch({
+      rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a",
+      reason: "retain canonical fixture changes",
+    });
+    assert.ok(epoch.carriedForwardFiles?.some(({ path }) => path === file));
+    const verification = await verifyTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a", checkFilesOnly: true });
+    assert.equal(verification.passed, false);
+  });
+});
+
+test("ownership journal reading refuses symbolic-link run shards", async (context) => {
+  if (process.platform === "win32") return context.skip("creating fixture symlinks may require Windows privileges");
+  await withTempDirectory(async (directory) => {
+    await setupReclaimRepo(directory);
+    assert.ok((await readAuthoritativeRunLog(directory)).some(({ event }) => event === "register"));
+    const runs = join(directory, ".agentic", "runs");
+    await mkdir(runs, { recursive: true });
+    await writeFile(join(directory, "fixture.txt"), "{}\n", "utf8");
+    await symlink(join(directory, "fixture.txt"), join(runs, "untrusted.jsonl"));
+    await assert.rejects(readAuthoritativeRunLog(directory), /Incomplete lifecycle journal discovery.*symbolic link/i);
+  });
+});
+
+test("ownership proof refuses a conflicting agent used by a done event", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupReclaimRepo(directory);
+    await withTempDirectory(async (linked) => {
+      await execFileAsync("git", ["worktree", "add", "--quiet", "--detach", linked], { cwd: directory });
+      await registerAgent(linked, { id: "agent-b", developer: "bob", platform: "opencode", model: "another-model" });
+      assert.ok((await readAuthoritativeRunLog(directory)).some(({ event }) => event === "register"));
+      await completeBoundedTaskB(directory);
+      await assert.rejects(readAuthoritativeRunLog(directory), /Conflicting agent records for completed task owner agent-b/);
+    });
+  });
+});
+
+test("lifecycle authority refuses a caller-selected alternate index", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupReclaimRepo(directory);
+    const previous = process.env.GIT_INDEX_FILE;
+    process.env.GIT_INDEX_FILE = join(directory, "alternate-index");
+    try {
+      await assert.rejects(listGitChangedFiles(directory), /GIT_INDEX_FILE overrides the checkout/);
+    } finally {
+      if (previous === undefined) delete process.env.GIT_INDEX_FILE;
+      else process.env.GIT_INDEX_FILE = previous;
+    }
+  });
+});
+
+test("task scope discovers untracked files using the caller's effective Git config", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupReclaimRepo(directory);
+    await withTempDirectory(async (configDirectory) => {
+      const xdgGit = join(configDirectory, "git");
+      await mkdir(xdgGit);
+      const excludes = join(xdgGit, "custom-excludes");
+      await writeFile(excludes, "restricted.txt\n", "utf8");
+      await execFileAsync("git", ["config", "--file", join(xdgGit, "config"), "core.excludesFile", excludes], { cwd: directory });
+      const emptyConfig = join(configDirectory, "empty-config");
+      await writeFile(emptyConfig, "", "utf8");
+      const previousConfig = process.env.GIT_CONFIG_GLOBAL;
+      const previousXdg = process.env.XDG_CONFIG_HOME;
+      process.env.GIT_CONFIG_GLOBAL = emptyConfig;
+      process.env.XDG_CONFIG_HOME = configDirectory;
+      try {
+        await writeFile(join(directory, "restricted.txt"), "outside scope\n", "utf8");
+        const result = await execFileAsync("git", ["ls-files", "--others", "--exclude-standard"], { cwd: directory });
+        assert.match(result.stdout, /restricted\.txt/);
+        assert.ok((await listGitChangedFiles(directory)).includes("restricted.txt"));
+      } finally {
+        if (previousConfig === undefined) delete process.env.GIT_CONFIG_GLOBAL;
+        else process.env.GIT_CONFIG_GLOBAL = previousConfig;
+        if (previousXdg === undefined) delete process.env.XDG_CONFIG_HOME;
+        else process.env.XDG_CONFIG_HOME = previousXdg;
+      }
+    });
+  });
+});
+
+test("lifecycle discovery refuses a shard or current journal removed after it is observed", async () => {
+  await withTempDirectory(async (directory) => {
+    const runtime = join(directory, ".agentic");
+    await mkdir(join(runtime, "runs"), { recursive: true });
+    const source = { root: directory, current: true, label: "test" };
+    const discovery = { sources: [source], complete: true, diagnostics: [] };
+    const shard = join(runtime, "runs", "proof.jsonl");
+    const evidence = join(runtime, "evidence.jsonl");
+    await writeFile(shard, "{}\n", "utf8");
+    await writeFile(evidence, "{}\n", "utf8");
+    const original = fsPromises.lstat;
+    let evidenceObservations = 0;
+    fsPromises.lstat = (async (...args: Parameters<typeof original>) => {
+      if (String(args[0]) === shard || (String(args[0]) === evidence && ++evidenceObservations === 2)) {
+        await rm(String(args[0]));
+      }
+      return original(...args);
+    }) as typeof original;
+    syncBuiltinESMExports();
+    try {
+      const shards = await readLifecycleDirectoryFiles(directory, ".agentic/runs", ".jsonl", discovery);
+      assert.equal(shards.complete, false);
+      assert.match(shards.diagnostics.join(" "), /shard.*disappeared/);
+      await assert.rejects(readLifecycleTextFiles(directory, ".agentic/evidence.jsonl", undefined, discovery), /disappeared/);
+    } finally {
+      fsPromises.lstat = original;
+      syncBuiltinESMExports();
+    }
+  });
+});
+
+test("closing lifecycle witness rejects a linked journal change without a worktree inventory change", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupReclaimRepo(directory);
+    const linked = join(directory, "linked");
+    await execFileAsync("git", ["worktree", "add", "--quiet", "--detach", linked], { cwd: directory });
+    await mkdir(join(linked, ".agentic"));
+    const journal = join(linked, ".agentic", "evidence.jsonl");
+    await writeFile(journal, "{}\n", "utf8");
+    const discovery = await listLifecycleSources(directory, true);
+    const read = await readLifecycleTextFiles(directory, ".agentic/evidence.jsonl", undefined, discovery);
+    assert.equal(read.complete, true);
+    assert.ok(read.files.some(({ source }) => !source.current));
+    await appendFile(journal, "{}\n", "utf8");
+    await assert.rejects(assertLifecycleSourceInventory(directory, discovery), /journal inputs changed/);
+  });
+});
+
+test("lifecycle discovery refuses an independent repository at a stale worktree registration", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupReclaimRepo(directory);
+    const linked = join(directory, "registered");
+    await execFileAsync("git", ["worktree", "add", "--quiet", "--detach", linked], { cwd: directory });
+    await rename(linked, join(directory, "moved"));
+    await mkdir(join(linked, ".agentic"), { recursive: true });
+    await execFileAsync("git", ["init", "--quiet"], { cwd: linked });
+    await writeFile(join(linked, ".agentic/evidence.jsonl"), "{}\n", "utf8");
+    const discovery = await listLifecycleSources(directory, true);
+    assert.equal(discovery.complete, false);
+    assert.deepEqual(discovery.sources.map(({ current }) => current), [true]);
+    assert.match(discovery.diagnostics.join(" "), /registration does not prove checkout ownership/);
+  });
+});
+
+test("claim refuses malformed Git metadata before creating a filesystem-only baseline", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupReclaimRepo(directory);
+    await rename(join(directory, ".git"), join(directory, ".broken-git"));
+    await writeFile(join(directory, ".git"), "gitdir: missing-administration-directory\n", "utf8");
+    const options = { rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a" };
+    await assert.rejects(claimTask(options), /not a git repository/i);
+    assert.equal((await loadTaskFile(join(directory, ".tasks", "0007-scoped-task.md"))).task.state, "todo");
+    assert.equal((await readTaskBaselineHistory(directory, "0007")).length, 0);
+  });
+});
+
 test("verification epoch makes predecessor evidence stale and exposes epoch provenance", async () => {
   await withTempDirectory(async (directory) => {
     await setupReclaimRepo(directory);
@@ -5158,6 +5897,196 @@ test("verification epoch makes predecessor evidence stale and exposes epoch prov
     assert.equal(provenance.epochs[0]?.current, true);
     assert.match(renderTaskProvenance(provenance), /Verification epochs:/);
   });
+});
+
+test("epoch publication has one durable record across a failed rename or interrupted response", async () => {
+  for (const afterRename of [false, true]) {
+    await withTempDirectory(async (directory) => {
+      await setupReclaimRepo(directory);
+      await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a" });
+      const options = {
+        rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007",
+        owner: "agent-a", reason: "retry the identical publication",
+      };
+      const originalRename = fsPromises.rename;
+      fsPromises.rename = async (from, to) => {
+        if (String(to) !== join(directory, TASK_BASELINES_PATH)) return originalRename(from, to);
+        if (afterRename) await originalRename(from, to);
+        throw new Error("interrupted epoch publication");
+      };
+      syncBuiltinESMExports();
+      try {
+        await assert.rejects(startTaskEpoch(options), /interrupted epoch publication/);
+      } finally {
+        fsPromises.rename = originalRename;
+        syncBuiltinESMExports();
+      }
+      const after = (await readTaskBaselineHistory(directory, "0007")).filter(({ phase }) => phase === "epoch");
+      assert.equal(after.length, afterRename ? 1 : 0);
+      const first = await startTaskEpoch(options);
+      const retried = await startTaskEpoch(options);
+      assert.equal(retried.epochId, first.epochId);
+      if (afterRename) assert.equal(first.epochId, after[0]?.epochId);
+      assert.equal((await readTaskBaselineHistory(directory, "0007")).filter(({ phase }) => phase === "epoch").length, 1);
+    });
+  }
+});
+
+test("epoch staging failures do not publish and competing retries share one epoch", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupReclaimRepo(directory);
+    await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a" });
+    const options = {
+      rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007",
+      owner: "agent-a", reason: "publish once after staging failures",
+    };
+    const journal = join(directory, TASK_BASELINES_PATH);
+    const before = await readFile(journal, "utf8");
+    for (const seam of ["open", "write", "sync"]) {
+      const originalOpen = fsPromises.open;
+      fsPromises.open = (async (...args: Parameters<typeof originalOpen>) => {
+        const temporary = String(args[0]).includes(".apk-epoch-");
+        if (temporary && seam === "open") throw new Error("epoch staging fixture fault");
+        const handle = await originalOpen(...args);
+        if (temporary && seam === "write") {
+          handle.writeFile = async () => {
+            await handle.write("partial record");
+            throw new Error("epoch staging fixture fault");
+          };
+        }
+        if (temporary && seam === "sync") handle.sync = async () => { throw new Error("epoch staging fixture fault"); };
+        return handle;
+      }) as typeof originalOpen;
+      syncBuiltinESMExports();
+      try {
+        await assert.rejects(startTaskEpoch(options), /epoch staging fixture fault/);
+      } finally {
+        fsPromises.open = originalOpen;
+        syncBuiltinESMExports();
+      }
+      assert.equal(await readFile(journal, "utf8"), before);
+    }
+    const attempts = await Promise.allSettled([startTaskEpoch(options), startTaskEpoch(options)]);
+    assert.ok(attempts.some(({ status }) => status === "fulfilled"));
+    const epoch = await startTaskEpoch(options);
+    for (const attempt of attempts) {
+      if (attempt.status === "fulfilled") assert.equal(attempt.value.epochId, epoch.epochId);
+      else assert.match(String(attempt.reason), /lock/i);
+    }
+    assert.equal((await readTaskBaselineHistory(directory, "0007")).filter(({ phase }) => phase === "epoch").length, 1);
+  });
+});
+
+test("epoch replacement serializes claims in another task directory sharing the baseline journal", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupReclaimRepo(directory);
+    await mkdir(join(directory, ".other"));
+    const secondContract = join(directory, ".other", "0008-bounded-task.md");
+    await rename(join(directory, ".tasks", "0008-bounded-task.md"), secondContract);
+    await execFileAsync("git", ["add", ".tasks/0008-bounded-task.md", ".other/0008-bounded-task.md"], { cwd: directory });
+    await execFileAsync("git", ["commit", "--quiet", "-m", "separate task directory"], { cwd: directory });
+    const first = { rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a" };
+    const second = { rootDirectory: directory, taskDirectory: ".other", taskId: "0008", owner: "agent-b" };
+    await claimTask(first);
+    const originalRename = fsPromises.rename;
+    fsPromises.rename = async (from, to) => {
+      if (String(to) === join(directory, TASK_BASELINES_PATH)) {
+        await assert.rejects(claimTask(second), /task-baselines\.append\.lock/);
+        assert.equal((await loadTaskFile(secondContract)).task.state, "todo");
+        assert.equal((await readTaskBaselineHistory(directory, "0008")).length, 0);
+      }
+      return originalRename(from, to);
+    };
+    syncBuiltinESMExports();
+    try {
+      await startTaskEpoch({ ...first, reason: "publish without losing a concurrent claim" });
+    } finally {
+      fsPromises.rename = originalRename;
+      syncBuiltinESMExports();
+    }
+    await claimTask(second);
+    assert.equal((await readTaskBaselineHistory(directory, "0008")).length, 1);
+    assert.equal((await readTaskBaselineHistory(directory, "0007")).filter(({ phase }) => phase === "epoch").length, 1);
+  });
+});
+
+test("epoch refuses a staged contract that contradicts the approved worktree contract", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupReclaimRepo(directory);
+    const options = { rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a" };
+    await claimTask(options);
+    const path = ".tasks/0007-scoped-task.md";
+    const { task } = await loadTaskFile(join(directory, path));
+    await writeTaskFile(join(directory, path), { ...task, allowedFiles: [...task.allowedFiles, "secrets/**"] });
+    await execFileAsync("git", ["add", path], { cwd: directory });
+    await writeTaskFile(join(directory, path), task);
+    await assert.rejects(startTaskEpoch({ ...options, reason: "refuse a contradictory staged contract" }), /Staged task contract differs/);
+    assert.equal((await readTaskBaselineHistory(directory, "0007")).filter(({ phase }) => phase === "epoch").length, 0);
+  });
+});
+
+test("epoch holds Git ref and index locks at the journal publication boundary", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupReclaimRepo(directory);
+    const options = { rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a" };
+    const git = (...args: string[]) => execFileAsync("git", args, { cwd: directory });
+    await claimTask(options);
+    const head = (await git("rev-parse", "HEAD")).stdout.trim();
+    const tree = (await git("rev-parse", "HEAD^{tree}")).stdout.trim();
+    const other = (await git("commit-tree", tree, "-p", head, "-m", "concurrent revision")).stdout.trim();
+    const originalRename = fsPromises.rename;
+    fsPromises.rename = async (from, to) => {
+      if (String(to) === join(directory, TASK_BASELINES_PATH)) {
+        await assert.rejects(git("update-ref", "HEAD", other, head), /cannot lock ref|HEAD\.lock/i);
+        await assert.rejects(git("add", "secrets/config.txt"), /index\.lock/i);
+      }
+      return originalRename(from, to);
+    };
+    syncBuiltinESMExports();
+    try {
+      const epoch = await startTaskEpoch({ ...options, reason: "fence Git writers during publication" });
+      assert.equal(epoch.headSha, head);
+    } finally {
+      fsPromises.rename = originalRename;
+      syncBuiltinESMExports();
+    }
+    await git("add", "secrets/config.txt");
+    await git("update-ref", "HEAD", other, head);
+  });
+});
+
+test("epoch retries after process termination immediately before or after journal rename", { skip: process.platform === "win32" }, async () => {
+  for (const afterRename of [false, true]) {
+    await withTempDirectory(async (directory) => {
+      await setupReclaimRepo(directory);
+      const options = { rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a", reason: "retry after process termination" };
+      await claimTask(options);
+      const workflowModule = new URL(import.meta.url.endsWith(".ts") ? "./workflow.ts" : "./workflow.js", import.meta.url);
+      const program = `
+        import fs from "node:fs/promises";
+        import { syncBuiltinESMExports } from "node:module";
+        const { startTaskEpoch } = await import(${JSON.stringify(workflowModule.href)});
+        const journal = ${JSON.stringify(join(directory, TASK_BASELINES_PATH))};
+        const original = fs.rename;
+        fs.rename = async (from, to) => {
+          if (String(to) !== journal) return original(from, to);
+          if (${afterRename}) await original(from, to);
+          process.kill(process.pid, "SIGKILL");
+        };
+        syncBuiltinESMExports();
+        await startTaskEpoch(${JSON.stringify(options)});
+      `;
+      await assert.rejects(
+        execFileAsync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", program], { timeout: 15_000 }),
+        (error: unknown) => (error as { signal?: string }).signal === "SIGKILL",
+      );
+      const observed = (await readTaskBaselineHistory(directory, "0007")).filter(({ phase }) => phase === "epoch");
+      assert.equal(observed.length, afterRename ? 1 : 0);
+      const epoch = await startTaskEpoch(options);
+      if (afterRename) assert.equal(epoch.epochId, observed[0]?.epochId);
+      assert.equal((await readTaskBaselineHistory(directory, "0007")).filter(({ phase }) => phase === "epoch").length, 1);
+    });
+  }
 });
 
 test("task-contract amendment preview binds exact operator, reason, and snapshots without writing history", async () => {
@@ -11579,21 +12508,28 @@ test("external verification recaptures the candidate after validating operator a
   await withTempDirectory(async (directory) => {
     const fixture = await setupExternalAttributionRepo(directory);
     await fixture.approve([await fixture.foreign()]);
-    const originalRead = fsPromises.readFile;
+    const originalOpen = fsPromises.open;
     let mutated = false;
     // Use the real journal read as a deterministic barrier after initial candidate
     // capture. Keep the validator and filesystem results real; no timing sleeps.
-    fsPromises.readFile = (async (...args: Parameters<typeof readFile>) => {
+    fsPromises.open = (async (...args: Parameters<typeof originalOpen>) => {
       const atApproval = new Error().stack?.includes("currentTaskAttributionApproval");
-      const result = await originalRead(...args);
-      if (!mutated && atApproval && String(args[0]) === join(directory, ".agentic/evidence.jsonl")) {
-        mutated = true;
-        await writeFile(join(directory, "src/race.txt"), "concurrent allowed change\n");
-        await fixture.git("add", "src/race.txt");
-        await fixture.git("commit", "--quiet", "-m", "concurrent fixture change");
+      const handle = await originalOpen(...args);
+      if (atApproval && String(args[0]) === join(directory, ".agentic/evidence.jsonl")) {
+        const read = handle.read.bind(handle);
+        handle.read = (async (...input: Parameters<typeof read>) => {
+          const result = await read(...input);
+          if (!mutated) {
+            mutated = true;
+            await writeFile(join(directory, "src/race.txt"), "concurrent allowed change\n");
+            await fixture.git("add", "src/race.txt");
+            await fixture.git("commit", "--quiet", "-m", "concurrent fixture change");
+          }
+          return result;
+        }) as typeof handle.read;
       }
-      return result;
-    }) as typeof readFile;
+      return handle;
+    }) as typeof originalOpen;
     syncBuiltinESMExports();
     try {
       const result = await fixture.record().catch((error: unknown) => {
@@ -11603,7 +12539,7 @@ test("external verification recaptures the candidate after validating operator a
       assert.equal(mutated, true, "the mutation barrier must actually run");
       if (result) assert.equal(result.gateEligible, false, "a different candidate cannot inherit approval");
     } finally {
-      fsPromises.readFile = originalRead;
+      fsPromises.open = originalOpen;
       syncBuiltinESMExports();
     }
   });
@@ -11615,18 +12551,18 @@ test("external verification reloads contract and ownership during approved recap
       await withTempDirectory(async (directory) => {
         const fixture = await setupExternalAttributionRepo(directory, kind);
         await fixture.approve([await fixture.foreign()]);
-        const originalRead = fsPromises.readFile;
+        const originalOpen = fsPromises.open;
         let mutated = false;
-        fsPromises.readFile = (async (...args: Parameters<typeof readFile>) => {
+        fsPromises.open = (async (...args: Parameters<typeof originalOpen>) => {
           const atApproval = new Error().stack?.includes("currentTaskAttributionApproval");
-          const content = await originalRead(...args);
+          const handle = await originalOpen(...args);
           if (!mutated && atApproval && String(args[0]) === join(directory, ".agentic/evidence.jsonl")) {
             mutated = true;
             if (mutation === "allowed-file") {
               await writeFile(join(directory, "src/race.txt"), "concurrent dirty change\n");
             } else {
               const taskPath = join(directory, ".tasks/0007-external.md");
-              const markdown = await originalRead(taskPath, "utf8");
+              const markdown = await readFile(taskPath, "utf8");
               const changed = mutation === "goal"
                 ? markdown.replace(TASK.goal, "Concurrent contract change.")
                 : mutation === "owner"
@@ -11636,15 +12572,15 @@ test("external verification reloads contract and ownership during approved recap
               await writeFile(taskPath, changed);
             }
           }
-          return content;
-        }) as typeof readFile;
+          return handle;
+        }) as typeof originalOpen;
         syncBuiltinESMExports();
         try {
           const result = await fixture.record();
           assert.equal(mutated, true);
           assert.equal(result.gateEligible, false, `${kind}: ${mutation}`);
         } finally {
-          fsPromises.readFile = originalRead;
+          fsPromises.open = originalOpen;
           syncBuiltinESMExports();
         }
       });

@@ -4,7 +4,7 @@ import { dirname, join, relative } from "node:path";
 
 import { resolveContainedAgenticPath } from "../config/paths.js";
 import { observedExecFile } from "../perf/index.js";
-import { listLifecycleSources } from "../repository/lifecycle-sources.js";
+import { assertLifecycleSourceInventory, listLifecycleSources, readLifecycleDirectoryFiles, readLifecycleTextFiles, type LifecycleSourceDiscovery } from "../repository/lifecycle-sources.js";
 import type { TaskState } from "../tasks/index.js";
 
 export const AGENTS_PATH = ".agentic/agents.jsonl";
@@ -431,6 +431,54 @@ export async function readRunLog(rootDirectory: string, diagnosticSnapshot?: Tas
     ));
   };
   return diagnosticSnapshot ? diagnosticSnapshot.memo(rootDirectory, "run-log", load) : load();
+}
+
+/** Complete, bounded read for ownership proofs. Display readers may return a partial inventory. */
+export async function readAuthoritativeRunLog(rootDirectory: string, knownSources?: LifecycleSourceDiscovery): Promise<RunLogEvent[]> {
+  const discovery = knownSources ?? await listLifecycleSources(rootDirectory, true);
+  const [runShards, legacyRuns, agentShards, legacyAgents] = await Promise.all([
+    readLifecycleDirectoryFiles(rootDirectory, RUNS_DIRECTORY, ".jsonl", discovery),
+    readLifecycleTextFiles(rootDirectory, RUNS_PATH, undefined, discovery),
+    readLifecycleDirectoryFiles(rootDirectory, AGENTS_DIRECTORY, ".json", discovery),
+    readLifecycleTextFiles(rootDirectory, AGENTS_PATH, undefined, discovery),
+  ]);
+  for (const result of [runShards, legacyRuns, agentShards, legacyAgents]) {
+    if (!result.complete) throw new Error(`Incomplete lifecycle journal discovery: ${result.diagnostics.join(" ")}`);
+  }
+  if (!knownSources) await assertLifecycleSourceInventory(rootDirectory, discovery);
+  const lines = (content: string): string[] => content.split("\n").filter((line) => line.trim() !== "");
+  const agentsById = new Map<string, RegisteredAgent>();
+  const ambiguousAgents = new Set<string>();
+  for (const raw of [...agentShards.files.map(({ content }) => content), ...legacyAgents.files.flatMap(({ content }) => lines(content))]) {
+    const agent = canonicalAgent(JSON.parse(raw) as Partial<RegisteredAgent>);
+    const existing = agentsById.get(agent.id);
+    if (!agent.id) throw new Error("An invalid agent record cannot establish ownership.");
+    if (existing && (
+      existing.developer !== agent.developer || existing.platform !== agent.platform || existing.model !== agent.model
+    )) ambiguousAgents.add(agent.id);
+    if (!existing) agentsById.set(agent.id, agent);
+  }
+  const events = new Map<string, RunLogEvent>();
+  const doneByRunId = new Map<string, string>();
+  for (const file of [...runShards.files, ...legacyRuns.files]) {
+    for (const line of lines(file.content)) {
+      const raw = JSON.parse(line) as Partial<RunLogEvent>;
+      const event = canonicalRunEvent(raw, agentsById);
+      const identity = stableEventJson(event);
+      if (event.event === "done") {
+        if (!event.runId) continue; // An older unbound event cannot prove ownership.
+        if (!raw.task || !raw.agent || !raw.time || !raw.outcome || !agentsById.has(raw.agent)) {
+          throw new Error("Incomplete or unregistered done event cannot establish ownership.");
+        }
+        if (ambiguousAgents.has(raw.agent)) throw new Error(`Conflicting agent records for completed task owner ${raw.agent}.`);
+        const prior = doneByRunId.get(event.runId);
+        if (prior !== undefined && prior !== identity) throw new Error(`Conflicting done events for ${event.runId}.`);
+        doneByRunId.set(event.runId, identity);
+      }
+      events.set(identity, event);
+    }
+  }
+  return [...events.values()].sort((left, right) => left.time.localeCompare(right.time) || stableEventJson(left).localeCompare(stableEventJson(right)));
 }
 
 async function writeRunEvent(
