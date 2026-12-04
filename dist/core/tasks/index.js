@@ -1,16 +1,17 @@
 import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { appendFile, chmod, link, lstat, mkdir, open, readFile, readlink, readdir, rename, rm, stat, unlink, writeFile } from "node:fs/promises";
+import { appendFile, chmod, link, lstat, mkdir, open, opendir, readFile, readlink, readdir, rename, rm, stat, unlink, writeFile } from "node:fs/promises";
 import { constants as osConstants } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
-import { appendRunLog, readRunLog, requireAgent } from "../agents/index.js";
+import { createInterface } from "node:readline";
+import { appendRunLog, readAuthoritativeRunLog, requireAgent } from "../agents/index.js";
 import { resolveContainedAgenticPath, resolveContainedRepositoryPath, repositoryRelativeDirectoryIssue } from "../config/paths.js";
 import { readAgenticConfigFile } from "../config/index.js";
-import { appendTaskEvidence, compareTaskEvidenceFreshness, readTaskEvidence, TASK_EVIDENCE_REFERENCE_MAX_LENGTH, TASK_EVIDENCE_SUMMARY_MAX_LENGTH, } from "./evidence.js";
+import { appendTaskEvidence, compareTaskEvidenceFreshness, readTaskEvidence, readTaskEvidenceWithSources, TASK_EVIDENCE_REFERENCE_MAX_LENGTH, TASK_EVIDENCE_SUMMARY_MAX_LENGTH, } from "./evidence.js";
 import { TASK_APK_OPERATIONS, runTaskApkOperation, } from "./apk-verification.js";
 import { taskEvidenceCategoryBlockers, taskEvidenceCategoryRemediation } from "./policy.js";
-import { readLifecycleTextFiles } from "../repository/lifecycle-sources.js";
+import { assertLifecycleCheckoutRoot, assertLifecycleSourceInventory, lifecycleGitArgs, lifecycleGitEnvironment, listLifecycleSources, readLifecycleTextFiles, rejectGitAuthorityOverrides, requireCompleteGitHistory, requireLifecycleCheckoutRoot, } from "../repository/lifecycle-sources.js";
 import { withLocalMutationLock } from "./lock.js";
 import { inspectArchiveGitSafety } from "./archive-git-safety.js";
 import { observedExecFile, withPerfSpan } from "../perf/index.js";
@@ -26,6 +27,7 @@ export const TASK_VERIFICATION_SUMMARY_MAX_LENGTH = TASK_EVIDENCE_SUMMARY_MAX_LE
 const MAX_TASK_ATTRIBUTION_COMMITS = 128;
 const MAX_TASK_ATTRIBUTION_FILES = 512;
 const MAX_TASK_EPOCH_COMMITS = 4096;
+const MAX_MERGED_EPOCH_PROOFS = 16;
 const MAX_LEGACY_EPOCH_CLOCK_DRIFT_MS = 1000;
 const MAX_LEGACY_EPOCH_IDENTITY_BYTES = 100_000;
 const MAX_LEGACY_EPOCH_HASH_ATTEMPTS = 10_000;
@@ -62,6 +64,7 @@ export const TASK_MODES = [
 ];
 export const TASK_RISKS = ["low", "medium", "high", "critical"];
 export const TASK_BASELINES_PATH = ".agentic/task-baselines.jsonl";
+const TASK_BASELINE_JOURNAL_LOCK = ".agentic/task-baselines.append.lock";
 export const TASK_VERIFICATION_TYPES = ["automated", "manual"];
 export const TASK_VERIFICATION_ENVIRONMENTS = ["static", "ci", "local", "live"];
 export const TASK_VERIFICATION_PROFILES = ["deterministic", "integration", "trusted", "report"];
@@ -996,8 +999,8 @@ async function listFallbackArchiveReferencePaths(rootDirectory, activeFiles) {
 async function listArchiveReferencePaths(rootDirectory, taskDirectory, activeFiles, archivedFiles) {
     let isGitRepository = false;
     try {
-        const result = await observedExecFile("git", ["rev-parse", "--is-inside-work-tree"], {
-            cwd: rootDirectory,
+        const result = await observedExecFile("git", lifecycleGitArgs(["rev-parse", "--is-inside-work-tree"]), {
+            cwd: rootDirectory, env: lifecycleGitEnvironment(),
             encoding: "utf8",
             maxBuffer: 1024,
             windowsHide: true,
@@ -1931,8 +1934,8 @@ export function verifyTaskFileScope(task, changedFiles) {
 }
 async function gitPaths(rootDirectory, args, diagnosticSnapshot) {
     const load = async () => {
-        const result = await observedExecFile("git", diagnosticSnapshot ? ["--no-optional-locks", ...args] : args, {
-            cwd: rootDirectory,
+        const result = await observedExecFile("git", lifecycleGitArgs(args), {
+            cwd: rootDirectory, env: lifecycleGitEnvironment(),
             encoding: "buffer",
             maxBuffer: 8 * 1024 * 1024,
             windowsHide: true,
@@ -1960,19 +1963,97 @@ async function gitPaths(rootDirectory, args, diagnosticSnapshot) {
     };
     return diagnosticSnapshot ? diagnosticSnapshot.memo(rootDirectory, `git-paths:${JSON.stringify(args)}`, load) : load();
 }
+/** Legacy baselines record worktree content but cannot establish when a staged entry changed. */
+async function stagedPathsForAttribution(rootDirectory) {
+    const stagedArgs = ["-c", "core.filemode=true", "-c", "core.fsmonitor=false", "diff", "--cached", "--name-only", "--no-renames", "--no-ext-diff", "--ignore-submodules=none", "-z"];
+    const staged = await gitPaths(rootDirectory, stagedArgs);
+    const stagedPaths = staged.map(normalizeGitPath);
+    if (stagedPaths.length === 0) {
+        if ((await gitPaths(rootDirectory, stagedArgs)).length !== 0) {
+            throw new Error("Git index changed while staged paths were being evaluated; attribution fails closed.");
+        }
+        return new Set();
+    }
+    const indexEntries = await gitIndexEntries(rootDirectory, stagedPaths);
+    const indexFlags = await gitIndexFlags(rootDirectory, stagedPaths);
+    const stagedAfter = (await gitPaths(rootDirectory, stagedArgs)).map(normalizeGitPath);
+    if (JSON.stringify(stagedAfter) !== JSON.stringify(stagedPaths)
+        || JSON.stringify(await gitIndexEntries(rootDirectory, stagedPaths)) !== JSON.stringify(indexEntries)
+        || JSON.stringify(await gitIndexFlags(rootDirectory, stagedPaths)) !== JSON.stringify(indexFlags))
+        throw new Error("Git index changed while staged paths were being evaluated; attribution fails closed.");
+    return new Set(stagedPaths);
+}
+function gitPathspecBatches(paths) {
+    const batches = [];
+    let batch = [];
+    let chars = 0;
+    for (const path of paths) {
+        // Leave ample room for executable, Git options and Windows argument
+        // quoting, which can double backslashes and quotes.
+        const cost = path.length * 2 + 64;
+        if (cost > 16000)
+            throw new Error("Git pathspec exceeds the bounded command-line limit; attribution fails closed.");
+        if (batch.length >= 128 || chars + cost > 16000) {
+            batches.push(batch);
+            batch = [];
+            chars = 0;
+        }
+        batch.push(path);
+        chars += cost;
+    }
+    if (batch.length > 0)
+        batches.push(batch);
+    return batches;
+}
+async function gitIndexFlags(rootDirectory, paths) {
+    const flags = [];
+    let bytes = 0;
+    for (const pathsBatch of gitPathspecBatches(paths)) {
+        const entries = await gitPaths(rootDirectory, ["ls-files", "-v", "-z", "--", ...pathsBatch.map((path) => `:(literal)${path}`)]);
+        bytes += entries.reduce((total, entry) => total + Buffer.byteLength(entry, "utf8") + 1, 0);
+        if (bytes > 8 * 1024 * 1024)
+            throw new Error("Git index flags exceed the bounded output limit; attribution fails closed.");
+        flags.push(...entries);
+    }
+    const byPath = new Map();
+    for (const entry of flags) {
+        if (entry.length < 3 || entry[1] !== " ")
+            throw new Error("Git returned a malformed index flag entry; attribution fails closed.");
+        const path = entry.slice(2);
+        const previous = byPath.get(path);
+        if (previous !== undefined && previous !== entry)
+            throw new Error("Git index flags changed while batched paths were read; attribution fails closed.");
+        byPath.set(path, entry);
+    }
+    return [...byPath.values()].sort((left, right) => left.slice(2) < right.slice(2) ? -1 : left.slice(2) > right.slice(2) ? 1 : 0);
+}
+function gitBlobObjectId(content, indexObject) {
+    const algorithm = indexObject.length === 40 ? "sha1" : indexObject.length === 64 ? "sha256" : undefined;
+    if (!algorithm)
+        throw new Error("Git index entry has an unsupported object ID; attribution fails closed.");
+    return createHash(algorithm).update(`blob ${content.length}\0`).update(content).digest("hex");
+}
 async function gitIndexEntries(rootDirectory, paths) {
-    if (paths.length === 0)
-        return [];
-    const result = await observedExecFile("git", [
-        "ls-files", "--stage", "-z", "--",
-        ...paths.map((path) => `:(literal)${path}`),
-    ], {
-        cwd: rootDirectory,
-        encoding: "buffer",
-        maxBuffer: 8 * 1024 * 1024,
-        windowsHide: true,
-    });
-    const output = result.stdout;
+    const chunks = [];
+    let bytes = 0;
+    for (const batch of gitPathspecBatches(paths)) {
+        const result = await observedExecFile("git", lifecycleGitArgs([
+            "ls-files", "--stage", "-z", "--",
+            ...batch.map((path) => `:(literal)${path}`),
+        ]), {
+            cwd: rootDirectory,
+            env: lifecycleGitEnvironment(),
+            encoding: "buffer",
+            maxBuffer: 8 * 1024 * 1024,
+            windowsHide: true,
+        });
+        const chunk = result.stdout;
+        bytes += chunk.length;
+        if (bytes > 8 * 1024 * 1024)
+            throw new Error("Git index entries exceed the bounded output limit; attribution fails closed.");
+        chunks.push(chunk);
+    }
+    const output = Buffer.concat(chunks);
     const entries = [];
     let start = 0;
     for (let index = 0; index < output.length; index += 1) {
@@ -1981,6 +2062,7 @@ async function gitIndexEntries(rootDirectory, paths) {
         if (index === start)
             throw new Error("Git returned an empty index entry.");
         const record = output.subarray(start, index);
+        start = index + 1;
         const separator = record.indexOf(0x09);
         if (separator < 0)
             throw new Error("Git returned a malformed index entry.");
@@ -1994,17 +2076,25 @@ async function gitIndexEntries(rootDirectory, paths) {
             throw new Error("Git returned an index path that is not valid UTF-8; attribution fails closed.");
         }
         entries.push({ mode: match[1], objectSha: match[2], stage: Number(match[3]), path });
-        start = index + 1;
     }
     if (start !== output.length)
         throw new Error("Git index output is not NUL-terminated.");
-    return entries;
+    const byPathAndStage = new Map();
+    for (const entry of entries) {
+        const key = `${entry.path}\0${entry.stage}`;
+        const previous = byPathAndStage.get(key);
+        if (previous && (previous.mode !== entry.mode || previous.objectSha !== entry.objectSha)) {
+            throw new Error("Git index entries changed while batched paths were read; attribution fails closed.");
+        }
+        byPathAndStage.set(key, entry);
+    }
+    return [...byPathAndStage.values()].sort((left, right) => left.path < right.path ? -1 : left.path > right.path ? 1 : left.stage - right.stage);
 }
 /** Read only enough Git path output to establish that the attribution limit is exceeded. */
-async function gitPathsBounded(rootDirectory, args, maxPaths) {
+async function gitPathsBounded(rootDirectory, args, maxPaths, options = {}) {
     return withPerfSpan("git", "git", () => new Promise((resolve, reject) => {
-        const child = spawn("git", args, {
-            cwd: rootDirectory,
+        const child = spawn("git", lifecycleGitArgs(args), {
+            cwd: rootDirectory, env: lifecycleGitEnvironment(false, options.useCallerIndex),
             stdio: ["ignore", "pipe", "pipe"],
             windowsHide: true,
         });
@@ -2013,6 +2103,7 @@ async function gitPathsBounded(rootDirectory, args, maxPaths) {
         let stderr = "";
         let pathLimitExceeded = false;
         let outputLimitExceeded = false;
+        let scannedBytes = 0;
         let settled = false;
         const finish = (error) => {
             if (settled)
@@ -2026,8 +2117,9 @@ async function gitPathsBounded(rootDirectory, args, maxPaths) {
         child.stdout.on("data", (chunk) => {
             if (settled || pathLimitExceeded || outputLimitExceeded)
                 return;
+            scannedBytes += chunk.length;
             pending = Buffer.concat([pending, chunk]);
-            if (pending.length > 8 * 1024 * 1024) {
+            if (pending.length > 8 * 1024 * 1024 || scannedBytes > 128 * 1024 * 1024) {
                 outputLimitExceeded = true;
                 child.kill("SIGTERM");
                 return;
@@ -2040,6 +2132,10 @@ async function gitPathsBounded(rootDirectory, args, maxPaths) {
                     return;
                 }
                 const bytes = pending.subarray(0, separator);
+                pending = pending.subarray(separator + 1);
+                separator = pending.indexOf(0);
+                if (options.recordPrefix && !bytes.subarray(0, options.recordPrefix.length).equals(options.recordPrefix))
+                    continue;
                 const path = bytes.toString("utf8");
                 if (!Buffer.from(path, "utf8").equals(bytes)) {
                     finish(new Error("Git returned a path that is not valid UTF-8; attribution fails closed."));
@@ -2047,13 +2143,11 @@ async function gitPathsBounded(rootDirectory, args, maxPaths) {
                     return;
                 }
                 paths.push(path);
-                pending = pending.subarray(separator + 1);
                 if (paths.length > maxPaths) {
                     pathLimitExceeded = true;
                     child.kill("SIGTERM");
                     return;
                 }
-                separator = pending.indexOf(0);
             }
         });
         child.stderr.on("data", (chunk) => {
@@ -2068,7 +2162,7 @@ async function gitPathsBounded(rootDirectory, args, maxPaths) {
                 finish(new Error(`Git path output exceeds the ${maxPaths}-file attribution limit.`));
             }
             else if (outputLimitExceeded) {
-                finish(new Error("Git path output exceeds the 8 MiB attribution safety limit."));
+                finish(new Error("Git path output exceeds the bounded attribution safety limit."));
             }
             else if (code !== 0) {
                 finish(new Error(`Git path command failed${signal ? ` with ${signal}` : ` with exit code ${code}`}${stderr ? `: ${stderr.trim()}` : ""}.`));
@@ -2088,10 +2182,97 @@ function normalizeGitPath(path) {
     }
     return path.replace(/^\.\//, "");
 }
+async function gitlinkOutput(directory, args) {
+    return (await observedExecFile("git", lifecycleGitArgs(args), {
+        cwd: directory, env: lifecycleGitEnvironment(false, false), maxBuffer: 8 * 1024 * 1024, windowsHide: true,
+    })).stdout;
+}
+async function checkedOutGitlinkStatus(directory) {
+    const top = (await gitlinkOutput(directory, ["rev-parse", "--show-toplevel"])).replace(/\r?\n$/, "");
+    await assertLifecycleCheckoutRoot(directory, top);
+    const statConfig = await gitlinkOutput(directory, ["config", "--get-regexp", "^core\\.(checkstat|trustctime)$"]);
+    if (/^core\.(?:checkstat\s+minimal|trustctime\s+(?:false|no|off|0))\s*$/im.test(statConfig)) {
+        throw new Error("Git submodule configuration weakens index stat checks; attribution fails closed.");
+    }
+    const flags = await gitlinkOutput(directory, ["ls-files", "-v", "-z"]);
+    if (/(?:^|\0)[a-zS] /.test(flags)) {
+        throw new Error("Git submodule index contains assume-unchanged or skip-worktree entries; attribution fails closed.");
+    }
+    return gitlinkOutput(directory, [
+        "-c", "core.filemode=true", "status", "--porcelain=v1", "--untracked-files=all", "--ignore-submodules=none",
+    ]);
+}
+async function gitlinkState(directory, snapshot) {
+    const read = async () => JSON.stringify({
+        sha: (await gitlinkOutput(directory, ["rev-parse", "--verify", "HEAD"])).trim(),
+        status: await checkedOutGitlinkStatus(directory),
+    });
+    return JSON.parse(snapshot ? await snapshot.witnessGitlink(directory, read) : await read());
+}
+/** Status can honor a nested checkout's ignore settings during recursion. Inspect each index independently. */
+async function changedNestedGitlinkPaths(rootDirectory, snapshot) {
+    let visitedGitlinks = 0;
+    const scan = async (repository, depth) => {
+        const changed = new Set();
+        const load = () => gitPathsBounded(repository, ["ls-files", "--stage", "-z"], 128, {
+            recordPrefix: Buffer.from("160000 "), useCallerIndex: depth === 0,
+        });
+        const records = snapshot && repository === snapshot.rootDirectory
+            ? await snapshot.memo(snapshot.rootDirectory, "gitlinks:root-index", load)
+            : await load();
+        for (const entry of records) {
+            const separator = entry.indexOf("\t");
+            if (separator < 0 || !/^160000 [0-9a-f]{40,64} [0-3]$/.test(entry.slice(0, separator))) {
+                throw new Error("Invalid Git submodule index entry; attribution fails closed.");
+            }
+            const path = normalizeGitPath(entry.slice(separator + 1));
+            if (++visitedGitlinks > 128 || depth > 8) {
+                throw new Error("Git submodule inventory exceeds the supported traversal bounds; attribution fails closed.");
+            }
+            if (entry[separator - 1] !== "0") {
+                changed.add(path);
+                continue;
+            }
+            const directory = await resolveContainedRepositoryPath(repository, path, "directory");
+            const marker = await lstat(join(directory, ".git")).catch((error) => {
+                if (errorCode(error) === "ENOENT")
+                    return undefined;
+                throw error;
+            });
+            if (!marker) {
+                const emptyCheckout = await opendir(directory).catch((error) => {
+                    if (errorCode(error) === "ENOENT")
+                        return undefined;
+                    throw error;
+                });
+                if (!emptyCheckout)
+                    continue;
+                try {
+                    if (await emptyCheckout.read()) {
+                        throw new Error(`Git submodule checkout ${path} has contents but no Git marker; attribution fails closed.`);
+                    }
+                }
+                finally {
+                    await emptyCheckout.close();
+                }
+                continue;
+            }
+            if (marker.isSymbolicLink() || (!marker.isDirectory() && !marker.isFile())) {
+                throw new Error(`Invalid Git submodule marker for ${path}; attribution fails closed.`);
+            }
+            const { sha, status } = await gitlinkState(directory, snapshot);
+            const expectedSha = entry.slice("160000 ".length, separator - 2);
+            if (sha !== expectedSha || status || (await scan(directory, depth + 1)).length > 0)
+                changed.add(path);
+        }
+        return [...changed];
+    };
+    return scan(rootDirectory, 0);
+}
 async function gitOutput(rootDirectory, args, diagnosticSnapshot) {
     const load = async () => {
         try {
-            const result = await observedExecFile("git", diagnosticSnapshot ? ["--no-optional-locks", ...args] : args, { cwd: rootDirectory, maxBuffer: 8 * 1024 * 1024 });
+            const result = await observedExecFile("git", lifecycleGitArgs(args), { cwd: rootDirectory, env: lifecycleGitEnvironment(), maxBuffer: 8 * 1024 * 1024 });
             return result.stdout;
         }
         catch (error) {
@@ -2100,11 +2281,22 @@ async function gitOutput(rootDirectory, args, diagnosticSnapshot) {
     };
     return diagnosticSnapshot ? diagnosticSnapshot.memo(rootDirectory, `git-output:${JSON.stringify(args)}`, load) : load();
 }
+async function requireTaskGitHistory(rootDirectory, snapshot) {
+    if (snapshot)
+        await snapshot.memo(rootDirectory, "complete-git-history", () => requireCompleteGitHistory(rootDirectory, true));
+    else
+        await requireCompleteGitHistory(rootDirectory);
+}
 export async function listGitChangedFiles(rootDirectory, diagnosticSnapshot) {
+    if (diagnosticSnapshot)
+        diagnosticSnapshot.assertLocation(rootDirectory);
+    else
+        await requireLifecycleCheckoutRoot(rootDirectory);
     const files = await Promise.all([
-        gitPaths(rootDirectory, ["-c", "core.filemode=true", "diff", "--name-only", "-z"], diagnosticSnapshot),
-        gitPaths(rootDirectory, ["-c", "core.filemode=true", "diff", "--name-only", "--cached", "-z"], diagnosticSnapshot),
+        gitPaths(rootDirectory, ["-c", "core.filemode=true", "diff", "--name-only", "--no-renames", "--no-ext-diff", "--ignore-submodules=none", "-z"], diagnosticSnapshot),
+        gitPaths(rootDirectory, ["-c", "core.filemode=true", "diff", "--name-only", "--cached", "--no-renames", "--no-ext-diff", "--ignore-submodules=none", "-z"], diagnosticSnapshot),
         gitPaths(rootDirectory, ["ls-files", "--others", "--exclude-standard", "-z"], diagnosticSnapshot),
+        changedNestedGitlinkPaths(rootDirectory, diagnosticSnapshot),
     ]);
     return [...new Set(files.flat().map(normalizeGitPath))].sort();
 }
@@ -2141,12 +2333,12 @@ async function fingerprintChangedFiles(rootDirectory, changedFiles, diagnosticSn
                     throw error;
                 });
                 if (gitMarker) {
-                    const commitSha = (await gitOutput(rootDirectory, ["-C", absolutePath, "rev-parse", "--verify", "HEAD"])).trim();
+                    const { sha: commitSha, status } = await gitlinkState(absolutePath, diagnosticSnapshot);
                     if (!commitSha)
                         throw new Error(`Git submodule has no checked-out commit: ${path}`);
-                    const status = await gitOutput(rootDirectory, ["-C", absolutePath, "status", "--porcelain", "--untracked-files=all"], diagnosticSnapshot);
-                    if (status.length > 0)
+                    if (status || (await changedNestedGitlinkPaths(absolutePath, diagnosticSnapshot)).length > 0) {
                         throw new Error(`Git submodule worktree has uncommitted changes: ${path}`);
+                    }
                     material = { type: "nested-repository", commitSha };
                 }
                 else {
@@ -2174,6 +2366,7 @@ async function fingerprintChangedFiles(rootDirectory, changedFiles, diagnosticSn
 const DEFAULT_BOOKKEEPING_PATHS = [
     ".tasks/.apk.lock",
     ".agentic/task-baselines.jsonl",
+    TASK_BASELINE_JOURNAL_LOCK,
     ".agentic/task-reconciliations.jsonl",
     ".agentic/task-recoveries.jsonl",
     ".agentic/evidence.jsonl",
@@ -2403,7 +2596,17 @@ function normalizeBaseline(value, lineNumber) {
             }
         }
     }
+    const epochPublicationDigest = typeof raw.epochPublicationDigest === "string" ? raw.epochPublicationDigest : undefined;
+    if (raw.epochPublicationDigest !== undefined && (phase !== "epoch" || !/^[0-9a-f]{64}$/.test(epochPublicationDigest ?? ""))) {
+        issues.push(`Baseline line ${lineNumber}.epochPublicationDigest must be a SHA-256 digest on an epoch.`);
+    }
+    const mergedPredecessorDigest = typeof raw.mergedPredecessorDigest === "string" ? raw.mergedPredecessorDigest : undefined;
+    if (raw.mergedPredecessorDigest !== undefined && (phase !== "epoch" || !/^[0-9a-f]{64}$/.test(mergedPredecessorDigest ?? ""))) {
+        issues.push(`Baseline line ${lineNumber}.mergedPredecessorDigest must be a SHA-256 digest on an epoch.`);
+    }
     const baseline = {
+        ...(epochPublicationDigest ? { epochPublicationDigest } : {}),
+        ...(mergedPredecessorDigest ? { mergedPredecessorDigest } : {}),
         baselineId: text("baselineId", 240),
         taskId: text("taskId"),
         owner: text("owner"),
@@ -2461,11 +2664,15 @@ function normalizeBaseline(value, lineNumber) {
     }
     return baseline;
 }
+function taskHashForEpochPublication(task) {
+    return taskContractHash(task);
+}
 export async function captureTaskBaseline(rootDirectory, taskId, owner, taskFile, phase = "claim", epoch, validation, taskContractHash, taskContractSnapshot, additionalDiagnostics = []) {
+    rejectGitAuthorityOverrides();
     let changedFiles = [];
     const diagnostics = [...additionalDiagnostics];
     try {
-        changedFiles = await listGitChangedFiles(rootDirectory);
+        changedFiles = (await listGitChangedFiles(rootDirectory)).filter((path) => path !== TASK_BASELINE_JOURNAL_LOCK);
     }
     catch (error) {
         diagnostics.push(error instanceof Error ? error.message : String(error));
@@ -2485,10 +2692,14 @@ export async function captureTaskBaseline(rootDirectory, taskId, owner, taskFile
     if (validation) {
         const expectedChangedFiles = [...new Set(validation.changedFiles.map(normalizeRepoPath))].sort();
         const observedDirtyFiles = Object.fromEntries(fingerprints.map(({ path, sha256 }) => [path, sha256]));
+        const observedIndexEntries = validation.indexEntries ? await gitIndexEntries(rootDirectory, changedFiles) : undefined;
+        const observedIndexFlags = validation.indexFlags ? await gitIndexFlags(rootDirectory, changedFiles) : undefined;
         if (headSha !== validation.headSha
             || JSON.stringify(changedFiles) !== JSON.stringify(expectedChangedFiles)
-            || JSON.stringify(observedDirtyFiles) !== JSON.stringify(validation.dirtyFiles)) {
-            throw new Error("Git HEAD or working-tree paths changed while the verification epoch snapshot was being validated; retry.");
+            || JSON.stringify(observedDirtyFiles) !== JSON.stringify(validation.dirtyFiles)
+            || (validation.indexEntries !== undefined && JSON.stringify(observedIndexEntries) !== JSON.stringify(validation.indexEntries))
+            || (validation.indexFlags !== undefined && JSON.stringify(observedIndexFlags) !== JSON.stringify(validation.indexFlags))) {
+            throw new Error("Git HEAD, index, or working-tree paths changed while the verification epoch snapshot was being validated; retry.");
         }
     }
     const contractHash = epoch?.taskContractHash ?? taskContractHash;
@@ -2501,7 +2712,11 @@ export async function captureTaskBaseline(rootDirectory, taskId, owner, taskFile
     }
     const time = phase === "epoch" && epoch?.time ? epoch.time : new Date().toISOString();
     const bookkeepingPaths = [...DEFAULT_BOOKKEEPING_PATHS];
-    const baselineId = `baseline:${hashCandidatePart({ taskId, owner, time, headSha, changedFiles, phase })}`;
+    const mergedPredecessorDigest = phase === "epoch" ? epoch?.mergedPredecessorDigest : undefined;
+    const baselineId = `baseline:${hashCandidatePart({
+        taskId, owner, time, headSha, changedFiles, phase,
+        ...(mergedPredecessorDigest ? { epochId: epoch?.epochId, mergedPredecessorDigest } : {}),
+    })}`;
     const baseline = {
         baselineId,
         taskId,
@@ -2527,12 +2742,70 @@ export async function captureTaskBaseline(rootDirectory, taskId, owner, taskFile
             ? { taskContractSnapshot: contractSnapshot }
             : {}),
         ...(phase === "epoch" && epoch?.contractAmendment ? { contractAmendment: epoch.contractAmendment } : {}),
+        ...(phase === "epoch" && epoch?.epochPublicationDigest ? { epochPublicationDigest: epoch.epochPublicationDigest } : {}),
+        ...(mergedPredecessorDigest ? { mergedPredecessorDigest } : {}),
     };
-    await resolveContainedAgenticPath(rootDirectory, TASK_BASELINES_PATH, "file");
-    const path = join(rootDirectory, TASK_BASELINES_PATH);
-    await mkdir(dirname(path), { recursive: true });
-    await appendFile(path, `${JSON.stringify(baseline)}\n`, "utf8");
-    return baseline;
+    const lockPath = await resolveContainedAgenticPath(rootDirectory, TASK_BASELINE_JOURNAL_LOCK, "file");
+    return withLocalMutationLock({ path: lockPath, kind: "task-baseline-journal", command: phase, taskId }, async () => {
+        await resolveContainedAgenticPath(rootDirectory, TASK_BASELINES_PATH, "file");
+        const path = join(rootDirectory, TASK_BASELINES_PATH);
+        await mkdir(dirname(path), { recursive: true });
+        const line = `${JSON.stringify(baseline)}\n`;
+        if (phase === "epoch") {
+            // One atomic journal record is both the baseline and the audit event.
+            const previous = await readFile(path, "utf8");
+            if (previous && !previous.endsWith("\n"))
+                throw new Error("Baseline journal has an incomplete final record.");
+            if (Buffer.byteLength(previous) + Buffer.byteLength(line) > 8 * 1024 * 1024) {
+                throw new Error("Epoch publication exceeds the baseline journal size limit.");
+            }
+            parseTaskBaselineRecords(previous + line);
+            const temporaryRelative = `.agentic/runs/.apk-epoch-${randomUUID()}.tmp`;
+            const temporary = await resolveContainedAgenticPath(rootDirectory, temporaryRelative, "file");
+            await mkdir(dirname(temporary), { recursive: true });
+            try {
+                const handle = await open(temporary, "wx", (await stat(path)).mode & 0o777);
+                try {
+                    await handle.writeFile(previous + line, "utf8");
+                    await handle.sync();
+                }
+                finally {
+                    await handle.close();
+                }
+                await resolveContainedAgenticPath(rootDirectory, TASK_BASELINES_PATH, "file");
+                if (await readFile(path, "utf8") !== previous)
+                    throw new Error("Baseline journal changed during epoch publication.");
+                if (!validation)
+                    throw new Error("Epoch publication requires a validated Git candidate.");
+                await withEpochGitLocks(rootDirectory, validation.headSha, async () => {
+                    await validation.revalidatePredecessor?.();
+                    const latestHead = (await gitOutput(rootDirectory, ["rev-parse", "HEAD"])).trim();
+                    const latestPaths = (await listGitChangedFiles(rootDirectory)).filter((file) => file !== temporaryRelative && file !== TASK_BASELINE_JOURNAL_LOCK);
+                    const latestDirty = Object.fromEntries((await fingerprintChangedFiles(rootDirectory, latestPaths)).map(({ path, sha256 }) => [path, sha256]));
+                    if (latestHead !== validation.headSha
+                        || JSON.stringify(latestPaths) !== JSON.stringify(validation.changedFiles)
+                        || JSON.stringify(latestDirty) !== JSON.stringify(validation.dirtyFiles)
+                        || JSON.stringify(await gitIndexEntries(rootDirectory, latestPaths)) !== JSON.stringify(validation.indexEntries)
+                        || JSON.stringify(await gitIndexFlags(rootDirectory, latestPaths)) !== JSON.stringify(validation.indexFlags)) {
+                        throw new Error("Git HEAD, index, or working tree changed before epoch publication.");
+                    }
+                    const currentTask = (await loadTaskFile(join(rootDirectory, taskFile))).task;
+                    if (taskHashForEpochPublication(currentTask) !== contractHash || currentTask.owner !== owner || !["doing", "review"].includes(currentTask.state)) {
+                        throw new Error("Task contract or owner changed before epoch publication.");
+                    }
+                    await rename(temporary, path);
+                    await syncEpochJournalDirectory(rootDirectory);
+                });
+            }
+            finally {
+                await rm(temporary, { force: true }).catch(() => undefined);
+            }
+        }
+        else {
+            await appendFile(path, line, "utf8");
+        }
+        return baseline;
+    });
 }
 /**
  * Claim capture is append-only for lifecycle evidence, but the authoritative
@@ -2571,8 +2844,8 @@ async function gitCommitIsAncestor(rootDirectory, ancestorSha, descendantSha) {
     if (ancestorSha === descendantSha)
         return true;
     try {
-        await observedExecFile("git", ["merge-base", "--is-ancestor", ancestorSha, descendantSha], {
-            cwd: rootDirectory,
+        await observedExecFile("git", lifecycleGitArgs(["merge-base", "--is-ancestor", ancestorSha, descendantSha]), {
+            cwd: rootDirectory, env: lifecycleGitEnvironment(),
             windowsHide: true,
         });
         return true;
@@ -2622,70 +2895,20 @@ async function taskActivityAtCommit(rootDirectory, records, commitSha) {
     }
     return { status: "inactive" };
 }
-async function boundedGitRangeAncestorGraph(rootDirectory, fromSha, toSha, maxNodes = MAX_TASK_ATTRIBUTION_COMMITS, diagnosticLimit = maxNodes) {
-    if (fromSha === toSha)
-        return { nodes: new Map([[fromSha, []]]) };
+async function boundedMergeBase(rootDirectory, parents) {
     try {
-        const lines = (await gitOutput(rootDirectory, [
-            "rev-list",
-            "--topo-order",
-            "--ancestry-path",
-            `--max-count=${maxNodes + 1}`,
-            "--parents",
-            `${fromSha}..${toSha}`,
-        ])).split(/\r?\n/).filter((line) => line.length > 0);
-        if (lines.length > maxNodes) {
-            return { nodes: new Map(), diagnostic: `Git ancestry range from ${shortenSha(fromSha)} to ${shortenSha(toSha)} exceeds the ${diagnosticLimit}-commit attribution limit.` };
+        const { stdout } = await observedExecFile("git", lifecycleGitArgs(["merge-base", "--all", ...parents]), {
+            cwd: rootDirectory, env: lifecycleGitEnvironment(), timeout: 3000, maxBuffer: 64 * 1024, windowsHide: true,
+        });
+        const bases = stdout.trimEnd().split(/\r?\n/).filter(Boolean);
+        if (bases.length !== 1 || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(bases[0])) {
+            return { diagnostic: `Merge parents ${parents.map(shortenSha).join(", ")} have ${bases.length} Git merge bases; attribution requires a unique base.` };
         }
-        const nodes = new Map();
-        for (const line of lines) {
-            const [nodeSha, ...parents] = line.split(" ");
-            if (!nodeSha || parents.length > 2) {
-                return { nodes: new Map(), diagnostic: `Git ancestry range from ${shortenSha(fromSha)} to ${shortenSha(toSha)} contains an unsupported octopus node.` };
-            }
-            nodes.set(nodeSha, parents);
-        }
-        if (!nodes.has(toSha)) {
-            return { nodes: new Map(), diagnostic: `Git ancestry range from ${shortenSha(fromSha)} to ${shortenSha(toSha)} is not a proven descendant chain.` };
-        }
-        // The task baseline is the bounded root. Its own parents are outside the
-        // task range and must not be traversed while proving a merge base.
-        nodes.set(fromSha, []);
-        return { nodes };
+        return { mergeBase: bases[0] };
     }
     catch (error) {
-        return { nodes: new Map(), diagnostic: `Git comparison failed while reading ancestry from ${shortenSha(fromSha)} to ${shortenSha(toSha)} (${error instanceof Error ? error.message : String(error)}).` };
+        return { diagnostic: `Git merge base is unreadable (${error instanceof Error ? error.message : String(error)}).` };
     }
-}
-async function boundedMergeBase(rootDirectory, parents, rangeBaseSha) {
-    const [left, right] = await Promise.all(parents.map((parent) => boundedGitRangeAncestorGraph(rootDirectory, rangeBaseSha, parent)));
-    if (left.diagnostic || right.diagnostic) {
-        return { diagnostic: left.diagnostic ?? right.diagnostic };
-    }
-    const common = [...left.nodes.keys()].filter((sha) => right.nodes.has(sha));
-    if (common.length === 0) {
-        return { diagnostic: `Merge commit parents ${parents.map(shortenSha).join(", ")} have no common ancestor inside the bounded task range rooted at ${shortenSha(rangeBaseSha)}.` };
-    }
-    const graph = new Map([...left.nodes, ...right.nodes]);
-    const isAncestor = (ancestor, descendant) => {
-        const pending = [descendant];
-        const visited = new Set();
-        while (pending.length > 0) {
-            const current = pending.pop();
-            if (!current || visited.has(current))
-                continue;
-            if (current === ancestor)
-                return true;
-            visited.add(current);
-            pending.push(...(graph.get(current) ?? []));
-        }
-        return false;
-    };
-    const mergeBases = common.filter((candidate) => !common.some((other) => (candidate !== other && isAncestor(candidate, other))));
-    if (mergeBases.length !== 1) {
-        return { diagnostic: `Merge commit parents ${parents.map(shortenSha).join(", ")} have ${mergeBases.length} bounded merge bases inside the task range; criss-cross ancestry is ambiguous.` };
-    }
-    return { mergeBase: mergeBases[0] };
 }
 function lineageFailure(message, status = "intervening", provenOtherTaskCommits, mergeCommits) {
     return {
@@ -2787,13 +3010,13 @@ async function readAllTaskBaselineRecords(rootDirectory, diagnosticSnapshot) {
     }
     return parseTaskBaselineRecords(content);
 }
-async function readMergedTaskBaselineData(rootDirectory, diagnosticSnapshot) {
+async function readMergedTaskBaselineData(rootDirectory, diagnosticSnapshot, discovery) {
     const load = async () => {
         // Each checkout owns an independent baseline chain. Validate every source
         // file as its own chain, then merge identical records and reject only a
         // true same-id conflict. Validating the merged array as one chain falsely
         // rejected legitimate multi-worktree claim/epoch histories.
-        const files = await readLifecycleTextFiles(rootDirectory, TASK_BASELINES_PATH, diagnosticSnapshot);
+        const files = await readLifecycleTextFiles(rootDirectory, TASK_BASELINES_PATH, diagnosticSnapshot, discovery);
         const byId = new Map();
         for (const file of files.files) {
             let records;
@@ -2820,9 +3043,9 @@ async function readMergedTaskBaselineData(rootDirectory, diagnosticSnapshot) {
         const records = [...byId.values()]
             .map((entry) => entry.record)
             .sort((left, right) => left.time.localeCompare(right.time) || left.baselineId.localeCompare(right.baselineId));
-        return { records, diagnostics: files.diagnostics };
+        return { records, complete: files.complete, diagnostics: files.diagnostics };
     };
-    return diagnosticSnapshot
+    return diagnosticSnapshot && !discovery
         ? diagnosticSnapshot.memo(rootDirectory, "merged-baseline-data", load)
         : load();
 }
@@ -2842,10 +3065,70 @@ function taskEpochIdentity(record, time = record.time) {
         time,
         headSha: record.headSha,
         carriedForwardFiles: record.carriedForwardFiles,
+        ...(record.epochPublicationDigest ? { epochPublicationDigest: record.epochPublicationDigest } : {}),
+        ...(record.mergedPredecessorDigest ? { mergedPredecessorDigest: record.mergedPredecessorDigest } : {}),
         ...(record.contractAmendment
             ? { contractAmendmentApprovalDigest: record.contractAmendment.approvalDigest }
             : {}),
     })}`;
+}
+async function syncEpochJournalDirectory(rootDirectory) {
+    if (process.platform === "win32")
+        return;
+    const directory = await open(dirname(join(rootDirectory, TASK_BASELINES_PATH)), "r");
+    try {
+        await directory.sync();
+    }
+    finally {
+        await directory.close();
+    }
+}
+/** Hold Git's native HEAD/ref and index locks across the final check and rename. */
+async function withEpochGitLocks(rootDirectory, headSha, publish) {
+    await requireCompleteGitHistory(rootDirectory);
+    const gitDirectory = (await gitOutput(rootDirectory, ["rev-parse", "--absolute-git-dir"])).replace(/\r?\n$/, "");
+    if (!isAbsolute(gitDirectory) || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(headSha)) {
+        throw new Error("Epoch publication cannot establish Git locking coordinates.");
+    }
+    return withLocalMutationLock({ path: join(gitDirectory, "index.lock"), kind: "epoch-index", command: "epoch" }, async () => {
+        const child = spawn("git", lifecycleGitArgs(["update-ref", "--stdin"]), {
+            cwd: rootDirectory, env: lifecycleGitEnvironment(), windowsHide: true, stdio: ["pipe", "pipe", "pipe"],
+        });
+        const output = createInterface({ input: child.stdout, crlfDelay: Infinity });
+        const replies = output[Symbol.asyncIterator]();
+        let details = "";
+        const exited = new Promise((resolveExit) => {
+            child.once("error", (error) => { details = error.message; });
+            child.once("close", resolveExit);
+        });
+        child.stdin.on("error", (error) => { details ||= error.message; });
+        child.stderr.on("data", (chunk) => { if (details.length < 4096)
+            details += chunk.toString("utf8"); });
+        const timeout = setTimeout(() => child.kill(), 10_000);
+        timeout.unref();
+        try {
+            const expect = async (operation) => {
+                const reply = await replies.next();
+                if (reply.done || reply.value !== `${operation}: ok`) {
+                    throw new Error(`Git could not lock the epoch's exact HEAD for publication (${details.trim() || operation}).`);
+                }
+            };
+            child.stdin.write(`start\nverify HEAD ${headSha}\nprepare\n`);
+            await expect("start");
+            await expect("prepare");
+            clearTimeout(timeout);
+            const result = await publish();
+            if (child.exitCode !== null || child.signalCode !== null)
+                throw new Error("Git lost the epoch's HEAD lock during publication.");
+            return result;
+        }
+        finally {
+            child.stdin.end("abort\n");
+            await exited;
+            clearTimeout(timeout);
+            output.close();
+        }
+    });
 }
 function matchesHistoricalTaskEpochIdentity(record, predecessor, budget) {
     // The original writer hashed one clock reading, then captured another after
@@ -2939,6 +3222,13 @@ function validateTaskContractAmendmentHistory(records) {
                 && !matchesHistoricalTaskEpochIdentity(record, predecessor.record, legacyRecoveryBudget)) {
                 throw new TaskBaselineFormatError([`Task ${record.taskId} epoch ID does not match its recorded identity and carried paths.`]);
             }
+            if (record.mergedPredecessorDigest && record.baselineId !== `baseline:${hashCandidatePart({
+                taskId: record.taskId, owner: record.owner, time: record.time, headSha: record.headSha,
+                changedFiles: Object.keys(record.dirtyFiles).sort(), phase: "epoch", epochId: record.epochId,
+                mergedPredecessorDigest: record.mergedPredecessorDigest,
+            })}`) {
+                throw new TaskBaselineFormatError([`Task ${record.taskId} baseline ID does not bind the merged predecessor proof.`]);
+            }
             taskEpochIds.add(record.epochId);
             taskEpochBaselineIds.add(record.baselineId);
             epochIds.set(record.taskId, taskEpochIds);
@@ -2996,7 +3286,47 @@ export async function startTaskVerificationEpoch(options) {
     if (predecessor.taskFile !== normalizeRepoPath(relative(options.rootDirectory, options.taskPath))) {
         throw new Error("Task contract path changed; epoch continuity cannot be proven.");
     }
+    await validateMergedEpochPredecessors(options.rootDirectory, taskRecords);
     const contractHash = taskContractHash(options.task);
+    const assertStagedContract = async (stagedPaths) => {
+        if (!stagedPaths.has(predecessor.taskFile))
+            return;
+        const indexContract = parseTaskMarkdown(await gitOutput(options.rootDirectory, ["show", `:${predecessor.taskFile}`]));
+        if (taskContractHash(indexContract) !== contractHash) {
+            throw new Error(`Staged task contract differs from the worktree task contract: ${predecessor.taskFile}`);
+        }
+    };
+    const latest = taskRecords.at(-1);
+    const publicationDigest = (headSha, dirty, entries, flags) => {
+        const effective = (path) => !isBookkeepingPath(path, predecessor);
+        return hashCandidatePart({
+            headSha,
+            contractHash,
+            dirty: Object.entries(dirty).filter(([path]) => effective(path)).sort(),
+            index: entries.filter(({ path }) => effective(path) || path === predecessor.taskFile),
+            flags: flags.filter((flag) => effective(flag.slice(2)) || flag.slice(2) === predecessor.taskFile),
+        });
+    };
+    if (latest?.epochPublicationDigest && latest.owner === options.owner && latest.epochReason === reason
+        && latest.taskContractHash === contractHash
+        && latest.contractAmendment?.approvalDigest === options.contractAmendment?.approvalDigest
+        && latest.contractAmendment?.actor === options.contractAmendment?.actor) {
+        await requireCompleteGitHistory(options.rootDirectory);
+        const head = (await gitOutput(options.rootDirectory, ["rev-parse", "HEAD"])).trim();
+        const matches = await withEpochGitLocks(options.rootDirectory, head, async () => {
+            const paths = (await listGitChangedFiles(options.rootDirectory)).filter((path) => path !== TASK_BASELINE_JOURNAL_LOCK);
+            const dirty = Object.fromEntries((await fingerprintChangedFiles(options.rootDirectory, paths)).map(({ path, sha256 }) => [path, sha256]));
+            const entries = await gitIndexEntries(options.rootDirectory, paths);
+            const flags = await gitIndexFlags(options.rootDirectory, paths);
+            await assertStagedContract(await stagedPathsForAttribution(options.rootDirectory));
+            if (latest.epochPublicationDigest !== publicationDigest(head, dirty, entries, flags))
+                return false;
+            await syncEpochJournalDirectory(options.rootDirectory);
+            return true;
+        });
+        if (matches)
+            return latest;
+    }
     const contractSnapshot = taskContractSnapshot(options.task);
     let predecessorContractHash = predecessor.taskContractHash;
     let historicalContractSnapshot;
@@ -3093,14 +3423,22 @@ export async function startTaskVerificationEpoch(options) {
     }
     let currentHeadSha;
     try {
+        await requireCompleteGitHistory(options.rootDirectory);
         currentHeadSha = (await gitOutput(options.rootDirectory, ["rev-parse", "HEAD"])).trim();
     }
     catch (error) {
         throw new Error(`Epoch recovery cannot read the current Git HEAD: ${error instanceof Error ? error.message : String(error)}`);
     }
     let predecessorDelta;
+    let mergedProof;
     try {
-        predecessorDelta = await listTaskEpochChangedFilesSinceBaseline(options.rootDirectory, current);
+        predecessorDelta = await listTaskEpochChangedFilesSinceBaseline(options.rootDirectory, current, async (target) => {
+            if (taskRecords.filter(({ mergedPredecessorDigest }) => mergedPredecessorDigest).length >= MAX_MERGED_EPOCH_PROOFS) {
+                throw new Error(`The task has reached the ${MAX_MERGED_EPOCH_PROOFS}-proof merged epoch replay limit.`);
+            }
+            mergedProof = await proveMergedEpochPredecessor(options.rootDirectory, predecessor, taskRecords, target, await listGitChangedFiles(options.rootDirectory), options.task);
+            return mergedProof.historicalPaths;
+        });
     }
     catch (error) {
         throw new Error(`Epoch recovery cannot enumerate the predecessor delta: ${error instanceof Error ? error.message : String(error)}`);
@@ -3114,12 +3452,12 @@ export async function startTaskVerificationEpoch(options) {
         .filter((path) => !isBookkeepingPath(path, current));
     let carriedForwardFiles = [
         ...historicalNonBookkeeping,
-        ...(current.lineageStatus === "clean" || current.lineageStatus === "attributed"
+        ...(mergedProof || current.lineageStatus === "clean" || current.lineageStatus === "attributed"
             ? []
             : workingTreeNonBookkeeping),
     ].sort();
     let predecessorCandidateId;
-    if (current.lineageStatus === "clean" || current.lineageStatus === "attributed") {
+    if (!mergedProof && (current.lineageStatus === "clean" || current.lineageStatus === "attributed")) {
         const scope = await captureTaskScope({
             rootDirectory: options.rootDirectory,
             task: options.task,
@@ -3143,16 +3481,25 @@ export async function startTaskVerificationEpoch(options) {
     if (carriedForwardFiles.length > MAX_TASK_ATTRIBUTION_FILES) {
         throw new Error(`Epoch recovery path set exceeds the ${MAX_TASK_ATTRIBUTION_FILES}-file safety bound.`);
     }
-    const validationChangedFiles = await listGitChangedFiles(options.rootDirectory);
+    const validationChangedFiles = (await listGitChangedFiles(options.rootDirectory)).filter((path) => path !== TASK_BASELINE_JOURNAL_LOCK);
     const validationDirtyFiles = Object.fromEntries((await fingerprintChangedFiles(options.rootDirectory, validationChangedFiles))
         .map(({ path, sha256 }) => [path, sha256]));
+    const validationIndexEntries = await gitIndexEntries(options.rootDirectory, validationChangedFiles);
+    const validationIndexFlags = await gitIndexFlags(options.rootDirectory, validationChangedFiles);
+    const validationStagedPaths = await stagedPathsForAttribution(options.rootDirectory);
+    await assertStagedContract(validationStagedPaths);
+    if (JSON.stringify(await gitIndexEntries(options.rootDirectory, validationChangedFiles)) !== JSON.stringify(validationIndexEntries)
+        || JSON.stringify(await gitIndexFlags(options.rootDirectory, validationChangedFiles)) !== JSON.stringify(validationIndexFlags)) {
+        throw new Error("Git index changed while the verification epoch snapshot was being prepared; retry.");
+    }
     const validationNonBookkeeping = validationChangedFiles
         .map(normalizeRepoPath)
         .filter((path) => !isBookkeepingPath(path, current));
     carriedForwardFiles = [...new Set([
             ...carriedForwardFiles,
             ...validationNonBookkeeping.filter((path) => (current.dirtyFiles[path] === undefined
-                || current.dirtyFiles[path] !== validationDirtyFiles[path])),
+                || current.dirtyFiles[path] !== validationDirtyFiles[path]
+                || validationStagedPaths.has(path))),
         ])].sort();
     if (carriedForwardFiles.length > MAX_TASK_ATTRIBUTION_FILES) {
         throw new Error(`Epoch recovery path set exceeds the ${MAX_TASK_ATTRIBUTION_FILES}-file safety bound.`);
@@ -3174,6 +3521,8 @@ export async function startTaskVerificationEpoch(options) {
         time,
         headSha: currentHeadSha,
         carriedForwardFiles: carriedFingerprints,
+        epochPublicationDigest: publicationDigest(currentHeadSha, validationDirtyFiles, validationIndexEntries, validationIndexFlags),
+        ...(mergedProof ? { mergedPredecessorDigest: mergedProof.digest } : {}),
         ...(amendmentPreview ? { contractAmendment: { approvalDigest: amendmentPreview.approvalDigest } } : {}),
     });
     const validationHeadSha = (await gitOutput(options.rootDirectory, ["rev-parse", "HEAD"])).trim();
@@ -3186,6 +3535,8 @@ export async function startTaskVerificationEpoch(options) {
         predecessorBaselineId: predecessor.baselineId,
         ...(predecessor.epochId ? { predecessorEpochId: predecessor.epochId } : {}),
         epochReason: reason,
+        epochPublicationDigest: publicationDigest(currentHeadSha, validationDirtyFiles, validationIndexEntries, validationIndexFlags),
+        ...(mergedProof ? { mergedPredecessorDigest: mergedProof.digest } : {}),
         carriedForwardFiles: carriedFingerprints,
         carriedForwardCandidateId,
         taskContractHash: contractHash,
@@ -3216,16 +3567,25 @@ export async function startTaskVerificationEpoch(options) {
         headSha: validationHeadSha,
         changedFiles: validationChangedFiles,
         dirtyFiles: validationDirtyFiles,
+        indexEntries: validationIndexEntries,
+        indexFlags: validationIndexFlags,
+        ...(mergedProof ? {
+            revalidatePredecessor: async () => {
+                const refreshed = await proveMergedEpochPredecessor(options.rootDirectory, predecessor, taskRecords, validationHeadSha, Object.keys(validationDirtyFiles), options.task);
+                if (refreshed.digest !== mergedProof?.digest)
+                    throw new Error("Merged predecessor proof changed before epoch publication.");
+            },
+        } : {}),
     });
     return next;
 }
-async function readGitCommitNode(rootDirectory, sha, parents, rangeBaseSha) {
+async function readGitCommitNode(rootDirectory, sha, parents) {
     if (parents.length > 2) {
         throw new Error(`Octopus merge ${shortenSha(sha)} has ${parents.length} parents; bounded DAG attribution supports at most two.`);
     }
     let mergeBase;
     if (parents.length === 2) {
-        const boundedBase = await boundedMergeBase(rootDirectory, parents, rangeBaseSha);
+        const boundedBase = await boundedMergeBase(rootDirectory, parents);
         if (!boundedBase.mergeBase) {
             return {
                 sha,
@@ -3239,14 +3599,14 @@ async function readGitCommitNode(rootDirectory, sha, parents, rangeBaseSha) {
     }
     let files = [];
     if (parents.length === 0) {
-        files = await gitPathsBounded(rootDirectory, ["diff-tree", "--root", "--no-commit-id", "--name-only", "--no-renames", "-r", "-z", sha], MAX_TASK_ATTRIBUTION_FILES);
+        files = await gitPathsBounded(rootDirectory, ["diff-tree", "--root", "--no-commit-id", "--name-only", "--no-renames", "--ignore-submodules=none", "-r", "-z", sha], MAX_TASK_ATTRIBUTION_FILES);
     }
     else if (parents.length === 1) {
-        files = await gitPathsBounded(rootDirectory, ["diff-tree", "--no-commit-id", "--name-only", "--no-renames", "-r", "-z", sha], MAX_TASK_ATTRIBUTION_FILES);
+        files = await gitPathsBounded(rootDirectory, ["diff-tree", "--no-commit-id", "--name-only", "--no-renames", "--ignore-submodules=none", "-r", "-z", sha], MAX_TASK_ATTRIBUTION_FILES);
     }
     else {
         const parentPaths = await Promise.all(parents.map((parent) => gitPathsBounded(rootDirectory, [
-            "diff", "--name-only", "--no-renames", "-z", parent, sha,
+            "diff", "--name-only", "--no-renames", "--ignore-submodules=none", "-z", parent, sha,
         ], MAX_TASK_ATTRIBUTION_FILES)));
         files = [...new Set(parentPaths.flat().map(normalizeGitPath))].sort();
     }
@@ -3263,7 +3623,7 @@ async function readGitCommitNode(rootDirectory, sha, parents, rangeBaseSha) {
     if (!mergeBaseSha)
         throw new Error(`Merge commit ${shortenSha(sha)} has no bounded merge base.`);
     const parentChangedPaths = await Promise.all(parents.map((parent) => gitPathsBounded(rootDirectory, [
-        "diff", "--name-only", "--no-renames", "-z", mergeBaseSha, parent,
+        "diff", "--name-only", "--no-renames", "--ignore-submodules=none", "-z", mergeBaseSha, parent,
     ], MAX_TASK_ATTRIBUTION_FILES)));
     const mergePaths = [...new Set([
             ...normalizedFiles,
@@ -3297,6 +3657,7 @@ async function listGitDagCommits(rootDirectory, fromSha, toSha) {
         return { commits: [] };
     let ancestryPathLines;
     try {
+        await gitOutput(rootDirectory, ["merge-base", "--is-ancestor", fromSha, toSha]);
         ancestryPathLines = (await gitOutput(rootDirectory, [
             "rev-list",
             "--topo-order",
@@ -3338,7 +3699,7 @@ async function listGitDagCommits(rootDirectory, fromSha, toSha) {
             };
         }
         try {
-            commits.push(await readGitCommitNode(rootDirectory, sha, parents, fromSha));
+            commits.push(await readGitCommitNode(rootDirectory, sha, parents));
         }
         catch (error) {
             return {
@@ -3515,8 +3876,8 @@ export async function previewTaskContractAmendment(options) {
 }
 async function gitFileFingerprint(rootDirectory, revision, path) {
     try {
-        const result = await observedExecFile("git", ["show", `${revision}:${path}`], {
-            cwd: rootDirectory,
+        const result = await observedExecFile("git", lifecycleGitArgs(["show", `${revision}:${path}`]), {
+            cwd: rootDirectory, env: lifecycleGitEnvironment(),
             encoding: "buffer",
             maxBuffer: 8 * 1024 * 1024,
             windowsHide: true,
@@ -3535,8 +3896,8 @@ async function gitFileFingerprint(rootDirectory, revision, path) {
 }
 async function gitTreeEntryFingerprint(rootDirectory, revision, path) {
     try {
-        const result = await observedExecFile("git", ["ls-tree", "-z", revision, "--", path], {
-            cwd: rootDirectory,
+        const result = await observedExecFile("git", lifecycleGitArgs(["ls-tree", "-z", revision, "--", `:(literal)${path}`]), {
+            cwd: rootDirectory, env: lifecycleGitEnvironment(),
             encoding: "buffer",
             maxBuffer: 8 * 1024 * 1024,
             windowsHide: true,
@@ -3566,9 +3927,7 @@ async function gitTreeEntryFingerprint(rootDirectory, revision, path) {
     }
 }
 export function resolveMergePathAttribution(resultFingerprint, baseFingerprint, parentFingerprints, parents) {
-    const changedParents = parentFingerprints.filter((fingerprint) => (resultFingerprint === "unreadable"
-        || fingerprint === "unreadable"
-        || fingerprint !== baseFingerprint));
+    const changedParents = parentFingerprints.filter((fingerprint) => fingerprint !== baseFingerprint);
     const resultMatchesParent = parentFingerprints
         .map((fingerprint, index) => fingerprint === resultFingerprint ? parents[index] : undefined)
         .filter((parent) => parent !== undefined);
@@ -3576,10 +3935,238 @@ export function resolveMergePathAttribution(resultFingerprint, baseFingerprint, 
         || baseFingerprint === "unreadable"
         || parentFingerprints.some((fingerprint) => fingerprint === "unreadable")
         || changedParents.length === parents.length
-        || resultMatchesParent.length === 0) {
+        || resultMatchesParent.length === 0
+        || (changedParents.length === 1 && resultFingerprint !== changedParents[0])) {
         return { mergeResolution: true, inheritedFrom: [] };
     }
     return { mergeResolution: false, inheritedFrom: resultMatchesParent };
+}
+/**
+ * Read-only graph inspection. This does not prove task ownership, validate a
+ * claim, or authorize an epoch. The target is explicit and never follows HEAD.
+ */
+export async function inspectTaskPredecessorDag(rootDirectory, anchor, target) {
+    const isObjectId = (value) => /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(value);
+    if (!isObjectId(anchor) || !isObjectId(target) || anchor.length !== target.length) {
+        throw new Error("Predecessor DAG inspection requires full lowercase commit object IDs of the same format.");
+    }
+    if (process.env.GIT_GRAFT_FILE || process.env.GIT_SHALLOW_FILE)
+        throw new Error("Predecessor DAG inspection refuses configured Git graft or shallow overrides.");
+    const deadline = performance.now() + 30000;
+    let commandCount = 0;
+    let outputBytes = 0;
+    const run = async (args) => {
+        commandCount += 1;
+        const remaining = Math.floor(deadline - performance.now());
+        if (commandCount > 4096 || remaining <= 0)
+            throw new Error("Predecessor DAG inspection exceeded its aggregate work limit.");
+        const result = await observedExecFile("git", lifecycleGitArgs(args), {
+            cwd: rootDirectory,
+            env: lifecycleGitEnvironment(),
+            encoding: "buffer",
+            maxBuffer: 8 * 1024 * 1024,
+            timeout: remaining,
+            windowsHide: true,
+        });
+        const output = result.stdout;
+        outputBytes += output.length + result.stderr.length;
+        if (outputBytes > 32 * 1024 * 1024)
+            throw new Error("Predecessor DAG inspection exceeded its aggregate output limit.");
+        return output;
+    };
+    const gitText = async (args) => (await run(args)).toString("utf8").trim();
+    const validateRepository = () => requireCompleteGitHistory(rootDirectory);
+    await validateRepository();
+    const requiredObjects = new Map();
+    for (const sha of [anchor, target]) {
+        if (await gitText(["rev-parse", "--verify", `${sha}^{commit}`]) !== sha) {
+            throw new Error(`Predecessor DAG object ${shortenSha(sha)} is not the requested commit.`);
+        }
+        const tree = await gitText(["rev-parse", "--verify", `${sha}^{tree}`]);
+        if (!isObjectId(tree) || tree.length !== sha.length)
+            throw new Error("Predecessor DAG endpoint tree is unreadable.");
+        requiredObjects.set(tree, "tree");
+    }
+    // Bound the complete target ancestry, not just the emitted interval: merge
+    // bases and boundary checks may need ancestors older than the epoch anchor.
+    const targetAncestors = (await gitText(["rev-list", `--max-count=${MAX_TASK_EPOCH_COMMITS + 1}`, target])).split(/\r?\n/).filter(Boolean);
+    if (targetAncestors.length > MAX_TASK_EPOCH_COMMITS)
+        throw new Error("Predecessor DAG exceeds the bounded total ancestry limit.");
+    if (targetAncestors.some((sha) => !isObjectId(sha) || sha.length !== target.length) || new Set(targetAncestors).size !== targetAncestors.length) {
+        throw new Error("Predecessor DAG total ancestry contains malformed or duplicate objects.");
+    }
+    try {
+        await run(["merge-base", "--is-ancestor", anchor, target]);
+    }
+    catch {
+        throw new Error("Predecessor DAG anchor is not a proven ancestor of the target.");
+    }
+    const lines = anchor === target ? [] : (await gitText([
+        "rev-list", "--reverse", "--topo-order", `--max-count=${MAX_TASK_EPOCH_COMMITS + 1}`, "--parents", `${anchor}..${target}`,
+    ])).split(/\r?\n/).filter(Boolean);
+    if (lines.length > MAX_TASK_EPOCH_COMMITS)
+        throw new Error("Predecessor DAG exceeds the bounded commit limit.");
+    const rawNodes = lines.map((line) => {
+        const [sha, ...parents] = line.split(" ");
+        if (!sha || !isObjectId(sha) || parents.length < 1 || parents.length > 2
+            || parents.some((parent) => !isObjectId(parent) || parent.length !== sha.length)
+            || new Set(parents).size !== parents.length) {
+            throw new Error("Predecessor DAG contains an unsupported or malformed commit node.");
+        }
+        return { sha, parents };
+    });
+    if (rawNodes.filter(({ parents }) => parents.length === 2).length > 128) {
+        throw new Error("Predecessor DAG exceeds the bounded merge count.");
+    }
+    const indexes = new Map(rawNodes.map((node, index) => [node.sha, index]));
+    if (indexes.size !== rawNodes.length || (anchor !== target && !indexes.has(target))) {
+        throw new Error("Predecessor DAG is incomplete or contains duplicate commits.");
+    }
+    const validatedBoundary = new Set([anchor]);
+    for (const [index, node] of rawNodes.entries()) {
+        for (const parent of node.parents) {
+            const parentIndex = indexes.get(parent);
+            if (parentIndex !== undefined) {
+                if (parentIndex >= index)
+                    throw new Error("Predecessor DAG is not in parent-before-child order.");
+            }
+            else if (!validatedBoundary.has(parent)) {
+                try {
+                    await run(["merge-base", "--is-ancestor", parent, anchor]);
+                }
+                catch {
+                    throw new Error(`Predecessor DAG boundary ${shortenSha(parent)} is not a proven ancestor of the anchor.`);
+                }
+                validatedBoundary.add(parent);
+            }
+        }
+    }
+    let totalChanges = 0;
+    const inspectEdge = async (parent, sha) => {
+        const output = await run(["diff-tree", "--no-commit-id", "--raw", "--no-abbrev", "--no-renames", "--no-ext-diff", "--ignore-submodules=none", "-r", "-z", parent, sha]);
+        const fields = [];
+        let start = 0;
+        for (let index = 0; index < output.length; index += 1) {
+            if (output[index] !== 0)
+                continue;
+            fields.push(output.subarray(start, index));
+            start = index + 1;
+        }
+        if (start !== output.length || fields.length % 2 !== 0)
+            throw new Error("Predecessor DAG raw Git output is malformed.");
+        const changes = [];
+        for (let index = 0; index < fields.length; index += 2) {
+            const metadata = fields[index].toString("ascii");
+            const match = /^:(\d{6}) (\d{6}) ([a-f0-9]+) ([a-f0-9]+) ([ADMT])$/.exec(metadata);
+            const bytes = fields[index + 1];
+            const path = bytes.toString("utf8");
+            if (!match || !path || !Buffer.from(path, "utf8").equals(bytes)
+                || normalizeGitPath(path) !== path || match[3].length !== anchor.length || match[4].length !== anchor.length) {
+                throw new Error("Predecessor DAG contains an unsupported raw change or path.");
+            }
+            for (const [mode, objectId] of [[match[1], match[3]], [match[2], match[4]]]) {
+                if (mode === "000000" && /^0+$/.test(objectId))
+                    continue;
+                if (["100644", "100755", "120000"].includes(mode) && !/^0+$/.test(objectId)) {
+                    if (requiredObjects.get(objectId) === "tree")
+                        throw new Error("Predecessor DAG object has conflicting types.");
+                    requiredObjects.set(objectId, "blob");
+                }
+                else if (mode !== "160000" || /^0+$/.test(objectId)) {
+                    throw new Error("Predecessor DAG contains an unsupported or malformed Git tree entry.");
+                }
+            }
+            changes.push({ path, status: match[5], beforeMode: match[1], afterMode: match[2], beforeObject: match[3], afterObject: match[4] });
+        }
+        changes.sort((left, right) => left.path < right.path ? -1 : left.path > right.path ? 1 : 0);
+        totalChanges += changes.length;
+        if (changes.length > MAX_TASK_ATTRIBUTION_FILES || totalChanges > 16384)
+            throw new Error("Predecessor DAG exceeds the bounded changed-path limit.");
+        return changes;
+    };
+    const nodes = [];
+    for (const node of rawNodes) {
+        const edges = [];
+        for (const parent of node.parents) {
+            edges.push({ parent, changes: await inspectEdge(parent, node.sha) });
+        }
+        let mergeBase;
+        let parentNetChangesFromBase;
+        let bothParentNetChangedPaths = [];
+        let novelMergePaths = [];
+        if (node.parents.length === 2) {
+            const ancestors = (await gitText(["rev-list", `--max-count=${MAX_TASK_EPOCH_COMMITS + 1}`, ...node.parents])).split(/\r?\n/).filter(Boolean);
+            if (ancestors.length > MAX_TASK_EPOCH_COMMITS)
+                throw new Error("Predecessor DAG merge-base search exceeds the bounded ancestry limit.");
+            const bases = (await gitText(["merge-base", "--all", ...node.parents])).split(/\r?\n/).filter(Boolean);
+            if (bases.length !== 1 || !isObjectId(bases[0]))
+                throw new Error("Predecessor DAG merge has no unique merge base.");
+            mergeBase = bases[0];
+            parentNetChangesFromBase = [
+                { parent: node.parents[0], changes: await inspectEdge(mergeBase, node.parents[0]) },
+                { parent: node.parents[1], changes: await inspectEdge(mergeBase, node.parents[1]) },
+            ];
+            const secondBranchPaths = new Set(parentNetChangesFromBase[1].changes.map(({ path }) => path));
+            bothParentNetChangedPaths = parentNetChangesFromBase[0].changes.map(({ path }) => path).filter((path) => secondBranchPaths.has(path)).sort();
+            const secondPaths = new Set(edges[1].changes.map(({ path }) => path));
+            novelMergePaths = edges[0].changes.map(({ path }) => path).filter((path) => secondPaths.has(path)).sort();
+        }
+        nodes.push({ sha: node.sha, parents: node.parents, edges, ...(mergeBase ? { mergeBase, parentNetChangesFromBase } : {}), bothParentNetChangedPaths, novelMergePaths });
+    }
+    if (requiredObjects.size > 0) {
+        commandCount += 1;
+        const remaining = Math.floor(deadline - performance.now());
+        if (commandCount > 4096 || remaining <= 0)
+            throw new Error("Predecessor DAG inspection exceeded its aggregate work limit.");
+        const objectIds = [...requiredObjects.keys()].sort();
+        const output = await new Promise((resolveOutput, rejectOutput) => {
+            const child = spawn("git", lifecycleGitArgs(["cat-file", "--batch-check=%(objectname) %(objecttype)"]), {
+                cwd: rootDirectory,
+                env: lifecycleGitEnvironment(),
+                stdio: ["pipe", "pipe", "pipe"],
+                windowsHide: true,
+            });
+            const chunks = [];
+            let bytes = 0;
+            let timedOut = false;
+            let overflow = false;
+            const timeout = setTimeout(() => { timedOut = true; child.kill(); }, remaining);
+            child.stdout.on("data", (chunk) => {
+                bytes += chunk.length;
+                if (bytes > 8 * 1024 * 1024) {
+                    overflow = true;
+                    child.kill();
+                }
+                else
+                    chunks.push(chunk);
+            });
+            child.stderr.on("data", (chunk) => { bytes += chunk.length; if (bytes > 8 * 1024 * 1024) {
+                overflow = true;
+                child.kill();
+            } });
+            child.stdin.on("error", () => { });
+            child.once("error", (error) => { clearTimeout(timeout); rejectOutput(error); });
+            child.once("close", (code) => {
+                clearTimeout(timeout);
+                outputBytes += bytes;
+                if (timedOut || overflow || outputBytes > 32 * 1024 * 1024 || code !== 0) {
+                    rejectOutput(new Error("Predecessor DAG object validation failed or exceeded its aggregate limit."));
+                }
+                else {
+                    resolveOutput(Buffer.concat(chunks).toString("utf8"));
+                }
+            });
+            child.stdin.end(`${objectIds.join("\n")}\n`);
+        });
+        const lines = output.trim().split(/\r?\n/);
+        if (lines.length !== objectIds.length || lines.some((line, index) => line !== `${objectIds[index]} ${requiredObjects.get(objectIds[index])}`)) {
+            throw new Error("Predecessor DAG contains a missing or invalid endpoint tree or changed object.");
+        }
+    }
+    await validateRepository();
+    nodes.sort((left, right) => left.sha < right.sha ? -1 : left.sha > right.sha ? 1 : 0);
+    const protocol = "apk-predecessor-dag-inspection-v1";
+    return { protocol, anchor, target, ownership: "unproven", nodes, digest: `dag:${hashCandidatePart({ protocol, anchor, target, nodes })}` };
 }
 async function resolveTaskCandidateCommit(rootDirectory, taskFiles, baselineRecords, evidenceRecords, runEvents, activeTaskId, commit) {
     if (commit.parents.length !== 1)
@@ -3592,6 +4179,10 @@ async function resolveTaskCandidateCommit(rootDirectory, taskFiles, baselineReco
             continue;
         const relativeTaskFile = normalizeRepoPath(relative(rootDirectory, taskFile.path));
         const taskBaselines = baselineRecords.filter((record) => record.taskId === task.id);
+        // The caller may prove the current task's merged epoch. Foreign tasks with
+        // merged epochs need a separate replay before their evidence can exclude paths.
+        if (taskBaselines.some(({ mergedPredecessorDigest }) => mergedPredecessorDigest))
+            continue;
         const authoritative = [...taskBaselines]
             .filter((record) => (record.repository === "git"
             && record.headSha === parentSha
@@ -3667,6 +4258,7 @@ async function resolveTaskCandidateCommit(rootDirectory, taskFiles, baselineReco
             },
             taskFile: relativeTaskFile,
             completionAgent: completion.agent,
+            completionProof: hashCandidatePart({ completion, done: doneEvents[0] }),
             taskBaselineDirtyFiles: authoritative.dirtyFiles,
         });
     }
@@ -3696,6 +4288,60 @@ function walkSingleParentTaskChain(commitBySha, baseSha, headSha) {
             return undefined;
     }
     return chain.reverse();
+}
+/** Recover exact source commits carried through a contract-only owner handoff. */
+async function proveCarriedDependencyChain(rootDirectory, task, records, completedEpoch, commits) {
+    const boundary = records.indexOf(completedEpoch);
+    const predecessor = records.findIndex((record) => record.baselineId === completedEpoch.predecessorBaselineId);
+    if (!completedEpoch.contractAmendment || !completedEpoch.headSha || predecessor < 0 || boundary !== predecessor + 3)
+        return undefined;
+    const [initial] = records;
+    const previous = records[predecessor];
+    const released = records[predecessor + 1];
+    const reclaimed = records[predecessor + 2];
+    if (!initial?.headSha || (initial.phase ?? "claim") !== "claim" || !previous?.taskContractSnapshot
+        || !released?.headSha || released.phase !== "release" || reclaimed?.phase !== "claim"
+        || released.owner !== initial.owner || reclaimed.owner !== completedEpoch.owner
+        || reclaimed.headSha !== completedEpoch.headSha || snapshotDirtyDifference(released, reclaimed))
+        return undefined;
+    const taskFile = completedEpoch.taskFile;
+    const relevantRecords = records.slice(0, boundary + 1);
+    if (relevantRecords.some((record) => record.taskFile !== taskFile || record.mergedPredecessorDigest)
+        || records.slice(1, predecessor + 1).some((record) => record.phase !== "epoch" || record.headSha !== initial.headSha || record.owner !== initial.owner)
+        || [released, reclaimed, completedEpoch].some((record) => Object.keys(record.dirtyFiles).some((path) => !isBookkeepingPath(path, record))))
+        return undefined;
+    const contractCommit = commits.get(completedEpoch.headSha);
+    const source = walkSingleParentTaskChain(commits, initial.headSha, released.headSha);
+    if (!contractCommit || !source || contractCommit.parents.length !== 1 || contractCommit.parents[0] !== released.headSha
+        || contractCommit.files.length !== 1 || contractCommit.files[0] !== taskFile
+        || source.some((commit) => commit.files.includes(taskFile)))
+        return undefined;
+    if (!(await taskChainContractStable(rootDirectory, taskFile, completedEpoch.headSha, [], task)))
+        return undefined;
+    const entries = await Promise.all([released.headSha, completedEpoch.headSha].map((sha) => gitTreeEntryFingerprint(rootDirectory, sha, taskFile)));
+    if (!entries.every((entry) => entry.startsWith("entry:100644 blob ")))
+        return undefined;
+    const carried = new Map(completedEpoch.carriedForwardFiles?.map(({ path, sha256 }) => [path, sha256]));
+    const paths = [...new Set(source.flatMap(({ files }) => files))];
+    const earlierTask = parseTaskContractSnapshot(previous.taskContractSnapshot);
+    for (const scopeTask of [earlierTask, task]) {
+        const scope = verifyTaskFileScope(scopeTask, paths);
+        if (scope.outOfScopeFiles.length || scope.forbiddenTouchedFiles.length)
+            return undefined;
+    }
+    for (const path of paths) {
+        if (initial.dirtyFiles[path] !== undefined || !carried.has(path))
+            return undefined;
+        const entry = await gitTreeEntryFingerprint(rootDirectory, completedEpoch.headSha, path);
+        const mode = /^entry:(100644|100755) blob /.exec(entry)?.[1];
+        if (!mode)
+            return undefined;
+        const contentSha256 = await gitFileFingerprint(rootDirectory, completedEpoch.headSha, path);
+        if (!/^[a-f0-9]{64}$/.test(contentSha256)
+            || carried.get(path) !== hashCandidatePart({ type: "file", executable: mode === "100755", contentSha256 }))
+            return undefined;
+    }
+    return { initial, nodes: [...source, contractCommit], proof: hashCandidatePart(relevantRecords) };
 }
 /**
  * The chain contract is stable when the task file's normalized contract is
@@ -3736,10 +4382,15 @@ async function resolveCompletionBookkeepingCommit(rootDirectory, commit, proofFo
     if (commit.parents.length !== 1 || commit.files.length !== 1)
         return undefined;
     const parentSha = commit.parents[0];
-    const candidate = await proofForCandidate(parentSha);
-    if (!candidate || commit.files[0] !== candidate.taskFile)
+    const candidate = await proofForCandidate(parentSha, commit.files[0]);
+    if (!candidate)
         return undefined;
     try {
+        const [beforeEntry, afterEntry] = await Promise.all([parentSha, commit.sha]
+            .map((sha) => gitTreeEntryFingerprint(rootDirectory, sha, candidate.taskFile)));
+        const beforeMode = /^entry:(100644|100755) blob /.exec(beforeEntry)?.[1];
+        if (!beforeMode || !afterEntry.startsWith(`entry:${beforeMode} blob `))
+            return undefined;
         const before = parseTaskMarkdown(await gitOutput(rootDirectory, ["show", `${parentSha}:${candidate.taskFile}`]));
         const after = parseTaskMarkdown(await gitOutput(rootDirectory, ["show", `${commit.sha}:${candidate.taskFile}`]));
         if (!["todo", "doing", "review"].includes(before.state)
@@ -3750,12 +4401,13 @@ async function resolveCompletionBookkeepingCommit(rootDirectory, commit, proofFo
         return {
             attribution: {
                 sha: commit.sha,
-                taskId: candidate.attribution.taskId,
+                taskId: candidate.taskId,
                 kind: "completion-bookkeeping",
                 files: [candidate.taskFile],
             },
             taskFile: candidate.taskFile,
             completionAgent: candidate.completionAgent,
+            completionProof: candidate.completionProof,
             taskBaselineDirtyFiles: candidate.taskBaselineDirtyFiles,
         };
     }
@@ -3763,7 +4415,7 @@ async function resolveCompletionBookkeepingCommit(rootDirectory, commit, proofFo
         return undefined;
     }
 }
-function snapshotDirtyDifference(before, after) {
+function snapshotDirtyDifference(before, after, materialContractProven = false) {
     const taskDirectory = normalizeRepoPath(dirname(before.taskFile));
     const isTaskLifecycleFile = (path) => (taskDirectory !== "."
         && path.startsWith(`${taskDirectory}/`)
@@ -3776,6 +4428,8 @@ function snapshotDirtyDifference(before, after) {
         if (beforeFiles[path] !== afterFiles[path])
             return path;
     }
+    if (materialContractProven)
+        return undefined;
     if (before.taskContractHash && after.taskContractHash) {
         if (before.taskContractHash !== after.taskContractHash)
             return before.taskFile;
@@ -3788,8 +4442,8 @@ function snapshotDirtyDifference(before, after) {
     }
     return undefined;
 }
-async function materialContractChangeInInterval(rootDirectory, before, commits) {
-    let anchor = before.taskContractHash;
+async function materialContractChangeInInterval(rootDirectory, before, commits, approvedHandoffHash) {
+    let anchor = approvedHandoffHash ?? before.taskContractHash;
     if (!anchor && before.headSha) {
         try {
             const historical = parseTaskMarkdown(await gitOutput(rootDirectory, ["show", `${before.headSha}:${before.taskFile}`]));
@@ -3880,7 +4534,45 @@ async function taskFilesForHistoricalProof(rootDirectory, taskFiles, baselineRec
     }
     return resolved;
 }
-async function resolveTaskBaselineLineage(rootDirectory, authoritative, taskRecords, diagnosticSnapshot) {
+/** Match a task-file-only copy of approvals already bound to the retained epoch. */
+async function proveMirroredEpochAmendment(rootDirectory, baseline, approvals, merge, incoming) {
+    const path = baseline.taskFile;
+    if (!baseline.headSha || !baseline.taskContractHash || !baseline.contractAmendment
+        || !merge.parents.includes(baseline.headSha) || merge.mergeResolutionFiles?.length !== 1
+        || merge.mergeResolutionFiles[0] !== path || incoming?.parents.length !== 1
+        || !merge.parents.includes(incoming.sha) || incoming.files.length !== 1 || incoming.files[0] !== path)
+        return undefined;
+    const before = incoming.parents[0];
+    const revisions = [baseline.headSha, incoming.sha, before, merge.sha];
+    const entries = await Promise.all(revisions.map((sha) => gitTreeEntryFingerprint(rootDirectory, sha, path)));
+    if (!entries.every((entry) => entry.startsWith("entry:100644 blob ")) || entries[0] !== entries[3])
+        return undefined;
+    const readContract = async (sha) => parseTaskMarkdown(await gitOutput(rootDirectory, ["show", `${sha}:${path}`]));
+    try {
+        const [retained, copied, original] = await Promise.all(revisions.slice(0, 3).map(readContract));
+        if (!retained || !copied || !original || retained.id !== baseline.taskId || original.id !== baseline.taskId
+            || copied.state !== original.state || copied.owner !== original.owner
+            || JSON.stringify(copied.notes) !== JSON.stringify(original.notes)
+            || taskContractHash(retained) !== baseline.taskContractHash || taskContractHash(copied) !== baseline.taskContractHash)
+            return undefined;
+        const originalHash = taskContractHash(original);
+        const amendments = [];
+        const byId = new Map(approvals.map((record) => [record.baselineId, record]));
+        let epoch = baseline;
+        while (epoch?.contractAmendment && epoch.taskFile === path && epoch.taskId === baseline.taskId) {
+            amendments.push(epoch.contractAmendment.approvalDigest);
+            if (epoch.contractAmendment.fromContractHash === originalHash) {
+                return hashCandidatePart({ incoming: incoming.sha, retained: baseline.headSha, merge: merge.sha, amendments });
+            }
+            epoch = byId.get(epoch.predecessorBaselineId ?? "");
+        }
+    }
+    catch {
+        return undefined;
+    }
+    return undefined;
+}
+async function resolveTaskBaselineLineage(rootDirectory, authoritative, taskRecords, diagnosticSnapshot, historical) {
     if (authoritative.repository !== "git" || !authoritative.headSha) {
         return {
             lineageStatus: "unresolved",
@@ -3888,12 +4580,17 @@ async function resolveTaskBaselineLineage(rootDirectory, authoritative, taskReco
         };
     }
     const authoritativeHeadSha = authoritative.headSha;
-    let currentHead;
+    let liveHead;
     try {
-        currentHead = (await gitOutput(rootDirectory, ["rev-parse", "HEAD"])).trim();
+        await requireTaskGitHistory(rootDirectory, diagnosticSnapshot);
+        liveHead = (await gitOutput(rootDirectory, ["rev-parse", "HEAD"])).trim();
     }
     catch (error) {
         return lineageFailure(`Current Git HEAD is unreadable (${error instanceof Error ? error.message : String(error)}).`, "unresolved");
+    }
+    const currentHead = historical?.headSha ?? liveHead;
+    if (historical && !(await gitCommitIsAncestor(rootDirectory, currentHead, liveHead))) {
+        return lineageFailure("The recorded epoch anchor is no longer an ancestor of current HEAD.");
     }
     const range = await listGitDagCommits(rootDirectory, authoritativeHeadSha, currentHead);
     if (!range.commits)
@@ -3903,23 +4600,67 @@ async function resolveTaskBaselineLineage(rootDirectory, authoritative, taskReco
     let taskFiles;
     let evidenceRecords;
     let runEvents;
+    let discovery;
     try {
-        baselineRecords = await readMergedTaskBaselineRecords(rootDirectory, diagnosticSnapshot);
+        const loadAuthority = async () => {
+            const inventory = dagCommits.length > 0 ? await listLifecycleSources(rootDirectory, true) : undefined;
+            const baselines = await readMergedTaskBaselineData(rootDirectory, diagnosticSnapshot, inventory);
+            if (!baselines.complete)
+                throw new Error(`Incomplete lifecycle baseline discovery: ${baselines.diagnostics.join(" ")}`);
+            const evidence = await readTaskEvidenceWithSources(rootDirectory, undefined, diagnosticSnapshot, inventory);
+            if (inventory && !evidence.complete)
+                throw new Error(`Incomplete lifecycle evidence discovery: ${evidence.diagnostics.join(" ")}`);
+            const runs = inventory ? await readAuthoritativeRunLog(rootDirectory, inventory) : [];
+            return { inventory, baselines: baselines.records, evidence: evidence.records, runs };
+        };
+        const authority = diagnosticSnapshot && dagCommits.length > 0
+            ? await diagnosticSnapshot.memo(rootDirectory, "canonical-task-ownership-evidence", loadAuthority)
+            : await loadAuthority();
+        discovery = authority.inventory;
+        baselineRecords = authority.baselines;
+        evidenceRecords = authority.evidence;
+        runEvents = authority.runs;
         taskFiles = await allTaskFiles(rootDirectory, dirname(authoritative.taskFile), diagnosticSnapshot);
-        evidenceRecords = await readTaskEvidence(rootDirectory, undefined, diagnosticSnapshot);
-        runEvents = await readRunLog(rootDirectory, diagnosticSnapshot);
+        if (historical) {
+            const historicalTask = { task: historical.task, path: join(rootDirectory, authoritative.taskFile) };
+            taskFiles = taskFiles.map((entry) => entry.task.id === authoritative.taskId ? { ...entry, ...historicalTask } : entry);
+        }
     }
     catch (error) {
         return lineageFailure(`Canonical task attribution evidence is unreadable (${error instanceof Error ? error.message : String(error)}).`, "unresolved");
     }
     const historicalTaskFiles = await taskFilesForHistoricalProof(rootDirectory, taskFiles, baselineRecords, dagCommits, currentHead, diagnosticSnapshot);
     const commitBySha = new Map(dagCommits.map((commit) => [commit.sha, commit]));
+    const reconciledCommitIds = new Set();
+    let reconciliationDigest;
+    if (historical && discovery) {
+        try {
+            const { readTaskReconciliation, validateTaskReconciliationForGate } = await import("./reconciliation.js");
+            const { record } = await readTaskReconciliation(rootDirectory, authoritative.taskId, discovery);
+            if (record?.binding === "operator-asserted" && record.commits.every((commit) => commitBySha.has(commit.sha))) {
+                const verification = await validateTaskReconciliationForGate({
+                    rootDirectory, task: historical.task, reconciliation: record, currentHeadSha: currentHead,
+                    taskDirectory: dirname(authoritative.taskFile),
+                });
+                if (verification.blockers.length > 0)
+                    return lineageFailure(verification.blockers.join(" "));
+                for (const commit of record.commits)
+                    reconciledCommitIds.add(commit.sha);
+                reconciliationDigest = hashCandidatePart(record);
+            }
+        }
+        catch (error) {
+            return lineageFailure(`Historical reconciliation cannot be proven (${error instanceof Error ? error.message : String(error)}).`, "unresolved");
+        }
+    }
     const activeTasks = taskFiles
         .filter(({ task }) => task.state === "doing" || task.state === "review");
     const activeTaskRecords = new Map(activeTasks.map(({ task }) => [
         task.id,
         baselineRecords.filter((record) => record.taskId === task.id),
     ]));
+    if (historical)
+        activeTaskRecords.set(authoritative.taskId, [...taskRecords]);
     const activeCompatibilityCache = new Map();
     const activeTaskCompatibleWith = (commit, includeAuthoritativeTask = false) => {
         const cacheKey = `${commit.sha}:${includeAuthoritativeTask ? "all" : "foreign"}`;
@@ -3976,12 +4717,15 @@ async function resolveTaskBaselineLineage(rootDirectory, authoritative, taskReco
     // current scope, and the chain contract must be stable (a task file may be
     // introduced by the chain itself when it is absent at the baseline).
     const chainProofsByTask = new Map();
+    const epochCompletionCandidates = new Map();
     for (const taskFile of historicalTaskFiles) {
         const task = taskFile.task;
         if (task.id === authoritative.taskId || task.state !== "done")
             continue;
         const relativeTaskFile = normalizeRepoPath(relative(rootDirectory, taskFile.path));
         const taskBaselines = baselineRecords.filter((record) => record.taskId === task.id);
+        if (taskBaselines.some(({ mergedPredecessorDigest }) => mergedPredecessorDigest))
+            continue;
         const taskEvidence = evidenceRecords.filter((record) => record.taskId === task.id);
         const completions = taskEvidence.filter((record) => (record.type === "completion"
             && record.result === "pass"
@@ -4020,8 +4764,41 @@ async function resolveTaskBaselineLineage(rootDirectory, authoritative, taskReco
         }))
             continue;
         const chainHead = completion.subject.headSha;
+        const completionProof = hashCandidatePart({ completion, done: doneEvents[0] });
         if (!chainHead)
             continue;
+        if (chainHead === taskBaseline.headSha && taskBaseline.phase === "epoch") {
+            // Completion can occur at the epoch anchor itself. This proves only
+            // the following terminal task-file transition. It does not attribute
+            // the anchor commit or any work carried into the epoch.
+            if (taskBaseline.owner !== completion.agent || taskBaseline.taskContractHash !== taskContractHash(task)
+                || !(await taskChainContractStable(rootDirectory, relativeTaskFile, chainHead, [], task)))
+                continue;
+            const candidates = epochCompletionCandidates.get(chainHead) ?? [];
+            candidates.push({
+                taskId: task.id,
+                taskFile: relativeTaskFile,
+                completionAgent: completion.agent,
+                completionProof,
+                taskBaselineDirtyFiles: taskBaseline.dirtyFiles,
+            });
+            epochCompletionCandidates.set(chainHead, candidates);
+            if (!historical)
+                continue;
+            const carried = await proveCarriedDependencyChain(rootDirectory, task, taskBaselines, taskBaseline, commitBySha);
+            if (!carried)
+                continue;
+            if ((await Promise.all(carried.nodes.map(competingOwnershipUnresolved))).some(Boolean))
+                continue;
+            chainProofsByTask.set(task.id, carried.nodes.map((node) => ({
+                attribution: { sha: node.sha, taskId: task.id, kind: "task-candidate", files: node.files },
+                taskFile: relativeTaskFile,
+                completionAgent: completion.agent,
+                completionProof: hashCandidatePart({ completionProof, carried: carried.proof }),
+                taskBaselineDirtyFiles: carried.initial.dirtyFiles,
+            })));
+            continue;
+        }
         const chain = walkSingleParentTaskChain(commitBySha, taskBaseline.headSha, chainHead);
         if (!chain)
             continue;
@@ -4065,6 +4842,7 @@ async function resolveTaskBaselineLineage(rootDirectory, authoritative, taskReco
             },
             taskFile: relativeTaskFile,
             completionAgent: completion.agent,
+            completionProof,
             taskBaselineDirtyFiles: taskBaseline.dirtyFiles,
         })));
     }
@@ -4081,7 +4859,7 @@ async function resolveTaskBaselineLineage(rootDirectory, authoritative, taskReco
                     const [commitSha, ...parents] = line.split(" ");
                     if (!commitSha)
                         return undefined;
-                    commit = await readGitCommitNode(rootDirectory, commitSha, parents, authoritativeHeadSha);
+                    commit = await readGitCommitNode(rootDirectory, commitSha, parents);
                 }
                 catch {
                     return undefined;
@@ -4119,12 +4897,23 @@ async function resolveTaskBaselineLineage(rootDirectory, authoritative, taskReco
     };
     const proofByCommit = new Map();
     for (const commit of dagCommits) {
+        if (reconciledCommitIds.has(commit.sha))
+            continue;
         const candidateProof = await proofAt(commit.sha);
         if (candidateProof) {
             proofByCommit.set(commit.sha, candidateProof);
             continue;
         }
-        const bookkeepingProof = await resolveCompletionBookkeepingCommit(rootDirectory, commit, proofAt);
+        const bookkeepingProof = await resolveCompletionBookkeepingCommit(rootDirectory, commit, async (sha, taskFile) => {
+            const ordinary = await proofAt(sha);
+            const epochs = (epochCompletionCandidates.get(sha) ?? []).filter((candidate) => candidate.taskFile === taskFile);
+            if (ordinary?.taskFile === taskFile) {
+                if (epochs.some(({ taskId }) => taskId !== ordinary.attribution.taskId))
+                    return undefined;
+                return { ...ordinary, taskId: ordinary.attribution.taskId };
+            }
+            return epochs.length === 1 ? epochs[0] : undefined;
+        });
         if (bookkeepingProof)
             proofByCommit.set(commit.sha, bookkeepingProof);
     }
@@ -4144,12 +4933,25 @@ async function resolveTaskBaselineLineage(rootDirectory, authoritative, taskReco
         return lineageFailure(`Commit ${shortenSha(commit.sha)} (${nonBookkeepingFiles[0]}) is compatible with active task ${activeTask.id} as well as another task; ownership is ambiguous and scope fails closed.`, "intervening", proven);
     }
     const provenPathCount = proven.reduce((count, proof) => count + proof.files.length, 0);
-    if (proven.length > MAX_TASK_ATTRIBUTION_OUTPUT_COMMITS
-        || provenPathCount > MAX_TASK_ATTRIBUTION_OUTPUT_FILES) {
-        return lineageFailure(`Proven task attribution exceeds the bounded output limit (${MAX_TASK_ATTRIBUTION_OUTPUT_COMMITS} commits / ${MAX_TASK_ATTRIBUTION_OUTPUT_FILES} files); scope fails closed.`, "intervening", boundCommitAttributions(proven));
+    const commitLimit = historical ? MAX_TASK_ATTRIBUTION_COMMITS : MAX_TASK_ATTRIBUTION_OUTPUT_COMMITS;
+    const pathLimit = historical ? MAX_TASK_ATTRIBUTION_FILES : MAX_TASK_ATTRIBUTION_OUTPUT_FILES;
+    if (proven.length > commitLimit
+        || provenPathCount > pathLimit) {
+        return lineageFailure(`Proven task attribution exceeds the bounded output limit (${commitLimit} commits / ${pathLimit} files); scope fails closed.`, "intervening", boundCommitAttributions(proven));
     }
     const acceptedMergeCommits = new Set();
+    const approvedMirrors = new Map();
     const mergeAttributions = [];
+    const anchorSideParentByMerge = new Map();
+    const descendsFromAnchor = new Set([authoritativeHeadSha]);
+    for (const commit of dagCommits) {
+        const anchorSide = commit.parents.find((parent) => descendsFromAnchor.has(parent));
+        if (!anchorSide)
+            continue;
+        descendsFromAnchor.add(commit.sha);
+        if (commit.parents.length === 2)
+            anchorSideParentByMerge.set(commit.sha, anchorSide);
+    }
     const branchAncestors = (parent) => {
         const ancestors = new Set();
         const pending = [parent];
@@ -4169,27 +4971,36 @@ async function resolveTaskBaselineLineage(rootDirectory, authoritative, taskReco
         return lineageFailure(`${ambiguousMerge.mergeAmbiguity} Changed paths: ${ambiguousMerge.mergeResolutionFiles?.join(", ") || "unknown"}; scope fails closed.`, "intervening", proven, mergeAttributions);
     }
     for (const merge of dagCommits.filter((commit) => commit.parents.length === 2)) {
+        const anchorParent = anchorSideParentByMerge.get(merge.sha);
+        const incomingParents = merge.parents.filter((parent) => parent !== anchorParent);
         if (merge.mergeResolutionFiles && merge.mergeResolutionFiles.length > 0) {
-            return lineageFailure(`Merge commit ${shortenSha(merge.sha)} (parents ${merge.parents.map(shortenSha).join(", ")}) contains unresolved merge-resolution paths: ${merge.mergeResolutionFiles.join(", ")}; scope fails closed.`, "intervening", proven, mergeAttributions);
+            const incoming = incomingParents.length === 1 ? commitBySha.get(incomingParents[0]) : undefined;
+            const mirror = historical && await proveMirroredEpochAmendment(rootDirectory, authoritative, historical.approvals, merge, incoming);
+            if (!mirror || !incoming) {
+                return lineageFailure(`Merge commit ${shortenSha(merge.sha)} (parents ${merge.parents.map(shortenSha).join(", ")}) contains unresolved merge-resolution paths: ${merge.mergeResolutionFiles.join(", ")}; scope fails closed.`, "intervening", proven, mergeAttributions);
+            }
+            approvedMirrors.set(incoming.sha, mirror);
         }
-        const ancestors = new Set();
-        for (const parent of merge.parents.slice(1)) {
-            for (const ancestor of branchAncestors(parent))
-                ancestors.add(ancestor);
-        }
+        const retainedAncestors = anchorParent ? branchAncestors(anchorParent) : new Set();
+        // A nested merge can be wholly on the incoming side. In that case every
+        // ancestor in the interval is incoming and needs independent proof.
+        const ancestors = new Set(incomingParents.flatMap((parent) => [...branchAncestors(parent)]));
         const unproven = dagCommits.find((commit) => (ancestors.has(commit.sha)
+            && !retainedAncestors.has(commit.sha)
             && ((commit.parents.length === 2 && !acceptedMergeCommits.has(commit.sha))
                 || (commit.parents.length === 1
-                    && commit.files.some((path) => !isBookkeepingPath(path, authoritative))
-                    && !proofByCommit.has(commit.sha)))));
+                    && commit.files.length > 0
+                    && !proofByCommit.has(commit.sha)
+                    && !approvedMirrors.has(commit.sha)
+                    && !reconciledCommitIds.has(commit.sha)))));
         if (unproven) {
-            const path = unproven.files.find((entry) => !isBookkeepingPath(entry, authoritative)) ?? "no non-bookkeeping path";
+            const path = unproven.files[0] ?? "unproven merge";
             return lineageFailure(`Merge commit ${shortenSha(merge.sha)} (parents ${merge.parents.map(shortenSha).join(", ")}) includes unproven branch commit ${shortenSha(unproven.sha)} (${path}); merge attribution fails closed.`, "intervening", proven, mergeAttributions);
         }
         const mergeFileCount = mergeAttributions.reduce((count, attribution) => count + attribution.files.length, 0) + merge.files.length;
-        if (mergeAttributions.length + 1 > MAX_TASK_ATTRIBUTION_OUTPUT_COMMITS
-            || mergeFileCount > MAX_TASK_ATTRIBUTION_OUTPUT_FILES) {
-            return lineageFailure(`Merge attribution for ${shortenSha(merge.sha)} (parents ${merge.parents.map(shortenSha).join(", ")}) exceeds the bounded output limit (${MAX_TASK_ATTRIBUTION_OUTPUT_COMMITS} merge commits / ${MAX_TASK_ATTRIBUTION_OUTPUT_FILES} files); scope fails closed.`, "intervening", proven, mergeAttributions);
+        if (mergeAttributions.length + 1 > commitLimit
+            || mergeFileCount > pathLimit) {
+            return lineageFailure(`Merge attribution for ${shortenSha(merge.sha)} (parents ${merge.parents.map(shortenSha).join(", ")}) exceeds the bounded output limit (${commitLimit} merge commits / ${pathLimit} files); scope fails closed.`, "intervening", proven, mergeAttributions);
         }
         acceptedMergeCommits.add(merge.sha);
         mergeAttributions.push({
@@ -4199,30 +5010,33 @@ async function resolveTaskBaselineLineage(rootDirectory, authoritative, taskReco
             inheritedFrom: [...(merge.inheritedFrom ?? [])],
         });
     }
-    // A merge must not make a forbidden or out-of-scope first-parent change
+    // A merge must not make a forbidden or out-of-scope anchor-side change
     // disappear merely because a later commit reverted its tree effect. Proven
     // task commits are excluded by their canonical proof; all other historical
-    // first-parent paths remain part of the merge safety decision.
+    // anchor-side paths remain part of the merge safety decision.
     if (mergeAttributions.length > 0) {
-        const activeTask = taskFiles.find(({ task }) => task.id === authoritative.taskId)?.task;
+        const activeTask = historical?.targetTask ?? taskFiles.find(({ task }) => task.id === authoritative.taskId)?.task;
         if (!activeTask) {
-            return lineageFailure(`Active task ${authoritative.taskId} is missing from canonical task files; first-parent merge scope cannot be proven.`, "unresolved", proven, mergeAttributions);
+            return lineageFailure(`Active task ${authoritative.taskId} is missing from canonical task files; anchor-side merge scope cannot be proven.`, "unresolved", proven, mergeAttributions);
         }
-        let firstParentSha = currentHead;
-        while (firstParentSha !== authoritative.headSha) {
-            const firstParentCommit = commitBySha.get(firstParentSha);
-            if (!firstParentCommit || firstParentCommit.parents.length === 0) {
-                return lineageFailure(`Merge first-parent history from ${shortenSha(currentHead)} does not reach baseline ${shortenSha(authoritative.headSha)} inside the bounded DAG; scope fails closed.`, "intervening", proven, mergeAttributions);
+        let anchorSideSha = currentHead;
+        while (anchorSideSha !== authoritative.headSha) {
+            const anchorSideCommit = commitBySha.get(anchorSideSha);
+            const nextParent = anchorSideCommit && (anchorSideCommit.parents.length === 2
+                ? anchorSideParentByMerge.get(anchorSideSha)
+                : anchorSideCommit.parents[0]);
+            if (!anchorSideCommit || !nextParent) {
+                return lineageFailure(`Merge anchor-side history from ${shortenSha(currentHead)} does not reach baseline ${shortenSha(authoritative.headSha)} inside the bounded DAG; scope fails closed.`, "intervening", proven, mergeAttributions);
             }
-            if (firstParentCommit.parents.length === 1 && !proofByCommit.has(firstParentCommit.sha)) {
-                const historicalFiles = firstParentCommit.files.filter((path) => !isBookkeepingPath(path, authoritative));
+            if (anchorSideCommit.parents.length === 1 && !proofByCommit.has(anchorSideCommit.sha)) {
+                const historicalFiles = anchorSideCommit.files.filter((path) => !isBookkeepingPath(path, authoritative));
                 const historicalScope = verifyTaskFileScope(activeTask, historicalFiles);
                 const problematicPath = historicalScope.forbiddenTouchedFiles[0] ?? historicalScope.outOfScopeFiles[0];
                 if (problematicPath) {
-                    return lineageFailure(`Merge first-parent history includes commit ${shortenSha(firstParentCommit.sha)} with forbidden or out-of-scope path ${problematicPath}; merge scope fails closed.`, "intervening", proven, mergeAttributions);
+                    return lineageFailure(`Merge anchor-side history includes commit ${shortenSha(anchorSideCommit.sha)} with forbidden or out-of-scope path ${problematicPath}; merge scope fails closed.`, "intervening", proven, mergeAttributions);
                 }
             }
-            firstParentSha = firstParentCommit.parents[0];
+            anchorSideSha = nextParent;
         }
     }
     const taskTimeline = taskRecords.filter((record) => record.taskId === authoritative.taskId);
@@ -4253,11 +5067,25 @@ async function resolveTaskBaselineLineage(rootDirectory, authoritative, taskReco
         if (!interval.commits) {
             return lineageFailure(`Release/reclaim range ${shortenSha(record.headSha)}..${shortenSha(nextClaim.headSha)} cannot be traversed as a bounded DAG: ${interval.diagnostic ?? "unknown history error"}`, "intervening", proven, mergeAttributions);
         }
-        const dirtyFile = snapshotDirtyDifference(record, nextClaim);
+        let approvedHandoffHash;
+        if (historical) {
+            const targetHash = taskContractHash(historical.targetTask);
+            try {
+                const [before, after] = await Promise.all([record.headSha, nextClaim.headSha].map(async (sha) => (taskContractHash(parseTaskMarkdown(await gitOutput(rootDirectory, ["show", `${sha}:${record.taskFile}`]))))));
+                // The amendment still needs exact approval. Its committed contract may
+                // precede the handoff while both claim records retain the old pin.
+                if (before === targetHash && after === targetHash)
+                    approvedHandoffHash = targetHash;
+            }
+            catch {
+                // Without both Git snapshots the original pinned handoff checks apply.
+            }
+        }
+        const dirtyFile = snapshotDirtyDifference(record, nextClaim, approvedHandoffHash !== undefined);
         if (dirtyFile) {
             return lineageFailure(`Working-tree file ${dirtyFile} changed while the task was released; ownership is ambiguous and scope fails closed.`, "intervening", proven);
         }
-        const materialContractCommit = await materialContractChangeInInterval(rootDirectory, record, interval.commits);
+        const materialContractCommit = await materialContractChangeInInterval(rootDirectory, record, interval.commits, approvedHandoffHash);
         if (materialContractCommit) {
             return lineageFailure(`Task contract changed in release/reclaim interval at ${shortenSha(materialContractCommit)}; task-file bookkeeping is not allowed to launder a material contract change.`, "intervening", proven, mergeAttributions);
         }
@@ -4269,6 +5097,8 @@ async function resolveTaskBaselineLineage(rootDirectory, authoritative, taskReco
                 && (taskDirectory === "." || path.startsWith(`${taskDirectory}/`))));
             if (taskOnlyLifecycle)
                 continue;
+            // Operator binding identifies the task's historical work, but it does
+            // not authorize source changes between an actual release and reclaim.
             if (!proofByCommit.has(commit.sha)) {
                 const nonBookkeepingFiles = commit.files.filter((path) => !isBookkeepingPath(path, authoritative));
                 if (nonBookkeepingFiles.length === 0)
@@ -4302,7 +5132,7 @@ async function resolveTaskBaselineLineage(rootDirectory, authoritative, taskReco
                     provenOtherTaskCommits: proven,
                 };
             }
-            if (taskOwnedCommitFiles.has(path)
+            if ((taskOwnedCommitFiles.has(path) && (!historical || proof.attribution.kind === "completion-bookkeeping"))
                 || (authoritative.dirtyFiles[path] !== undefined && path !== proof.taskFile)
                 || taskTimeline.some((record) => ((record.phase === "release" || record.phase === "block")
                     && record.dirtyFiles[path] !== undefined
@@ -4317,7 +5147,7 @@ async function resolveTaskBaselineLineage(rootDirectory, authoritative, taskReco
     }
     let currentDirty;
     try {
-        currentDirty = (await listGitChangedFiles(rootDirectory, diagnosticSnapshot))
+        currentDirty = (historical?.dirtyPaths ?? await listGitChangedFiles(rootDirectory, diagnosticSnapshot))
             .filter((path) => !isBookkeepingPath(path, authoritative));
     }
     catch (error) {
@@ -4340,15 +5170,111 @@ async function resolveTaskBaselineLineage(rootDirectory, authoritative, taskReco
     catch (error) {
         return lineageFailure(`Current Git HEAD became unreadable during lineage evaluation (${error instanceof Error ? error.message : String(error)}).`, "unresolved", proven);
     }
-    if (finalHead !== currentHead) {
-        return lineageFailure(`Git HEAD changed from ${shortenSha(currentHead)} to ${shortenSha(finalHead)} while task lineage was evaluated; scope fails closed.`, "intervening", proven);
+    if (finalHead !== liveHead) {
+        return lineageFailure(`Git HEAD changed from ${shortenSha(liveHead)} to ${shortenSha(finalHead)} while task lineage was evaluated; scope fails closed.`, "intervening", proven);
+    }
+    if (discovery) {
+        try {
+            if (diagnosticSnapshot)
+                diagnosticSnapshot.witnessLifecycleInventory(discovery);
+            else
+                await assertLifecycleSourceInventory(rootDirectory, discovery);
+        }
+        catch (error) {
+            return lineageFailure(error instanceof Error ? error.message : String(error), "unresolved");
+        }
     }
     return {
         lineageStatus: proven.length > 0 ? "attributed" : "clean",
         lineageHeadSha: currentHead,
         ...(proven.length > 0 ? { provenOtherTaskCommits: proven } : {}),
         ...(mergeAttributions.length > 0 ? { mergeCommits: mergeAttributions } : {}),
+        ...(historical ? { foreignProofDigest: hashCandidatePart({
+                completions: [...proofByCommit].map(([sha, proof]) => [sha, proof.completionProof]),
+                mirroredAmendments: [...approvedMirrors],
+                reconciliationDigest,
+            }) } : {}),
     };
+}
+async function proveMergedEpochPredecessor(rootDirectory, predecessor, records, target, dirtyPaths, targetTask, diagnosticSnapshot) {
+    if (!predecessor.headSha || !predecessor.taskContractSnapshot) {
+        throw new Error("Merged epoch recovery requires a pinned Git predecessor contract.");
+    }
+    const graph = await inspectTaskPredecessorDag(rootDirectory, predecessor.headSha, target);
+    const merges = graph.nodes.filter(({ parents }) => parents.length === 2);
+    if (merges.length === 0)
+        throw new Error("The recorded merged predecessor has no merge commits.");
+    const pinnedTask = { ...parseTaskContractSnapshot(predecessor.taskContractSnapshot), state: "doing", owner: predecessor.owner };
+    const lineage = await resolveTaskBaselineLineage(rootDirectory, predecessor, records.slice(records.indexOf(predecessor)), diagnosticSnapshot, {
+        headSha: target, dirtyPaths, task: pinnedTask, targetTask, approvals: records,
+    });
+    const provenMerges = new Set(lineage.mergeCommits?.map(({ sha }) => sha));
+    const unprovenMerge = merges.find(({ sha }) => !provenMerges.has(sha));
+    if ((lineage.lineageStatus !== "clean" && lineage.lineageStatus !== "attributed") || unprovenMerge) {
+        const subject = unprovenMerge ? `Merge ${shortenSha(unprovenMerge.sha)}` : "Merged predecessor ownership";
+        throw new Error(`${subject} remains unproven. Read-only inspection found ${graph.nodes.length} commits, ${merges.length} merges. ${lineage.lineageDiagnostic ?? "Canonical merge attribution is incomplete."}`);
+    }
+    const touched = new Map();
+    for (const node of graph.nodes) {
+        for (const { changes } of node.edges) {
+            for (const { path } of changes) {
+                const commits = touched.get(path) ?? new Set();
+                if (node.parents.length === 1)
+                    commits.add(node.sha);
+                touched.set(path, commits);
+            }
+        }
+    }
+    const dependencies = new Set(targetTask.dependsOn);
+    const priorCarry = new Set(predecessor.carriedForwardFiles?.map(({ path }) => path));
+    const dirty = new Set(dirtyPaths);
+    const exclusions = (lineage.provenOtherTaskCommits ?? []).filter(({ sha, taskId, kind, files }) => (kind === "completion-bookkeeping" && dependencies.has(taskId) && files.length === 1
+        && !priorCarry.has(files[0]) && !dirty.has(files[0])
+        && touched.get(files[0])?.size === 1 && touched.get(files[0])?.has(sha)));
+    const excludedPaths = new Set(exclusions.flatMap(({ files }) => files));
+    const historicalPaths = [...touched.keys()].filter((path) => !excludedPaths.has(path)).sort();
+    const digest = hashCandidatePart({
+        protocol: "apk-merged-epoch-v1", graph: graph.digest, predecessor: predecessor.baselineId,
+        targetContract: taskContractHash(targetTask), provenance: lineage.provenOtherTaskCommits ?? [],
+        evidence: lineage.foreignProofDigest, exclusions, historicalPaths,
+    });
+    return { digest, historicalPaths };
+}
+async function validateMergedEpochPredecessors(rootDirectory, records, diagnosticSnapshot) {
+    if (records.filter(({ mergedPredecessorDigest }) => mergedPredecessorDigest).length > MAX_MERGED_EPOCH_PROOFS) {
+        throw new Error(`The task exceeds the ${MAX_MERGED_EPOCH_PROOFS}-proof merged epoch replay limit.`);
+    }
+    const indexes = new Map(records.map(({ baselineId }, index) => [baselineId, index]));
+    for (const [index, epoch] of records.entries()) {
+        if (epoch.phase !== "epoch")
+            continue;
+        const predecessorIndex = indexes.get(epoch.predecessorBaselineId ?? "");
+        const predecessor = predecessorIndex === undefined ? undefined : records[predecessorIndex];
+        if (!predecessor?.headSha || !epoch.headSha || predecessor.headSha === epoch.headSha) {
+            if (epoch.mergedPredecessorDigest)
+                throw new Error("Merged epoch requires distinct Git predecessor and target anchors.");
+            continue;
+        }
+        const objectIdPattern = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
+        if (!objectIdPattern.test(predecessor.headSha) || !objectIdPattern.test(epoch.headSha)) {
+            throw new Error("An epoch predecessor or target is not a canonical Git commit ID.");
+        }
+        if (!epoch.mergedPredecessorDigest) {
+            const merge = await gitOutput(rootDirectory, ["rev-list", "--merges", "--max-count=1", `${predecessor.headSha}..${epoch.headSha}`]);
+            if (merge.trim())
+                throw new Error("Merged predecessor history requires a persisted ownership proof.");
+            continue;
+        }
+        if (!epoch.taskContractSnapshot)
+            throw new Error("Merged epoch is missing its pinned task contract.");
+        const proof = await proveMergedEpochPredecessor(rootDirectory, predecessor, records.slice(0, index), epoch.headSha, Object.keys(epoch.dirtyFiles), parseTaskContractSnapshot(epoch.taskContractSnapshot), diagnosticSnapshot);
+        const carried = new Set(epoch.carriedForwardFiles?.map(({ path }) => path));
+        const requiredPaths = [...proof.historicalPaths, ...(predecessor.carriedForwardFiles ?? []).map(({ path }) => path)];
+        if (proof.digest !== epoch.mergedPredecessorDigest
+            || requiredPaths.some((path) => !isBookkeepingPath(path, predecessor) && !carried.has(path))) {
+            throw new Error("Merged predecessor proof or carried scope does not match the recorded epoch.");
+        }
+    }
 }
 export async function readTaskBaseline(rootDirectory, taskId, diagnosticSnapshot) {
     const load = async () => {
@@ -4364,6 +5290,12 @@ export async function readTaskBaseline(rootDirectory, taskId, diagnosticSnapshot
         const currentRecords = epoch ? records.slice(epochIndex) : records;
         const claims = currentRecords.filter((record) => (record.phase ?? "claim") === "claim");
         const authoritative = epoch ?? claims[0] ?? currentRecords[0] ?? records[0];
+        try {
+            await validateMergedEpochPredecessors(rootDirectory, records, diagnosticSnapshot);
+        }
+        catch (error) {
+            return { ...authoritative, ...lineageFailure(`Verification epoch predecessor is unproven: ${error instanceof Error ? error.message : String(error)}`) };
+        }
         const lastRecord = currentRecords[currentRecords.length - 1];
         // A task still released has no active candidate to attribute. Its next claim
         // will validate the complete release interval against the recorded handoff.
@@ -4401,12 +5333,18 @@ export async function readTaskBaseline(rootDirectory, taskId, diagnosticSnapshot
 }
 export async function listTaskChangedFilesSinceBaseline(rootDirectory, baseline, diagnosticSnapshot) {
     if (baseline.repository === "git" && baseline.headSha) {
+        if (diagnosticSnapshot)
+            diagnosticSnapshot.assertLocation(rootDirectory);
+        else
+            await requireLifecycleCheckoutRoot(rootDirectory);
         const committedAndWorking = await gitPaths(rootDirectory, [
             "-c",
             "core.filemode=true",
             "diff",
             "--name-only",
             "--no-renames",
+            "--no-ext-diff",
+            "--ignore-submodules=none",
             "-z",
             baseline.headSha,
         ], diagnosticSnapshot);
@@ -4420,10 +5358,12 @@ export async function listTaskChangedFilesSinceBaseline(rootDirectory, baseline,
             "--cached",
             "--name-only",
             "--no-renames",
+            "--ignore-submodules=none",
             "-z",
         ], diagnosticSnapshot);
         const untracked = await gitPaths(rootDirectory, ["ls-files", "--others", "--exclude-standard", "-z"], diagnosticSnapshot);
-        return [...new Set([...committedAndWorking, ...staged, ...untracked].map(normalizeGitPath))].sort();
+        const nested = await changedNestedGitlinkPaths(rootDirectory, diagnosticSnapshot);
+        return [...new Set([...committedAndWorking, ...staged, ...untracked, ...nested].map(normalizeGitPath))].sort();
     }
     throw new TaskGitComparisonError(["baseline"], new Error("task baseline has no resolvable Git HEAD; current paths must be supplied explicitly"));
 }
@@ -4432,7 +5372,7 @@ export async function listTaskChangedFilesSinceBaseline(rootDirectory, baseline,
  * was created and deleted (or modified and restored) still belongs to the
  * predecessor interval and must remain visible at the new anchor.
  */
-async function listTaskEpochChangedFilesSinceBaseline(rootDirectory, baseline) {
+async function listTaskEpochChangedFilesSinceBaseline(rootDirectory, baseline, proveMerged) {
     if (baseline.repository !== "git" || !baseline.headSha) {
         throw new TaskGitComparisonError(["baseline"], new Error("epoch recovery requires a resolvable Git HEAD"));
     }
@@ -4451,28 +5391,37 @@ async function listTaskEpochChangedFilesSinceBaseline(rootDirectory, baseline) {
         if (lines.length > MAX_TASK_EPOCH_COMMITS) {
             throw new Error(`Epoch recovery history exceeds the ${MAX_TASK_EPOCH_COMMITS}-commit safety bound.`);
         }
-        let previous = baseline.headSha;
-        for (const line of lines) {
-            const [sha, ...parents] = line.split(" ");
-            if (!sha || parents.length !== 1 || parents[0] !== previous) {
-                throw new Error(`Epoch recovery found merge or rewritten ancestry at ${shortenSha(sha)}; unsupported history fails closed.`);
-            }
-            const commitFiles = await gitPaths(rootDirectory, [
-                "diff-tree", "--no-commit-id", "--name-only", "--no-renames", "-r", "-z", sha,
-            ]);
-            if (commitFiles.length > MAX_TASK_ATTRIBUTION_FILES) {
-                throw new Error(`Epoch recovery commit ${shortenSha(sha)} exceeds the ${MAX_TASK_ATTRIBUTION_FILES}-file safety bound.`);
-            }
-            for (const path of commitFiles)
-                historicalPaths.add(normalizeGitPath(path));
-            previous = sha;
+        // A topological walk of a DAG does not put every commit immediately
+        // after its parent. Find an actual merge before reporting unsupported
+        // history; a one-parent side-branch commit does not prove a rewrite.
+        if (lines.some((line) => line.split(" ").length > 2)) {
+            for (const path of await proveMerged(currentHead))
+                historicalPaths.add(path);
         }
-        if (previous !== currentHead) {
-            throw new Error("Epoch recovery could not prove a complete linear predecessor history; scope fails closed.");
+        else {
+            let previous = baseline.headSha;
+            for (const line of lines) {
+                const [sha, ...parents] = line.split(" ");
+                if (!sha || parents.length !== 1 || parents[0] !== previous) {
+                    throw new Error(`Epoch recovery cannot establish a complete single-parent predecessor history at ${shortenSha(sha)}; unsupported history fails closed.`);
+                }
+                const commitFiles = await gitPaths(rootDirectory, [
+                    "diff-tree", "--no-commit-id", "--name-only", "--no-renames", "--ignore-submodules=none", "-r", "-z", sha,
+                ]);
+                if (commitFiles.length > MAX_TASK_ATTRIBUTION_FILES) {
+                    throw new Error(`Epoch recovery commit ${shortenSha(sha)} exceeds the ${MAX_TASK_ATTRIBUTION_FILES}-file safety bound.`);
+                }
+                for (const path of commitFiles)
+                    historicalPaths.add(normalizeGitPath(path));
+                previous = sha;
+            }
+            if (previous !== currentHead) {
+                throw new Error("Epoch recovery could not prove a complete linear predecessor history; scope fails closed.");
+            }
         }
     }
     const workingTreePaths = await gitPaths(rootDirectory, [
-        "-c", "core.filemode=true", "diff", "--name-only", "--no-renames", "-z", baseline.headSha,
+        "-c", "core.filemode=true", "diff", "--name-only", "--no-renames", "--no-ext-diff", "--ignore-submodules=none", "-z", baseline.headSha,
     ]);
     const untracked = await gitPaths(rootDirectory, ["ls-files", "--others", "--exclude-standard", "-z"]);
     const workingTree = [...new Set([...workingTreePaths, ...untracked].map(normalizeGitPath))].sort();
@@ -4599,6 +5548,19 @@ export async function verifyTaskFileScopeSinceBaseline(rootDirectory, task, chan
     const normalizedChanged = allNormalizedChanged.filter((file) => !excludedFileSet.has(file));
     const fingerprints = Object.fromEntries((await fingerprintChangedFiles(rootDirectory, normalizedChanged, diagnosticSnapshot))
         .map(({ path, sha256 }) => [path, sha256]));
+    const hasPotentialPreExisting = normalizedChanged.some((file) => (!isBookkeepingPath(file, baseline)
+        && !carriedForwardSet.has(file)
+        && baseline.dirtyFiles[file] !== undefined
+        && baseline.dirtyFiles[file] === fingerprints[file]));
+    const stagedPaths = baseline.repository === "git" && hasPotentialPreExisting
+        ? await stagedPathsForAttribution(rootDirectory)
+        : new Set();
+    if (baseline.repository === "git" && hasPotentialPreExisting) {
+        const observed = Object.fromEntries((await fingerprintChangedFiles(rootDirectory, normalizedChanged)).map(({ path, sha256 }) => [path, sha256]));
+        if (JSON.stringify(observed) !== JSON.stringify(fingerprints)) {
+            throw new TaskGitComparisonError(["scope snapshot"], new Error("Working-tree paths changed during staged attribution; scope fails closed."));
+        }
+    }
     const attributedFiles = [];
     const preExistingFiles = [];
     const bookkeepingFiles = [];
@@ -4611,7 +5573,7 @@ export async function verifyTaskFileScopeSinceBaseline(rootDirectory, task, chan
             // the new anchor. Its current content remains part of task scope.
             attributedFiles.push(file);
         }
-        else if (baseline.dirtyFiles[file] !== undefined && baseline.dirtyFiles[file] === fingerprints[file]) {
+        else if (baseline.dirtyFiles[file] !== undefined && baseline.dirtyFiles[file] === fingerprints[file] && !stagedPaths.has(file)) {
             preExistingFiles.push(file);
         }
         else {
@@ -4816,6 +5778,7 @@ export async function currentTaskAttributionApproval(options) {
     }).then((approval) => ({ ...approval, evidenceId: record.id }));
 }
 export async function captureTaskEvidenceSubject(rootDirectory, task, changedFiles, baseline, options = {}) {
+    rejectGitAuthorityOverrides(options.diagnosticSnapshot !== undefined);
     const beforeLineageCheck = options.allowUnresolvedLineage
         ? undefined
         : await taskBaselineSnapshotDiagnostic(rootDirectory, baseline, options.diagnosticSnapshot);
@@ -4838,6 +5801,7 @@ export async function captureTaskEvidenceSubject(rootDirectory, task, changedFil
     const taskFile = baseline?.taskFile ?? explicitTaskFile ?? inferredTaskFile ?? discoveredTaskFile ?? `.tasks/${task.id}.md`;
     const candidateFiles = normalizedChangedFiles.filter((path) => (path !== "docs/progress.md"
         && !(baseline ? isBookkeepingPath(path, baseline) : isDefaultBookkeepingPath(path, taskFile))));
+    let stagedSubjectSnapshot;
     let isGit = false;
     try {
         isGit = (await gitOutput(rootDirectory, ["rev-parse", "--is-inside-work-tree"], options.diagnosticSnapshot)).trim() === "true";
@@ -4845,19 +5809,36 @@ export async function captureTaskEvidenceSubject(rootDirectory, task, changedFil
     catch {
         isGit = false;
     }
+    if (isGit)
+        await requireTaskGitHistory(rootDirectory, options.diagnosticSnapshot);
+    const rejectHiddenStagedPath = async () => {
+        if (!isGit || !baseline || !Object.keys(baseline.dirtyFiles).some((path) => !isBookkeepingPath(path, baseline)))
+            return;
+        const staged = await stagedPathsForAttribution(rootDirectory);
+        const hidden = [...staged].find((path) => (baseline.dirtyFiles[path] !== undefined
+            && !candidateFiles.includes(path)
+            && !isBookkeepingPath(path, baseline)));
+        if (hidden) {
+            throw new TaskGitComparisonError(["diff", "--cached"], new Error(`Staged file ${hidden} was excluded as pre-existing without an index baseline; attribution fails closed.`));
+        }
+    };
+    await rejectHiddenStagedPath();
     if (isGit && (candidateFiles.length > 0 || taskFile.length > 0)) {
         let stagedPaths;
-        let indexWorktreeDifferences;
         try {
-            stagedPaths = await gitPaths(rootDirectory, [
-                "-c", "core.filemode=true", "diff", "--cached", "--name-only", "--no-ext-diff", "-z", "--",
-                ...[...candidateFiles, taskFile].map((path) => `:(literal)${path}`),
-            ], options.diagnosticSnapshot);
+            stagedPaths = [];
+            for (const batch of gitPathspecBatches([...candidateFiles, taskFile])) {
+                stagedPaths.push(...await gitPaths(rootDirectory, [
+                    "-c", "core.filemode=true", "diff", "--cached", "--name-only", "--no-renames", "--no-ext-diff", "--ignore-submodules=none", "-z", "--",
+                    ...batch.map((path) => `:(literal)${path}`),
+                ], options.diagnosticSnapshot));
+            }
+            stagedPaths = [...new Set(stagedPaths)].sort();
             const stagedCandidatePaths = stagedPaths.filter((path) => candidateFiles.includes(path));
-            indexWorktreeDifferences = stagedCandidatePaths.length === 0 ? [] : await gitPaths(rootDirectory, [
-                "-c", "core.filemode=true", "diff", "--name-only", "--no-ext-diff", "-z", "--",
-                ...stagedCandidatePaths.map((path) => `:(literal)${path}`),
-            ], options.diagnosticSnapshot);
+            const stagedSubjectPaths = [...new Set(stagedPaths)].sort();
+            const stagedIndexEntries = await gitIndexEntries(rootDirectory, stagedSubjectPaths);
+            const stagedIndexFlags = await gitIndexFlags(rootDirectory, stagedSubjectPaths);
+            const stagedFingerprints = await fingerprintChangedFiles(rootDirectory, stagedSubjectPaths);
             const stagedTaskContract = stagedPaths.includes(taskFile)
                 ? comparableTaskContract(parseTaskMarkdown(await gitOutput(rootDirectory, ["show", `:${taskFile}`], options.diagnosticSnapshot)))
                 : comparableTaskContract(task);
@@ -4924,19 +5905,41 @@ export async function captureTaskEvidenceSubject(rootDirectory, task, changedFil
                                 : false;
                 if (!modeMatches)
                     throw new Error(`Staged Git mode differs from the worktree entry: ${path}`);
-                if (mode === "160000") {
+                if (mode === "100644" || mode === "100755") {
+                    // `git diff` can trust an unchanged stat cache even when bytes differ.
+                    // Compare actual bytes without running repository-configured filters.
+                    // Conversions such as EOL normalization conservatively require a
+                    // committed candidate because a legacy baseline cannot prove them.
+                    const content = await readFile(join(rootDirectory, path));
+                    const worktreeObject = gitBlobObjectId(content, entries[0].objectSha);
+                    if (entries[0].objectSha !== worktreeObject) {
+                        throw new Error(`Staged scoped files differ between Git index and worktree: ${path}`);
+                    }
+                }
+                else if (mode === "120000") {
+                    const target = await readlink(join(rootDirectory, path), { encoding: "buffer" });
+                    const worktreeObject = gitBlobObjectId(target, entries[0].objectSha);
+                    if (entries[0].objectSha !== worktreeObject) {
+                        throw new Error(`Staged scoped files differ between Git index and worktree: ${path}`);
+                    }
+                }
+                else if (mode === "160000") {
                     const worktreeCommit = (await gitOutput(rootDirectory, ["-C", join(rootDirectory, path), "rev-parse", "--verify", "HEAD"])).trim();
                     if (entries[0].objectSha !== worktreeCommit) {
                         throw new Error(`Staged Git submodule revision differs from the worktree: ${path}`);
                     }
                 }
             }
+            stagedSubjectSnapshot = {
+                stagedPaths: [...new Set(stagedPaths)].sort(),
+                paths: stagedSubjectPaths,
+                indexEntries: stagedIndexEntries,
+                indexFlags: stagedIndexFlags,
+                fingerprints: stagedFingerprints,
+            };
         }
         catch (error) {
             throw new TaskGitComparisonError(["diff", "--cached/--name-only", "--no-ext-diff", "-z"], error);
-        }
-        if (indexWorktreeDifferences.length > 0) {
-            throw new TaskGitComparisonError(["diff", "--name-only", "--no-ext-diff", "-z"], new Error(`Staged scoped files differ between Git index and worktree: ${indexWorktreeDifferences.slice(0, 8).join(", ")}`));
         }
     }
     const fingerprints = await fingerprintChangedFiles(rootDirectory, candidateFiles, options.diagnosticSnapshot);
@@ -4964,6 +5967,22 @@ export async function captureTaskEvidenceSubject(rootDirectory, task, changedFil
         : await taskBaselineSnapshotDiagnostic(rootDirectory, baseline, options.diagnosticSnapshot);
     if (afterLineageCheck) {
         throw new TaskGitComparisonError(["baseline lineage"], new Error(afterLineageCheck));
+    }
+    await rejectHiddenStagedPath();
+    if (stagedSubjectSnapshot) {
+        const finalStagedPaths = [];
+        for (const batch of gitPathspecBatches([...candidateFiles, taskFile])) {
+            finalStagedPaths.push(...await gitPaths(rootDirectory, [
+                "-c", "core.filemode=true", "diff", "--cached", "--name-only", "--no-renames", "--no-ext-diff", "--ignore-submodules=none", "-z", "--",
+                ...batch.map((path) => `:(literal)${path}`),
+            ]));
+        }
+        if (JSON.stringify([...new Set(finalStagedPaths)].sort()) !== JSON.stringify(stagedSubjectSnapshot.stagedPaths)
+            || JSON.stringify(await gitIndexEntries(rootDirectory, stagedSubjectSnapshot.paths)) !== JSON.stringify(stagedSubjectSnapshot.indexEntries)
+            || JSON.stringify(await gitIndexFlags(rootDirectory, stagedSubjectSnapshot.paths)) !== JSON.stringify(stagedSubjectSnapshot.indexFlags)
+            || JSON.stringify(await fingerprintChangedFiles(rootDirectory, stagedSubjectSnapshot.paths)) !== JSON.stringify(stagedSubjectSnapshot.fingerprints)) {
+            throw new TaskGitComparisonError(["candidate snapshot"], new Error("Git index or staged worktree paths changed during candidate capture; attribution fails closed."));
+        }
     }
     return {
         taskId: task.id,
@@ -5046,7 +6065,7 @@ async function runTaskCommand(rootDirectory, command, options) {
             windowsHide: true,
             detached: process.platform !== "win32",
             stdio: ["ignore", "pipe", "pipe"],
-            env: process.env,
+            env: { ...process.env, GIT_NO_REPLACE_OBJECTS: "1", GIT_NO_LAZY_FETCH: "1" },
         });
         let settled = false;
         let timedOut = false;

@@ -335,15 +335,8 @@ export async function readTaskEvidence(rootDirectory, taskId, diagnosticSnapshot
     const result = await readTaskEvidenceWithSources(rootDirectory, taskId, diagnosticSnapshot);
     return result.records;
 }
-export async function readTaskEvidenceWithSources(rootDirectory, taskId, diagnosticSnapshot) {
-    if (diagnosticSnapshot) {
-        const merged = await diagnosticSnapshot.memo(rootDirectory, "evidence", () => readTaskEvidenceWithSources(rootDirectory));
-        return {
-            ...merged,
-            records: taskId === undefined ? merged.records : filterTaskEvidence(merged.records, taskId),
-        };
-    }
-    const merged = await readMergedLifecycleJsonl({
+export async function readTaskEvidenceWithSources(rootDirectory, taskId, diagnosticSnapshot, discovery) {
+    const load = () => readMergedLifecycleJsonl({
         rootDirectory,
         relativePath: TASK_EVIDENCE_PATH,
         parse: (value, lineNumber) => normalizeEvidenceRecord(value, lineNumber),
@@ -351,6 +344,7 @@ export async function readTaskEvidenceWithSources(rootDirectory, taskId, diagnos
         order: (record) => [record.time, record.id],
         onConflict: "error",
         snapshot: diagnosticSnapshot,
+        discovery,
         preserveSingleFileOrder: true,
         jsonError: (lineNumber, detail, current) => new TaskEvidenceFormatError([
             current
@@ -358,8 +352,10 @@ export async function readTaskEvidenceWithSources(rootDirectory, taskId, diagnos
                 : `Evidence line ${lineNumber} in a linked worktree must be valid JSON (${detail}).`,
         ]),
     });
+    const merged = diagnosticSnapshot && !discovery ? await diagnosticSnapshot.memo(rootDirectory, "evidence", load) : await load();
     return {
         records: taskId === undefined ? merged.records : filterTaskEvidence(merged.records, taskId),
+        complete: merged.complete,
         diagnostics: merged.diagnostics,
         sourceCount: merged.sources.length,
     };

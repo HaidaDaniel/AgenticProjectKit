@@ -5502,6 +5502,152 @@ test("verification epoch rejects merge ancestry instead of resetting scope", asy
   });
 });
 
+for (const withHandoff of [false, true]) test(`merged epoch revalidates dependency proof and retains source history${withHandoff ? " across an owner handoff" : ""}`, async () => {
+  await withTempDirectory(async (directory) => {
+    await setupReclaimRepo(directory);
+    const git = (...args: string[]) => execFileAsync("git", args, { cwd: directory });
+    const taskDirectory = ".tasks";
+    const taskPath = join(directory, taskDirectory, "0007-scoped-task.md");
+    const task = (await loadTaskFile(taskPath)).task;
+    await writeTaskFile(taskPath, { ...task, dependsOn: ["0008"] });
+    await git("add", taskPath);
+    await git("commit", "--quiet", "-m", "declare dependency");
+    const primary = (await git("branch", "--show-current")).stdout.trim();
+    const owner = { rootDirectory: directory, taskDirectory, taskId: "0007", owner: "agent-a" };
+    await claimTask(owner);
+    await releaseTask(owner);
+    await git("checkout", "--quiet", "-b", "merged-dependency");
+    const dependencyFile = "docs/task-b/change.md";
+    const dependencyTaskFile = ".tasks/0008-bounded-task.md";
+    if (withHandoff) {
+      const dependency = { rootDirectory: directory, taskDirectory, taskId: "0008", owner: "agent-b" };
+      await claimTask(dependency);
+      await startTaskEpoch({ ...dependency, reason: "anchor dependency contract" });
+      await writeFile(join(directory, dependencyFile), "source carried across the handoff\n", "utf8");
+      await git("add", dependencyFile);
+      await git("commit", "--quiet", "-m", "dependency source under previous owner");
+      await releaseTask(dependency);
+      const dependencyTask = (await loadTaskFile(join(directory, dependencyTaskFile))).task;
+      await writeTaskFile(join(directory, dependencyTaskFile), {
+        ...dependencyTask, allowedFiles: [...dependencyTask.allowedFiles, "docs/dependency-evidence.md"],
+      });
+      await git("add", dependencyTaskFile);
+      await git("commit", "--quiet", "-m", "record contracted dependency handoff");
+      const newOwner = "fixture-successor-owner";
+      await registerAgent(directory, { id: newOwner, developer: "fixture-new-owner", platform: "codex", model: "fixture" });
+      const successor = { ...dependency, owner: newOwner };
+      await claimTask(successor);
+      const preview = await previewTaskContractAmendment({ ...successor, actor: "fixture-operator", reason: "approve dependency contract handoff" });
+      await startTaskEpoch({ ...successor, reason: preview.reason, contractAmendment: { actor: preview.actor, approvalDigest: preview.approvalDigest } });
+      assert.ok((await verifyTask({ ...successor, runCommand: async () => 0 })).passed);
+      await doneTask(successor);
+      await git("add", dependencyTaskFile);
+      await git("commit", "--quiet", "-m", "record terminal dependency task state");
+    } else {
+      await completeBoundedTaskB(directory);
+    }
+    await git("checkout", "--quiet", primary);
+    await git("merge", "--quiet", "--no-ff", "merged-dependency", "-m", "integrate completed dependency");
+    await claimTask(owner);
+    const currentTask = (await loadTaskFile(taskPath)).task;
+    const requiredPaths = withHandoff ? [dependencyTaskFile, dependencyFile] : [dependencyFile];
+    await writeTaskFile(taskPath, { ...currentTask, allowedFiles: [...currentTask.allowedFiles, ...requiredPaths] });
+    if (withHandoff) {
+      await git("add", taskPath);
+      await git("commit", "--quiet", "-m", "prepare the integration amendment");
+      await blockTask({ ...owner, reason: "recover the blocked integration" });
+      await git("add", taskPath);
+      await git("commit", "--quiet", "-m", "record blocked integration state");
+      await releaseTask(owner);
+      await claimTask(owner);
+    }
+    const reason = "review integrated dependency source";
+    const actor = "fixture-operator";
+    const preview = await previewTaskContractAmendment({ ...owner, reason, actor });
+    const epoch = await startTaskEpoch({ ...owner, reason, contractAmendment: { actor, approvalDigest: preview.approvalDigest } });
+    assert.match(epoch.mergedPredecessorDigest ?? "", /^[a-f0-9]{64}$/);
+    assert.deepEqual(epoch.carriedForwardFiles?.map(({ path }) => path), requiredPaths);
+    const retry = await startTaskEpoch({ ...owner, reason, contractAmendment: { actor, approvalDigest: preview.approvalDigest } });
+    assert.equal(retry.baselineId, epoch.baselineId);
+    await git("add", taskPath);
+    await git("commit", "--quiet", "-m", "publish approved contract at a later candidate");
+    const verification = await verifyTask({ ...owner, runCommand: async () => 0 });
+    assert.equal(verification.passed, true, verification.diagnostics.join("; "));
+    const reviewer = "fixture-reviewer";
+    await registerAgent(directory, { id: reviewer, developer: "fixture-review-identity", platform: "codex", model: "fixture" });
+    const review = await prepareTaskReview({ ...owner, reviewer });
+    await recordTaskReview({ ...owner, reviewer, reviewRunId: review.reviewRunId, outcome: "pass" });
+    assert.ok((await evaluateTaskCompletionGate(owner)).passed);
+
+    const evidence = join(directory, ".agentic/evidence.jsonl");
+    const original = await readFile(evidence, "utf8");
+    await writeFile(evidence, original.split("\n").filter((line) => {
+      if (line.length === 0) return true;
+      const record = JSON.parse(line) as { taskId: string; type: string };
+      return record.taskId !== "0008" || record.type !== "completion";
+    }).join("\n"), "utf8");
+    const rejected = await evaluateTaskCompletionGate(owner);
+    assert.equal(rejected.passed, false);
+    assert.match((await readTaskBaseline(directory, "0007"))?.lineageDiagnostic ?? "", /epoch predecessor.*unproven/i);
+    await assert.rejects(() => startTaskEpoch({ ...owner, reason: "try to supersede a failed proof" }), /unproven/i);
+  });
+});
+
+for (const approved of [true, false]) test(`merged epoch ${approved ? "accepts a mirrored approved contract" : "rejects a different branch contract"}`, async () => {
+  await withTempDirectory(async (directory) => {
+    await setupReclaimRepo(directory);
+    const git = (...args: string[]) => execFileAsync("git", args, { cwd: directory });
+    const taskDirectory = ".tasks";
+    const relativeTaskPath = `${taskDirectory}/0007-scoped-task.md`;
+    const taskPath = join(directory, relativeTaskPath);
+    const owner = { rootDirectory: directory, taskDirectory, taskId: "0007", owner: "agent-a" };
+    const anchorBranch = (await git("branch", "--show-current")).stdout.trim();
+    const actor = "fixture-operator";
+    const commonBase = (await git("rev-parse", "HEAD")).stdout.trim();
+    await git("checkout", "--quiet", "-b", "mirror");
+    const reconciledPath = "src/core/tasks/reconciled.ts";
+    await writeFile(join(directory, reconciledPath), "export {};\n", "utf8");
+    await git("add", reconciledPath);
+    await git("commit", "--quiet", "-m", "write implementation before switching branches");
+    const historicalHead = (await git("rev-parse", "HEAD")).stdout.trim();
+    await git("checkout", "--quiet", anchorBranch);
+    await applyHistoricalReconciliation({
+      ...owner, baseRef: commonBase, headRef: historicalHead, actor, reason: "fixture operator links exact source commit", operatorConfirm: true,
+    });
+    await claimTask(owner);
+    const reason = "approve a narrow contract change";
+    const initial = (await loadTaskFile(taskPath)).task;
+    const editContract = async (allowed: string) => {
+      const current = (await loadTaskFile(taskPath)).task;
+      await writeTaskFile(taskPath, { ...current, allowedFiles: [...initial.allowedFiles, allowed] });
+      await git("add", relativeTaskPath);
+      await git("commit", "--quiet", "-m", "record contract snapshot");
+    };
+    const allowed = "docs/approved.md";
+    await editContract(allowed);
+    const preview = await previewTaskContractAmendment({ ...owner, actor, reason });
+    await startTaskEpoch({ ...owner, reason, contractAmendment: { actor, approvalDigest: preview.approvalDigest } });
+    await git("checkout", "--quiet", "mirror");
+    await editContract(approved ? allowed : "docs/unapproved.md");
+    // Retain the reconciled source and select the exact task file from the
+    // epoch parent, including when the alternate contract differs.
+    await git("restore", `--source=${anchorBranch}`, "--staged", "--worktree", relativeTaskPath);
+    const original = (await git("write-tree")).stdout.trim();
+    const merged = (await git("commit-tree", original, "-p", "HEAD", "-p", anchorBranch, "-m", "retain epoch contract")).stdout.trim();
+    await git("checkout", "--quiet", "--detach", merged);
+    if (approved) {
+      const epoch = await startTaskEpoch({ ...owner, reason: "recover merged approved contract" });
+      assert.ok(epoch.mergedPredecessorDigest);
+      assert.deepEqual(epoch.carriedForwardFiles?.map(({ path }) => path), [reconciledPath]);
+      const scope = await verifyScopedTask(directory);
+      assert.equal(scope.passed, true, scope.diagnostics.join("; "));
+    } else {
+      await assert.rejects(() => startTaskEpoch({ ...owner, reason: "refuse different contract" }), /unresolved merge-resolution paths/);
+      assert.equal((await readTaskBaselineHistory(directory, "0007")).filter(({ phase }) => phase === "epoch").length, 1);
+    }
+  });
+});
+
 test("read-only predecessor DAG inspection accounts for second-parent and nested merges", async () => {
   await withTempDirectory(async (directory) => {
     await setupReclaimRepo(directory);
@@ -6426,6 +6572,43 @@ test("epoch baselines prove completed candidates for later task attribution", as
     const result = await verifyScopedTask(directory, "agent-a");
     assert.equal(result.passed, true, result.diagnostics.join("; "));
     assert.ok(result.attribution?.excludedFiles.includes("docs/task-b/epoch-change.md"));
+  });
+});
+
+for (const modeChanged of [false, true]) test(`completion at an epoch anchor ${modeChanged ? "cannot hide a mode change" : "proves only terminal bookkeeping"}`, async () => {
+  await withTempDirectory(async (directory) => {
+    await setupReclaimRepo(directory);
+    const git = (...args: string[]) => execFileAsync("git", args, { cwd: directory });
+    const taskDirectory = ".tasks";
+    const dependencyFile = ".tasks/0008-bounded-task.md";
+    await claimTask({ rootDirectory: directory, taskDirectory, taskId: "0007", owner: "agent-a" });
+    const candidateFile = "src/core/tasks/integration.ts";
+    await writeFile(join(directory, candidateFile), "export {};\n", "utf8");
+    await git("add", candidateFile);
+    await git("commit", "--quiet", "-m", "integration commit");
+    const candidate = (await git("rev-parse", "HEAD")).stdout.trim();
+    await releaseTask({ rootDirectory: directory, taskDirectory, taskId: "0007", owner: "agent-a" });
+    await claimTask({ rootDirectory: directory, taskDirectory, taskId: "0008", owner: "agent-b" });
+    const epoch = await startTaskEpoch({
+      rootDirectory: directory, taskDirectory, taskId: "0008", owner: "agent-b", reason: "verify at the current anchor",
+    });
+    assert.equal(epoch.headSha, candidate);
+    const result = await verifyTask({
+      rootDirectory: directory, taskDirectory, taskId: "0008", owner: "agent-b", runCommand: async () => 0,
+    });
+    assert.equal(result.passed, true, result.diagnostics.join("; "));
+    await doneTask({ rootDirectory: directory, taskDirectory, taskId: "0008", owner: "agent-b" });
+    await git("add", dependencyFile);
+    if (modeChanged) await git("update-index", "--chmod=+x", dependencyFile);
+    await git("commit", "--quiet", "-m", "terminal task state");
+    const terminal = (await git("rev-parse", "HEAD")).stdout.trim();
+    await claimTask({ rootDirectory: directory, taskDirectory, taskId: "0007", owner: "agent-a" });
+
+    const scope = await verifyScopedTask(directory, "agent-a");
+    assert.equal(scope.passed, !modeChanged, scope.diagnostics.join("; "));
+    assert.deepEqual(scope.attribution?.excludedCommits.map(({ sha, kind }) => ({ sha, kind })),
+      modeChanged ? [] : [{ sha: terminal, kind: "completion-bookkeeping" }]);
+    assert.ok(scope.attribution?.attributedFiles.includes(candidateFile));
   });
 });
 

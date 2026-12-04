@@ -4504,7 +4504,9 @@ test("workspace prepare refuses a task present only in a replacement baseline tr
   });
 });
 
-test("CLI refuses merged epochs safely and surfaces dependency scope blockers", async () => {
+for (const unprovenBranch of [true, false]) test(unprovenBranch
+  ? "CLI refuses merged epochs safely and surfaces dependency scope blockers"
+  : "CLI recovers a blocked integration on a proven merged epoch", async () => {
   await withTempDirectory(async (directory) => {
     const fixtureEnv = { ...process.env };
     for (const key of Object.keys(fixtureEnv)) {
@@ -4538,7 +4540,7 @@ test("CLI refuses merged epochs safely and surfaces dependency scope blockers", 
     await git("commit", "-q", "-m", "fixture contracts");
     const baseSha = (await git("rev-parse", "HEAD")).stdout.trim();
     await git("branch", "fixture-sibling");
-    for (const owner of ["fixture-a", "fixture-b", "fixture-integration"]) {
+    for (const owner of ["fixture-a", "fixture-b", "fixture-integration", "fixture-independent"]) {
       const registered = await cli(["agent", "register", "--id", owner, "--platform", "codex", "--model", "fixture"]);
       assert.equal(registered.exitCode, 0, registered.stderr);
     }
@@ -4560,10 +4562,12 @@ test("CLI refuses merged epochs safely and surfaces dependency scope blockers", 
     const epoch = await cli(["task", "epoch", "0003", "--owner", "fixture-integration", "--reason", "fixture anchor"]);
     assert.equal(epoch.exitCode, 0, `${epoch.stdout}${epoch.stderr}`);
     await git("checkout", "-q", "fixture-sibling");
-    await mkdir(join(directory, "src"), { recursive: true });
-    await writeFile(join(directory, "src/sibling.txt"), "sibling\n", "utf8");
-    await git("add", "src/sibling.txt");
-    await git("commit", "-q", "-m", "sibling history");
+    if (unprovenBranch) {
+      await mkdir(join(directory, "src"), { recursive: true });
+      await writeFile(join(directory, "src/sibling.txt"), "sibling\n", "utf8");
+      await git("add", "src/sibling.txt");
+    }
+    await git("commit", "-q", "--allow-empty", "-m", "sibling history");
     const siblingSha = (await git("rev-parse", "HEAD")).stdout.trim();
     await git("merge", "-q", "--no-ff", anchorBranch, "-m", "merge epoch anchor");
     const joinParents = (await git("rev-list", "--parents", "-n", "1", "HEAD")).stdout.trim().split(" ");
@@ -4577,7 +4581,7 @@ test("CLI refuses merged epochs safely and surfaces dependency scope blockers", 
       await writeFile(join(workspace.checkout, "src", `${name}.txt`), `${name}\n`, "utf8");
       let dependencyDigest: string | undefined;
       const dependencyReason = "fixture dependency amendment";
-      if (index === 1) {
+      if (unprovenBranch && index === 1) {
         const taskPath = join(workspace.checkout, ".tasks", `${workspace.id}-task.md`);
         const task = await readFile(taskPath, "utf8");
         await writeFile(taskPath, task.replace("- src/b.txt", "- src/b.txt\n- docs/dependency-b.md"), "utf8");
@@ -4627,13 +4631,50 @@ test("CLI refuses merged epochs safely and surfaces dependency scope blockers", 
       mergeShas.push((await git("rev-parse", "HEAD")).stdout.trim());
     }
 
+    if (!unprovenBranch) {
+      const run = async (args: string[]) => {
+        const result = await cli(args);
+        assert.equal(result.exitCode, 0, `${args.join(" ")}\n${result.stdout}${result.stderr}`);
+        return result.stdout;
+      };
+      const owner = ["--owner", "fixture-integration"];
+      const taskPath = join(directory, ".tasks/0003-task.md");
+      const contract = await readFile(taskPath, "utf8");
+      await writeFile(taskPath, contract.replace("- src/**", "- src/**\n- docs/integration.md"), "utf8");
+      await git("add", taskPath);
+      await git("commit", "-q", "-m", "prepare integration contract amendment");
+      await run(["block", "0003", ...owner, "--reason", "fixture blocked integration"]);
+      await git("add", taskPath);
+      await git("commit", "-q", "-m", "record the blocked integration");
+      await run(["release", "0003", ...owner]);
+      await run(["claim", "0003", ...owner]);
+      const actor = ["--actor", "fixture-human"];
+      const reason = ["--reason", "review the merged implementation"];
+      const preview = await run(["task", "amendment", "preview", "0003", ...actor, ...reason]);
+      const digest = /^Exact operator approval digest: ([a-f0-9]{64})$/m.exec(preview)?.[1];
+      assert.ok(digest);
+      await run(["task", "epoch", "0003", ...owner, ...actor, ...reason, "--approval-digest", digest]);
+      const verify = await run(["task", "verify", "0003", ...owner]);
+      assert.match(verify, /Result: pass/);
+      const reviewer = ["--reviewer", "fixture-independent"];
+      const prompt = await run(["review", "0003", ...reviewer, "--prompt"]);
+      const reviewRun = /^Review run: (review-[^\n]+)/m.exec(prompt)?.[1];
+      assert.ok(reviewRun);
+      await run(["review", "0003", ...reviewer, "--review-run", reviewRun, "--result", "pass"]);
+      assert.match(await run(["task", "gate", "0003"]), /Gate: pass/);
+      await run(["done", "0003", ...owner]);
+      return;
+    }
+
     const scope = await cli(["task", "verify", "0003", "--owner", "fixture-integration", "--check-files-only"]);
     assert.equal(scope.exitCode, 1);
-    assert.match(scope.stdout, /Out of allowed files:\s*\n\s*- \.tasks\/0001-task\.md\s*\n\s*- \.tasks\/0002-task\.md/);
+    assert.match(scope.stdout, /Out of allowed files:\s*\n\s*- \.tasks\/0001-task\.md/);
+    assert.match(scope.stdout, /task=0002 kind=completion-bookkeeping files=\.tasks\/0002-task\.md/);
+    assert.match(scope.stdout, /includes unproven branch commit .*\(src\/sibling\.txt\)/);
     const gate = await cli(["task", "gate", "0003"]);
     assert.equal(gate.exitCode, 1);
     assert.match(gate.stdout, /Scope violation: \.tasks\/0001-task\.md/);
-    assert.match(gate.stdout, /Scope violation: \.tasks\/0002-task\.md/);
+    assert.doesNotMatch(gate.stdout, /Scope violation: \.tasks\/0002-task\.md/);
 
     // The actor and digest are synthetic fixture inputs, never real approval.
     const integrationTaskPath = join(directory, ".tasks/0003-task.md");
@@ -4650,9 +4691,9 @@ test("CLI refuses merged epochs safely and surfaces dependency scope blockers", 
     const mergedEpoch = await cli(["task", "epoch", "0003", "--owner", "fixture-integration", "--reason", amendmentReason, ...amendmentArgs]);
     assert.equal(mergedEpoch.exitCode, 1);
     assert.equal(await readFile(baselinePath, "utf8"), beforeFailedEpoch);
-    assert.match(mergedEpoch.stderr, /does not support nonlinear predecessor history containing merge/i);
+    assert.match(mergedEpoch.stderr, /Merge [a-f0-9]{12} remains unproven/i);
     assert.match(mergedEpoch.stderr, /inspection found \d+ commits, 3 merges/i);
-    const reportedSha = /containing merge ([a-f0-9]{12})/i.exec(mergedEpoch.stderr)?.[1];
+    const reportedSha = /Merge ([a-f0-9]{12}) remains unproven/i.exec(mergedEpoch.stderr)?.[1];
     assert.ok(reportedSha);
     assert.ok(mergeShas.some((sha) => sha.startsWith(reportedSha)));
     const siblingParents = (await git("rev-list", "--parents", "-n", "1", siblingSha)).stdout.trim().split(" ");
@@ -4680,7 +4721,7 @@ test("CLI refuses merged epochs safely and surfaces dependency scope blockers", 
     assert.equal(reclaim.exitCode, 0, `${reclaim.stdout}${reclaim.stderr}`);
     const retry = await cli(["task", "epoch", "0003", "--owner", "fixture-integration", "--reason", amendmentReason, ...amendmentArgs]);
     assert.equal(retry.exitCode, 1);
-    assert.match(retry.stderr, /does not support nonlinear predecessor history containing merge/i);
+    assert.match(retry.stderr, /Merge [a-f0-9]{12} remains unproven/i);
   });
 });
 

@@ -6,6 +6,7 @@ import { readTaskBaselineDiagnostics, readTaskBaselineHistory, } from "./index.j
 import { compareTaskEvidenceFreshness, readTaskEvidenceWithSources, } from "./evidence.js";
 import { isSafeRunId } from "../work/contract.js";
 import { observedExecFile } from "../perf/index.js";
+import { lifecycleGitArgs, lifecycleGitEnvironment, rejectGitAuthorityOverrides } from "../repository/lifecycle-sources.js";
 import { readActiveWorkerSession } from "../work/session.js";
 import { listWorkspaceStatuses } from "../workspaces/index.js";
 const MAX_COMMITS = 64;
@@ -39,10 +40,12 @@ function provenanceRun(event) {
 }
 async function gitLines(rootDirectory, args, diagnosticSnapshot) {
     try {
-        const result = await observedExecFile("git", diagnosticSnapshot ? ["--no-optional-locks", ...args] : args, {
+        rejectGitAuthorityOverrides(diagnosticSnapshot !== undefined);
+        const result = await observedExecFile("git", lifecycleGitArgs(args), {
             cwd: rootDirectory,
             maxBuffer: 2 * 1024 * 1024,
             windowsHide: true,
+            env: lifecycleGitEnvironment(),
         });
         return result.stdout.split(/\r?\n/).filter((line) => line.length > 0);
     }
@@ -367,6 +370,7 @@ export async function buildTaskProvenance(rootDirectory, taskDirectory, taskId, 
     const diagnostics = [
         ...candidate.diagnostics,
         ...evidenceRead.diagnostics,
+        ...(!evidenceRead.complete ? ["Lifecycle evidence source discovery was incomplete."] : []),
         ...(await readTaskBaselineDiagnostics(rootDirectory, diagnosticSnapshot)),
         ...provenanceEvidence.diagnostics,
     ];
@@ -389,11 +393,11 @@ export async function buildTaskProvenance(rootDirectory, taskDirectory, taskId, 
     }
     const diffLines = baseline?.headSha
         ? [
-            ...(await gitLines(rootDirectory, ["diff", "--name-status", "--no-renames", baseline.headSha], diagnosticSnapshot) ?? []),
-            ...(await gitLines(rootDirectory, ["diff", "--cached", "--name-status", "--no-renames", baseline.headSha], diagnosticSnapshot) ?? []),
+            ...(await gitLines(rootDirectory, ["diff", "--name-status", "--no-renames", "--no-ext-diff", "--ignore-submodules=none", baseline.headSha], diagnosticSnapshot) ?? []),
+            ...(await gitLines(rootDirectory, ["diff", "--cached", "--name-status", "--no-renames", "--no-ext-diff", "--ignore-submodules=none", baseline.headSha], diagnosticSnapshot) ?? []),
         ]
         : undefined;
-    const statusLines = await gitLines(rootDirectory, ["status", "--short", "--untracked-files=all"], diagnosticSnapshot);
+    const statusLines = await gitLines(rootDirectory, ["status", "--short", "--untracked-files=all", "--ignore-submodules=none"], diagnosticSnapshot);
     const diffFiles = parseDiff(diffLines);
     const allDiffFiles = [...diffFiles, ...parseStatus(statusLines)];
     const uniqueDiffFiles = new Map();

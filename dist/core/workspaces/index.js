@@ -4,6 +4,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve } from "node:pat
 import { readAgenticConfigFile } from "../config/index.js";
 import { resolveContainedAgenticPath } from "../config/paths.js";
 import { observedExecFile } from "../perf/index.js";
+import { lifecycleGitArgs, lifecycleGitEnvironment, rejectGitAuthorityOverrides, requireCompleteGitHistory } from "../repository/lifecycle-sources.js";
 import { findTaskFile, loadTaskFile, readTaskBaseline } from "../tasks/index.js";
 import { withLocalMutationLock } from "../tasks/lock.js";
 import { withCommonTaskLock } from "../tasks/common-lock.js";
@@ -76,8 +77,10 @@ function requireSafeSegment(name) {
     return name;
 }
 async function git(rootDirectory, args) {
-    const result = await observedExecFile("git", args, {
+    rejectGitAuthorityOverrides();
+    const result = await observedExecFile("git", lifecycleGitArgs(args), {
         cwd: rootDirectory,
+        env: lifecycleGitEnvironment(),
         maxBuffer: 4 * 1024 * 1024,
         windowsHide: true,
     });
@@ -635,6 +638,7 @@ async function registeredEntryForPrimary(worktrees, primaryRoot) {
 }
 /** Resolve the one canonical primary checkout; bare/separate/ambiguous layouts fail closed. */
 export async function resolveCanonicalWorkspaceContext(rootDirectory) {
+    rejectGitAuthorityOverrides();
     let top;
     try {
         top = await realpath((await git(rootDirectory, ["rev-parse", "--show-toplevel"])).trim());
@@ -1283,6 +1287,7 @@ async function validatePendingIntent(intent, canonical, baseReal) {
  * canonical workspace lock and then the shared task coordination lock.
  */
 export async function prepareWorkspace(options) {
+    await requireCompleteGitHistory(options.rootDirectory);
     const canonical = await canonicalContext(options.rootDirectory);
     const config = await readAgenticConfigFile(options.rootDirectory);
     const taskPath = await findTaskFile(options.rootDirectory, options.taskId, config.taskDirectory);

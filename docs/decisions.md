@@ -2596,3 +2596,23 @@ The output-log target is re-resolved and re-checked immediately before every che
 ### Consequences
 
 The release note's owner-bound evidence claim is true even across release/reclaim, and a reclaimed owner must run the required checks again. Operator interruption no longer leaves build or test descendants running. The output-log containment guarantee holds across the whole check sequence rather than only at command start. Concurrent external replacement between the final recheck and the open remains the documented best-effort TOCTOU boundary, not an additional privilege boundary for the verification command, which already runs with repository write access.
+
+## ADR-0128 - Merged verification epochs bind and replay predecessor proofs
+
+Status: accepted
+
+Date: 2026-12-04
+
+### Decision
+
+Extend ADR-0081 to a bounded two-parent predecessor graph when APK can prove the origin of every incoming commit and account for both sides of each merge. The epoch and baseline identities bind a digest of the graph, ownership evidence, approved contract and carried scope. Verification, review, completion and later epochs replay the proof against the exact predecessor and target revisions. Existing linear epoch identities remain readable.
+
+APK can adopt an incoming commit already covered by exact operator reconciliation and a mirrored task-file amendment that produces an already approved material contract. A dependency completion can prove source carried through a bounded linear owner handoff when the final epoch is anchored on the contract-only handoff commit. APK checks the active scope under both contracts and matches the source tree entries to the carried fingerprints.
+
+The merged epoch carries all historical source paths, including changes later reverted and paths touched by both the dependency and the integration. It can omit an exact terminal commit for a declared dependency's task file only when no other non-merge commit touched that path and there is no prior carry or live change to it. It verifies the carried source under the new candidate and requires fresh evidence and review. A missing proof, an unrecognized graph, or an ambiguous working-tree or release interval blocks recovery.
+
+### Compatibility
+
+Upgrade every mutating APK invocation for the checkout before writing the new epoch. Finish any running verification or task lifecycle process before switching versions. Older executables cannot evaluate an epoch carrying the new identity. Keep the lifecycle journals with the corresponding checkout and use a compatible reader for subsequent lifecycle commands.
+
+Reference: Task 0350 and [merged integration recovery](guides/dag-integration-recovery.md).

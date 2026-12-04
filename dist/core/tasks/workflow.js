@@ -7,6 +7,7 @@ import { appendTaskEvidence } from "./evidence.js";
 import { captureTaskCompletionCandidate, evaluateTaskCompletionGate, TaskCompletionGateError, } from "./gate.js";
 import { allTaskFiles, findTaskFile, ensureTaskBaseline, loadTaskFile, recordTaskHandoff, startTaskVerificationEpoch, taskContractHash, taskContractSnapshot, withTaskMutationLock, writeTaskFile, } from "./index.js";
 import { resolveContainedRepositoryPath } from "../config/paths.js";
+import { requireLifecycleCheckoutRoot } from "../repository/lifecycle-sources.js";
 async function withTaskLock(rootDirectory, taskDirectory, command, taskId, run) {
     return withTaskMutationLock(rootDirectory, taskDirectory, command, taskId, run);
 }
@@ -221,9 +222,11 @@ async function transitionLocked(options, event, update) {
     });
 }
 async function transition(options, event, update) {
+    await requireLifecycleCheckoutRoot(options.rootDirectory, { allowNonGit: true });
     return withCommonTaskLock(options.rootDirectory, options.taskId, event, () => transitionLocked(options, event, update), options.coordination);
 }
 export async function claimTask(options) {
+    await requireLifecycleCheckoutRoot(options.rootDirectory, { allowNonGit: true });
     // Lock order: the shared task coordination lock serializes claim against
     // recovery and sibling checkouts, then the shared reservation is acquired,
     // then the checkout-local task mutation lock guards the file write.
@@ -279,6 +282,7 @@ export async function claimTask(options) {
     return withCommonTaskLock(options.rootDirectory, options.taskId, "claim", run, options.coordination);
 }
 export async function startTaskEpoch(options) {
+    await requireLifecycleCheckoutRoot(options.rootDirectory);
     return withCommonTaskLock(options.rootDirectory, options.taskId, "epoch", () => withTaskLock(options.rootDirectory, options.taskDirectory, "epoch", options.taskId, async () => {
         const agent = await requireAgent(options.rootDirectory, options.owner);
         const taskPath = await findTaskFile(options.rootDirectory, options.taskId, options.taskDirectory);
@@ -286,7 +290,9 @@ export async function startTaskEpoch(options) {
         requireOwner(task, options.owner);
         requireState(task, ["doing", "review"]);
         await requireReservationOwner(options.rootDirectory, task.id, options.owner);
-        const baseline = await startTaskVerificationEpoch({
+        // The epoch journal itself is the audit record. A separate success append
+        // would reintroduce an interrupted state after the baseline becomes visible.
+        return startTaskVerificationEpoch({
             rootDirectory: options.rootDirectory,
             task,
             taskPath,
@@ -294,15 +300,6 @@ export async function startTaskEpoch(options) {
             reason: options.reason,
             ...(options.contractAmendment ? { contractAmendment: options.contractAmendment } : {}),
         });
-        await appendRunLog(options.rootDirectory, {
-            event: "work",
-            agent,
-            task: task.id,
-            state: task.state,
-            outcome: "ok",
-            reason: normalizeReasonText(`verification epoch ${baseline.epochId ?? baseline.baselineId}: ${options.reason}`),
-        });
-        return baseline;
     }), options.coordination);
 }
 export async function releaseTask(options) {
@@ -343,6 +340,7 @@ export async function reviewTask(options) {
     });
 }
 export async function doneTask(options) {
+    await requireLifecycleCheckoutRoot(options.rootDirectory, { allowNonGit: true });
     return withCommonTaskLock(options.rootDirectory, options.taskId, "done", () => withTaskLock(options.rootDirectory, options.taskDirectory, "done", options.taskId, async () => {
         const agent = await requireAgent(options.rootDirectory, options.owner);
         const taskPath = await findTaskFile(options.rootDirectory, options.taskId, options.taskDirectory);

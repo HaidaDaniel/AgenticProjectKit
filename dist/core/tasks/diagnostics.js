@@ -3,6 +3,7 @@ import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { homedir } from "node:os";
 import { readAgenticConfigFile } from "../config/index.js";
 import { observedExecFile } from "../perf/index.js";
+import { assertLifecycleCheckoutRoot, assertLifecycleSourceInventory, lifecycleGitArgs, lifecycleGitEnvironment, rejectGitAuthorityOverrides } from "../repository/lifecycle-sources.js";
 const MAX_WITNESS_ENTRIES = 50_000;
 export class DiagnosticSnapshotError extends Error {
     constructor(message) {
@@ -182,8 +183,9 @@ async function watchInputPath(roots, path, links = new Set(), discovered = new S
         discovered.add(input);
 }
 async function git(root, args) {
-    return (await observedExecFile("git", ["--no-optional-locks", ...args], {
-        cwd: root, maxBuffer: 8 * 1024 * 1024, env: { ...process.env, LC_ALL: "C" },
+    rejectGitAuthorityOverrides(true);
+    return (await observedExecFile("git", lifecycleGitArgs(args), {
+        cwd: root, maxBuffer: 8 * 1024 * 1024, windowsHide: true, env: { ...lifecycleGitEnvironment(true), LC_ALL: "C" },
     })).stdout;
 }
 /** Only withDiagnosticSnapshot creates instances; no instance survives its callback. */
@@ -192,6 +194,8 @@ export class TaskDiagnosticSnapshot {
     values = new Map();
     bytes = new Map();
     subjects = new Map();
+    gitlinks = new Map();
+    lifecycleInventories = new Set();
     roots = new Map();
     excludedDirectories = new Set();
     discoveredInputs = new Set();
@@ -234,6 +238,20 @@ export class TaskDiagnosticSnapshot {
             this.values.set(key, value);
         }
         return value;
+    }
+    async witnessGitlink(path, read) {
+        this.assertLocation(this.rootDirectory);
+        const identity = await read();
+        const existing = this.gitlinks.get(path);
+        if (existing && existing.identity !== identity)
+            throw new DiagnosticSnapshotError("Git submodule state changed during capture");
+        if (!existing)
+            this.gitlinks.set(path, { identity, read });
+        return identity;
+    }
+    witnessLifecycleInventory(inventory) {
+        this.assertLocation(this.rootDirectory);
+        this.lifecycleInventories.add(inventory);
     }
     async readBytes(root, path, load = () => readFile(path)) {
         this.assertLocation(root);
@@ -292,6 +310,7 @@ export class TaskDiagnosticSnapshot {
         const [top, directory, common, index, exclude, worktreeConfig, sharedIndex] = location.trimEnd().split(/\r?\n/);
         if (!top || !directory || !common || !index || !exclude || !worktreeConfig)
             throw new DiagnosticSnapshotError("Git location cannot be established");
+        await assertLifecycleCheckoutRoot(this.rootDirectory, top);
         const commonDirectory = isAbsolute(common) ? common : resolve(this.rootDirectory, common);
         // Git's read commands may create/remove an optional index.lock. The Git
         // directory timestamp is not a version of its contents; watch the actual
@@ -300,7 +319,7 @@ export class TaskDiagnosticSnapshot {
         const markerVersion = await metadata(marker);
         if (["ENOENT", "ENOTDIR"].includes(markerVersion) || !(await lstat(marker)).isDirectory())
             await this.watchPath(marker);
-        for (const path of [join(directory, "HEAD"), resolve(this.rootDirectory, index), resolve(this.rootDirectory, exclude), resolve(this.rootDirectory, worktreeConfig), join(commonDirectory, "packed-refs"), join(commonDirectory, "config"), join(commonDirectory, "info/attributes")])
+        for (const path of [join(directory, "HEAD"), resolve(this.rootDirectory, index), resolve(this.rootDirectory, exclude), resolve(this.rootDirectory, worktreeConfig), join(commonDirectory, "packed-refs"), join(commonDirectory, "config"), join(commonDirectory, "info/attributes"), join(commonDirectory, "info/grafts"), join(commonDirectory, "shallow")])
             await this.watchPath(path);
         if (sharedIndex)
             await this.watchPath(resolve(this.rootDirectory, sharedIndex));
@@ -325,7 +344,7 @@ export class TaskDiagnosticSnapshot {
             ? [":(top)", `:(top,exclude)${backlogRelative}`]
             : [":(top)"];
         const status = await git(this.rootDirectory, [
-            "-c", "core.filemode=true", "status", "--porcelain=v1", "-z", "--untracked-files=all", "--", ...pathspecs,
+            "-c", "core.filemode=true", "status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignore-submodules=none", "--", ...pathspecs,
         ]);
         // Version already-dirty files too: a second edit need not change status flags.
         const entries = status.split("\0");
@@ -423,6 +442,15 @@ export class TaskDiagnosticSnapshot {
     }
     async finish() {
         const state = await this.gitState();
+        for (const inventory of this.lifecycleInventories) {
+            await assertLifecycleSourceInventory(this.rootDirectory, inventory).catch(() => {
+                throw new DiagnosticSnapshotError("lifecycle ownership journals changed during capture");
+            });
+        }
+        for (const { identity, read } of this.gitlinks.values()) {
+            if (await read() !== identity)
+                throw new DiagnosticSnapshotError("Git submodule state changed during capture");
+        }
         const after = await witness(this.roots, this.excludedDirectories);
         const changed = [...new Set([...this.versions.keys(), ...after.keys()])]
             .find((path) => inputChanged(path, this.versions, after, this.roots));
@@ -463,6 +491,8 @@ export class TaskDiagnosticSnapshot {
             snapshot.values.clear();
             snapshot.bytes.clear();
             snapshot.subjects.clear();
+            snapshot.gitlinks.clear();
+            snapshot.lifecycleInventories.clear();
             snapshot.roots.clear();
             snapshot.excludedDirectories.clear();
             snapshot.versions.clear();

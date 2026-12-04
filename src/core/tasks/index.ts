@@ -50,6 +50,7 @@ export const TASK_VERIFICATION_SUMMARY_MAX_LENGTH = TASK_EVIDENCE_SUMMARY_MAX_LE
 const MAX_TASK_ATTRIBUTION_COMMITS = 128;
 const MAX_TASK_ATTRIBUTION_FILES = 512;
 const MAX_TASK_EPOCH_COMMITS = 4096;
+const MAX_MERGED_EPOCH_PROOFS = 16;
 const MAX_LEGACY_EPOCH_CLOCK_DRIFT_MS = 1000;
 const MAX_LEGACY_EPOCH_IDENTITY_BYTES = 100_000;
 const MAX_LEGACY_EPOCH_HASH_ATTEMPTS = 10_000;
@@ -2164,6 +2165,7 @@ export interface TaskClaimBaseline {
   /** Exact operator-authorized contract transition recorded on an amendment epoch. */
   contractAmendment?: TaskContractAmendmentRecord;
   epochPublicationDigest?: string;
+  mergedPredecessorDigest?: string;
   /** Authoritative baseline lineage result; only set by `readTaskBaseline`. */
   lineageStatus?: TaskBaselineLineageStatus;
   lineageDiagnostic?: string;
@@ -3404,8 +3406,13 @@ function normalizeBaseline(value: unknown, lineNumber: number): TaskClaimBaselin
   if (raw.epochPublicationDigest !== undefined && (phase !== "epoch" || !/^[0-9a-f]{64}$/.test(epochPublicationDigest ?? ""))) {
     issues.push(`Baseline line ${lineNumber}.epochPublicationDigest must be a SHA-256 digest on an epoch.`);
   }
+  const mergedPredecessorDigest = typeof raw.mergedPredecessorDigest === "string" ? raw.mergedPredecessorDigest : undefined;
+  if (raw.mergedPredecessorDigest !== undefined && (phase !== "epoch" || !/^[0-9a-f]{64}$/.test(mergedPredecessorDigest ?? ""))) {
+    issues.push(`Baseline line ${lineNumber}.mergedPredecessorDigest must be a SHA-256 digest on an epoch.`);
+  }
   const baseline: TaskClaimBaseline = {
     ...(epochPublicationDigest ? { epochPublicationDigest } : {}),
+    ...(mergedPredecessorDigest ? { mergedPredecessorDigest } : {}),
     baselineId: text("baselineId", 240),
     taskId: text("taskId"),
     owner: text("owner"),
@@ -3467,13 +3474,14 @@ export async function captureTaskBaseline(
   owner: string,
   taskFile: string,
   phase: TaskBaselinePhase = "claim",
-  epoch?: Partial<Pick<TaskClaimBaseline, "time" | "epochId" | "predecessorBaselineId" | "predecessorEpochId" | "epochReason" | "carriedForwardFiles" | "carriedForwardCandidateId" | "taskContractHash" | "taskContractSnapshot" | "contractAmendment" | "epochPublicationDigest">>,
+  epoch?: Partial<Pick<TaskClaimBaseline, "time" | "epochId" | "predecessorBaselineId" | "predecessorEpochId" | "epochReason" | "carriedForwardFiles" | "carriedForwardCandidateId" | "taskContractHash" | "taskContractSnapshot" | "contractAmendment" | "epochPublicationDigest" | "mergedPredecessorDigest">>,
   validation?: {
     headSha: string;
     changedFiles: readonly string[];
     dirtyFiles: Readonly<Record<string, string>>;
     indexEntries?: readonly GitIndexEntry[];
     indexFlags?: readonly string[];
+    revalidatePredecessor?: () => Promise<void>;
   },
   taskContractHash?: string,
   taskContractSnapshot?: string,
@@ -3523,7 +3531,11 @@ export async function captureTaskBaseline(
   }
   const time = phase === "epoch" && epoch?.time ? epoch.time : new Date().toISOString();
   const bookkeepingPaths = [...DEFAULT_BOOKKEEPING_PATHS];
-  const baselineId = `baseline:${hashCandidatePart({ taskId, owner, time, headSha, changedFiles, phase })}`;
+  const mergedPredecessorDigest = phase === "epoch" ? epoch?.mergedPredecessorDigest : undefined;
+  const baselineId = `baseline:${hashCandidatePart({
+    taskId, owner, time, headSha, changedFiles, phase,
+    ...(mergedPredecessorDigest ? { epochId: epoch?.epochId, mergedPredecessorDigest } : {}),
+  })}`;
   const baseline: TaskClaimBaseline = {
     baselineId,
     taskId,
@@ -3550,6 +3562,7 @@ export async function captureTaskBaseline(
       : {}),
     ...(phase === "epoch" && epoch?.contractAmendment ? { contractAmendment: epoch.contractAmendment } : {}),
     ...(phase === "epoch" && epoch?.epochPublicationDigest ? { epochPublicationDigest: epoch.epochPublicationDigest } : {}),
+    ...(mergedPredecessorDigest ? { mergedPredecessorDigest } : {}),
   };
   const lockPath = await resolveContainedAgenticPath(rootDirectory, TASK_BASELINE_JOURNAL_LOCK, "file");
   return withLocalMutationLock({ path: lockPath, kind: "task-baseline-journal", command: phase, taskId }, async () => {
@@ -3580,6 +3593,7 @@ export async function captureTaskBaseline(
         if (await readFile(path, "utf8") !== previous) throw new Error("Baseline journal changed during epoch publication.");
         if (!validation) throw new Error("Epoch publication requires a validated Git candidate.");
         await withEpochGitLocks(rootDirectory, validation.headSha, async () => {
+          await validation.revalidatePredecessor?.();
           const latestHead = (await gitOutput(rootDirectory, ["rev-parse", "HEAD"])).trim();
           const latestPaths = (await listGitChangedFiles(rootDirectory)).filter((file) => file !== temporaryRelative && file !== TASK_BASELINE_JOURNAL_LOCK);
           const latestDirty = Object.fromEntries((await fingerprintChangedFiles(rootDirectory, latestPaths)).map(({ path, sha256 }) => [path, sha256]));
@@ -3784,8 +3798,11 @@ interface ResolvedTaskCommitProof {
   attribution: TaskCommitAttribution;
   taskFile: string;
   completionAgent: string;
+  completionProof: string;
   taskBaselineDirtyFiles: Record<string, string>;
 }
+
+type CompletionBookkeepingCandidate = Omit<ResolvedTaskCommitProof, "attribution"> & { taskId: string };
 
 function lineageFailure(
   message: string,
@@ -3942,7 +3959,7 @@ export async function readTaskBaselineDiagnostics(
 }
 
 type TaskEpochIdentityFields = Pick<TaskClaimBaseline,
-  "taskId" | "predecessorBaselineId" | "predecessorEpochId" | "owner" | "epochReason" | "time" | "headSha" | "carriedForwardFiles" | "epochPublicationDigest"
+  "taskId" | "predecessorBaselineId" | "predecessorEpochId" | "owner" | "epochReason" | "time" | "headSha" | "carriedForwardFiles" | "epochPublicationDigest" | "mergedPredecessorDigest"
 > & { contractAmendment?: Pick<TaskContractAmendmentRecord, "approvalDigest"> };
 
 function taskEpochIdentity(record: TaskEpochIdentityFields, time = record.time): string {
@@ -3956,6 +3973,7 @@ function taskEpochIdentity(record: TaskEpochIdentityFields, time = record.time):
     headSha: record.headSha,
     carriedForwardFiles: record.carriedForwardFiles,
     ...(record.epochPublicationDigest ? { epochPublicationDigest: record.epochPublicationDigest } : {}),
+    ...(record.mergedPredecessorDigest ? { mergedPredecessorDigest: record.mergedPredecessorDigest } : {}),
     ...(record.contractAmendment
       ? { contractAmendmentApprovalDigest: record.contractAmendment.approvalDigest }
       : {}),
@@ -4109,6 +4127,13 @@ function validateTaskContractAmendmentHistory(records: readonly TaskClaimBaselin
         && !matchesHistoricalTaskEpochIdentity(record, predecessor.record, legacyRecoveryBudget)) {
         throw new TaskBaselineFormatError([`Task ${record.taskId} epoch ID does not match its recorded identity and carried paths.`]);
       }
+      if (record.mergedPredecessorDigest && record.baselineId !== `baseline:${hashCandidatePart({
+        taskId: record.taskId, owner: record.owner, time: record.time, headSha: record.headSha,
+        changedFiles: Object.keys(record.dirtyFiles).sort(), phase: "epoch", epochId: record.epochId,
+        mergedPredecessorDigest: record.mergedPredecessorDigest,
+      })}`) {
+        throw new TaskBaselineFormatError([`Task ${record.taskId} baseline ID does not bind the merged predecessor proof.`]);
+      }
       taskEpochIds.add(record.epochId!);
       taskEpochBaselineIds.add(record.baselineId);
       epochIds.set(record.taskId, taskEpochIds);
@@ -4206,6 +4231,7 @@ export async function startTaskVerificationEpoch(
   if (predecessor.taskFile !== normalizeRepoPath(relative(options.rootDirectory, options.taskPath))) {
     throw new Error("Task contract path changed; epoch continuity cannot be proven.");
   }
+  await validateMergedEpochPredecessors(options.rootDirectory, taskRecords);
 
   const contractHash = taskContractHash(options.task);
   const assertStagedContract = async (stagedPaths: ReadonlySet<string>): Promise<void> => {
@@ -4348,8 +4374,17 @@ export async function startTaskVerificationEpoch(
   }
 
   let predecessorDelta: { all: string[]; historical: string[]; workingTree: string[] };
+  let mergedProof: Awaited<ReturnType<typeof proveMergedEpochPredecessor>> | undefined;
   try {
-    predecessorDelta = await listTaskEpochChangedFilesSinceBaseline(options.rootDirectory, current);
+    predecessorDelta = await listTaskEpochChangedFilesSinceBaseline(options.rootDirectory, current, async (target) => {
+      if (taskRecords.filter(({ mergedPredecessorDigest }) => mergedPredecessorDigest).length >= MAX_MERGED_EPOCH_PROOFS) {
+        throw new Error(`The task has reached the ${MAX_MERGED_EPOCH_PROOFS}-proof merged epoch replay limit.`);
+      }
+      mergedProof = await proveMergedEpochPredecessor(options.rootDirectory, predecessor,
+        taskRecords, target,
+        await listGitChangedFiles(options.rootDirectory), options.task);
+      return mergedProof.historicalPaths;
+    });
   } catch (error: unknown) {
     throw new Error(`Epoch recovery cannot enumerate the predecessor delta: ${error instanceof Error ? error.message : String(error)}`);
   }
@@ -4363,12 +4398,12 @@ export async function startTaskVerificationEpoch(
 
   let carriedForwardFiles = [
     ...historicalNonBookkeeping,
-    ...(current.lineageStatus === "clean" || current.lineageStatus === "attributed"
+    ...(mergedProof || current.lineageStatus === "clean" || current.lineageStatus === "attributed"
       ? []
       : workingTreeNonBookkeeping),
   ].sort();
   let predecessorCandidateId: string | undefined;
-  if (current.lineageStatus === "clean" || current.lineageStatus === "attributed") {
+  if (!mergedProof && (current.lineageStatus === "clean" || current.lineageStatus === "attributed")) {
     const scope = await captureTaskScope({
       rootDirectory: options.rootDirectory,
       task: options.task,
@@ -4446,6 +4481,7 @@ export async function startTaskVerificationEpoch(
     headSha: currentHeadSha,
     carriedForwardFiles: carriedFingerprints,
     epochPublicationDigest: publicationDigest(currentHeadSha, validationDirtyFiles, validationIndexEntries, validationIndexFlags),
+    ...(mergedProof ? { mergedPredecessorDigest: mergedProof.digest } : {}),
     ...(amendmentPreview ? { contractAmendment: { approvalDigest: amendmentPreview.approvalDigest } } : {}),
   });
   const validationHeadSha = (await gitOutput(options.rootDirectory, ["rev-parse", "HEAD"])).trim();
@@ -4465,6 +4501,7 @@ export async function startTaskVerificationEpoch(
       ...(predecessor.epochId ? { predecessorEpochId: predecessor.epochId } : {}),
       epochReason: reason,
       epochPublicationDigest: publicationDigest(currentHeadSha, validationDirtyFiles, validationIndexEntries, validationIndexFlags),
+      ...(mergedProof ? { mergedPredecessorDigest: mergedProof.digest } : {}),
       carriedForwardFiles: carriedFingerprints,
       carriedForwardCandidateId,
       taskContractHash: contractHash,
@@ -4498,6 +4535,14 @@ export async function startTaskVerificationEpoch(
       dirtyFiles: validationDirtyFiles,
       indexEntries: validationIndexEntries,
       indexFlags: validationIndexFlags,
+      ...(mergedProof ? {
+        revalidatePredecessor: async () => {
+          const refreshed = await proveMergedEpochPredecessor(options.rootDirectory, predecessor,
+            taskRecords, validationHeadSha,
+            Object.keys(validationDirtyFiles), options.task);
+          if (refreshed.digest !== mergedProof?.digest) throw new Error("Merged predecessor proof changed before epoch publication.");
+        },
+      } : {}),
     },
   );
   return next;
@@ -5145,6 +5190,9 @@ async function resolveTaskCandidateCommit(
     if (task.id === activeTaskId || task.state !== "done") continue;
     const relativeTaskFile = normalizeRepoPath(relative(rootDirectory, taskFile.path));
     const taskBaselines = baselineRecords.filter((record) => record.taskId === task.id);
+    // The caller may prove the current task's merged epoch. Foreign tasks with
+    // merged epochs need a separate replay before their evidence can exclude paths.
+    if (taskBaselines.some(({ mergedPredecessorDigest }) => mergedPredecessorDigest)) continue;
     const authoritative = [...taskBaselines]
       .filter((record) => (
         record.repository === "git"
@@ -5229,6 +5277,7 @@ async function resolveTaskCandidateCommit(
       },
       taskFile: relativeTaskFile,
       completionAgent: completion.agent,
+      completionProof: hashCandidatePart({ completion, done: doneEvents[0] }),
       taskBaselineDirtyFiles: authoritative.dirtyFiles,
     });
   }
@@ -5259,6 +5308,59 @@ function walkSingleParentTaskChain(
     if (chain.length > MAX_TASK_ATTRIBUTION_COMMITS) return undefined;
   }
   return chain.reverse();
+}
+
+/** Recover exact source commits carried through a contract-only owner handoff. */
+async function proveCarriedDependencyChain(
+  rootDirectory: string,
+  task: ProjectTask,
+  records: readonly TaskClaimBaseline[],
+  completedEpoch: TaskClaimBaseline,
+  commits: Map<string, GitCommitNode>,
+): Promise<{ initial: TaskClaimBaseline; nodes: GitCommitNode[]; proof: string } | undefined> {
+  const boundary = records.indexOf(completedEpoch);
+  const predecessor = records.findIndex((record) => record.baselineId === completedEpoch.predecessorBaselineId);
+  if (!completedEpoch.contractAmendment || !completedEpoch.headSha || predecessor < 0 || boundary !== predecessor + 3) return undefined;
+  const [initial] = records;
+  const previous = records[predecessor];
+  const released = records[predecessor + 1];
+  const reclaimed = records[predecessor + 2];
+  if (!initial?.headSha || (initial.phase ?? "claim") !== "claim" || !previous?.taskContractSnapshot
+    || !released?.headSha || released.phase !== "release" || reclaimed?.phase !== "claim"
+    || released.owner !== initial.owner || reclaimed.owner !== completedEpoch.owner
+    || reclaimed.headSha !== completedEpoch.headSha || snapshotDirtyDifference(released, reclaimed)) return undefined;
+  const taskFile = completedEpoch.taskFile;
+  const relevantRecords = records.slice(0, boundary + 1);
+  if (relevantRecords.some((record) => record.taskFile !== taskFile || record.mergedPredecessorDigest)
+    || records.slice(1, predecessor + 1).some((record) => record.phase !== "epoch" || record.headSha !== initial.headSha || record.owner !== initial.owner)
+    || [released, reclaimed, completedEpoch].some((record) => Object.keys(record.dirtyFiles).some((path) => !isBookkeepingPath(path, record)))) return undefined;
+
+  const contractCommit = commits.get(completedEpoch.headSha);
+  const source = walkSingleParentTaskChain(commits, initial.headSha, released.headSha);
+  if (!contractCommit || !source || contractCommit.parents.length !== 1 || contractCommit.parents[0] !== released.headSha
+    || contractCommit.files.length !== 1 || contractCommit.files[0] !== taskFile
+    || source.some((commit) => commit.files.includes(taskFile))) return undefined;
+  if (!(await taskChainContractStable(rootDirectory, taskFile, completedEpoch.headSha, [], task))) return undefined;
+  const entries = await Promise.all([released.headSha, completedEpoch.headSha].map((sha) => gitTreeEntryFingerprint(rootDirectory, sha, taskFile)));
+  if (!entries.every((entry) => entry.startsWith("entry:100644 blob "))) return undefined;
+
+  const carried = new Map(completedEpoch.carriedForwardFiles?.map(({ path, sha256 }) => [path, sha256]));
+  const paths = [...new Set(source.flatMap(({ files }) => files))];
+  const earlierTask = parseTaskContractSnapshot(previous.taskContractSnapshot);
+  for (const scopeTask of [earlierTask, task]) {
+    const scope = verifyTaskFileScope(scopeTask, paths);
+    if (scope.outOfScopeFiles.length || scope.forbiddenTouchedFiles.length) return undefined;
+  }
+  for (const path of paths) {
+    if (initial.dirtyFiles[path] !== undefined || !carried.has(path)) return undefined;
+    const entry = await gitTreeEntryFingerprint(rootDirectory, completedEpoch.headSha, path);
+    const mode = /^entry:(100644|100755) blob /.exec(entry)?.[1];
+    if (!mode) return undefined;
+    const contentSha256 = await gitFileFingerprint(rootDirectory, completedEpoch.headSha, path);
+    if (!/^[a-f0-9]{64}$/.test(contentSha256)
+      || carried.get(path) !== hashCandidatePart({ type: "file", executable: mode === "100755", contentSha256 })) return undefined;
+  }
+  return { initial, nodes: [...source, contractCommit], proof: hashCandidatePart(relevantRecords) };
 }
 
 /**
@@ -5301,13 +5403,17 @@ async function taskChainContractStable(
 async function resolveCompletionBookkeepingCommit(
   rootDirectory: string,
   commit: GitCommitNode,
-  proofForCandidate: (sha: string) => Promise<ResolvedTaskCommitProof | undefined>,
+  proofForCandidate: (sha: string, taskFile: string) => Promise<CompletionBookkeepingCandidate | undefined>,
 ): Promise<ResolvedTaskCommitProof | undefined> {
   if (commit.parents.length !== 1 || commit.files.length !== 1) return undefined;
   const parentSha = commit.parents[0];
-  const candidate = await proofForCandidate(parentSha);
-  if (!candidate || commit.files[0] !== candidate.taskFile) return undefined;
+  const candidate = await proofForCandidate(parentSha, commit.files[0]);
+  if (!candidate) return undefined;
   try {
+    const [beforeEntry, afterEntry] = await Promise.all([parentSha, commit.sha]
+      .map((sha) => gitTreeEntryFingerprint(rootDirectory, sha, candidate.taskFile)));
+    const beforeMode = /^entry:(100644|100755) blob /.exec(beforeEntry)?.[1];
+    if (!beforeMode || !afterEntry.startsWith(`entry:${beforeMode} blob `)) return undefined;
     const before = parseTaskMarkdown(await gitOutput(rootDirectory, ["show", `${parentSha}:${candidate.taskFile}`]));
     const after = parseTaskMarkdown(await gitOutput(rootDirectory, ["show", `${commit.sha}:${candidate.taskFile}`]));
     if (
@@ -5319,12 +5425,13 @@ async function resolveCompletionBookkeepingCommit(
     return {
       attribution: {
         sha: commit.sha,
-        taskId: candidate.attribution.taskId,
+        taskId: candidate.taskId,
         kind: "completion-bookkeeping",
         files: [candidate.taskFile],
       },
       taskFile: candidate.taskFile,
       completionAgent: candidate.completionAgent,
+      completionProof: candidate.completionProof,
       taskBaselineDirtyFiles: candidate.taskBaselineDirtyFiles,
     };
   } catch {
@@ -5335,6 +5442,7 @@ async function resolveCompletionBookkeepingCommit(
 function snapshotDirtyDifference(
   before: TaskClaimBaseline,
   after: TaskClaimBaseline,
+  materialContractProven = false,
 ): string | undefined {
   const taskDirectory = normalizeRepoPath(dirname(before.taskFile));
   const isTaskLifecycleFile = (path: string): boolean => (
@@ -5349,6 +5457,7 @@ function snapshotDirtyDifference(
   for (const path of [...new Set([...Object.keys(beforeFiles), ...Object.keys(afterFiles)])].sort()) {
     if (beforeFiles[path] !== afterFiles[path]) return path;
   }
+  if (materialContractProven) return undefined;
   if (before.taskContractHash && after.taskContractHash) {
     if (before.taskContractHash !== after.taskContractHash) return before.taskFile;
   } else if (before.dirtyFiles[before.taskFile] !== after.dirtyFiles[after.taskFile]) {
@@ -5364,8 +5473,9 @@ async function materialContractChangeInInterval(
   rootDirectory: string,
   before: TaskClaimBaseline,
   commits: readonly GitCommitNode[],
+  approvedHandoffHash?: string,
 ): Promise<string | undefined> {
-  let anchor = before.taskContractHash;
+  let anchor = approvedHandoffHash ?? before.taskContractHash;
   if (!anchor && before.headSha) {
     try {
       const historical = parseTaskMarkdown(await gitOutput(
@@ -5451,12 +5561,56 @@ async function taskFilesForHistoricalProof(
   return resolved;
 }
 
+/** Match a task-file-only copy of approvals already bound to the retained epoch. */
+async function proveMirroredEpochAmendment(
+  rootDirectory: string,
+  baseline: TaskClaimBaseline,
+  approvals: readonly TaskClaimBaseline[],
+  merge: GitCommitNode,
+  incoming: GitCommitNode | undefined,
+): Promise<string | undefined> {
+  const path = baseline.taskFile;
+  if (!baseline.headSha || !baseline.taskContractHash || !baseline.contractAmendment
+    || !merge.parents.includes(baseline.headSha) || merge.mergeResolutionFiles?.length !== 1
+    || merge.mergeResolutionFiles[0] !== path || incoming?.parents.length !== 1
+    || !merge.parents.includes(incoming.sha) || incoming.files.length !== 1 || incoming.files[0] !== path) return undefined;
+  const before = incoming.parents[0]!;
+  const revisions = [baseline.headSha, incoming.sha, before, merge.sha];
+  const entries = await Promise.all(revisions.map((sha) => gitTreeEntryFingerprint(rootDirectory, sha, path)));
+  if (!entries.every((entry) => entry.startsWith("entry:100644 blob ")) || entries[0] !== entries[3]) return undefined;
+  const readContract = async (sha: string) => parseTaskMarkdown(await gitOutput(rootDirectory, ["show", `${sha}:${path}`]));
+  try {
+    const [retained, copied, original] = await Promise.all(revisions.slice(0, 3).map(readContract));
+    if (!retained || !copied || !original || retained.id !== baseline.taskId || original.id !== baseline.taskId
+      || copied.state !== original.state || copied.owner !== original.owner
+      || JSON.stringify(copied.notes) !== JSON.stringify(original.notes)
+      || taskContractHash(retained) !== baseline.taskContractHash || taskContractHash(copied) !== baseline.taskContractHash) return undefined;
+    const originalHash = taskContractHash(original);
+    const amendments: string[] = [];
+    const byId = new Map(approvals.map((record) => [record.baselineId, record]));
+    let epoch: TaskClaimBaseline | undefined = baseline;
+    while (epoch?.contractAmendment && epoch.taskFile === path && epoch.taskId === baseline.taskId) {
+      amendments.push(epoch.contractAmendment.approvalDigest);
+      if (epoch.contractAmendment.fromContractHash === originalHash) {
+        return hashCandidatePart({ incoming: incoming.sha, retained: baseline.headSha, merge: merge.sha, amendments });
+      }
+      epoch = byId.get(epoch.predecessorBaselineId ?? "");
+    }
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}
+
 async function resolveTaskBaselineLineage(
   rootDirectory: string,
   authoritative: TaskClaimBaseline,
   taskRecords: readonly TaskClaimBaseline[],
   diagnosticSnapshot?: TaskDiagnosticSnapshot,
-): Promise<Pick<TaskClaimBaseline, "lineageStatus" | "lineageDiagnostic" | "lineageHeadSha" | "provenOtherTaskCommits" | "mergeCommits">> {
+  historical?: { headSha: string; dirtyPaths: string[]; task: ProjectTask; targetTask: ProjectTask; approvals: readonly TaskClaimBaseline[] },
+): Promise<Pick<TaskClaimBaseline, "lineageStatus" | "lineageDiagnostic" | "lineageHeadSha" | "provenOtherTaskCommits" | "mergeCommits"> & {
+  foreignProofDigest?: string;
+}> {
   if (authoritative.repository !== "git" || !authoritative.headSha) {
     return {
       lineageStatus: "unresolved",
@@ -5464,12 +5618,16 @@ async function resolveTaskBaselineLineage(
     };
   }
   const authoritativeHeadSha = authoritative.headSha;
-  let currentHead: string;
+  let liveHead: string;
   try {
     await requireTaskGitHistory(rootDirectory, diagnosticSnapshot);
-    currentHead = (await gitOutput(rootDirectory, ["rev-parse", "HEAD"])).trim();
+    liveHead = (await gitOutput(rootDirectory, ["rev-parse", "HEAD"])).trim();
   } catch (error: unknown) {
     return lineageFailure(`Current Git HEAD is unreadable (${error instanceof Error ? error.message : String(error)}).`, "unresolved");
+  }
+  const currentHead = historical?.headSha ?? liveHead;
+  if (historical && !(await gitCommitIsAncestor(rootDirectory, currentHead, liveHead))) {
+    return lineageFailure("The recorded epoch anchor is no longer an ancestor of current HEAD.");
   }
   const range = await listGitDagCommits(rootDirectory, authoritativeHeadSha, currentHead);
   if (!range.commits) return lineageFailure(range.diagnostic ?? "Git lineage cannot be established.");
@@ -5498,6 +5656,10 @@ async function resolveTaskBaselineLineage(
     evidenceRecords = authority.evidence;
     runEvents = authority.runs;
     taskFiles = await allTaskFiles(rootDirectory, dirname(authoritative.taskFile), diagnosticSnapshot);
+    if (historical) {
+      const historicalTask = { task: historical.task, path: join(rootDirectory, authoritative.taskFile) };
+      taskFiles = taskFiles.map((entry) => entry.task.id === authoritative.taskId ? { ...entry, ...historicalTask } : entry);
+    }
   } catch (error: unknown) {
     return lineageFailure(`Canonical task attribution evidence is unreadable (${error instanceof Error ? error.message : String(error)}).`, "unresolved");
   }
@@ -5507,6 +5669,25 @@ async function resolveTaskBaselineLineage(
   );
 
   const commitBySha = new Map(dagCommits.map((commit) => [commit.sha, commit]));
+  const reconciledCommitIds = new Set<string>();
+  let reconciliationDigest: string | undefined;
+  if (historical && discovery) {
+    try {
+      const { readTaskReconciliation, validateTaskReconciliationForGate } = await import("./reconciliation.js");
+      const { record } = await readTaskReconciliation(rootDirectory, authoritative.taskId, discovery);
+      if (record?.binding === "operator-asserted" && record.commits.every((commit) => commitBySha.has(commit.sha))) {
+        const verification = await validateTaskReconciliationForGate({
+          rootDirectory, task: historical.task, reconciliation: record, currentHeadSha: currentHead,
+          taskDirectory: dirname(authoritative.taskFile),
+        });
+        if (verification.blockers.length > 0) return lineageFailure(verification.blockers.join(" "));
+        for (const commit of record.commits) reconciledCommitIds.add(commit.sha);
+        reconciliationDigest = hashCandidatePart(record);
+      }
+    } catch (error: unknown) {
+      return lineageFailure(`Historical reconciliation cannot be proven (${error instanceof Error ? error.message : String(error)}).`, "unresolved");
+    }
+  }
 
   const activeTasks = taskFiles
     .filter(({ task }) => task.state === "doing" || task.state === "review");
@@ -5516,6 +5697,7 @@ async function resolveTaskBaselineLineage(
       baselineRecords.filter((record) => record.taskId === task.id),
     ]),
   );
+  if (historical) activeTaskRecords.set(authoritative.taskId, [...taskRecords]);
   const activeCompatibilityCache = new Map<string, Promise<ActiveTaskCompatibility>>();
   const activeTaskCompatibleWith = (
     commit: GitCommitNode,
@@ -5571,11 +5753,13 @@ async function resolveTaskBaselineLineage(
   // current scope, and the chain contract must be stable (a task file may be
   // introduced by the chain itself when it is absent at the baseline).
   const chainProofsByTask = new Map<string, ResolvedTaskCommitProof[]>();
+  const epochCompletionCandidates = new Map<string, CompletionBookkeepingCandidate[]>();
   for (const taskFile of historicalTaskFiles) {
     const task = taskFile.task;
     if (task.id === authoritative.taskId || task.state !== "done") continue;
     const relativeTaskFile = normalizeRepoPath(relative(rootDirectory, taskFile.path));
     const taskBaselines = baselineRecords.filter((record) => record.taskId === task.id);
+    if (taskBaselines.some(({ mergedPredecessorDigest }) => mergedPredecessorDigest)) continue;
     const taskEvidence = evidenceRecords.filter((record) => record.taskId === task.id);
     const completions = taskEvidence.filter((record) => (
       record.type === "completion"
@@ -5615,7 +5799,36 @@ async function resolveTaskBaselineLineage(
     })) continue;
 
     const chainHead = completion.subject.headSha;
+    const completionProof = hashCandidatePart({ completion, done: doneEvents[0] });
     if (!chainHead) continue;
+    if (chainHead === taskBaseline.headSha && taskBaseline.phase === "epoch") {
+      // Completion can occur at the epoch anchor itself. This proves only
+      // the following terminal task-file transition. It does not attribute
+      // the anchor commit or any work carried into the epoch.
+      if (taskBaseline.owner !== completion.agent || taskBaseline.taskContractHash !== taskContractHash(task)
+        || !(await taskChainContractStable(rootDirectory, relativeTaskFile, chainHead, [], task))) continue;
+      const candidates = epochCompletionCandidates.get(chainHead) ?? [];
+      candidates.push({
+        taskId: task.id,
+        taskFile: relativeTaskFile,
+        completionAgent: completion.agent,
+        completionProof,
+        taskBaselineDirtyFiles: taskBaseline.dirtyFiles,
+      });
+      epochCompletionCandidates.set(chainHead, candidates);
+      if (!historical) continue;
+      const carried = await proveCarriedDependencyChain(rootDirectory, task, taskBaselines, taskBaseline, commitBySha);
+      if (!carried) continue;
+      if ((await Promise.all(carried.nodes.map(competingOwnershipUnresolved))).some(Boolean)) continue;
+      chainProofsByTask.set(task.id, carried.nodes.map((node) => ({
+        attribution: { sha: node.sha, taskId: task.id, kind: "task-candidate", files: node.files },
+        taskFile: relativeTaskFile,
+        completionAgent: completion.agent,
+        completionProof: hashCandidatePart({ completionProof, carried: carried.proof }),
+        taskBaselineDirtyFiles: carried.initial.dirtyFiles,
+      })));
+      continue;
+    }
     const chain = walkSingleParentTaskChain(commitBySha, taskBaseline.headSha, chainHead);
     if (!chain) continue;
     if (!(await taskChainContractStable(rootDirectory, relativeTaskFile, taskBaseline.headSha, chain, task))) continue;
@@ -5657,6 +5870,7 @@ async function resolveTaskBaselineLineage(
       },
       taskFile: relativeTaskFile,
       completionAgent: completion.agent,
+      completionProof,
       taskBaselineDirtyFiles: taskBaseline.dirtyFiles,
     })));
   }
@@ -5717,12 +5931,21 @@ async function resolveTaskBaselineLineage(
 
   const proofByCommit = new Map<string, ResolvedTaskCommitProof>();
   for (const commit of dagCommits) {
+    if (reconciledCommitIds.has(commit.sha)) continue;
     const candidateProof = await proofAt(commit.sha);
     if (candidateProof) {
       proofByCommit.set(commit.sha, candidateProof);
       continue;
     }
-    const bookkeepingProof = await resolveCompletionBookkeepingCommit(rootDirectory, commit, proofAt);
+    const bookkeepingProof = await resolveCompletionBookkeepingCommit(rootDirectory, commit, async (sha, taskFile) => {
+      const ordinary = await proofAt(sha);
+      const epochs = (epochCompletionCandidates.get(sha) ?? []).filter((candidate) => candidate.taskFile === taskFile);
+      if (ordinary?.taskFile === taskFile) {
+        if (epochs.some(({ taskId }) => taskId !== ordinary.attribution.taskId)) return undefined;
+        return { ...ordinary, taskId: ordinary.attribution.taskId };
+      }
+      return epochs.length === 1 ? epochs[0] : undefined;
+    });
     if (bookkeepingProof) proofByCommit.set(commit.sha, bookkeepingProof);
   }
 
@@ -5744,18 +5967,21 @@ async function resolveTaskBaselineLineage(
     );
   }
   const provenPathCount = proven.reduce((count, proof) => count + proof.files.length, 0);
+  const commitLimit = historical ? MAX_TASK_ATTRIBUTION_COMMITS : MAX_TASK_ATTRIBUTION_OUTPUT_COMMITS;
+  const pathLimit = historical ? MAX_TASK_ATTRIBUTION_FILES : MAX_TASK_ATTRIBUTION_OUTPUT_FILES;
   if (
-    proven.length > MAX_TASK_ATTRIBUTION_OUTPUT_COMMITS
-    || provenPathCount > MAX_TASK_ATTRIBUTION_OUTPUT_FILES
+    proven.length > commitLimit
+    || provenPathCount > pathLimit
   ) {
     return lineageFailure(
-      `Proven task attribution exceeds the bounded output limit (${MAX_TASK_ATTRIBUTION_OUTPUT_COMMITS} commits / ${MAX_TASK_ATTRIBUTION_OUTPUT_FILES} files); scope fails closed.`,
+      `Proven task attribution exceeds the bounded output limit (${commitLimit} commits / ${pathLimit} files); scope fails closed.`,
       "intervening",
       boundCommitAttributions(proven),
     );
   }
 
   const acceptedMergeCommits = new Set<string>();
+  const approvedMirrors = new Map<string, string>();
   const mergeAttributions: TaskMergeAttribution[] = [];
   const anchorSideParentByMerge = new Map<string, string>();
   const descendsFromAnchor = new Set<string>([authoritativeHeadSha]);
@@ -5787,17 +6013,22 @@ async function resolveTaskBaselineLineage(
     );
   }
   for (const merge of dagCommits.filter((commit) => commit.parents.length === 2)) {
-    if (merge.mergeResolutionFiles && merge.mergeResolutionFiles.length > 0) {
-      return lineageFailure(
-        `Merge commit ${shortenSha(merge.sha)} (parents ${merge.parents.map(shortenSha).join(", ")}) contains unresolved merge-resolution paths: ${merge.mergeResolutionFiles.join(", ")}; scope fails closed.`,
-        "intervening",
-        proven,
-        mergeAttributions,
-      );
-    }
     const anchorParent = anchorSideParentByMerge.get(merge.sha);
-    const retainedAncestors = anchorParent ? branchAncestors(anchorParent) : new Set<string>();
     const incomingParents = merge.parents.filter((parent) => parent !== anchorParent);
+    if (merge.mergeResolutionFiles && merge.mergeResolutionFiles.length > 0) {
+      const incoming = incomingParents.length === 1 ? commitBySha.get(incomingParents[0]!) : undefined;
+      const mirror = historical && await proveMirroredEpochAmendment(rootDirectory, authoritative, historical.approvals, merge, incoming);
+      if (!mirror || !incoming) {
+        return lineageFailure(
+          `Merge commit ${shortenSha(merge.sha)} (parents ${merge.parents.map(shortenSha).join(", ")}) contains unresolved merge-resolution paths: ${merge.mergeResolutionFiles.join(", ")}; scope fails closed.`,
+          "intervening",
+          proven,
+          mergeAttributions,
+        );
+      }
+      approvedMirrors.set(incoming.sha, mirror);
+    }
+    const retainedAncestors = anchorParent ? branchAncestors(anchorParent) : new Set<string>();
     // A nested merge can be wholly on the incoming side. In that case every
     // ancestor in the interval is incoming and needs independent proof.
     const ancestors = new Set(incomingParents.flatMap((parent) => [...branchAncestors(parent)]));
@@ -5810,6 +6041,8 @@ async function resolveTaskBaselineLineage(
           commit.parents.length === 1
           && commit.files.length > 0
           && !proofByCommit.has(commit.sha)
+          && !approvedMirrors.has(commit.sha)
+          && !reconciledCommitIds.has(commit.sha)
         )
       )
     ));
@@ -5824,11 +6057,11 @@ async function resolveTaskBaselineLineage(
     }
     const mergeFileCount = mergeAttributions.reduce((count, attribution) => count + attribution.files.length, 0) + merge.files.length;
     if (
-      mergeAttributions.length + 1 > MAX_TASK_ATTRIBUTION_OUTPUT_COMMITS
-      || mergeFileCount > MAX_TASK_ATTRIBUTION_OUTPUT_FILES
+      mergeAttributions.length + 1 > commitLimit
+      || mergeFileCount > pathLimit
     ) {
       return lineageFailure(
-        `Merge attribution for ${shortenSha(merge.sha)} (parents ${merge.parents.map(shortenSha).join(", ")}) exceeds the bounded output limit (${MAX_TASK_ATTRIBUTION_OUTPUT_COMMITS} merge commits / ${MAX_TASK_ATTRIBUTION_OUTPUT_FILES} files); scope fails closed.`,
+        `Merge attribution for ${shortenSha(merge.sha)} (parents ${merge.parents.map(shortenSha).join(", ")}) exceeds the bounded output limit (${commitLimit} merge commits / ${pathLimit} files); scope fails closed.`,
         "intervening",
         proven,
         mergeAttributions,
@@ -5848,7 +6081,7 @@ async function resolveTaskBaselineLineage(
   // task commits are excluded by their canonical proof; all other historical
   // anchor-side paths remain part of the merge safety decision.
   if (mergeAttributions.length > 0) {
-    const activeTask = taskFiles.find(({ task }) => task.id === authoritative.taskId)?.task;
+    const activeTask = historical?.targetTask ?? taskFiles.find(({ task }) => task.id === authoritative.taskId)?.task;
     if (!activeTask) {
       return lineageFailure(
         `Active task ${authoritative.taskId} is missing from canonical task files; anchor-side merge scope cannot be proven.`,
@@ -5921,11 +6154,25 @@ async function resolveTaskBaselineLineage(
     if (!interval.commits) {
       return lineageFailure(`Release/reclaim range ${shortenSha(record.headSha)}..${shortenSha(nextClaim.headSha)} cannot be traversed as a bounded DAG: ${interval.diagnostic ?? "unknown history error"}`, "intervening", proven, mergeAttributions);
     }
-    const dirtyFile = snapshotDirtyDifference(record, nextClaim);
+    let approvedHandoffHash: string | undefined;
+    if (historical) {
+      const targetHash = taskContractHash(historical.targetTask);
+      try {
+        const [before, after] = await Promise.all([record.headSha, nextClaim.headSha].map(async (sha) => (
+          taskContractHash(parseTaskMarkdown(await gitOutput(rootDirectory, ["show", `${sha}:${record.taskFile}`])))
+        )));
+        // The amendment still needs exact approval. Its committed contract may
+        // precede the handoff while both claim records retain the old pin.
+        if (before === targetHash && after === targetHash) approvedHandoffHash = targetHash;
+      } catch {
+        // Without both Git snapshots the original pinned handoff checks apply.
+      }
+    }
+    const dirtyFile = snapshotDirtyDifference(record, nextClaim, approvedHandoffHash !== undefined);
     if (dirtyFile) {
       return lineageFailure(`Working-tree file ${dirtyFile} changed while the task was released; ownership is ambiguous and scope fails closed.`, "intervening", proven);
     }
-    const materialContractCommit = await materialContractChangeInInterval(rootDirectory, record, interval.commits);
+    const materialContractCommit = await materialContractChangeInInterval(rootDirectory, record, interval.commits, approvedHandoffHash);
     if (materialContractCommit) {
       return lineageFailure(
         `Task contract changed in release/reclaim interval at ${shortenSha(materialContractCommit)}; task-file bookkeeping is not allowed to launder a material contract change.`,
@@ -5942,6 +6189,8 @@ async function resolveTaskBaselineLineage(
         && (taskDirectory === "." || path.startsWith(`${taskDirectory}/`))
       ));
       if (taskOnlyLifecycle) continue;
+      // Operator binding identifies the task's historical work, but it does
+      // not authorize source changes between an actual release and reclaim.
       if (!proofByCommit.has(commit.sha)) {
         const nonBookkeepingFiles = commit.files.filter((path) => !isBookkeepingPath(path, authoritative));
         if (nonBookkeepingFiles.length === 0) continue;
@@ -5975,7 +6224,7 @@ async function resolveTaskBaselineLineage(
         };
       }
       if (
-        taskOwnedCommitFiles.has(path)
+        (taskOwnedCommitFiles.has(path) && (!historical || proof.attribution.kind === "completion-bookkeeping"))
         || (authoritative.dirtyFiles[path] !== undefined && path !== proof.taskFile)
         || taskTimeline.some((record) => (
           (record.phase === "release" || record.phase === "block")
@@ -5994,7 +6243,7 @@ async function resolveTaskBaselineLineage(
 
   let currentDirty: string[];
   try {
-    currentDirty = (await listGitChangedFiles(rootDirectory, diagnosticSnapshot))
+    currentDirty = (historical?.dirtyPaths ?? await listGitChangedFiles(rootDirectory, diagnosticSnapshot))
       .filter((path) => !isBookkeepingPath(path, authoritative));
   } catch (error: unknown) {
     return lineageFailure(`Current working-tree attribution is unreadable (${error instanceof Error ? error.message : String(error)}).`, "unresolved", proven);
@@ -6016,9 +6265,9 @@ async function resolveTaskBaselineLineage(
   } catch (error: unknown) {
     return lineageFailure(`Current Git HEAD became unreadable during lineage evaluation (${error instanceof Error ? error.message : String(error)}).`, "unresolved", proven);
   }
-  if (finalHead !== currentHead) {
+  if (finalHead !== liveHead) {
     return lineageFailure(
-      `Git HEAD changed from ${shortenSha(currentHead)} to ${shortenSha(finalHead)} while task lineage was evaluated; scope fails closed.`,
+      `Git HEAD changed from ${shortenSha(liveHead)} to ${shortenSha(finalHead)} while task lineage was evaluated; scope fails closed.`,
       "intervening",
       proven,
     );
@@ -6037,7 +6286,104 @@ async function resolveTaskBaselineLineage(
     lineageHeadSha: currentHead,
     ...(proven.length > 0 ? { provenOtherTaskCommits: proven } : {}),
     ...(mergeAttributions.length > 0 ? { mergeCommits: mergeAttributions } : {}),
+    ...(historical ? { foreignProofDigest: hashCandidatePart({
+      completions: [...proofByCommit].map(([sha, proof]) => [sha, proof.completionProof]),
+      mirroredAmendments: [...approvedMirrors],
+      reconciliationDigest,
+    }) } : {}),
   };
+}
+
+async function proveMergedEpochPredecessor(
+  rootDirectory: string,
+  predecessor: TaskClaimBaseline,
+  records: readonly TaskClaimBaseline[],
+  target: string,
+  dirtyPaths: string[],
+  targetTask: ProjectTask,
+  diagnosticSnapshot?: TaskDiagnosticSnapshot,
+): Promise<{ digest: string; historicalPaths: string[] }> {
+  if (!predecessor.headSha || !predecessor.taskContractSnapshot) {
+    throw new Error("Merged epoch recovery requires a pinned Git predecessor contract.");
+  }
+  const graph = await inspectTaskPredecessorDag(rootDirectory, predecessor.headSha, target);
+  const merges = graph.nodes.filter(({ parents }) => parents.length === 2);
+  if (merges.length === 0) throw new Error("The recorded merged predecessor has no merge commits.");
+  const pinnedTask = { ...parseTaskContractSnapshot(predecessor.taskContractSnapshot), state: "doing" as const, owner: predecessor.owner };
+  const lineage = await resolveTaskBaselineLineage(rootDirectory, predecessor, records.slice(records.indexOf(predecessor)), diagnosticSnapshot, {
+    headSha: target, dirtyPaths, task: pinnedTask, targetTask, approvals: records,
+  });
+  const provenMerges = new Set(lineage.mergeCommits?.map(({ sha }) => sha));
+  const unprovenMerge = merges.find(({ sha }) => !provenMerges.has(sha));
+  if ((lineage.lineageStatus !== "clean" && lineage.lineageStatus !== "attributed") || unprovenMerge) {
+    const subject = unprovenMerge ? `Merge ${shortenSha(unprovenMerge.sha)}` : "Merged predecessor ownership";
+    throw new Error(`${subject} remains unproven. Read-only inspection found ${graph.nodes.length} commits, ${merges.length} merges. ${lineage.lineageDiagnostic ?? "Canonical merge attribution is incomplete."}`);
+  }
+
+  const touched = new Map<string, Set<string>>();
+  for (const node of graph.nodes) {
+    for (const { changes } of node.edges) {
+      for (const { path } of changes) {
+        const commits = touched.get(path) ?? new Set<string>();
+        if (node.parents.length === 1) commits.add(node.sha);
+        touched.set(path, commits);
+      }
+    }
+  }
+  const dependencies = new Set(targetTask.dependsOn);
+  const priorCarry = new Set(predecessor.carriedForwardFiles?.map(({ path }) => path));
+  const dirty = new Set(dirtyPaths);
+  const exclusions = (lineage.provenOtherTaskCommits ?? []).filter(({ sha, taskId, kind, files }) => (
+    kind === "completion-bookkeeping" && dependencies.has(taskId) && files.length === 1
+    && !priorCarry.has(files[0]!) && !dirty.has(files[0]!)
+    && touched.get(files[0]!)?.size === 1 && touched.get(files[0]!)?.has(sha)
+  ));
+  const excludedPaths = new Set(exclusions.flatMap(({ files }) => files));
+  const historicalPaths = [...touched.keys()].filter((path) => !excludedPaths.has(path)).sort();
+  const digest = hashCandidatePart({
+    protocol: "apk-merged-epoch-v1", graph: graph.digest, predecessor: predecessor.baselineId,
+    targetContract: taskContractHash(targetTask), provenance: lineage.provenOtherTaskCommits ?? [],
+    evidence: lineage.foreignProofDigest, exclusions, historicalPaths,
+  });
+  return { digest, historicalPaths };
+}
+
+async function validateMergedEpochPredecessors(
+  rootDirectory: string,
+  records: readonly TaskClaimBaseline[],
+  diagnosticSnapshot?: TaskDiagnosticSnapshot,
+): Promise<void> {
+  if (records.filter(({ mergedPredecessorDigest }) => mergedPredecessorDigest).length > MAX_MERGED_EPOCH_PROOFS) {
+    throw new Error(`The task exceeds the ${MAX_MERGED_EPOCH_PROOFS}-proof merged epoch replay limit.`);
+  }
+  const indexes = new Map(records.map(({ baselineId }, index) => [baselineId, index]));
+  for (const [index, epoch] of records.entries()) {
+    if (epoch.phase !== "epoch") continue;
+    const predecessorIndex = indexes.get(epoch.predecessorBaselineId ?? "");
+    const predecessor = predecessorIndex === undefined ? undefined : records[predecessorIndex];
+    if (!predecessor?.headSha || !epoch.headSha || predecessor.headSha === epoch.headSha) {
+      if (epoch.mergedPredecessorDigest) throw new Error("Merged epoch requires distinct Git predecessor and target anchors.");
+      continue;
+    }
+    const objectIdPattern = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
+    if (!objectIdPattern.test(predecessor.headSha) || !objectIdPattern.test(epoch.headSha)) {
+      throw new Error("An epoch predecessor or target is not a canonical Git commit ID.");
+    }
+    if (!epoch.mergedPredecessorDigest) {
+      const merge = await gitOutput(rootDirectory, ["rev-list", "--merges", "--max-count=1", `${predecessor.headSha}..${epoch.headSha}`]);
+      if (merge.trim()) throw new Error("Merged predecessor history requires a persisted ownership proof.");
+      continue;
+    }
+    if (!epoch.taskContractSnapshot) throw new Error("Merged epoch is missing its pinned task contract.");
+    const proof = await proveMergedEpochPredecessor(rootDirectory, predecessor, records.slice(0, index),
+      epoch.headSha, Object.keys(epoch.dirtyFiles), parseTaskContractSnapshot(epoch.taskContractSnapshot), diagnosticSnapshot);
+    const carried = new Set(epoch.carriedForwardFiles?.map(({ path }) => path));
+    const requiredPaths = [...proof.historicalPaths, ...(predecessor.carriedForwardFiles ?? []).map(({ path }) => path)];
+    if (proof.digest !== epoch.mergedPredecessorDigest
+      || requiredPaths.some((path) => !isBookkeepingPath(path, predecessor) && !carried.has(path))) {
+      throw new Error("Merged predecessor proof or carried scope does not match the recorded epoch.");
+    }
+  }
 }
 
 export async function readTaskBaseline(
@@ -6059,6 +6405,11 @@ export async function readTaskBaseline(
     const currentRecords = epoch ? records.slice(epochIndex) : records;
     const claims = currentRecords.filter((record) => (record.phase ?? "claim") === "claim");
     const authoritative = epoch ?? claims[0] ?? currentRecords[0] ?? records[0];
+    try {
+      await validateMergedEpochPredecessors(rootDirectory, records, diagnosticSnapshot);
+    } catch (error: unknown) {
+      return { ...authoritative, ...lineageFailure(`Verification epoch predecessor is unproven: ${error instanceof Error ? error.message : String(error)}`) };
+    }
     const lastRecord = currentRecords[currentRecords.length - 1];
     // A task still released has no active candidate to attribute. Its next claim
     // will validate the complete release interval against the recorded handoff.
@@ -6145,6 +6496,7 @@ export async function listTaskChangedFilesSinceBaseline(
 async function listTaskEpochChangedFilesSinceBaseline(
   rootDirectory: string,
   baseline: TaskClaimBaseline,
+  proveMerged: (target: string) => Promise<string[]>,
 ): Promise<{ all: string[]; historical: string[]; workingTree: string[] }> {
   if (baseline.repository !== "git" || !baseline.headSha) {
     throw new TaskGitComparisonError(
@@ -6172,39 +6524,27 @@ async function listTaskEpochChangedFilesSinceBaseline(
     // A topological walk of a DAG does not put every commit immediately
     // after its parent. Find an actual merge before reporting unsupported
     // history; a one-parent side-branch commit does not prove a rewrite.
-    const mergeLine = lines.find((line) => line.split(" ").length > 2);
-    if (mergeLine) {
-      const mergeSha = mergeLine.split(" ")[0];
-      let inspectionSummary: string;
-      try {
-        const inspection = await inspectTaskPredecessorDag(rootDirectory, baseline.headSha, currentHead);
-        const merges = inspection.nodes.filter(({ parents }) => parents.length === 2);
-        const overlapCount = merges.filter(({ bothParentNetChangedPaths }) => bothParentNetChangedPaths.length > 0).length;
-        const novelCount = merges.filter(({ novelMergePaths }) => novelMergePaths.length > 0).length;
-        inspectionSummary = `Read-only inspection found ${inspection.nodes.length} commits, ${merges.length} merges, ${overlapCount} merges with net path changes on both parents, and ${novelCount} merges with results differing from both parents.`;
-      } catch (error: unknown) {
-        inspectionSummary = `Read-only inspection was incomplete: ${(error instanceof Error ? error.message : String(error)).slice(0, 240)}.`;
+    if (lines.some((line) => line.split(" ").length > 2)) {
+      for (const path of await proveMerged(currentHead)) historicalPaths.add(path);
+    } else {
+      let previous = baseline.headSha;
+      for (const line of lines) {
+        const [sha, ...parents] = line.split(" ");
+        if (!sha || parents.length !== 1 || parents[0] !== previous) {
+          throw new Error(`Epoch recovery cannot establish a complete single-parent predecessor history at ${shortenSha(sha)}; unsupported history fails closed.`);
+        }
+        const commitFiles = await gitPaths(rootDirectory, [
+          "diff-tree", "--no-commit-id", "--name-only", "--no-renames", "--ignore-submodules=none", "-r", "-z", sha,
+        ]);
+        if (commitFiles.length > MAX_TASK_ATTRIBUTION_FILES) {
+          throw new Error(`Epoch recovery commit ${shortenSha(sha)} exceeds the ${MAX_TASK_ATTRIBUTION_FILES}-file safety bound.`);
+        }
+        for (const path of commitFiles) historicalPaths.add(normalizeGitPath(path));
+        previous = sha;
       }
-      throw new Error(`Epoch recovery does not support nonlinear predecessor history containing merge ${shortenSha(mergeSha)}; the predecessor HEAD is an ancestor, but merge attribution remains unproven and scope fails closed. ${inspectionSummary}`);
-    }
-
-    let previous = baseline.headSha;
-    for (const line of lines) {
-      const [sha, ...parents] = line.split(" ");
-      if (!sha || parents.length !== 1 || parents[0] !== previous) {
-        throw new Error(`Epoch recovery cannot establish a complete single-parent predecessor history at ${shortenSha(sha)}; unsupported history fails closed.`);
+      if (previous !== currentHead) {
+        throw new Error("Epoch recovery could not prove a complete linear predecessor history; scope fails closed.");
       }
-      const commitFiles = await gitPaths(rootDirectory, [
-        "diff-tree", "--no-commit-id", "--name-only", "--no-renames", "--ignore-submodules=none", "-r", "-z", sha,
-      ]);
-      if (commitFiles.length > MAX_TASK_ATTRIBUTION_FILES) {
-        throw new Error(`Epoch recovery commit ${shortenSha(sha)} exceeds the ${MAX_TASK_ATTRIBUTION_FILES}-file safety bound.`);
-      }
-      for (const path of commitFiles) historicalPaths.add(normalizeGitPath(path));
-      previous = sha;
-    }
-    if (previous !== currentHead) {
-      throw new Error("Epoch recovery could not prove a complete linear predecessor history; scope fails closed.");
     }
   }
 
