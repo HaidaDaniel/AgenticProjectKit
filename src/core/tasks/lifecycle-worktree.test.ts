@@ -1,28 +1,39 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { promisify } from "node:util";
 
 import { listAgents, readRunLog, registerAgent } from "../agents/index.js";
-import { readLifecycleTextFiles } from "../repository/lifecycle-sources.js";
+import {
+  listLifecycleSources,
+  readLifecycleDirectoryFiles,
+  readLifecycleTextFiles,
+  readMergedLifecycleJsonl,
+} from "../repository/lifecycle-sources.js";
 import {
   appendTaskEvidence,
+  assessTaskContractPin,
   captureTaskEvidenceSubject,
   evaluateTaskCompletionGate,
+  inspectTaskPredecessorDag,
+  listGitChangedFiles,
   loadTaskFile,
   readTaskBaseline,
   readTaskBaselineDiagnostics,
   readTaskBaselineLocations,
   readTaskEvidence,
+  startTaskVerificationEpoch,
   TASK_BASELINES_PATH,
   TASK_EVIDENCE_PATH,
+  TaskBaselineFormatError,
+  verifyTask,
   writeTaskFile,
   type ProjectTask,
 } from "./index.js";
-import { claimTask } from "./workflow.js";
+import { claimTask, doneTask, releaseTask, startTaskEpoch } from "./workflow.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -319,5 +330,575 @@ test("an unavailable linked worktree is skipped with a diagnostic and local evid
     const merged = await readLifecycleTextFiles(directory, TASK_EVIDENCE_PATH);
     assert.ok(merged.diagnostics.some((diagnostic) => /Skipped an unavailable Git worktree registration/.test(diagnostic)));
     assert.equal((await readTaskEvidence(directory, "0007")).length, 1);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Merged-lineage regression fixtures (0349/0350). Task 0007 is the reader whose
+// baseline lineage is resolved; task 0008 is a bounded task completed by a
+// different agent between 0007's release and reclaim.
+// ---------------------------------------------------------------------------
+
+async function git(directory: string, ...args: string[]): Promise<string> {
+  return (await execFileAsync("git", args, { cwd: directory, maxBuffer: 8 * 1024 * 1024 })).stdout.trim();
+}
+
+async function setupLineageRepository(directory: string): Promise<void> {
+  await git(directory, "init", "--quiet");
+  await git(directory, "config", "user.email", "fixture@example.test");
+  await git(directory, "config", "user.name", "Fixture");
+  await mkdir(join(directory, ".tasks"), { recursive: true });
+  await mkdir(join(directory, "src", "core", "tasks"), { recursive: true });
+  await mkdir(join(directory, "secrets"), { recursive: true });
+  await mkdir(join(directory, "docs", "task-b"), { recursive: true });
+  await writeFile(join(directory, "secrets", "config.txt"), "clean\n", "utf8");
+  await writeTaskFile(join(directory, ".tasks", "0007-scoped-task.md"), {
+    ...fixtureTask("0007", "Scoped Task"),
+    forbiddenFiles: ["secrets/**"],
+    verificationCommands: [],
+  });
+  await writeTaskFile(join(directory, ".tasks", "0008-bounded-task.md"), {
+    ...fixtureTask("0008", "Bounded Task B"),
+    allowedFiles: ["docs/task-b/**"],
+    verificationCommands: [],
+  });
+  await git(directory, "add", ".");
+  await git(directory, "commit", "--quiet", "-m", "initial");
+  await registerAgent(directory, { id: "agent-a", developer: "alice", platform: "opencode", model: "m1" });
+  await registerAgent(directory, { id: "agent-b", developer: "bob", platform: "opencode", model: "m1" });
+}
+
+async function claimAndReleaseReader(directory: string): Promise<void> {
+  await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a" });
+  await releaseTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a" });
+}
+
+async function completeTaskB(
+  directory: string,
+  options: { files?: readonly string[]; beforeClaim?: () => Promise<void> } = {},
+): Promise<{ candidateSha: string; bookkeepingSha: string; files: string[] }> {
+  const files = [...(options.files ?? ["docs/task-b/change.md"])];
+  await options.beforeClaim?.();
+  await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0008", owner: "agent-b" });
+  for (const file of files) {
+    await mkdir(join(directory, file.split("/").slice(0, -1).join("/")), { recursive: true });
+    await writeFile(join(directory, file), `task B ${file}\n`, "utf8");
+  }
+  await git(directory, "add", "--", ...files);
+  await git(directory, "commit", "--quiet", "-m", "task B candidate");
+  const candidateSha = await git(directory, "rev-parse", "HEAD");
+  const verification = await verifyTask({
+    rootDirectory: directory,
+    taskDirectory: ".tasks",
+    taskId: "0008",
+    owner: "agent-b",
+    runCommand: async () => 0,
+  });
+  assert.equal(verification.passed, true, verification.diagnostics.join("; "));
+  await doneTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0008", owner: "agent-b" });
+  await git(directory, "add", ".tasks/0008-bounded-task.md");
+  await git(directory, "commit", "--quiet", "-m", "task B completion bookkeeping");
+  const bookkeepingSha = await git(directory, "rev-parse", "HEAD");
+  return { candidateSha, bookkeepingSha, files };
+}
+
+function reclaimReader(directory: string) {
+  return claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a" });
+}
+
+function verifyReaderFilesOnly(directory: string) {
+  return verifyTask({
+    rootDirectory: directory,
+    taskDirectory: ".tasks",
+    taskId: "0007",
+    owner: "agent-a",
+    checkFilesOnly: true,
+  });
+}
+
+async function readBaselineLines(directory: string): Promise<Record<string, unknown>[]> {
+  return (await readFile(join(directory, TASK_BASELINES_PATH), "utf8"))
+    .split("\n")
+    .filter((line) => line.trim().length > 0)
+    .map((line) => JSON.parse(line) as Record<string, unknown>);
+}
+
+function omitFields(record: Record<string, unknown>, ...fields: string[]): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(record).filter(([field]) => !fields.includes(field)));
+}
+
+async function writeBaselineLines(directory: string, records: readonly Record<string, unknown>[]): Promise<void> {
+  await writeFile(join(directory, TASK_BASELINES_PATH), records.map((record) => `${JSON.stringify(record)}\n`).join(""), "utf8");
+}
+
+test("merged lineage: a proven foreign commit overlapping a current dirty file fails closed", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupLineageRepository(directory);
+    await claimAndReleaseReader(directory);
+    const commits = await completeTaskB(directory);
+    await reclaimReader(directory);
+
+    const attributed = await readTaskBaseline(directory, "0007");
+    assert.equal(attributed?.lineageStatus, "attributed", attributed?.lineageDiagnostic);
+    assert.ok(attributed?.provenOtherTaskCommits?.some(({ sha }) => sha === commits.candidateSha));
+
+    // The reader now edits the same path task 0008 committed: attribution of
+    // that path cannot be split between the two tasks.
+    await writeFile(join(directory, commits.files[0]!), "reader edit after reclaim\n", "utf8");
+    const ambiguous = await readTaskBaseline(directory, "0007");
+    assert.equal(ambiguous?.lineageStatus, "intervening");
+    assert.match(ambiguous?.lineageDiagnostic ?? "", new RegExp(commits.candidateSha.slice(0, 12)));
+    assert.match(ambiguous?.lineageDiagnostic ?? "", /working-tree/);
+    const verified = await verifyReaderFilesOnly(directory);
+    assert.equal(verified.passed, false);
+  });
+});
+
+test("merged lineage: a foreign commit of content that was dirty before that task's claim is not attributed", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupLineageRepository(directory);
+    await claimAndReleaseReader(directory);
+    const file = "docs/task-b/change.md";
+    const commits = await completeTaskB(directory, {
+      files: [file],
+      beforeClaim: () => writeFile(join(directory, file), "pre-existing bytes from an unknown author\n", "utf8"),
+    });
+    await reclaimReader(directory);
+
+    const baseline = await readTaskBaseline(directory, "0007");
+    assert.equal(baseline?.lineageStatus, "intervening");
+    assert.match(baseline?.lineageDiagnostic ?? "", new RegExp(commits.candidateSha.slice(0, 12)));
+    assert.match(baseline?.lineageDiagnostic ?? "", /already dirty/);
+    assert.equal((await verifyReaderFilesOnly(directory)).passed, false);
+  });
+});
+
+test("merged lineage: proven foreign attribution beyond the output bound fails closed with bounded output", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupLineageRepository(directory);
+    await claimAndReleaseReader(directory);
+    const files = Array.from({ length: 129 }, (_, index) => `docs/task-b/bulk-${String(index).padStart(3, "0")}.md`);
+    await completeTaskB(directory, { files });
+    await reclaimReader(directory);
+
+    const baseline = await readTaskBaseline(directory, "0007");
+    assert.equal(baseline?.lineageStatus, "intervening");
+    assert.match(baseline?.lineageDiagnostic ?? "", /bounded output limit/);
+    const reportedFiles = (baseline?.provenOtherTaskCommits ?? []).reduce((count, proof) => count + proof.files.length, 0);
+    assert.ok(reportedFiles <= 128, `reported ${reportedFiles} attributed paths`);
+    assert.equal((await verifyReaderFilesOnly(directory)).passed, false);
+  });
+});
+
+test("merged lineage: a second claim that advanced HEAD without a release/block handoff fails closed", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupLineageRepository(directory);
+    await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a" });
+    await writeFile(join(directory, "src", "core", "tasks", "work.ts"), "work\n", "utf8");
+    await git(directory, "add", "src/core/tasks/work.ts");
+    await git(directory, "commit", "--quiet", "-m", "reader work");
+    const advancedHead = await git(directory, "rev-parse", "HEAD");
+    assert.equal((await readTaskBaseline(directory, "0007"))?.lineageStatus, "clean");
+
+    const [claim] = await readBaselineLines(directory);
+    assert.ok(claim);
+    await appendFile(join(directory, TASK_BASELINES_PATH), `${JSON.stringify({
+      ...claim,
+      baselineId: `${String(claim.baselineId)}-forged`,
+      time: new Date(Date.parse(String(claim.time)) + 1000).toISOString(),
+      headSha: advancedHead,
+    })}\n`, "utf8");
+
+    const baseline = await readTaskBaseline(directory, "0007");
+    assert.equal(baseline?.lineageStatus, "intervening");
+    assert.match(baseline?.lineageDiagnostic ?? "", /without a recorded release\/block handoff/);
+    assert.match(baseline?.lineageDiagnostic ?? "", new RegExp(advancedHead.slice(0, 12)));
+  });
+});
+
+test("merged lineage: a release/reclaim handoff without a Git HEAD fails closed", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupLineageRepository(directory);
+    await claimAndReleaseReader(directory);
+    await reclaimReader(directory);
+    assert.equal((await readTaskBaseline(directory, "0007"))?.lineageStatus, "clean");
+
+    const records = await readBaselineLines(directory);
+    const releaseIndex = records.findIndex((record) => record.phase === "release");
+    assert.ok(releaseIndex > 0);
+    records[releaseIndex] = { ...omitFields(records[releaseIndex]!, "headSha"), repository: "none" };
+    await writeBaselineLines(directory, records);
+
+    const baseline = await readTaskBaseline(directory, "0007");
+    assert.equal(baseline?.lineageStatus, "intervening");
+    assert.match(baseline?.lineageDiagnostic ?? "", /do not contain Git HEAD/);
+  });
+});
+
+test("merged lineage: a transient task-file-only contract change during release is not laundered", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupLineageRepository(directory);
+    await claimAndReleaseReader(directory);
+    const taskPath = join(directory, ".tasks", "0007-scoped-task.md");
+    const { task } = await loadTaskFile(taskPath);
+    // Widen and then restore the contract in task-file-only commits: the
+    // release and reclaim records carry the same contract hash, so only the
+    // interval replay can see the material change.
+    await writeTaskFile(taskPath, { ...task, allowedFiles: [...task.allowedFiles, "secrets/**"] });
+    await git(directory, "add", ".tasks/0007-scoped-task.md");
+    await git(directory, "commit", "--quiet", "-m", "widen reader scope while released");
+    const contractSha = await git(directory, "rev-parse", "HEAD");
+    await writeTaskFile(taskPath, task);
+    await git(directory, "add", ".tasks/0007-scoped-task.md");
+    await git(directory, "commit", "--quiet", "-m", "restore reader scope");
+    await reclaimReader(directory);
+
+    const baseline = await readTaskBaseline(directory, "0007");
+    assert.equal(baseline?.lineageStatus, "intervening");
+    assert.match(baseline?.lineageDiagnostic ?? "", /Task contract changed in release\/reclaim interval/);
+    assert.match(baseline?.lineageDiagnostic ?? "", new RegExp(contractSha.slice(0, 12)));
+  });
+});
+
+test("merged lineage: an unparsable task file committed during release fails closed", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupLineageRepository(directory);
+    await claimAndReleaseReader(directory);
+    const taskPath = join(directory, ".tasks", "0007-scoped-task.md");
+    const original = await readFile(taskPath, "utf8");
+    await writeFile(taskPath, "# not a task contract\n", "utf8");
+    await git(directory, "add", ".tasks/0007-scoped-task.md");
+    await git(directory, "commit", "--quiet", "-m", "corrupt reader contract while released");
+    const corruptSha = await git(directory, "rev-parse", "HEAD");
+    await writeFile(taskPath, original, "utf8");
+    await git(directory, "add", ".tasks/0007-scoped-task.md");
+    await git(directory, "commit", "--quiet", "-m", "restore reader contract");
+    await reclaimReader(directory);
+
+    const baseline = await readTaskBaseline(directory, "0007");
+    assert.equal(baseline?.lineageStatus, "intervening");
+    assert.match(baseline?.lineageDiagnostic ?? "", new RegExp(corruptSha.slice(0, 12)));
+  });
+});
+
+async function commitTree(directory: string, tree: string, parents: readonly string[], message: string): Promise<string> {
+  return git(directory, "commit-tree", tree, ...parents.flatMap((parent) => ["-p", parent]), "-m", message);
+}
+
+test("bounded DAG: an octopus merge after the claim fails lineage closed", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupLineageRepository(directory);
+    await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a" });
+    const anchor = await git(directory, "rev-parse", "HEAD");
+    const tree = await git(directory, "rev-parse", "HEAD^{tree}");
+    const left = await commitTree(directory, tree, [anchor], "left");
+    const right = await commitTree(directory, tree, [anchor], "right");
+    const middle = await commitTree(directory, tree, [anchor], "middle");
+    const octopus = await commitTree(directory, tree, [left, right, middle], "octopus");
+    await git(directory, "reset", "--quiet", "--soft", octopus);
+
+    const baseline = await readTaskBaseline(directory, "0007");
+    assert.notEqual(baseline?.lineageStatus, "clean");
+    assert.notEqual(baseline?.lineageStatus, "attributed");
+    assert.match(baseline?.lineageDiagnostic ?? "", /octopus/i);
+    assert.equal((await verifyReaderFilesOnly(directory)).passed, false);
+  });
+});
+
+test("bounded DAG: a merged side branch beyond the commit bound fails lineage closed", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupLineageRepository(directory);
+    const root = await git(directory, "rev-parse", "HEAD");
+    const rootTree = await git(directory, "rev-parse", "HEAD^{tree}");
+    await writeFile(join(directory, "docs", "anchor.md"), "anchor\n", "utf8");
+    await git(directory, "add", "docs/anchor.md");
+    await git(directory, "commit", "--quiet", "-m", "anchor");
+    await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a" });
+    const anchor = await git(directory, "rev-parse", "HEAD");
+    const anchorTree = await git(directory, "rev-parse", "HEAD^{tree}");
+
+    // The ancestry path from the anchor is a single merge, but the merge
+    // imports 129 side commits that are not descendants of the anchor.
+    let side = root;
+    for (let index = 0; index < 129; index += 1) {
+      side = await commitTree(directory, rootTree, [side], `side ${index}`);
+    }
+    const merge = await commitTree(directory, anchorTree, [anchor, side], "merge oversized side branch");
+    await git(directory, "reset", "--quiet", "--soft", merge);
+
+    const baseline = await readTaskBaseline(directory, "0007");
+    assert.notEqual(baseline?.lineageStatus, "clean");
+    assert.notEqual(baseline?.lineageStatus, "attributed");
+    assert.match(baseline?.lineageDiagnostic ?? "", /128-commit attribution limit/);
+  });
+});
+
+test("predecessor DAG inspection refuses malformed IDs, tag objects, and unrelated root histories", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupLineageRepository(directory);
+    const anchor = await git(directory, "rev-parse", "HEAD");
+    const tree = await git(directory, "rev-parse", "HEAD^{tree}");
+
+    await assert.rejects(() => inspectTaskPredecessorDag(directory, anchor.slice(0, 12), anchor), /full lowercase commit object IDs/);
+    await assert.rejects(() => inspectTaskPredecessorDag(directory, anchor.toUpperCase(), anchor), /full lowercase commit object IDs/);
+
+    await git(directory, "tag", "-a", "fixture-tag", "-m", "annotated", anchor);
+    const tagObject = await git(directory, "rev-parse", "fixture-tag");
+    assert.notEqual(tagObject, anchor);
+    await assert.rejects(() => inspectTaskPredecessorDag(directory, anchor, tagObject), /is not the requested commit/);
+
+    const orphan = await commitTree(directory, tree, [], "unrelated root");
+    const merged = await commitTree(directory, tree, [anchor, orphan], "merge unrelated history");
+    await assert.rejects(() => inspectTaskPredecessorDag(directory, anchor, merged), /unsupported or malformed commit node/);
+
+    // Control: a linear descendant is inspected successfully.
+    const child = await commitTree(directory, tree, [anchor], "linear child");
+    const inspection = await inspectTaskPredecessorDag(directory, anchor, child);
+    assert.deepEqual(inspection.nodes.map(({ sha }) => sha), [child]);
+  });
+});
+
+test("baseline journal validation refuses tampered records and leaves the journal unchanged", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupLineageRepository(directory);
+    await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a" });
+    const [claim] = await readBaselineLines(directory);
+    assert.ok(claim);
+    assert.equal(typeof claim.taskContractSnapshot, "string");
+    const withoutHead = omitFields(claim, "headSha");
+    const digest = "a".repeat(64);
+    const tampered: Array<[string, unknown, RegExp]> = [
+      ["non-object line", [claim], /must be a JSON object/],
+      ["unknown phase", { ...claim, phase: "handoff" }, /phase must be claim, release, block, or epoch/],
+      ["array dirtyFiles", { ...claim, dirtyFiles: [] }, /dirtyFiles must be an object/],
+      ["edited contract snapshot", {
+        ...claim,
+        taskContractSnapshot: String(claim.taskContractSnapshot).replace("src/core/tasks/**", "**"),
+      }, /taskContractSnapshot does not match taskContractHash/],
+      ["merged predecessor digest on a claim", { ...claim, mergedPredecessorDigest: digest }, /mergedPredecessorDigest must be a SHA-256 digest on an epoch/],
+      ["publication digest on a claim", { ...claim, epochPublicationDigest: digest }, /epochPublicationDigest must be a SHA-256 digest on an epoch/],
+      ["git baseline without HEAD", withoutHead, /headSha is required for git baselines/],
+      ["non-object amendment", { ...claim, contractAmendment: "approved" }, /contractAmendment must be an object/],
+    ];
+    for (const [label, record, issue] of tampered) {
+      const content = `${JSON.stringify(record)}\n`;
+      await writeFile(join(directory, TASK_BASELINES_PATH), content, "utf8");
+      await assert.rejects(
+        () => readTaskBaseline(directory, "0007"),
+        (error: unknown) => error instanceof TaskBaselineFormatError && error.issues.some((entry) => issue.test(entry)),
+        label,
+      );
+      assert.equal(await readFile(join(directory, TASK_BASELINES_PATH), "utf8"), content, `${label} journal was rewritten`);
+    }
+  });
+});
+
+test("legacy baselines without a stored contract hash still pin the Git claim contract", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupLineageRepository(directory);
+    await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a" });
+    const [claim] = await readBaselineLines(directory);
+    assert.ok(claim);
+    const legacy = omitFields(claim, "taskContractHash", "taskContractSnapshot");
+    await writeBaselineLines(directory, [legacy]);
+    const baseline = await readTaskBaseline(directory, "0007");
+    assert.ok(baseline);
+    assert.equal(baseline.taskContractHash, undefined);
+    const { task } = await loadTaskFile(join(directory, ".tasks", "0007-scoped-task.md"));
+
+    assert.deepEqual(await assessTaskContractPin(directory, task, baseline), {});
+    const widened = { ...task, allowedFiles: [...task.allowedFiles, "secrets/**"] };
+    const pinned = await assessTaskContractPin(directory, widened, baseline);
+    assert.match(pinned.mismatch ?? "", /changed since the authoritative Git claim baseline/);
+
+    // A legacy record whose historical contract is not in Git cannot pin;
+    // it is reported rather than silently accepted as matching.
+    const unreadable = await assessTaskContractPin(directory, task, { ...baseline, taskFile: ".tasks/missing.md" });
+    assert.equal(unreadable.mismatch, undefined);
+    assert.match(unreadable.diagnostic ?? "", /cannot be read/);
+  });
+});
+
+test("verification epoch start refuses unneeded amendments and foreign or inactive callers without writing", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupLineageRepository(directory);
+    await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a" });
+    const journalPath = join(directory, TASK_BASELINES_PATH);
+    const before = await readFile(journalPath, "utf8");
+    const taskPath = join(directory, ".tasks", "0007-scoped-task.md");
+    const { task } = await loadTaskFile(taskPath);
+
+    await assert.rejects(() => startTaskEpoch({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+      owner: "agent-a",
+      reason: "recover after an unrelated failure",
+      contractAmendment: { actor: "operator", approvalDigest: "b".repeat(64) },
+    }), /no material change/);
+    await assert.rejects(() => startTaskVerificationEpoch({
+      rootDirectory: directory, task, taskPath, owner: "agent-b", reason: "foreign epoch",
+    }), /is owned by agent-a, not agent-b/);
+    await assert.rejects(() => startTaskVerificationEpoch({
+      rootDirectory: directory, task: { ...task, state: "done" }, taskPath, owner: "agent-a", reason: "late epoch",
+    }), /an epoch can only start for doing or review/);
+    assert.equal(await readFile(journalPath, "utf8"), before);
+
+    // Control: the same owner without an amendment can start an epoch.
+    const epoch = await startTaskEpoch({
+      rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a", reason: "recover",
+    });
+    assert.equal(epoch.phase, "epoch");
+  });
+});
+
+async function stageGitlink(directory: string, path: string, sha: string, stage = 0): Promise<void> {
+  await new Promise<void>((resolve, reject) => {
+    const child = execFile("git", ["update-index", "--index-info"], { cwd: directory }, (error) => (error ? reject(error) : resolve()));
+    child.stdin?.end(`160000 ${sha} ${stage}\t${path}\n`);
+  });
+}
+
+test("gitlink integrity: unverifiable submodule checkouts fail closed and unmerged gitlinks count as changed", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupLineageRepository(directory);
+    const head = await git(directory, "rev-parse", "HEAD");
+
+    // An empty, uninitialized gitlink checkout is not a change.
+    await stageGitlink(directory, "vendor/lib", head);
+    await mkdir(join(directory, "vendor", "lib"), { recursive: true });
+    await assert.doesNotReject(() => listGitChangedFiles(directory));
+
+    // Contents without a Git marker could hide arbitrary edits.
+    await writeFile(join(directory, "vendor", "lib", "hidden.ts"), "hidden\n", "utf8");
+    await assert.rejects(() => listGitChangedFiles(directory), /has contents but no Git marker/);
+
+    // A symbolic-link marker cannot prove the nested checkout.
+    await rm(join(directory, "vendor", "lib", "hidden.ts"));
+    await symlink(join(directory, ".git"), join(directory, "vendor", "lib", ".git"));
+    await assert.rejects(() => listGitChangedFiles(directory), /Invalid Git submodule marker/);
+    await rm(join(directory, "vendor", "lib", ".git"));
+
+    // A conflicted gitlink stage is always reported as changed.
+    await git(directory, "rm", "--quiet", "--cached", "vendor/lib");
+    await stageGitlink(directory, "vendor/conflict", head, 2);
+    assert.ok((await listGitChangedFiles(directory)).includes("vendor/conflict"));
+  });
+});
+
+test("candidate capture refuses uninitialized submodules and staged deletions that still exist", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupLineageRepository(directory);
+    await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a" });
+    const head = await git(directory, "rev-parse", "HEAD");
+    const { task } = await loadTaskFile(join(directory, ".tasks", "0007-scoped-task.md"));
+    const baseline = await readTaskBaseline(directory, "0007");
+    assert.ok(baseline);
+
+    await stageGitlink(directory, "src/core/tasks/vendored", head);
+    await assert.rejects(
+      () => captureTaskEvidenceSubject(directory, task, ["src/core/tasks/vendored"], baseline),
+      /Git submodule worktree is not initialized/,
+    );
+    await git(directory, "rm", "--quiet", "--cached", "src/core/tasks/vendored");
+
+    await writeFile(join(directory, "src", "core", "tasks", "kept.ts"), "kept\n", "utf8");
+    await git(directory, "add", "src/core/tasks/kept.ts");
+    await git(directory, "commit", "--quiet", "-m", "reader file");
+    const committed = await readTaskBaseline(directory, "0007");
+    assert.ok(committed);
+    await git(directory, "rm", "--quiet", "--cached", "src/core/tasks/kept.ts");
+    await assert.rejects(
+      () => captureTaskEvidenceSubject(directory, task, ["src/core/tasks/kept.ts"], committed),
+      /Staged deletion has a worktree path/,
+    );
+  });
+});
+
+async function addLinkedWorktree(directory: string, path = `${directory}-linked`): Promise<string> {
+  await git(directory, "worktree", "add", "--quiet", "--detach", path, "HEAD");
+  return path;
+}
+
+test("lifecycle sources: merged JSONL prefers the current checkout only when asked and rejects invalid linked JSON", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupRepository(directory);
+    const worktree = await addLinkedWorktree(directory);
+    const relativePath = ".agentic/fixture.jsonl";
+    await mkdir(join(worktree, ".agentic"), { recursive: true });
+    await writeFile(join(directory, relativePath), `${JSON.stringify({ id: "shared", value: "current" })}\n`, "utf8");
+    await writeFile(join(worktree, relativePath), [
+      JSON.stringify({ id: "shared", value: "linked" }),
+      JSON.stringify({ id: "linked-only", value: "linked" }),
+      "",
+    ].join("\n"), "utf8");
+    const read = (onConflict?: "error" | "prefer-current") => readMergedLifecycleJsonl({
+      rootDirectory: directory,
+      relativePath,
+      parse: (value) => value as { id: string; value: string },
+      key: (record) => record.id,
+      order: (record) => [record.id, record.value] as const,
+      ...(onConflict ? { onConflict } : {}),
+    });
+
+    await assert.rejects(() => read(), /Lifecycle metadata conflict for shared/);
+    const preferred = await read("prefer-current");
+    assert.deepEqual(preferred.records, [
+      { id: "linked-only", value: "linked" },
+      { id: "shared", value: "current" },
+    ]);
+    // Preference follows the reading checkout, not discovery order: read from
+    // the linked checkout, its own record is the current one.
+    const fromLinked = await readMergedLifecycleJsonl({
+      rootDirectory: worktree,
+      relativePath,
+      parse: (value) => value as { id: string; value: string },
+      key: (record) => record.id,
+      order: (record) => [record.id, record.value] as const,
+      onConflict: "prefer-current",
+    });
+    assert.deepEqual(fromLinked.records.find(({ id }) => id === "shared"), { id: "shared", value: "linked" });
+
+    await appendFile(join(worktree, relativePath), "{not json\n", "utf8");
+    await assert.rejects(() => read("prefer-current"), /line 3 .* must be valid JSON/);
+  });
+});
+
+test("lifecycle sources: a non-directory lifecycle directory in a linked worktree marks discovery incomplete", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupRepository(directory);
+    const worktree = await addLinkedWorktree(directory);
+    await mkdir(join(directory, ".agentic", "shards"), { recursive: true });
+    await writeFile(join(directory, ".agentic", "shards", "local.json"), "{}\n", "utf8");
+    await mkdir(join(worktree, ".agentic"), { recursive: true });
+    await writeFile(join(worktree, ".agentic", "shards"), "not a directory\n", "utf8");
+
+    const read = await readLifecycleDirectoryFiles(directory, ".agentic/shards", ".json");
+    assert.equal(read.complete, false);
+    assert.ok(read.diagnostics.some((diagnostic) => /refused|unreadable/.test(diagnostic)), read.diagnostics.join("; "));
+    assert.deepEqual(read.files.map(({ relativePath, source }) => [relativePath, source.current]), [[".agentic/shards/local.json", true]]);
+
+    // Control: once the linked path is a real directory, discovery is complete.
+    await rm(join(worktree, ".agentic", "shards"));
+    await mkdir(join(worktree, ".agentic", "shards"));
+    await writeFile(join(worktree, ".agentic", "shards", "linked.json"), "{}\n", "utf8");
+    const repaired = await readLifecycleDirectoryFiles(directory, ".agentic/shards", ".json");
+    assert.equal(repaired.complete, true, repaired.diagnostics.join("; "));
+    assert.equal(repaired.files.length, 2);
+  });
+});
+
+test("lifecycle sources: discovery stops at the linked worktree bound and reports incompleteness", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupRepository(directory);
+    const linkedBase = `${directory}-linked`;
+    await mkdir(linkedBase, { recursive: true });
+    for (let index = 0; index < 32; index += 1) {
+      await addLinkedWorktree(directory, join(linkedBase, `w${index}`));
+    }
+    const discovery = await listLifecycleSources(directory);
+    assert.equal(discovery.complete, false);
+    assert.equal(discovery.sources.length, 32);
+    assert.ok(discovery.diagnostics.some((diagnostic) => /32-worktree bound/.test(diagnostic)), discovery.diagnostics.join("; "));
   });
 });

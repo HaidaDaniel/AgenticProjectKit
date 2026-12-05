@@ -2,6 +2,7 @@ import fsPromises from "node:fs/promises";
 import childProcess from "node:child_process";
 import { syncBuiltinESMExports } from "node:module";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { format } from "node:util";
@@ -2244,5 +2245,534 @@ test("CLI task create accepts unambiguous JSON lists and rejects conflicting CSV
     ], directory);
     assert.equal(conflict.exitCode, 1);
     assert.match(conflict.stderr, /Use either --steps or --lists-json\.steps/);
+  });
+});
+
+// Merged-lineage recovery fixtures (task 0351). Every repository is a private
+// temporary Git checkout; actor names are synthetic fixture inputs, never real
+// operator approval.
+const LIFECYCLE_GIT_ENV: NodeJS.ProcessEnv = (() => {
+  const env = { ...process.env };
+  for (const key of Object.keys(env)) if (key.toUpperCase().startsWith("GIT_")) delete env[key];
+  return env;
+})();
+
+function fixtureGit(directory: string, ...args: string[]): string {
+  return execFileSync("git", ["-c", "commit.gpgsign=false", ...args], {
+    cwd: directory, env: LIFECYCLE_GIT_ENV, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"],
+  }).trim();
+}
+
+async function fixtureCommit(directory: string, message: string, files: Record<string, string>): Promise<string> {
+  for (const [path, contents] of Object.entries(files)) {
+    await mkdir(join(directory, path, ".."), { recursive: true });
+    await writeFile(join(directory, path), contents, "utf8");
+  }
+  fixtureGit(directory, "add", "--", ...Object.keys(files));
+  fixtureGit(directory, "commit", "-q", "-m", message);
+  return fixtureGit(directory, "rev-parse", "HEAD");
+}
+
+function lifecycleTaskMarkdown(id: string, allowed: string[], state = "todo", owner = "none"): string {
+  return buildTaskMarkdown(id, `Lifecycle ${id}`, state, owner)
+    .replace(`- .tasks/${id}-task.md`, allowed.map((path) => `- ${path}`).join("\n"))
+    .replace("- pnpm test", "- node -e \"process.exit(0)\"");
+}
+
+async function createLifecycleRepo(
+  directory: string,
+  tasks: Record<string, string[]>,
+  agents: readonly string[],
+): Promise<string> {
+  fixtureGit(directory, "init", "-q");
+  fixtureGit(directory, "config", "user.email", "fixture@example.test");
+  fixtureGit(directory, "config", "user.name", "Fixture");
+  const files: Record<string, string> = { ".gitignore": ".agentic/\n.apk-workspaces/\n", "README.md": "fixture\n" };
+  for (const [id, allowed] of Object.entries(tasks)) files[`.tasks/${id}-task.md`] = lifecycleTaskMarkdown(id, allowed);
+  const base = await fixtureCommit(directory, "fixture contracts", files);
+  for (const agent of agents) {
+    const registered = await runCommand(["agent", "register", "--id", agent, "--platform", "codex", "--model", "fixture"], directory);
+    assert.equal(registered.exitCode, 0, registered.stderr);
+  }
+  return base;
+}
+
+async function readOptional(path: string): Promise<string | undefined> {
+  return readFile(path, "utf8").catch(() => undefined);
+}
+
+async function claimFixture(directory: string, taskId: string, owner: string): Promise<void> {
+  const claimed = await runCommand(["claim", taskId, "--owner", owner], directory);
+  assert.equal(claimed.exitCode, 0, `${claimed.stdout}${claimed.stderr}`);
+}
+
+const RECOVERIES = ".agentic/task-recoveries.jsonl";
+
+test("recovery: inspection is read-only and apply refuses missing actor, wrong source owner, and unregistered targets", async () => {
+  await withTempDirectory(async (directory) => {
+    await createLifecycleRepo(directory, { "0001": ["src/a.txt"] }, ["agent-a", "agent-b"]);
+    await claimFixture(directory, "0001", "agent-a");
+    const taskPath = join(directory, ".tasks/0001-task.md");
+    const taskBefore = await readFile(taskPath, "utf8");
+
+    const inspected = await runCommand(["task", "recover", "0001", "--json"], directory);
+    assert.equal(inspected.exitCode, 0, inspected.stderr);
+    const inspection = JSON.parse(inspected.stdout) as {
+      state: string; owner: string; recoverable: boolean; agentRegistered: boolean;
+      reservation?: { owner: string }; reservationOwnerMatches: boolean; blockers: string[];
+    };
+    assert.equal(inspection.state, "doing");
+    assert.equal(inspection.owner, "agent-a");
+    assert.equal(inspection.agentRegistered, true);
+    assert.equal(inspection.reservation?.owner, "agent-a");
+    assert.equal(inspection.reservationOwnerMatches, true);
+    assert.equal(inspection.recoverable, true);
+    const human = await runCommand(["task", "recover", "0001"], directory);
+    assert.equal(human.exitCode, 0);
+    assert.match(human.stdout, /Recoverable: yes \(explicit apply still required\)/);
+
+    const refusals: Array<[string[], RegExp]> = [
+      [["--apply"], /--actor and --reason are required/],
+      [["--apply", "--actor", "fixture-operator"], /--actor and --reason are required/],
+      [["--apply", "--actor", "fixture-operator", "--reason", "stale", "--from-owner", "agent-z"], /owned by agent-a, not agent-z/],
+      [["--apply", "--actor", "fixture-operator", "--reason", "stale", "--to-owner", "ghost-agent"], /ghost-agent is not a registered agent/],
+      [["--apply", "--actor", "fixture-operator", "--reason", "stale", "--to-owner", "none"], /must name a registered agent/],
+      [["--apply", "--force"], /Unknown option: --force/],
+      [["--apply", "--actor"], /--actor requires a value/],
+    ];
+    for (const [args, expected] of refusals) {
+      const refused = await runCommand(["task", "recover", "0001", ...args], directory);
+      assert.equal(refused.exitCode, 1, args.join(" "));
+      assert.match(refused.stderr, expected);
+    }
+    assert.equal(await readFile(taskPath, "utf8"), taskBefore);
+    assert.equal(await readOptional(join(directory, RECOVERIES)), undefined);
+    const after = JSON.parse((await runCommand(["task", "recover", "0001", "--json"], directory)).stdout) as { owner: string; reservation?: { owner: string } };
+    assert.equal(after.owner, "agent-a");
+    assert.equal(after.reservation?.owner, "agent-a");
+  });
+});
+
+interface RecoveryApplyJson {
+  applied: boolean;
+  alreadyApplied: boolean;
+  record: { status: string; fromOwner: string; toOwner: string | null; previousState: string; nextState: string } | null;
+  inspection: { state: string; owner: string; reservation?: { owner: string } };
+}
+
+test("recovery: transfer to a registered owner rebinds the reservation and an identical re-apply is idempotent", async () => {
+  await withTempDirectory(async (directory) => {
+    await createLifecycleRepo(directory, { "0001": ["src/a.txt"] }, ["agent-a", "agent-b"]);
+    await claimFixture(directory, "0001", "agent-a");
+    const args = ["task", "recover", "0001", "--apply", "--actor", "fixture-operator", "--reason", "agent-a session is gone",
+      "--from-owner", "agent-a", "--to-owner", "agent-b", "--json"];
+
+    const applied = await runCommand(args, directory);
+    assert.equal(applied.exitCode, 0, applied.stderr);
+    const result = JSON.parse(applied.stdout) as RecoveryApplyJson;
+    assert.equal(result.applied, true);
+    assert.equal(result.alreadyApplied, false);
+    assert.deepEqual(
+      [result.record?.status, result.record?.fromOwner, result.record?.toOwner, result.record?.previousState, result.record?.nextState],
+      ["committed", "agent-a", "agent-b", "doing", "doing"],
+    );
+    assert.equal(result.inspection.owner, "agent-b");
+    assert.equal(result.inspection.reservation?.owner, "agent-b");
+    const task = parseTaskMarkdown(await readFile(join(directory, ".tasks/0001-task.md"), "utf8"));
+    assert.deepEqual([task.state, task.owner], ["doing", "agent-b"]);
+    const journal = await readFile(join(directory, RECOVERIES), "utf8");
+    assert.deepEqual(journal.trim().split("\n").map((line) => (JSON.parse(line) as { status: string }).status), ["intent", "committed"]);
+
+    const repeated = await runCommand(args.filter((arg) => arg !== "--json"), directory);
+    assert.equal(repeated.exitCode, 0, repeated.stderr);
+    assert.match(repeated.stdout, /Status: already applied \(idempotent\)/);
+    assert.match(repeated.stdout, /To owner: agent-b/);
+    assert.equal(await readFile(join(directory, RECOVERIES), "utf8"), journal);
+
+    // The new owner now holds the claim; a stale recovery naming the old source fails closed.
+    const stale = await runCommand(["task", "recover", "0001", "--apply", "--actor", "fixture-operator", "--reason", "different reason",
+      "--from-owner", "agent-a"], directory);
+    assert.equal(stale.exitCode, 1);
+    assert.match(stale.stderr, /owned by agent-b, not agent-a/);
+    assert.equal(await readFile(join(directory, RECOVERIES), "utf8"), journal);
+  });
+});
+
+test("recovery: a foreign interrupted intent blocks a different recovery until it is settled", async () => {
+  await withTempDirectory(async (directory) => {
+    await createLifecycleRepo(directory, { "0001": ["src/a.txt"] }, ["agent-a"]);
+    await claimFixture(directory, "0001", "agent-a");
+    const foreign = {
+      protocol: "apk-task-recovery-v1", id: "recovery-tx:foreign:intent", transactionId: "recovery-tx:foreign", status: "intent",
+      taskId: "0001", actor: "other-operator", reason: "earlier interrupted attempt", fromOwner: "agent-a", toOwner: null,
+      previousState: "doing", nextState: "todo", time: new Date(Date.now() - 60_000).toISOString(),
+    };
+    await writeFile(join(directory, RECOVERIES), `${JSON.stringify(foreign)}\n`, "utf8");
+    const taskPath = join(directory, ".tasks/0001-task.md");
+    const taskBefore = await readFile(taskPath, "utf8");
+
+    const inspected = await runCommand(["task", "recover", "0001"], directory);
+    assert.match(inspected.stdout, /Interrupted recovery intents: recovery-tx:foreign/);
+    const releaseArgs = ["task", "recover", "0001", "--apply", "--actor", "fixture-operator", "--reason", "release stale claim", "--json"];
+    const refused = await runCommand(releaseArgs, directory);
+    assert.equal(refused.exitCode, 1);
+    assert.match(refused.stderr, /interrupted recovery intent recovery-tx:foreign/);
+    assert.equal(await readFile(taskPath, "utf8"), taskBefore);
+    assert.equal(await readFile(join(directory, RECOVERIES), "utf8"), `${JSON.stringify(foreign)}\n`);
+
+    const abandoned = { ...foreign, id: "recovery-tx:foreign:abandoned", status: "abandoned", time: new Date().toISOString() };
+    await writeFile(join(directory, RECOVERIES), `${JSON.stringify(foreign)}\n${JSON.stringify(abandoned)}\n`, "utf8");
+    const released = await runCommand(releaseArgs, directory);
+    assert.equal(released.exitCode, 0, released.stderr);
+    const result = JSON.parse(released.stdout) as RecoveryApplyJson;
+    assert.equal(result.applied, true);
+    assert.equal(result.record?.toOwner, null);
+    assert.equal(result.inspection.reservation, undefined);
+    const task = parseTaskMarkdown(await readFile(taskPath, "utf8"));
+    assert.deepEqual([task.state, task.owner], ["todo", "none"]);
+  });
+});
+
+test("recovery: an unreadable recovery journal fails closed for inspection and apply", async () => {
+  await withTempDirectory(async (directory) => {
+    await createLifecycleRepo(directory, { "0001": ["src/a.txt"] }, ["agent-a"]);
+    await claimFixture(directory, "0001", "agent-a");
+    await writeFile(join(directory, RECOVERIES), "{\"protocol\":\"apk-task-recovery-v1\",\"id\":\"x\"}\n", "utf8");
+    const taskPath = join(directory, ".tasks/0001-task.md");
+    const taskBefore = await readFile(taskPath, "utf8");
+
+    const inspected = await runCommand(["task", "recover", "0001", "--json"], directory);
+    assert.equal(inspected.exitCode, 1);
+    const inspection = JSON.parse(inspected.stdout) as { recoverable: boolean; blockers: string[] };
+    assert.equal(inspection.recoverable, false);
+    assert.ok(inspection.blockers.some((blocker) => /fails closed/.test(blocker)), inspection.blockers.join("\n"));
+
+    const applied = await runCommand(["task", "recover", "0001", "--apply", "--actor", "fixture-operator", "--reason", "stale"], directory);
+    assert.equal(applied.exitCode, 1);
+    assert.match(applied.stderr, /fails closed/);
+    assert.equal(await readFile(taskPath, "utf8"), taskBefore);
+    assert.equal(await readFile(join(directory, RECOVERIES), "utf8"), "{\"protocol\":\"apk-task-recovery-v1\",\"id\":\"x\"}\n");
+  });
+});
+
+test("recovery: terminal reservations are released without changing lifecycle state and never re-assigned", async () => {
+  await withTempDirectory(async (directory) => {
+    await createLifecycleRepo(directory, { "0001": ["src/a.txt"], "0002": ["src/b.txt"] }, ["agent-a"]);
+    await claimFixture(directory, "0001", "agent-a");
+    const taskPath = join(directory, ".tasks/0001-task.md");
+    // Simulate an interrupted completion: the task file reached done but the shared reservation survived.
+    await writeFile(taskPath, lifecycleTaskMarkdown("0001", ["src/a.txt"], "done", "agent-a"), "utf8");
+    const taskBefore = await readFile(taskPath, "utf8");
+
+    const inspection = JSON.parse((await runCommand(["task", "recover", "0001", "--json"], directory)).stdout) as {
+      state: string; recoverable: boolean; reservation?: { owner: string }; diagnostics: string[];
+    };
+    assert.equal(inspection.state, "done");
+    assert.equal(inspection.reservation?.owner, "agent-a");
+    assert.equal(inspection.recoverable, true);
+
+    const base = ["task", "recover", "0001", "--apply", "--actor", "fixture-operator", "--reason", "terminal orphan"];
+    const reassigned = await runCommand([...base, "--to-owner", "agent-a"], directory);
+    assert.equal(reassigned.exitCode, 1);
+    assert.match(reassigned.stderr, /--to-owner is not valid for a terminal orphan reservation/);
+    const wrongSource = await runCommand([...base, "--from-owner", "agent-z"], directory);
+    assert.equal(wrongSource.exitCode, 1);
+    assert.match(wrongSource.stderr, /held by agent-a, not agent-z/);
+    assert.equal(await readOptional(join(directory, RECOVERIES)), undefined);
+
+    const released = await runCommand([...base, "--json"], directory);
+    assert.equal(released.exitCode, 0, released.stderr);
+    const result = JSON.parse(released.stdout) as RecoveryApplyJson;
+    assert.equal(result.applied, true);
+    assert.deepEqual([result.record?.previousState, result.record?.nextState, result.record?.toOwner], ["done", "done", null]);
+    assert.equal(result.inspection.reservation, undefined);
+    assert.equal(await readFile(taskPath, "utf8"), taskBefore);
+    const journal = await readFile(join(directory, RECOVERIES), "utf8");
+
+    const repeated = await runCommand([...base, "--json"], directory);
+    assert.equal(repeated.exitCode, 0, repeated.stderr);
+    assert.equal((JSON.parse(repeated.stdout) as RecoveryApplyJson).alreadyApplied, true);
+    assert.equal(await readFile(join(directory, RECOVERIES), "utf8"), journal);
+
+    // A canceled task that never held a reservation has nothing to recover.
+    await writeFile(join(directory, ".tasks/0002-task.md"), lifecycleTaskMarkdown("0002", ["src/b.txt"], "canceled"), "utf8");
+    const nothing = await runCommand(["task", "recover", "0002", "--apply", "--actor", "fixture-operator", "--reason", "terminal orphan"], directory);
+    assert.equal(nothing.exitCode, 1);
+    assert.match(nothing.stderr, /no terminal reservation to recover/);
+    assert.equal(await readFile(join(directory, RECOVERIES), "utf8"), journal);
+  });
+});
+
+interface ReconcileJson {
+  binding: string;
+  commits: string[];
+  files: string[];
+  applied: boolean;
+  alreadyApplied: boolean;
+  blockers: string[];
+  rangeDigest: string;
+  id: string;
+}
+
+const RECONCILIATIONS = ".agentic/task-reconciliations.jsonl";
+
+function reconcileArgs(taskId: string, base: string, head: string, ...extra: string[]): string[] {
+  return ["task", "reconcile", taskId, "--base", base, "--head", head, "--actor", "fixture-operator",
+    "--reason", "link already-integrated work", ...extra];
+}
+
+test("reconciliation: refuses empty, reversed, merge, forbidden, and unconfirmed ranges without writing a record", async () => {
+  await withTempDirectory(async (directory) => {
+    const base = await createLifecycleRepo(directory, { "0001": ["src/**"] }, ["agent-a"]);
+    const implementation = await fixtureCommit(directory, "implementation", { "src/a.txt": "a\n" });
+    const blockersFor = async (baseRef: string, headRef: string, ...extra: string[]): Promise<string[]> => {
+      const result = await runCommand(reconcileArgs("0001", baseRef, headRef, "--json", ...extra), directory);
+      assert.equal(result.exitCode, 1, result.stdout);
+      return (JSON.parse(result.stdout) as ReconcileJson).blockers;
+    };
+    assert.ok((await blockersFor(base, implementation)).some((blocker) => blocker.includes("--operator-confirm")));
+    assert.ok((await blockersFor(base, base, "--operator-confirm")).some((blocker) => /same commit/.test(blocker)));
+    assert.ok((await blockersFor(implementation, base, "--operator-confirm")).some((blocker) => /not an ancestor/.test(blocker)));
+
+    const forbidden = await fixtureCommit(directory, "forbidden", { "package.json": "{}\n" });
+    assert.ok((await blockersFor(base, forbidden, "--operator-confirm")).some((blocker) => /forbidden path: package\.json/.test(blocker)));
+
+    fixtureGit(directory, "checkout", "-q", "-b", "side");
+    await fixtureCommit(directory, "side work", { "src/side.txt": "side\n" });
+    fixtureGit(directory, "checkout", "-q", "-");
+    fixtureGit(directory, "merge", "-q", "--no-ff", "side", "-m", "merge side");
+    const merge = fixtureGit(directory, "rev-parse", "HEAD");
+    assert.ok((await blockersFor(forbidden, merge, "--operator-confirm")).some((blocker) => /merge commit/.test(blocker)));
+
+    await claimFixture(directory, "0001", "agent-a");
+    assert.ok((await blockersFor(base, implementation, "--operator-confirm")).some((blocker) => /release the active claim/.test(blocker)));
+
+    const unconfirmedApply = await runCommand(reconcileArgs("0001", base, implementation, "--apply"), directory);
+    assert.equal(unconfirmedApply.exitCode, 1);
+    assert.match(unconfirmedApply.stderr, /Historical reconciliation failed/);
+    const missingActor = await runCommand(["task", "reconcile", "0001", "--base", base, "--head", implementation, "--reason", "r"], directory);
+    assert.equal(missingActor.exitCode, 1);
+    assert.match(missingActor.stderr, /--base, --head, --actor, and --reason are required/);
+    const unknownRef = await runCommand(reconcileArgs("0001", base, "no-such-ref", "--operator-confirm"), directory);
+    assert.equal(unknownRef.exitCode, 1);
+    assert.match(unknownRef.stderr, /does not resolve to a commit/);
+    assert.equal(await readOptional(join(directory, RECONCILIATIONS)), undefined);
+  });
+});
+
+test("reconciliation: confirmed apply is idempotent and refuses a silent replacement range", async () => {
+  await withTempDirectory(async (directory) => {
+    const base = await createLifecycleRepo(directory, { "0001": ["src/**"] }, ["agent-a"]);
+    const first = await fixtureCommit(directory, "first", { "src/a.txt": "a\n" });
+    const second = await fixtureCommit(directory, "second", { "src/b.txt": "b\n" });
+
+    const preview = await runCommand(reconcileArgs("0001", base, second, "--operator-confirm"), directory);
+    assert.equal(preview.exitCode, 0, preview.stdout);
+    assert.match(preview.stdout, /Binding: operator-asserted/);
+    assert.match(preview.stdout, /Status: preview only/);
+    assert.equal(await readOptional(join(directory, RECONCILIATIONS)), undefined);
+
+    const applyArgs = reconcileArgs("0001", base, second, "--operator-confirm", "--apply", "--json");
+    const applied = await runCommand(applyArgs, directory);
+    assert.equal(applied.exitCode, 0, applied.stderr);
+    const record = JSON.parse(applied.stdout) as ReconcileJson;
+    // The first apply is proven by the single journal line below; the JSON
+    // applied/alreadyApplied flags do not distinguish it from a re-apply.
+    assert.deepEqual(record.blockers, []);
+    assert.equal(record.binding, "operator-asserted");
+    assert.deepEqual(record.commits, [first, second]);
+    assert.deepEqual(record.files, ["src/a.txt", "src/b.txt"]);
+    const journal = await readFile(join(directory, RECONCILIATIONS), "utf8");
+    assert.equal(journal.trim().split("\n").length, 1);
+
+    const repeated = JSON.parse((await runCommand(applyArgs, directory)).stdout) as ReconcileJson;
+    assert.deepEqual([repeated.alreadyApplied, repeated.id, repeated.rangeDigest], [true, record.id, record.rangeDigest]);
+    assert.equal(await readFile(join(directory, RECONCILIATIONS), "utf8"), journal);
+
+    const replacement = await runCommand(reconcileArgs("0001", base, first, "--operator-confirm", "--apply"), directory);
+    assert.equal(replacement.exitCode, 1);
+    assert.match(replacement.stderr, /already has a different historical reconciliation/);
+    assert.equal(await readFile(join(directory, RECONCILIATIONS), "utf8"), journal);
+  });
+});
+
+test("reconciliation: the gate re-derives the Git range and fails closed on edited or detached records", async () => {
+  await withTempDirectory(async (directory) => {
+    const base = await createLifecycleRepo(directory, { "0001": ["src/**"] }, ["agent-a"]);
+    const head = await fixtureCommit(directory, "implementation", { "src/a.txt": "a\n", "src/b.txt": "b\n" });
+    const applied = await runCommand(reconcileArgs("0001", base, head, "--operator-confirm", "--apply"), directory);
+    assert.equal(applied.exitCode, 0, applied.stderr);
+    const journalPath = join(directory, RECONCILIATIONS);
+    const original = JSON.parse(await readFile(journalPath, "utf8")) as Record<string, unknown> & {
+      taskId: string; baseSha: string; headSha: string; commits: Array<{ sha: string; parents: string[]; files: string[] }>;
+    };
+    const gateBlockers = async (): Promise<string> => {
+      const gate = await runCommand(["task", "gate", "0001"], directory);
+      assert.equal(gate.exitCode, 1);
+      assert.match(gate.stdout, /Gate: blocked/);
+      return /\nBlockers:\n([\s\S]*?)(?:\nDiagnostics:|$)/.exec(gate.stdout)?.[1] ?? "";
+    };
+    const genuine = await gateBlockers();
+    assert.match(genuine, /missing verification evidence/);
+    assert.doesNotMatch(genuine, /reconciliation/i);
+
+    // An internally consistent forgery that narrows the recorded paths still
+    // fails because the gate re-reads the range from Git.
+    const commits = original.commits.map((commit) => ({ ...commit, files: ["src/a.txt"] }));
+    const rangeDigest = createHash("sha256").update(JSON.stringify({
+      protocol: "apk-task-reconciliation-v1", taskId: original.taskId, baseSha: original.baseSha, headSha: original.headSha,
+      commits: commits.map((commit) => ({ sha: commit.sha, files: commit.files })), files: ["src/a.txt"],
+    })).digest("hex");
+    await writeFile(journalPath, `${JSON.stringify({ ...original, commits, files: ["src/a.txt"], rangeDigest })}\n`, "utf8");
+    assert.match(await gateBlockers(), /does not match the actual Git range/);
+
+    // A record whose digest no longer matches its own content is unreadable.
+    await writeFile(journalPath, `${JSON.stringify({ ...original, files: ["src/a.txt"] })}\n`, "utf8");
+    assert.match(await gateBlockers(), /Historical reconciliation metadata is unreadable/);
+
+    // Restoring the genuine record but detaching its head from HEAD fails closed.
+    await writeFile(journalPath, `${JSON.stringify(original)}\n`, "utf8");
+    fixtureGit(directory, "reset", "-q", "--hard", base);
+    assert.match(await gateBlockers(), /not an ancestor of current HEAD/);
+  });
+});
+
+test("amendment: preview requires an independent actor and reason, is read-only, and binds epoch approval to its digest", async () => {
+  await withTempDirectory(async (directory) => {
+    await createLifecycleRepo(directory, { "0001": ["src/a.txt"] }, ["agent-a"]);
+    await claimFixture(directory, "0001", "agent-a");
+    const taskPath = join(directory, ".tasks/0001-task.md");
+    const baselinesPath = join(directory, ".agentic/task-baselines.jsonl");
+    const preview = (...args: string[]) => runCommand(["task", "amendment", "preview", "0001", ...args], directory);
+
+    const unchanged = await preview("--actor", "fixture-operator", "--reason", "widen scope");
+    assert.equal(unchanged.exitCode, 1);
+    assert.match(unchanged.stderr, /no material change/);
+
+    await writeFile(taskPath, (await readFile(taskPath, "utf8")).replace("- src/a.txt", "- src/a.txt\n- src/c.txt"), "utf8");
+    const taskBefore = await readFile(taskPath, "utf8");
+    const baselinesBefore = await readFile(baselinesPath, "utf8");
+    const refusals: Array<[string[], RegExp]> = [
+      [["--actor", "fixture-operator"], /apk task amendment preview <task-id> --actor/],
+      [["--reason", "widen scope"], /apk task amendment preview <task-id> --actor/],
+      [["--actor", "agent-a", "--reason", "widen scope"], /actor must differ from the recording task owner/],
+      [["--actor", "fixture-operator", "--actor", "other", "--reason", "widen scope"], /Duplicate amendment preview option: --actor/],
+      [["--actor", "fixture-operator", "--reason", "widen scope", "--apply"], /Unexpected amendment preview argument: --apply/],
+      [["--actor", "--reason", "widen scope"], /--actor requires a value/],
+    ];
+    for (const [args, expected] of refusals) {
+      const refused = await preview(...args);
+      assert.equal(refused.exitCode, 1, args.join(" "));
+      assert.match(refused.stderr, expected);
+    }
+
+    const digestOf = (stdout: string) => /^Exact operator approval digest: ([a-f0-9]{64})$/m.exec(stdout)?.[1];
+    const first = await preview("--actor", "fixture-operator", "--reason", "widen scope");
+    assert.equal(first.exitCode, 0, first.stderr);
+    assert.match(first.stdout, /^\+ .*src\/c\.txt/m);
+    const digest = digestOf(first.stdout);
+    assert.ok(digest);
+    assert.equal(digestOf((await preview("--actor", "fixture-operator", "--reason", "widen scope")).stdout), digest);
+    const otherReason = digestOf((await preview("--actor", "fixture-operator", "--reason", "a different reason")).stdout);
+    assert.ok(otherReason);
+    assert.notEqual(otherReason, digest);
+    assert.equal(await readFile(taskPath, "utf8"), taskBefore);
+    assert.equal(await readFile(baselinesPath, "utf8"), baselinesBefore);
+
+    const epoch = (...args: string[]) => runCommand(["task", "epoch", "0001", "--owner", "agent-a", "--reason", "widen scope", ...args], directory);
+    const actorOnly = await epoch("--actor", "fixture-operator");
+    assert.equal(actorOnly.exitCode, 1);
+    assert.match(actorOnly.stderr, /requires both --actor and --approval-digest/);
+    const malformed = await epoch("--actor", "fixture-operator", "--approval-digest", digest.toUpperCase());
+    assert.equal(malformed.exitCode, 1);
+    assert.match(malformed.stderr, /64-character lowercase SHA-256/);
+    const unapproved = await epoch();
+    assert.equal(unapproved.exitCode, 1);
+    assert.match(unapproved.stderr, /fails closed without an exact operator-authorized amendment/);
+    const mismatched = await epoch("--actor", "fixture-operator", "--approval-digest", otherReason);
+    assert.equal(mismatched.exitCode, 1);
+    assert.match(mismatched.stderr, /Exact task-contract amendment approval is required/);
+    assert.equal(await readFile(baselinesPath, "utf8"), baselinesBefore);
+
+    const approved = await epoch("--actor", "fixture-operator", "--approval-digest", digest);
+    assert.equal(approved.exitCode, 0, approved.stderr);
+    assert.match(approved.stdout, new RegExp(`Approval digest: ${digest}`));
+    assert.notEqual(await readFile(baselinesPath, "utf8"), baselinesBefore);
+  });
+});
+
+const EVIDENCE = ".agentic/evidence.jsonl";
+
+function attributionArgs(commits: string | undefined, actor = "fixture-operator", result = "accept-attribution"): string[] {
+  return ["task", "decision", "0001", "--actor", actor, "--result", result, "--reason", "operator approved the intervening hotfix",
+    "--owner", "agent-recorder", ...(commits === undefined ? [] : ["--commits", commits])];
+}
+
+test("attribution: accept-attribution refuses self-authorization, partial SHAs, foreign commits, and split path ownership", async () => {
+  await withTempDirectory(async (directory) => {
+    const base = await createLifecycleRepo(directory, { "0001": ["src/a.txt"] }, ["agent-a", "agent-recorder"]);
+    await claimFixture(directory, "0001", "agent-a");
+    fixtureGit(directory, "add", ".tasks/0001-task.md");
+    fixtureGit(directory, "commit", "-q", "-m", "record claim");
+    const first = await fixtureCommit(directory, "hotfix one", { "hotfix.md": "one\n" });
+    const second = await fixtureCommit(directory, "hotfix two", { "hotfix.md": "two\n" });
+    const evidencePath = join(directory, EVIDENCE);
+    const evidenceBefore = await readOptional(evidencePath);
+
+    const refusals: Array<[string[], RegExp]> = [
+      [attributionArgs(`${first},${second}`, "agent-recorder"), /cannot authorize itself/],
+      [attributionArgs(undefined), /--commits must name at least one/],
+      [attributionArgs(first, "fixture-operator", "accept-current"), /--commits is only valid for accept-attribution/],
+      [attributionArgs(`${first.slice(0, 12)},${second}`), /full 40-character commit SHAs/],
+      [attributionArgs(`${base},${first},${second}`), /outside the task's bounded baseline-to-HEAD history/],
+      [attributionArgs(first), /cannot divide ownership of hotfix\.md/],
+      [["task", "decision", "0001", "--actor", "fixture-operator", "--result", "accept-attribution", "--commits", first, "--owner", "agent-recorder"], /--reason is required/],
+    ];
+    for (const [args, expected] of refusals) {
+      const refused = await runCommand(args, directory);
+      assert.equal(refused.exitCode, 1, args.join(" "));
+      assert.match(refused.stderr, expected);
+    }
+    assert.equal(await readOptional(evidencePath), evidenceBefore);
+    assert.match((await runCommand(["task", "gate", "0001"], directory)).stdout, /Scope violation: hotfix\.md/);
+
+    const approved = await runCommand(attributionArgs(`${first},${second}`), directory);
+    assert.equal(approved.exitCode, 0, approved.stderr);
+    const decisions = (await readFile(evidencePath, "utf8")).trim().split("\n")
+      .map((line) => JSON.parse(line) as { type: string; decision?: string; actor?: string; gateEligible: boolean; acceptedCommits?: string[] })
+      .filter((record) => record.type === "human-decision");
+    assert.equal(decisions.length, 1);
+    assert.deepEqual(
+      [decisions[0]!.decision, decisions[0]!.actor, decisions[0]!.gateEligible, decisions[0]!.acceptedCommits],
+      ["accept-attribution", "fixture-operator", true, [first, second]],
+    );
+    assert.doesNotMatch((await runCommand(["task", "gate", "0001"], directory)).stdout, /Scope violation: hotfix\.md/);
+  });
+});
+
+test("attribution: accept-attribution refuses merge commits and side-branch history", async () => {
+  await withTempDirectory(async (directory) => {
+    await createLifecycleRepo(directory, { "0001": ["src/a.txt"] }, ["agent-a", "agent-recorder"]);
+    await claimFixture(directory, "0001", "agent-a");
+    fixtureGit(directory, "add", ".tasks/0001-task.md");
+    fixtureGit(directory, "commit", "-q", "-m", "record claim");
+    fixtureGit(directory, "checkout", "-q", "-b", "side");
+    const side = await fixtureCommit(directory, "side hotfix", { "side.md": "side\n" });
+    fixtureGit(directory, "checkout", "-q", "-");
+    const main = await fixtureCommit(directory, "main hotfix", { "main.md": "main\n" });
+    fixtureGit(directory, "merge", "-q", "--no-ff", "side", "-m", "merge side hotfix");
+    const merge = fixtureGit(directory, "rev-parse", "HEAD");
+    const evidenceBefore = await readOptional(join(directory, EVIDENCE));
+
+    for (const [commits, expected] of [
+      [`${main},${side}`, /side-branch commits fail closed/],
+      [`${main},${side},${merge}`, /cannot name merge commits/],
+      [main, /cannot bypass merge history/],
+    ] as const) {
+      const refused = await runCommand(attributionArgs(commits), directory);
+      assert.equal(refused.exitCode, 1, commits);
+      assert.match(refused.stderr, expected);
+    }
+    assert.equal(await readOptional(join(directory, EVIDENCE)), evidenceBefore);
   });
 });
