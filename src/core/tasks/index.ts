@@ -6013,6 +6013,22 @@ async function resolveTaskBaselineLineage(
       // Completion can occur at the epoch anchor itself. This proves only
       // the following terminal task-file transition. It does not attribute
       // the anchor commit or any work carried into the epoch.
+      // The non-historical shortcut never walks the interval between the
+      // predecessor baseline and the epoch anchor, so it may only attribute
+      // the terminal bookkeeping commit when no unproven work can hide in
+      // that interval. A clean epoch (predecessor head equals the anchor)
+      // introduces no commits of its own. Otherwise attribution requires a
+      // declared dependency lineage from the reader task to the completing
+      // task, mirroring the historical exclusion filter that only excludes
+      // bookkeeping commits for tasks the target formally depends on.
+      if (!historical) {
+        const predecessorHead = taskBaselines
+          .find((record) => record.baselineId === taskBaseline.predecessorBaselineId)?.headSha;
+        if (predecessorHead && predecessorHead !== taskBaseline.headSha) {
+          const readerTask = taskFiles.find(({ task: reader }) => reader.id === authoritative.taskId)?.task;
+          if (!readerTask || !readerTask.dependsOn.includes(task.id)) continue;
+        }
+      }
       if (taskBaseline.owner !== completion.agent || taskBaseline.taskContractHash !== taskContractHash(task)
         || !(await taskChainContractStable(rootDirectory, relativeTaskFile, chainHead, [], task))) continue;
       const candidates = epochCompletionCandidates.get(chainHead) ?? [];
