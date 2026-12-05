@@ -1,6 +1,6 @@
 # Progress
 
-Task 0350 continues the Nuts Garden integration recovery work from 0349. The latest published release is v0.6.4.
+Task 0350 continues the Nuts Garden integration recovery work from 0349. Its initial implementation commit is `6594925`; independent review identified four cross-worktree trust gaps, and the corrective candidate is under focused verification and fresh review. The latest published release is v0.6.4. The live Nuts Garden 0210 task remains unchanged.
 
 ## Current state
 

@@ -4504,11 +4504,16 @@ test("workspace prepare refuses a task present only in a replacement baseline tr
   });
 });
 
-for (const unprovenBranch of [true, false]) test(unprovenBranch
-  ? "CLI refuses merged epochs safely and surfaces dependency scope blockers"
-  : "CLI recovers a blocked integration on a proven merged epoch", async () => {
+for (const [scenario, title] of [
+  ["unproven", "CLI refuses merged epochs safely and surfaces dependency scope blockers"],
+  ["proven", "CLI recovers a blocked integration on a proven merged epoch"],
+  ["competing", "CLI refuses a merged epoch with a competing linked-checkout claim"],
+  ["competing-completion", "CLI refuses a merged epoch with a competing completed-task claim"],
+] as const) test(title, async () => {
   await withTempDirectory(async (directory) => {
+    const unprovenBranch = scenario === "unproven";
     const fixtureEnv = { ...process.env };
+    const hasCompetingCheckout = scenario === "competing" || scenario === "competing-completion";
     for (const key of Object.keys(fixtureEnv)) {
       if (key.toUpperCase().startsWith("GIT_")) delete fixtureEnv[key];
     }
@@ -4529,6 +4534,7 @@ for (const unprovenBranch of [true, false]) test(unprovenBranch
       ["0001", "src/a.txt", "none"],
       ["0002", "src/b.txt", "none"],
       ["0003", "src/**", "0001,0002"],
+      ...(hasCompetingCheckout ? [["0004", "src/a.txt", "none"]] : []),
     ]) {
       const contents = buildTaskMarkdown(id, `Fixture ${id}`, "todo")
         .replace("Depends on: none", `Depends on: ${dependencies}`)
@@ -4536,11 +4542,11 @@ for (const unprovenBranch of [true, false]) test(unprovenBranch
         .replace("- pnpm test", "- node -e \"process.exit(0)\"");
       await writeFile(join(directory, ".tasks", `${id}-task.md`), contents, "utf8");
     }
-    await git("add", ".gitignore", "README.md", ".tasks/0001-task.md", ".tasks/0002-task.md", ".tasks/0003-task.md");
+    await git("add", ".gitignore", "README.md", ".tasks");
     await git("commit", "-q", "-m", "fixture contracts");
     const baseSha = (await git("rev-parse", "HEAD")).stdout.trim();
     await git("branch", "fixture-sibling");
-    for (const owner of ["fixture-a", "fixture-b", "fixture-integration", "fixture-independent"]) {
+    for (const owner of ["fixture-a", "fixture-b", "fixture-integration", "fixture-independent", "fixture-competing"]) {
       const registered = await cli(["agent", "register", "--id", owner, "--platform", "codex", "--model", "fixture"]);
       assert.equal(registered.exitCode, 0, registered.stderr);
     }
@@ -4550,6 +4556,12 @@ for (const unprovenBranch of [true, false]) test(unprovenBranch
       assert.equal(result.exitCode, 0, `${result.stdout}${result.stderr}`);
       const prepared = JSON.parse(result.stdout) as { checkoutPath: string; workspace: { branch: string } };
       workspaces.push({ id, owner, checkout: prepared.checkoutPath, branch: prepared.workspace.branch });
+    }
+    let competingCheckout: string | undefined;
+    if (hasCompetingCheckout) {
+      const result = await cli(["workspaces", "prepare", "--task", "0004", "--owner", "fixture-competing", "--json"]);
+      assert.equal(result.exitCode, 0, `${result.stdout}${result.stderr}`);
+      competingCheckout = (JSON.parse(result.stdout) as { checkoutPath: string }).checkoutPath;
     }
     const claim = await cli(["claim", "0003", "--owner", "fixture-integration"]);
     assert.equal(claim.exitCode, 0, `${claim.stdout}${claim.stderr}`);
@@ -4603,6 +4615,20 @@ for (const unprovenBranch of [true, false]) test(unprovenBranch
       }
       const verification = await cli(["task", "verify", workspace.id, "--owner", workspace.owner], workspace.checkout);
       assert.equal(verification.exitCode, 0, `${verification.stdout}${verification.stderr}`);
+      if (index === 0 && competingCheckout) {
+        await execFileAsync("git", ["merge", "--ff-only", workspace.candidate!], { cwd: competingCheckout, env: fixtureEnv });
+        if (scenario === "competing-completion") {
+          await execFileAsync("git", ["commit", "-q", "--allow-empty", "-m", "descendant completion anchor"], { cwd: competingCheckout, env: fixtureEnv });
+        }
+        const competing = await cli(["task", "verify", "0004", "--owner", "fixture-competing"], competingCheckout);
+        assert.equal(competing.exitCode, 0, `${competing.stdout}${competing.stderr}`);
+        if (scenario === "competing-completion") {
+          const competingDone = await cli(["done", "0004", "--owner", "fixture-competing"], competingCheckout);
+          assert.equal(competingDone.exitCode, 0, `${competingDone.stdout}${competingDone.stderr}`);
+          await execFileAsync("git", ["add", ".tasks/0004-task.md"], { cwd: competingCheckout, env: fixtureEnv });
+          await execFileAsync("git", ["commit", "-q", "-m", "record competing task completion"], { cwd: competingCheckout, env: fixtureEnv });
+        }
+      }
       const done = await cli(["done", workspace.id, "--owner", workspace.owner], workspace.checkout);
       assert.equal(done.exitCode, 0, `${done.stdout}${done.stderr}`);
       if (dependencyDigest) {
@@ -4653,7 +4679,19 @@ for (const unprovenBranch of [true, false]) test(unprovenBranch
       const preview = await run(["task", "amendment", "preview", "0003", ...actor, ...reason]);
       const digest = /^Exact operator approval digest: ([a-f0-9]{64})$/m.exec(preview)?.[1];
       assert.ok(digest);
-      await run(["task", "epoch", "0003", ...owner, ...actor, ...reason, "--approval-digest", digest]);
+      const epochArguments = ["task", "epoch", "0003", ...owner, ...actor, ...reason, "--approval-digest", digest];
+      if (hasCompetingCheckout) {
+        const journal = join(directory, ".agentic/task-baselines.jsonl");
+        const before = await readFile(journal, "utf8");
+        const refused = await cli(epochArguments);
+        assert.equal(refused.exitCode, 1);
+        assert.match(refused.stderr, scenario === "competing-completion"
+          ? /Completed task 0004 also claims source commit .*ownership is ambiguous/
+          : /compatible with active task 0004.*ambiguous/);
+        assert.equal(await readFile(journal, "utf8"), before);
+        return;
+      }
+      await run(epochArguments);
       const verify = await run(["task", "verify", "0003", ...owner]);
       assert.match(verify, /Result: pass/);
       const reviewer = ["--reviewer", "fixture-independent"];

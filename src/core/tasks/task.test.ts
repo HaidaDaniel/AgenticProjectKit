@@ -3017,6 +3017,7 @@ async function completeBoundedTaskB(
     author?: string;
     owner?: string;
     afterDone?: (candidateSha: string) => Promise<void>;
+    dirtyBeforeVerification?: string;
   } = {},
 ): Promise<{ candidateSha: string; bookkeepingSha: string; file: string }> {
   const file = options.path ?? "docs/task-b/change.md";
@@ -3032,6 +3033,7 @@ async function completeBoundedTaskB(
     "commit", "--quiet", "-m", "ordinary commit text",
   ], { cwd: directory });
   const candidateSha = (await execFileAsync("git", ["rev-parse", "HEAD"], { cwd: directory })).stdout.trim();
+  if (options.dirtyBeforeVerification) await writeFile(join(directory, file), options.dirtyBeforeVerification, "utf8");
   const verification = await verifyTask({
     rootDirectory: directory,
     taskDirectory: ".tasks",
@@ -3041,6 +3043,9 @@ async function completeBoundedTaskB(
   });
   assert.equal(verification.passed, true, verification.diagnostics.join("; "));
   await doneTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0008", owner });
+  if (options.dirtyBeforeVerification) {
+    await execFileAsync("git", ["restore", "--", file], { cwd: directory });
+  }
   await options.afterDone?.(candidateSha);
   await execFileAsync("git", ["add", ".tasks/0008-bounded-task.md"], { cwd: directory });
   await execFileAsync("git", ["commit", "--quiet", "-m", "completion bookkeeping"], { cwd: directory });
@@ -5502,10 +5507,14 @@ test("verification epoch rejects merge ancestry instead of resetting scope", asy
   });
 });
 
-for (const withHandoff of [false, true]) test(`merged epoch revalidates dependency proof and retains source history${withHandoff ? " across an owner handoff" : ""}`, async () => {
+for (const [withHandoff, dirtyCompletion] of [[false, false], [true, false], [false, true], [true, true]]) test(
+  `merged epoch ${dirtyCompletion ? "rejects a dependency completed with dirty source" : "revalidates dependency proof and retains source history"}${withHandoff ? " across an owner handoff" : ""}`, async () => {
   await withTempDirectory(async (directory) => {
     await setupReclaimRepo(directory);
     const git = (...args: string[]) => execFileAsync("git", args, { cwd: directory });
+    await writeFile(join(directory, ".gitignore"), ".agentic/\n", "utf8");
+    await git("add", ".gitignore");
+    await git("commit", "--quiet", "-m", "ignore operational task state");
     const taskDirectory = ".tasks";
     const taskPath = join(directory, taskDirectory, "0007-scoped-task.md");
     const task = (await loadTaskFile(taskPath)).task;
@@ -5539,12 +5548,14 @@ for (const withHandoff of [false, true]) test(`merged epoch revalidates dependen
       await claimTask(successor);
       const preview = await previewTaskContractAmendment({ ...successor, actor: "fixture-operator", reason: "approve dependency contract handoff" });
       await startTaskEpoch({ ...successor, reason: preview.reason, contractAmendment: { actor: preview.actor, approvalDigest: preview.approvalDigest } });
+      if (dirtyCompletion) await writeFile(join(directory, dependencyFile), "verified only in a dirty worktree\n", "utf8");
       assert.ok((await verifyTask({ ...successor, runCommand: async () => 0 })).passed);
       await doneTask(successor);
+      if (dirtyCompletion) await git("restore", "--", dependencyFile);
       await git("add", dependencyTaskFile);
       await git("commit", "--quiet", "-m", "record terminal dependency task state");
     } else {
-      await completeBoundedTaskB(directory);
+      await completeBoundedTaskB(directory, { ...(dirtyCompletion ? { dirtyBeforeVerification: "verified only in a dirty worktree\n" } : {}) });
     }
     await git("checkout", "--quiet", primary);
     await git("merge", "--quiet", "--no-ff", "merged-dependency", "-m", "integrate completed dependency");
@@ -5564,7 +5575,14 @@ for (const withHandoff of [false, true]) test(`merged epoch revalidates dependen
     const reason = "review integrated dependency source";
     const actor = "fixture-operator";
     const preview = await previewTaskContractAmendment({ ...owner, reason, actor });
-    const epoch = await startTaskEpoch({ ...owner, reason, contractAmendment: { actor, approvalDigest: preview.approvalDigest } });
+    const epochOptions = { ...owner, reason, contractAmendment: { actor, approvalDigest: preview.approvalDigest } };
+    if (dirtyCompletion) {
+      const before = await readTaskBaselineHistory(directory, owner.taskId);
+      await assert.rejects(() => startTaskEpoch(epochOptions), /unproven branch commit/);
+      assert.deepEqual(await readTaskBaselineHistory(directory, owner.taskId), before);
+      return;
+    }
+    const epoch = await startTaskEpoch(epochOptions);
     assert.match(epoch.mergedPredecessorDigest ?? "", /^[a-f0-9]{64}$/);
     assert.deepEqual(epoch.carriedForwardFiles?.map(({ path }) => path), requiredPaths);
     const retry = await startTaskEpoch({ ...owner, reason, contractAmendment: { actor, approvalDigest: preview.approvalDigest } });
@@ -5590,6 +5608,15 @@ for (const withHandoff of [false, true]) test(`merged epoch revalidates dependen
     assert.equal(rejected.passed, false);
     assert.match((await readTaskBaseline(directory, "0007"))?.lineageDiagnostic ?? "", /epoch predecessor.*unproven/i);
     await assert.rejects(() => startTaskEpoch({ ...owner, reason: "try to supersede a failed proof" }), /unproven/i);
+    if (!withHandoff) {
+      await writeFile(evidence, original, "utf8");
+      await archiveTask(directory, taskDirectory, "0008");
+      await git("add", "--", dependencyTaskFile, ".tasks/archive/0008-bounded-task.md");
+      await git("commit", "--quiet", "-m", "archive dependency after the epoch target");
+      const replay = await readTaskBaseline(directory, "0007");
+      assert.equal(replay?.mergedPredecessorDigest, epoch.mergedPredecessorDigest);
+      assert.doesNotMatch(replay?.lineageDiagnostic ?? "", /epoch predecessor.*unproven/i);
+    }
   });
 });
 

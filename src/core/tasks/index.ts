@@ -5180,6 +5180,7 @@ async function resolveTaskCandidateCommit(
   runEvents: Awaited<ReturnType<typeof readAuthoritativeRunLog>>,
   activeTaskId: string,
   commit: GitCommitNode,
+  requireCommittedCandidate = false,
 ): Promise<ResolvedTaskCommitProof | undefined> {
   if (commit.parents.length !== 1) return undefined;
   const parentSha = commit.parents[0];
@@ -5219,6 +5220,7 @@ async function resolveTaskCandidateCommit(
     if (completions.length !== 1) continue;
     const completion = completions[0];
     if (task.owner !== completion.agent) continue;
+    if (requireCommittedCandidate && !(await completionMatchesGitTree(rootDirectory, task, authoritative, completion))) continue;
     const doneEvents = runEvents.filter((event) => (
       event.event === "done"
       && event.outcome === "ok"
@@ -5310,6 +5312,161 @@ function walkSingleParentTaskChain(
   return chain.reverse();
 }
 
+async function gitCandidateFingerprint(rootDirectory: string, headSha: string, path: string): Promise<string | undefined> {
+  const entry = await gitTreeEntryFingerprint(rootDirectory, headSha, path);
+  if (entry === "missing") return entry;
+  const mode = /^entry:(100644|100755) blob /.exec(entry)?.[1];
+  if (!mode) return undefined;
+  const contentSha256 = await gitFileFingerprint(rootDirectory, headSha, path);
+  if (!/^[a-f0-9]{64}$/.test(contentSha256)) return undefined;
+  return hashCandidatePart({ type: "file", executable: mode === "100755", contentSha256 });
+}
+
+/** Historic evidence must describe the committed tree, rather than a dirty candidate at that HEAD. */
+async function completionMatchesGitTree(
+  rootDirectory: string,
+  task: ProjectTask,
+  baseline: TaskClaimBaseline,
+  evidence: TaskEvidenceRecord,
+): Promise<boolean> {
+  const head = evidence.subject.headSha;
+  if (!head || !baseline.headSha) return false;
+  try {
+    const carried = new Set(baseline.carriedForwardFiles?.map(({ path }) => path));
+    const gitPathsAtCandidate = await gitPathsBounded(rootDirectory, [
+      "diff", "--name-only", "--no-renames", "--no-ext-diff", "--ignore-submodules=none", "-z", baseline.headSha, head,
+    ], MAX_TASK_ATTRIBUTION_FILES);
+    const paths = [...new Set([...gitPathsAtCandidate.map(normalizeGitPath), ...carried])].sort();
+    if (paths.length > MAX_TASK_ATTRIBUTION_FILES) return false;
+    const fingerprints: Array<{ path: string; sha256: string }> = [];
+    for (const path of paths) {
+      if (path === "docs/progress.md" || isBookkeepingPath(path, baseline)) continue;
+      const sha256 = await gitCandidateFingerprint(rootDirectory, head, path);
+      if (!sha256) return false;
+      if (!carried.has(path) && baseline.dirtyFiles[path] === sha256) continue;
+      fingerprints.push({ path, sha256 });
+    }
+    const changedFiles = fingerprints.map(({ path }) => path);
+    return evidence.subject.worktreeId === `worktree:${hashCandidatePart({ changedFiles, fingerprints })}`
+      && evidence.subject.candidateId === `candidate:${hashCandidatePart({ taskContract: comparableTaskContract(task), changedFiles, fingerprints })}`;
+  } catch {
+    return false;
+  }
+}
+
+/** Find another validated completion whose proven chain also contains these source commits. */
+async function competingCompletedTaskClaim(
+  rootDirectory: string,
+  taskId: string,
+  sourceNodes: readonly GitCommitNode[],
+  sourceBaseline: TaskClaimBaseline,
+  baselines: readonly TaskClaimBaseline[],
+  evidence: readonly TaskEvidenceRecord[],
+  runEvents: Awaited<ReturnType<typeof readAuthoritativeRunLog>>,
+): Promise<string | undefined> {
+  const sourceBySha = new Map(sourceNodes.map((node) => [node.sha, node]));
+  const completions = evidence.filter((record) => (
+    record.type === "completion"
+    && record.result === "pass"
+    && record.gateEligible === true
+    && record.subject.repository === "git"
+    && record.subject.taskId === record.taskId
+    && record.taskId !== taskId
+    && record.subject.headSha
+  ));
+  if (completions.length > 4096) return "Competing completed-task evidence exceeds the bounded ownership scan; source ownership is ambiguous.";
+
+  for (const completion of completions) {
+    const head = completion.subject.headSha!;
+    const matchingBaselines = baselines.filter((baseline) => (
+      baseline.taskId === completion.taskId
+      && baseline.baselineId === completion.subject.baselineId
+      && baseline.repository === "git"
+      && baseline.headSha
+      && baseline.owner === completion.agent
+      && ((baseline.phase ?? "claim") === "claim" || baseline.phase === "epoch")
+    ));
+    if (matchingBaselines.length !== 1) continue;
+    const baseline = matchingBaselines[0]!;
+    if (!(await gitCommitIsAncestor(rootDirectory, baseline.headSha!, head))) continue;
+    const range = await listGitDagCommits(rootDirectory, baseline.headSha!, head);
+    if (!range.commits) {
+      // The range can exceed bounds or include an unsupported graph. If its
+      // endpoints still bracket one of our source commits, do not ignore the
+      // completion merely because its own proof is harder to replay.
+      const sourceInRange = await Promise.all([...sourceBySha.keys()].map(async (sha) => (
+        await gitCommitIsAncestor(rootDirectory, baseline.headSha!, sha)
+        && await gitCommitIsAncestor(rootDirectory, sha, head)
+      )));
+      if (sourceInRange.some(Boolean)) {
+        return `Completed task ${completion.taskId} has an unsupported candidate history that may claim shared source ownership.`;
+      }
+      continue;
+    }
+    const sharedNodes = range.commits.filter(({ sha }) => sourceBySha.has(sha));
+    if (sharedNodes.length === 0) continue;
+
+    let candidateTask: ProjectTask;
+    try {
+      candidateTask = baseline.taskContractSnapshot
+        ? parseTaskContractSnapshot(baseline.taskContractSnapshot)
+        : parseTaskMarkdown(await gitOutput(rootDirectory, ["show", `${baseline.headSha}:${baseline.taskFile}`]));
+      if (candidateTask.id !== completion.taskId) continue;
+    } catch {
+      return `Cannot establish the contract for completed task ${completion.taskId} sharing source history; ownership is ambiguous.`;
+    }
+    if (!(await completionMatchesGitTree(rootDirectory, candidateTask, baseline, completion))) continue;
+
+    const doneEvents = runEvents.filter((event) => (
+      event.event === "done"
+      && event.outcome === "ok"
+      && event.state === "done"
+      && event.task === completion.taskId
+      && event.runId === completion.runId
+      && event.agent === completion.agent
+    ));
+    if (doneEvents.length !== 1) continue;
+    const taskEvidence = evidence.filter(({ taskId: id }) => id === completion.taskId);
+    const evidenceSet = completion.evidenceSet ?? [];
+    if (new Set(evidenceSet).size !== evidenceSet.length || !evidenceSet.every((id) => {
+      const matches = taskEvidence.filter((record) => record.id === id);
+      return matches.length === 1
+        && matches[0]!.type !== "completion"
+        && matches[0]!.result === "pass"
+        && sameEvidenceCandidate(matches[0]!.subject, completion.subject);
+    })) continue;
+    if (!(await taskChainContractStable(rootDirectory, baseline.taskFile, baseline.headSha!, range.commits, candidateTask))) {
+      return `Completed task ${completion.taskId} has an unstable contract on shared source history; ownership is ambiguous.`;
+    }
+
+    let candidateScopeValid = true;
+    for (const node of range.commits) {
+      const scopeFiles: string[] = [];
+      for (const path of node.files) {
+        if (isBookkeepingPath(path, baseline)) continue;
+        const original = baseline.dirtyFiles[path];
+        if (original && original === await gitFileFingerprint(rootDirectory, node.sha, path)) continue;
+        scopeFiles.push(path);
+      }
+      const scope = verifyTaskFileScope(candidateTask, scopeFiles);
+      if (scope.outOfScopeFiles.length > 0 || scope.forbiddenTouchedFiles.length > 0) {
+        candidateScopeValid = false;
+        break;
+      }
+    }
+    if (!candidateScopeValid) continue;
+
+    for (const shared of sharedNodes) {
+      const ownedSource = sourceBySha.get(shared.sha)!;
+      const sharedPaths = shared.files.filter((path) => !isBookkeepingPath(path, sourceBaseline));
+      if (sharedPaths.length > 0) {
+        return `Completed task ${completion.taskId} also claims source commit ${shortenSha(ownedSource.sha)}; task ownership is ambiguous.`;
+      }
+    }
+  }
+  return undefined;
+}
+
 /** Recover exact source commits carried through a contract-only owner handoff. */
 async function proveCarriedDependencyChain(
   rootDirectory: string,
@@ -5353,12 +5510,8 @@ async function proveCarriedDependencyChain(
   }
   for (const path of paths) {
     if (initial.dirtyFiles[path] !== undefined || !carried.has(path)) return undefined;
-    const entry = await gitTreeEntryFingerprint(rootDirectory, completedEpoch.headSha, path);
-    const mode = /^entry:(100644|100755) blob /.exec(entry)?.[1];
-    if (!mode) return undefined;
-    const contentSha256 = await gitFileFingerprint(rootDirectory, completedEpoch.headSha, path);
-    if (!/^[a-f0-9]{64}$/.test(contentSha256)
-      || carried.get(path) !== hashCandidatePart({ type: "file", executable: mode === "100755", contentSha256 })) return undefined;
+    const fingerprint = await gitCandidateFingerprint(rootDirectory, completedEpoch.headSha, path);
+    if (!fingerprint || fingerprint === "missing" || carried.get(path) !== fingerprint) return undefined;
   }
   return { initial, nodes: [...source, contractCommit], proof: hashCandidatePart(relevantRecords) };
 }
@@ -5561,6 +5714,35 @@ async function taskFilesForHistoricalProof(
   return resolved;
 }
 
+/** Read terminal dependency contracts from the exact target of a persisted proof. */
+async function taskFilesAtEpochTarget(
+  rootDirectory: string,
+  target: string,
+  commits: readonly GitCommitNode[],
+  baselines: readonly TaskClaimBaseline[],
+  evidence: readonly TaskEvidenceRecord[],
+): Promise<ProjectTaskFile[]> {
+  const possibleHeads = new Set(commits.flatMap(({ sha, parents }) => [sha, ...parents]));
+  const completedTasks = new Set(evidence.filter(({ type, result, gateEligible, subject }) => (
+    type === "completion" && result === "pass" && gateEligible && subject.headSha && possibleHeads.has(subject.headSha)
+  )).map(({ taskId }) => taskId));
+  const resolved: ProjectTaskFile[] = [];
+  for (const id of completedTasks) {
+    const paths = [...new Set(baselines.filter((baseline) => baseline.taskId === id).map(({ taskFile }) => taskFile))];
+    if (paths.length !== 1) continue;
+    const path = paths[0]!;
+    const entry = await gitTreeEntryFingerprint(rootDirectory, target, path);
+    if (!entry.startsWith("entry:100644 blob ")) continue;
+    try {
+      const task = parseTaskMarkdown(await gitOutput(rootDirectory, ["show", `${target}:${path}`]));
+      if (task.id === id && task.state === "done") resolved.push({ task, path: join(rootDirectory, path) });
+    } catch {
+      // An invalid or missing task blob cannot support an ownership proof.
+    }
+  }
+  return resolved;
+}
+
 /** Match a task-file-only copy of approvals already bound to the retained epoch. */
 async function proveMirroredEpochAmendment(
   rootDirectory: string,
@@ -5664,9 +5846,9 @@ async function resolveTaskBaselineLineage(
     return lineageFailure(`Canonical task attribution evidence is unreadable (${error instanceof Error ? error.message : String(error)}).`, "unresolved");
   }
 
-  const historicalTaskFiles = await taskFilesForHistoricalProof(
-    rootDirectory, taskFiles, baselineRecords, dagCommits, currentHead, diagnosticSnapshot,
-  );
+  const historicalTaskFiles = historical
+    ? await taskFilesAtEpochTarget(rootDirectory, currentHead, dagCommits, baselineRecords, evidenceRecords)
+    : await taskFilesForHistoricalProof(rootDirectory, taskFiles, baselineRecords, dagCommits, currentHead, diagnosticSnapshot);
 
   const commitBySha = new Map(dagCommits.map((commit) => [commit.sha, commit]));
   const reconciledCommitIds = new Set<string>();
@@ -5691,6 +5873,31 @@ async function resolveTaskBaselineLineage(
 
   const activeTasks = taskFiles
     .filter(({ task }) => task.state === "doing" || task.state === "review");
+  if (historical) {
+    const visible = new Set(activeTasks.map(({ task }) => task.id));
+    const latestByTask = new Map(baselineRecords.map((baseline) => [baseline.taskId, baseline]));
+    const terminalEvidence = new Set(evidenceRecords.filter(({ type, result, gateEligible }) => (
+      type === "completion" && result === "pass" && gateEligible
+    )).map(({ taskId, agent, runId }) => JSON.stringify([taskId, agent, runId])));
+    for (const [taskId, last] of latestByTask) {
+      if (visible.has(taskId) || last.phase === "release" || last.phase === "block") continue;
+      const terminal = runEvents.some(({ event, outcome, state, task, agent, runId, time }) => (
+        task === taskId && agent === last.owner && outcome === "ok" && time >= last.time
+        && ((event === "cancel" && state === "canceled") || (
+          event === "done" && state === "done" && terminalEvidence.has(JSON.stringify([task, agent, runId]))
+        ))
+      ));
+      if (terminal) continue;
+      try {
+        const task = last.taskContractSnapshot ? parseTaskContractSnapshot(last.taskContractSnapshot)
+          : parseTaskMarkdown(await gitOutput(rootDirectory, ["show", `${last.headSha}:${last.taskFile}`]));
+        if (task.id !== taskId) throw new Error("The task contract does not match the lifecycle record.");
+        activeTasks.push({ task: { ...task, state: "doing", owner: last.owner }, path: join(rootDirectory, last.taskFile) });
+      } catch (error: unknown) {
+        return lineageFailure(`Cannot establish the scope of active task ${taskId} (${error instanceof Error ? error.message : String(error)}).`, "unresolved");
+      }
+    }
+  }
   const activeTaskRecords = new Map(
     activeTasks.map(({ task }) => [
       task.id,
@@ -5779,6 +5986,7 @@ async function resolveTaskBaselineLineage(
       .at(-1);
     if (!taskBaseline || !taskBaseline.headSha || taskBaseline.taskFile !== relativeTaskFile) continue;
     if (task.owner !== completion.agent) continue;
+    if (historical && !(await completionMatchesGitTree(rootDirectory, task, taskBaseline, completion))) continue;
     const doneEvents = runEvents.filter((event) => (
       event.event === "done"
       && event.outcome === "ok"
@@ -5820,6 +6028,10 @@ async function resolveTaskBaselineLineage(
       const carried = await proveCarriedDependencyChain(rootDirectory, task, taskBaselines, taskBaseline, commitBySha);
       if (!carried) continue;
       if ((await Promise.all(carried.nodes.map(competingOwnershipUnresolved))).some(Boolean)) continue;
+      const competingCompletion = await competingCompletedTaskClaim(
+        rootDirectory, task.id, carried.nodes, carried.initial, baselineRecords, evidenceRecords, runEvents,
+      );
+      if (competingCompletion) return lineageFailure(competingCompletion, "unresolved");
       chainProofsByTask.set(task.id, carried.nodes.map((node) => ({
         attribution: { sha: node.sha, taskId: task.id, kind: "task-candidate", files: node.files },
         taskFile: relativeTaskFile,
@@ -5861,6 +6073,11 @@ async function resolveTaskBaselineLineage(
     }
     if (!chainScopeValid) continue;
 
+    const competingCompletion = await competingCompletedTaskClaim(
+      rootDirectory, task.id, chain, taskBaseline, baselineRecords, evidenceRecords, runEvents,
+    );
+    if (competingCompletion) return lineageFailure(competingCompletion, "unresolved");
+
     chainProofsByTask.set(task.id, chain.map((node) => ({
       attribution: {
         sha: node.sha,
@@ -5899,6 +6116,7 @@ async function resolveTaskBaselineLineage(
         runEvents,
         authoritative.taskId,
         commit,
+        historical !== undefined,
       );
     })();
     proofCache.set(sha, operation);
