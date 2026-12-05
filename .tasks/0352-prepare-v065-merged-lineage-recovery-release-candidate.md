@@ -1,7 +1,7 @@
 # Task 0352 - Prepare v0.6.5 merged lineage recovery release candidate
 
-State: todo
-Owner: none
+State: doing
+Owner: claude-v065-release
 Mode: production
 Lane: release
 Type: release
