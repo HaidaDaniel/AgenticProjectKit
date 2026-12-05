@@ -1,6 +1,6 @@
 # Task 0351 - Cover merged lineage recovery behavior at quality thresholds
 
-State: doing
+State: done
 Owner: claude-0351-coverage
 Mode: maintenance
 Lane: quality
@@ -102,6 +102,7 @@ Keep pnpm quality:ci at the unchanged 90/90/95/78 thresholds while adding behavi
 
 ## Notes
 
+- Final (candidate 851550a, canonical verify run verify-1796490740391-e5ihe5, quality:ci PASS in 1008 s): lines 91.83%, statements 91.83%, functions 98.42%, branches 82.73%. Independent review review-1796491852084-a2s58a by claude-0351-review: pass (2 of 3 source mutations killed; the third was an equivalent guard).
 - Baseline (claimed at d23d1c1, canonical `pnpm test:coverage`, tmp/apk/0351-coverage-baseline.log): 1160/1160 tests; lines 91.23%, statements 91.23%, branches 82%, functions 98.14%. The 0350 coverage-map correction alone restored the thresholds; added tests target behavior, not numbers.
 - Added in src/core/tasks/lifecycle-worktree.test.ts (18 tests): foreign-commit overlap with dirty files, pre-claim dirty content, bounded attribution output, unhanded second claim, headless release handoff, transient and unparsable contract edits during release, octopus and over-bound merged DAGs, predecessor DAG id/tag/orphan refusals, tampered baseline journal records (unchanged bytes), legacy contract pinning, epoch start refusals, gitlink and staged-deletion candidate integrity, lifecycle source conflict/invalid/non-directory/bound discovery.
 - Added in src/cli/command.test.ts (11 tests): claim recovery inspection/refusals, owner transfer idempotence, foreign interrupted intent, unreadable recovery journal, terminal reservation recovery; reconciliation range refusals, idempotent apply and replacement refusal, gate re-derivation of edited/detached records; amendment preview actor/reason/digest binding; accept-attribution refusal of self-authorization, partial SHAs, split path ownership and merge history.
