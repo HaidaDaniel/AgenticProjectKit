@@ -1,6 +1,6 @@
 # Merged integration recovery investigation
 
-Status: Task 0350 implementation is committed; independent review found four cross-worktree trust gaps and corrective changes are being verified. The published v0.6.4 still does not support this recovery. The exact Nuts Garden task remains unchanged.
+Status: Task 0350 is complete in the development line and targeted for v0.6.5. The published v0.6.4 does not support this recovery. The real Nuts Garden task remains unchanged; its exact recovery procedure is in [Recovering the real Nuts Garden 0210](#recovering-the-real-nuts-garden-0210).
 
 ## Observed baseline
 
@@ -83,3 +83,37 @@ Scope attribution can now recognize the exact terminal task-file transition when
 A read-only gate check in the authoritative Nuts Garden `0210` checkout at `5bbd8ba` read lifecycle metadata from 27 linked worktrees and recognized the existing reconciliation `0468c56..bc908ee`. While the task remained blocked, the gate reported an unamended current contract, out-of-scope `0206` and `0207` task files, and missing current verification, review, and live evidence. The check did not modify task state or publish a candidate.
 
 The workspace audit also reproduced a v0.6.4-era Git view mismatch in `workspaces prepare`: a task only present in a replacement tree could be claimed at the original object's SHA. The working correction uses the canonical Git view for workspace reads and writes and applies the same checkout identity to reservation lookup. The CLI regression verifies that this fixture refuses preparation and leaves the workspace inventory unchanged.
+
+## Final review and coverage correction
+
+The final independent review of the epoch-anchor bookkeeping guard confirmed the following against disposable fixtures:
+
+- The guard only ever attributes the exact terminal task-file transition. A declared dependency is an additional restriction on that shortcut, never authority for source commits: the dependency's interval commits still fail closed unless they have their own completed-chain proof.
+- Editing `Depends on` after a claim changes the material contract, so `task verify` (including `--check-files-only`) and the gate refuse it until an operator-approved amendment epoch exists.
+- Removing, duplicating, or re-attributing the dependency's completion record or `done` run event withholds the bookkeeping attribution.
+- A predecessor baseline without a recorded Git HEAD previously skipped the dependency requirement. It now counts as an unproven interval. Regression tests cover a dirty epoch with and without a declared dependency and the headless predecessor.
+
+The apparent loss of source coverage after the 0349 checkpoint was a measurement defect. The epoch process-termination test started `node --import tsx` even when it ran from the compiled test tree. tsx re-transformed the compiled modules, and Node recorded self-referencing source maps for them. c8 merges coverage by script URL and kept those maps, so whole files remapped to `dist` paths and fell out of the `src/**` report (`review.ts` dropped from 93% to 43%). The test now loads tsx only from source. The unchanged thresholds pass again, and hosted Quality failures on `main` since `9b3508f` share this cause.
+
+Task 0351 added behavioral tests for the remaining merged-lineage, recovery, reconciliation, journal-validation and lifecycle-discovery paths. It was created and claimed in the primary checkout while 0350 was released, so its own completed chain introduced its task file. A rehearsal showed that a separate task-creation commit inside another task's interval, or a completed task that edits a file the reader task also changed, fails closed as same-file ambiguous. After reclaim, 0350 reports 0351's candidate and terminal commits as `task-candidate` and `completion-bookkeeping` exclusions.
+
+## Recovering the real Nuts Garden 0210
+
+The read-only check ran against the authoritative checkout `.apk-workspaces/ws-mx7ih5qx-735cdbda`, still at `5bbd8ba6d7dd8cdcd71d73371d36b82457fb4500`. The primary checkout had moved to `3066dad` on another branch. Lifecycle files in all 27 registered worktrees were hashed before and after; nothing changed. The gate still reports an unamended contract, out-of-scope `0206` and `0207` task files, and missing current evidence and review. Projecting the active history before the trailing block, the merged predecessor proof over `a48befc..5bbd8ba` resolves to digest `39caa8e7d33d0a7c43f2cf2e55056e22f4c3bc51f07694b0adcb284e628f261a` with zero out-of-scope or forbidden paths.
+
+The full lifecycle was then exercised on a disposable replica: a local clone with all 27 worktrees recreated at their exact HEADs, the `0210` worktree fully checked out, the others sparse, and every `.agentic` directory copied. The copied journals are a diagnostic simulation, not trusted import. The replica reproduced the real gate exactly.
+
+At `5bbd8ba`, release, claim and an approved amendment epoch are refused. Commit `5bbd8ba` records the block after the `block` event and changes `docs/progress.md` together with the task file. During the blocked, ownerless interval it has no canonical owner, so the merged proof correctly fails closed on it.
+
+The supported path starts from the block anchor `5ced274bb9c97c04cbb292fce2f904e185e728d5`:
+
+1. Install the validated release that contains Task 0350 and finish all APK operations on older versions first.
+2. In the `0210` worktree, create a recovery branch at the block anchor without deleting the old branch: `git switch -c recover/0210-from-block-anchor 5ced274bb9c97c04cbb292fce2f904e185e728d5`.
+3. Re-record only the task-file part of the block bookkeeping as a task-file-only commit: `git checkout 5bbd8ba -- .tasks/0210-publish-and-validate-mobile-storefront-finalization-on-the-existing-closed-demo.md`, then commit that file alone.
+4. Run `apk release 0210 --owner <agent>` and `apk claim 0210 --owner <agent>` with a registered integration agent.
+5. Run `apk task amendment preview 0210 --actor <operator> --reason "<reason>"`. The material change is three allowed paths rewritten from `[locale]` to `*` plus the added `scripts/quality/risk-map.mjs`. Only the operator may approve this digest.
+6. Run `apk task epoch 0210 --owner <agent> --actor <operator> --reason "<same reason>" --approval-digest <digest>`. In the replica this created a merged epoch carrying 158 paths.
+7. Run `apk task verify 0210 --check-files-only`. In the replica it passed with clean lineage and no `0206` or `0207` scope violation.
+8. Reapply the `docs/progress.md` note in the integration candidate, then run the real `quality-gate`, `rendered-mobile-matrix` and `live-demo-acceptance` checks, independent review, gate and `done`.
+
+In the replica, the gate after step 7 listed only missing verification, live, report and review evidence. Those require the real candidate, browser matrix, closed-DEMO rollout and reviewer, and cannot be produced by a disposable replica.

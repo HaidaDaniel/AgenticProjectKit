@@ -2617,4 +2617,6 @@ Independent review added four necessary replay conditions: completion evidence m
 
 Upgrade every mutating APK invocation for the checkout before writing the new epoch. Finish any running verification or task lifecycle process before switching versions. Older executables cannot evaluate an epoch carrying the new identity. Keep the lifecycle journals with the corresponding checkout and use a compatible reader for subsequent lifecycle commands.
 
-Reference: Task 0350 and [merged integration recovery](guides/dag-integration-recovery.md).
+The final review added two conditions. The epoch-anchor terminal bookkeeping shortcut treats a predecessor without a Git HEAD as an unproven interval and then requires a declared dependency; a dependency never attributes source commits. Test child processes that run from the compiled test tree must not load tsx: its self-referencing source maps corrupt the merged coverage report.
+
+Reference: Task 0350, Task 0351 and [merged integration recovery](guides/dag-integration-recovery.md).
