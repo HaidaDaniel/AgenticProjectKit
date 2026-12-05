@@ -1,6 +1,6 @@
 # Progress
 
-Task 0350 continues the Nuts Garden integration recovery work from 0349. Its initial implementation commit is `6594925`; independent review identified four cross-worktree trust gaps, and the corrective candidate is under focused verification and fresh review. The latest published release is v0.6.4. The live Nuts Garden 0210 task remains unchanged.
+Tasks 0350 and 0351 are done: merged verification epochs bind and replay a bounded predecessor DAG, blocked integrations can recover through an operator-approved amendment epoch, and coverage is restored with unchanged thresholds. Candidate `8d7ede6` passed canonical verification, hosted Quality 47554460769 and independent review. The latest published release is v0.6.4; the recovery ships in v0.6.5. The live Nuts Garden 0210 task remains unchanged.
 
 ## Current state
 
