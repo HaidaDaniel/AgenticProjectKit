@@ -1,6 +1,6 @@
 # Task 0353 - Promote v0.6.5 validated release and publish post-tag report
 
-State: doing
+State: done
 Owner: claude-v065-release
 Mode: production
 Lane: documentation
