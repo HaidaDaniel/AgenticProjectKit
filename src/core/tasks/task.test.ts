@@ -6037,7 +6037,9 @@ test("claim refuses malformed Git metadata before creating a filesystem-only bas
     await rename(join(directory, ".git"), join(directory, ".broken-git"));
     await writeFile(join(directory, ".git"), "gitdir: missing-administration-directory\n", "utf8");
     const options = { rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a" };
-    await assert.rejects(claimTask(options), /not a git repository/i);
+    // Git 2.43 reports "not a git repository"; newer Git reports that the
+    // gitfile does not point to a valid repository. Both are refusals.
+    await assert.rejects(claimTask(options), /not a git repository|does not point to a valid repository/i);
     assert.equal((await loadTaskFile(join(directory, ".tasks", "0007-scoped-task.md"))).task.state, "todo");
     assert.equal((await readTaskBaselineHistory(directory, "0007")).length, 0);
   });
