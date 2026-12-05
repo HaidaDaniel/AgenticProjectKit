@@ -4974,10 +4974,12 @@ async function resolveTaskBaselineLineage(rootDirectory, authoritative, taskReco
             // declared dependency lineage from the reader task to the completing
             // task, mirroring the historical exclusion filter that only excludes
             // bookkeeping commits for tasks the target formally depends on.
+            // A predecessor without a recorded Git HEAD cannot prove a clean
+            // epoch, so it requires the dependency lineage as well.
             if (!historical) {
                 const predecessorHead = taskBaselines
                     .find((record) => record.baselineId === taskBaseline.predecessorBaselineId)?.headSha;
-                if (predecessorHead && predecessorHead !== taskBaseline.headSha) {
+                if (predecessorHead !== taskBaseline.headSha) {
                     const readerTask = taskFiles.find(({ task: reader }) => reader.id === authoritative.taskId)?.task;
                     if (!readerTask || !readerTask.dependsOn.includes(task.id))
                         continue;

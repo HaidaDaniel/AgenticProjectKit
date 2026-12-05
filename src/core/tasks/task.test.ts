@@ -6234,7 +6234,12 @@ test("epoch retries after process termination immediately before or after journa
       await setupReclaimRepo(directory);
       const options = { rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a", reason: "retry after process termination" };
       await claimTask(options);
-      const workflowModule = new URL(import.meta.url.endsWith(".ts") ? "./workflow.ts" : "./workflow.js", import.meta.url);
+      const sourceMode = import.meta.url.endsWith(".ts");
+      const workflowModule = new URL(sourceMode ? "./workflow.ts" : "./workflow.js", import.meta.url);
+      // Compiled runs must not load tsx: it re-transforms the compiled modules
+      // and records self-referencing source maps that c8 then merges over the
+      // real maps, silently dropping those files from coverage.
+      const loader = sourceMode ? ["--import", "tsx"] : [];
       const program = `
         import fs from "node:fs/promises";
         import { syncBuiltinESMExports } from "node:module";
@@ -6250,7 +6255,7 @@ test("epoch retries after process termination immediately before or after journa
         await startTaskEpoch(${JSON.stringify(options)});
       `;
       await assert.rejects(
-        execFileAsync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", program], { timeout: 15_000 }),
+        execFileAsync(process.execPath, [...loader, "--input-type=module", "-e", program], { timeout: 15_000 }),
         (error: unknown) => (error as { signal?: string }).signal === "SIGKILL",
       );
       const observed = (await readTaskBaselineHistory(directory, "0007")).filter(({ phase }) => phase === "epoch");
@@ -6636,6 +6641,60 @@ for (const modeChanged of [false, true]) test(`completion at an epoch anchor ${m
     assert.deepEqual(scope.attribution?.excludedCommits.map(({ sha, kind }) => ({ sha, kind })),
       modeChanged ? [] : [{ sha: terminal, kind: "completion-bookkeeping" }]);
     assert.ok(scope.attribution?.attributedFiles.includes(candidateFile));
+  });
+});
+
+for (const [scenario, readerDepends, predecessorHead] of [
+  ["without a declared dependency", false, "kept"],
+  ["with a declared dependency", true, "kept"],
+  ["with a predecessor lacking a Git HEAD", false, "removed"],
+] as const) test(`dirty epoch-anchor completion ${scenario} never attributes its source interval`, async () => {
+  await withTempDirectory(async (directory) => {
+    await setupReclaimRepo(directory);
+    const git = (...args: string[]) => execFileAsync("git", args, { cwd: directory });
+    const taskDirectory = ".tasks";
+    if (readerDepends) {
+      const readerPath = join(directory, taskDirectory, "0007-scoped-task.md");
+      await writeTaskFile(readerPath, { ...(await loadTaskFile(readerPath)).task, dependsOn: ["0008"] });
+      await git("add", readerPath);
+      await git("commit", "--quiet", "-m", "reader depends on task B");
+    }
+    await claimTask({ rootDirectory: directory, taskDirectory, taskId: "0007", owner: "agent-a" });
+    await releaseTask({ rootDirectory: directory, taskDirectory, taskId: "0007", owner: "agent-a" });
+    await claimTask({ rootDirectory: directory, taskDirectory, taskId: "0008", owner: "agent-b" });
+    await writeFile(join(directory, "docs", "task-b", "impl.md"), "task B implementation\n", "utf8");
+    await git("add", "docs/task-b/impl.md");
+    await git("commit", "--quiet", "-m", "task B implementation before its epoch");
+    const implementation = (await git("rev-parse", "HEAD")).stdout.trim();
+    const epoch = await startTaskEpoch({
+      rootDirectory: directory, taskDirectory, taskId: "0008", owner: "agent-b", reason: "dirty epoch at the task B candidate",
+    });
+    assert.equal(epoch.headSha, implementation);
+    const verification = await verifyTask({
+      rootDirectory: directory, taskDirectory, taskId: "0008", owner: "agent-b", runCommand: async () => 0,
+    });
+    assert.equal(verification.passed, true, verification.diagnostics.join("; "));
+    await doneTask({ rootDirectory: directory, taskDirectory, taskId: "0008", owner: "agent-b" });
+    await git("add", ".tasks/0008-bounded-task.md");
+    await git("commit", "--quiet", "-m", "task B terminal state");
+    const terminal = (await git("rev-parse", "HEAD")).stdout.trim();
+    if (predecessorHead === "removed") {
+      const journal = join(directory, TASK_BASELINES_PATH);
+      const records = (await readFile(journal, "utf8")).trim().split("\n").map((line) => JSON.parse(line) as Record<string, unknown>);
+      const predecessor = records.find((record) => record.baselineId === epoch.predecessorBaselineId);
+      assert.ok(predecessor);
+      predecessor.repository = "none";
+      delete predecessor.headSha;
+      await writeFile(journal, `${records.map((record) => JSON.stringify(record)).join("\n")}\n`, "utf8");
+    }
+    await claimTask({ rootDirectory: directory, taskDirectory, taskId: "0007", owner: "agent-a" });
+
+    const scope = await verifyScopedTask(directory, "agent-a");
+    assert.equal(scope.passed, false);
+    assert.deepEqual(scope.attribution?.excludedCommits.map(({ sha, kind }) => ({ sha, kind })),
+      readerDepends ? [{ sha: terminal, kind: "completion-bookkeeping" }] : []);
+    assert.ok(scope.attribution?.attributedFiles.includes("docs/task-b/impl.md"));
+    assert.ok(scope.diagnostics.some((diagnostic) => diagnostic.includes(implementation.slice(0, 12))), scope.diagnostics.join("; "));
   });
 });
 
