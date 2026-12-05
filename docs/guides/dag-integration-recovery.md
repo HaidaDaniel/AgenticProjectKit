@@ -1,6 +1,6 @@
 # Merged integration recovery investigation
 
-Status: Task 0350 is complete in the development line and targeted for v0.6.5. The published v0.6.4 does not support this recovery. The real Nuts Garden task remains unchanged; its exact recovery procedure is in [Recovering the real Nuts Garden 0210](#recovering-the-real-nuts-garden-0210).
+Status: Task 0350 is complete and released in v0.6.5. v0.6.4 and older do not support this recovery. The real Nuts Garden task remains unchanged; its exact recovery procedure is in [Recovering the real Nuts Garden 0210](#recovering-the-real-nuts-garden-0210).
 
 ## Observed baseline
 
@@ -107,7 +107,7 @@ At `5bbd8ba`, release, claim and an approved amendment epoch are refused. Commit
 
 The supported path starts from the block anchor `5ced274bb9c97c04cbb292fce2f904e185e728d5`:
 
-1. Install the validated release that contains Task 0350 and finish all APK operations on older versions first.
+1. Finish all APK operations on older versions first, then install v0.6.5, the validated release that contains Task 0350, in every checkout that mutates the task.
 2. In the `0210` worktree, create a recovery branch at the block anchor without deleting the old branch: `git switch -c recover/0210-from-block-anchor 5ced274bb9c97c04cbb292fce2f904e185e728d5`.
 3. Re-record only the task-file part of the block bookkeeping as a task-file-only commit: `git checkout 5bbd8ba -- .tasks/0210-publish-and-validate-mobile-storefront-finalization-on-the-existing-closed-demo.md`, then commit that file alone.
 4. Run `apk release 0210 --owner <agent>` and `apk claim 0210 --owner <agent>` with a registered integration agent.

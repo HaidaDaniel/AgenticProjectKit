@@ -1,14 +1,13 @@
 # Release index
 
-<!-- APK_VALIDATED_RELEASE: v0.6.4 -->
+<!-- APK_VALIDATED_RELEASE: v0.6.5 -->
 
 The current package/candidate version is `0.6.5`.
-The latest validated tagged release is [v0.6.4](v0.6.4.md), with the separate
-[post-tag validation record](../delivery/workflow-v0.6.4-post-release.md).
-Its annotated tag object is `2e8785fb2961b6c9565c80f1b038cada6337cc5f` and peels to candidate
-`f52d3d63afef8f54eaafe8b488e6ad298a30861a`.
-The v0.6.5 candidate note is [v0.6.5](v0.6.5.md); it is not yet a tagged release.
-The prior v0.6.3, v0.6.2, v0.6.1, v0.6.0, v0.5.2, v0.5.1, v0.5.0
+The latest validated tagged release is [v0.6.5](v0.6.5.md), with the separate
+[post-tag validation record](../delivery/workflow-v0.6.5-post-release.md).
+Its annotated tag object is `69cdbdfd4478181b6ac0210954e5b15cbc9c4166` and peels to candidate
+`6b38ac307ddd8f067558b1d0700720c4be3c5604`.
+The prior v0.6.4, v0.6.3, v0.6.2, v0.6.1, v0.6.0, v0.5.2, v0.5.1, v0.5.0
 and v0.4.9 releases remain immutable historical evidence.
 
 This index lists tags and committed release documentation; the documentation consistency
@@ -29,6 +28,7 @@ post-tag results.
 
 | Tag | Tagged source | Canonical detailed note or retained historical detail | Additional delivery/evidence record |
 | --- | --- | --- | --- |
+| `v0.6.5` | [source](https://github.com/HaidaDaniel/AgenticProjectKit/tree/v0.6.5) | [v0.6.5 release note](v0.6.5.md) | [post-tag validation](../delivery/workflow-v0.6.5-post-release.md) |
 | `v0.6.4` | [source](https://github.com/HaidaDaniel/AgenticProjectKit/tree/v0.6.4) | [v0.6.4 release note](v0.6.4.md) | [post-tag validation](../delivery/workflow-v0.6.4-post-release.md) |
 | `v0.6.3` | [source](https://github.com/HaidaDaniel/AgenticProjectKit/tree/v0.6.3) | [v0.6.3 release note](v0.6.3.md) | [post-tag validation](../delivery/workflow-v0.6.3-post-release.md) |
 | `v0.6.2` | [source](https://github.com/HaidaDaniel/AgenticProjectKit/tree/v0.6.2) | [v0.6.2 release note](v0.6.2.md) | [post-tag validation](../delivery/workflow-v0.6.2-post-release.md) |
