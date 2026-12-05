@@ -1,7 +1,7 @@
 # Task 0350 - Recover merged task lineage for Nuts Garden integration
 
-State: todo
-Owner: none
+State: doing
+Owner: claude-0350-recovery
 Mode: product
 Lane: implementation
 Type: bugfix
