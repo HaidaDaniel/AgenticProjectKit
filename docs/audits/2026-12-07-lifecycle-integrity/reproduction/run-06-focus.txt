@@ -1,0 +1,40 @@
+State: doing
+Owner: worker
+task: 0002 (verification command: sleep 20)
+===== SIGTERM to the apk process after 4 s
+sleep pids while running: 366987 
+verify exit 1
+sleep still alive after apk death: 
+--- evidence.jsonl (full dump, 1 lines):
+{"id":"evidence-1796687548052-3ogky0","taskId":"0002","runId":"verify-1796687544224-8nr6ca","agent":"worker","gateEligible":true,"type":"automated-test","result":"fail","time":"2026-12-07T23:52:28.052Z","subject":{"taskId":"0002","repository":"git","baselineId":"baseline:a987648eec7890afae73590bf47983c1ff1e657e48086a6ffbf0289559106b71","candidateId":"candidate:58d7ffcbbdbbbeed9b9b678f6622777a4c45fc75a22b6f3fff3f780a8dcfd1d3","worktreeId":"worktree:e0feb0259d65b92fc32ad4066db3fa730e0f26f182f2f3601ccb9c57cee81918","headSha":"7416a1873b612e2751d0e4b66ce9a70bcb84aa6b","runId":"verify-1796687544224-8nr6ca"},"checkId":"check","profile":"deterministic","command":"sleep 20","summary":"command was cancelled with SIGTERM; rerun verification when ready"}
+--- gate-eligible record count: 1
+--- run journal events (full dump):
+[.agentic/runs/2026-12-07_r-r_worker.jsonl]
+{"time":"2026-12-07T23:52:23.533Z","event":"register","agent":"worker","developer":"r-r","platform":"generic","model":"none","outcome":"ok"}
+{"time":"2026-12-07T23:52:23.936Z","event":"claim","task":"0002","agent":"worker","developer":"r-r","platform":"generic","model":"none","state":"doing","outcome":"ok"}
+{"time":"2026-12-07T23:52:28.057Z","event":"verify","task":"0002","runId":"verify-1796687544224-8nr6ca","agent":"worker","developer":"r-r","platform":"generic","model":"none","state":"doing","outcome":"error","reason":"verify failed (verify-1796687544224-8nr6ca)"}
+--- task file state:
+State: doing
+Owner: worker
+--- lock status:
+task: absent: lock does not exist
+evidence: absent: lock does not exist
+===== SIGKILL to the apk process after 4 s
+sleep pids while running: 367093 
+verify exit 137
+sleep still alive after apk death: 367093 
+--- evidence.jsonl (full dump, 1 lines):
+{"id":"evidence-1796687548052-3ogky0","taskId":"0002","runId":"verify-1796687544224-8nr6ca","agent":"worker","gateEligible":true,"type":"automated-test","result":"fail","time":"2026-12-07T23:52:28.052Z","subject":{"taskId":"0002","repository":"git","baselineId":"baseline:a987648eec7890afae73590bf47983c1ff1e657e48086a6ffbf0289559106b71","candidateId":"candidate:58d7ffcbbdbbbeed9b9b678f6622777a4c45fc75a22b6f3fff3f780a8dcfd1d3","worktreeId":"worktree:e0feb0259d65b92fc32ad4066db3fa730e0f26f182f2f3601ccb9c57cee81918","headSha":"7416a1873b612e2751d0e4b66ce9a70bcb84aa6b","runId":"verify-1796687544224-8nr6ca"},"checkId":"check","profile":"deterministic","command":"sleep 20","summary":"command was cancelled with SIGTERM; rerun verification when ready"}
+--- gate-eligible record count: 1
+--- run journal events (full dump):
+[.agentic/runs/2026-12-07_r-r_worker.jsonl]
+{"time":"2026-12-07T23:52:23.533Z","event":"register","agent":"worker","developer":"r-r","platform":"generic","model":"none","outcome":"ok"}
+{"time":"2026-12-07T23:52:23.936Z","event":"claim","task":"0002","agent":"worker","developer":"r-r","platform":"generic","model":"none","state":"doing","outcome":"ok"}
+{"time":"2026-12-07T23:52:28.057Z","event":"verify","task":"0002","runId":"verify-1796687544224-8nr6ca","agent":"worker","developer":"r-r","platform":"generic","model":"none","state":"doing","outcome":"error","reason":"verify failed (verify-1796687544224-8nr6ca)"}
+--- task file state:
+State: doing
+Owner: worker
+--- lock status:
+task: absent: lock does not exist
+evidence: absent: lock does not exist
+FOCUS-DONE

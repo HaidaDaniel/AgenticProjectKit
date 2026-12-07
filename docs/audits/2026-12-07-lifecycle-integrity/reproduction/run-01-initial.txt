@@ -1,0 +1,93 @@
+Registered agent: worker
+[exit 0]
+Created: .tasks/0002-first.md
+Created: .tasks/0003-second.md
+Created: .tasks/0004-third.md
+tasks: 0002 0003 0004
+===== A. evidence after bookkeeping (workstream A)
+State: doing
+Owner: worker
+[exit 0]
+File scope: pass
+  - pass test -f a.txt duration=4ms
+  - pass check (required)
+Result: pass
+[exit 0]
+### A1 verified (HEAD c3868ca)
+Gate: pass
+Subject: baseline=baseline:8c74021416d073571eb0959b0936401cf7a8ef281e44ac5416ccd5ddb805aba0 candidate=candidate:1c0a3217431cf356e4cb037152574c3a21e6c36a2540563bf9d1b713b004c576 worktree=worktree:f6b1dd48ba64d8b2ac8e97f46d21facf57fd63dce6a93d4a0af75e61a1cabf14
+  - check: pass (current) evidence=evidence-1796685424275-w5vxmu
+State: done
+Owner: worker
+[exit 0]
+### A2 done, task file not committed (HEAD c3868ca)
+Gate: pass
+Subject: baseline=baseline:8c74021416d073571eb0959b0936401cf7a8ef281e44ac5416ccd5ddb805aba0 candidate=candidate:1c0a3217431cf356e4cb037152574c3a21e6c36a2540563bf9d1b713b004c576 worktree=worktree:f6b1dd48ba64d8b2ac8e97f46d21facf57fd63dce6a93d4a0af75e61a1cabf14
+  - check: pass (current) evidence=evidence-1796685424275-w5vxmu
+### A3 done, task file committed (HEAD c9f664e)
+Gate: pass
+Subject: baseline=baseline:8c74021416d073571eb0959b0936401cf7a8ef281e44ac5416ccd5ddb805aba0 candidate=candidate:1c0a3217431cf356e4cb037152574c3a21e6c36a2540563bf9d1b713b004c576 worktree=worktree:f6b1dd48ba64d8b2ac8e97f46d21facf57fd63dce6a93d4a0af75e61a1cabf14
+  - check: pass (current) evidence=evidence-1796685424275-w5vxmu
+Owner: worker
+[exit 0]
+### A4 another task committed a different file (HEAD 1ce6a51)
+Gate: blocked
+Subject: baseline=baseline:8c74021416d073571eb0959b0936401cf7a8ef281e44ac5416ccd5ddb805aba0 candidate=candidate:e90a0194275ef36f076376c9c3921347d1216dd8dfd85cf6579e082f7cc1c862 worktree=worktree:c854d4121e989cfd9391c45514c65e000fade7ad9c718e9350ac9d45c2b939a5
+  - check: missing (stale)
+  - Baseline-aware Git comparison could not be established; gate-eligible evidence is blocked.
+  - verification evidence belongs to another candidate revision for check check.
+  - Commit 1ce6a5126c42 (b.txt) is compatible with active task 0003 as well as another task; ownership is ambiguous and scope fails closed.
+===== B. interrupted verification (workstreams C/D)
+Owner: none
+[exit 0]
+Owner: worker
+[exit 0]
+--- SIGTERM to the apk process after 4 s
+sleep 20 pids while running: 357069
+verify exit 1
+Result: fail
+Next: fix failures and rerun verify; if the failure is environmental or repeats, inspect pnpm exec apk task gate 0004 and record a blocker with pnpm exec apk block 0004 --owner worker --reason "<reaso
+
+sleep 20 still alive after apk death: 
+--- durable state after SIGTERM:
+{"time":"2026-12-07T23:17:03.160Z","event":"register","agent":"worker","developer":"r-r","platform":"generic","model":"none","outcome":"ok"}
+{"time":"2026-12-07T23:17:03.920Z","event":"claim","task":"0002","agent":"worker","developer":"r-r","platform":"generic","model":"none","state":"doing","outcome":"ok"}
+{"time":"2026-12-07T23:17:04.280Z","event":"verify","task":"0002","runId":"verify-1796685424211-b95vcy","agent":"worker","developer":"r-r","platform":"generic","model":"none","state":"doing","outcome"
+{"time":"2026-12-07T23:17:05.015Z","event":"done","task":"0002","runId":"completion-1796685425006-7rgmnd","agent":"worker","developer":"r-r","platform":"generic","model":"none","state":"done","duratio
+{"time":"2026-12-07T23:17:05.786Z","event":"claim","task":"0003","agent":"worker","developer":"r-r","platform":"generic","model":"none","state":"doing","outcome":"ok"}
+{"time":"2026-12-07T23:17:06.270Z","event":"release","task":"0003","agent":"worker","developer":"r-r","platform":"generic","model":"none","state":"todo","outcome":"ok"}
+{"time":"2026-12-07T23:17:06.474Z","event":"claim","task":"0004","agent":"worker","developer":"r-r","platform":"generic","model":"none","state":"doing","outcome":"ok"}
+{"time":"2026-12-07T23:17:10.568Z","event":"verify","task":"0004","runId":"verify-1796685426731-twemjf","agent":"worker","developer":"r-r","platform":"generic","model":"none","state":"doing","outcome"
+task: absent: lock does not exist
+evidence: absent: lock does not exist
+--- SIGKILL to the apk process after 4 s
+sleep 20 pids while running: 357188
+/tmp/opencode/repro-apk/run-repro.sh: line 44: 357130 Killed                  $APK task verify $T3 --owner worker > "$LOG/$SIG.log" 2>&1
+verify exit 137
+sleep 20 still alive after apk death: 357188 
+scoped kill 357188
+--- durable state after SIGKILL:
+{"time":"2026-12-07T23:17:03.160Z","event":"register","agent":"worker","developer":"r-r","platform":"generic","model":"none","outcome":"ok"}
+{"time":"2026-12-07T23:17:03.920Z","event":"claim","task":"0002","agent":"worker","developer":"r-r","platform":"generic","model":"none","state":"doing","outcome":"ok"}
+{"time":"2026-12-07T23:17:04.280Z","event":"verify","task":"0002","runId":"verify-1796685424211-b95vcy","agent":"worker","developer":"r-r","platform":"generic","model":"none","state":"doing","outcome"
+{"time":"2026-12-07T23:17:05.015Z","event":"done","task":"0002","runId":"completion-1796685425006-7rgmnd","agent":"worker","developer":"r-r","platform":"generic","model":"none","state":"done","duratio
+{"time":"2026-12-07T23:17:05.786Z","event":"claim","task":"0003","agent":"worker","developer":"r-r","platform":"generic","model":"none","state":"doing","outcome":"ok"}
+{"time":"2026-12-07T23:17:06.270Z","event":"release","task":"0003","agent":"worker","developer":"r-r","platform":"generic","model":"none","state":"todo","outcome":"ok"}
+{"time":"2026-12-07T23:17:06.474Z","event":"claim","task":"0004","agent":"worker","developer":"r-r","platform":"generic","model":"none","state":"doing","outcome":"ok"}
+{"time":"2026-12-07T23:17:10.568Z","event":"verify","task":"0004","runId":"verify-1796685426731-twemjf","agent":"worker","developer":"r-r","platform":"generic","model":"none","state":"doing","outcome"
+task: absent: lock does not exist
+evidence: absent: lock does not exist
+--- normal run afterwards
+File scope: pass
+  - pass sleep 20 duration=20003ms
+  - pass check (required)
+Result: pass
+[exit 0]
+===== E. workspace list=safe vs cleanup refused (workstreams E/F)
+Task 0003 cannot be claimed while another mutable task is active: 0004 (doing). Release the current task first, or use `apk workspaces prepare` for parallel work.
+[exit 1]
+$ apk workspaces prepare --task 0003 --owner worker
+The pinned snapshot already contains mutable task(s): 0004 (doing). Release them before prepare.
+[exit 1]
+worktree: 
+NO WORKTREE
