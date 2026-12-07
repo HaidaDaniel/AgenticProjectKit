@@ -1,7 +1,7 @@
 # Task 0354 - Record lifecycle integrity reproduction and v0.6.6 architecture decisions
 
-State: todo
-Owner: none
+State: doing
+Owner: opencode-lifecycle-sprint
 Mode: audit
 Lane: governance
 Type: audit
