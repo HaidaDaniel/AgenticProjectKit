@@ -5,6 +5,11 @@ observed downstream (Nuts Garden on APK v0.6.5) and confirmed against a
 controlled v0.6.5 build. This directory is the durable contract for sprint
 tasks 0355–0361 (v0.6.6).
 
+Corrective follow-up: the independent audit of the 0355/0356 *implementations*
+(findings H1–H4 and V1–V4) is classified in
+[`2026-12-08-lifecycle-corrective.md`](../2026-12-08-lifecycle-corrective.md);
+its corrective tasks extend this sprint and must land before the 0361 release.
+
 ## Environment
 
 - APK under test: v0.6.5 (tag `6b38ac3`); reproduction build from `7d52f7b`
