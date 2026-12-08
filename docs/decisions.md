@@ -2620,3 +2620,23 @@ Upgrade every mutating APK invocation for the checkout before writing the new ep
 The final review added two conditions. The epoch-anchor terminal bookkeeping shortcut treats a predecessor without a Git HEAD as an unproven interval and then requires a declared dependency; a dependency never attributes source commits. Test child processes that run from the compiled test tree must not load tsx: its self-referencing source maps corrupt the merged coverage report.
 
 Reference: Task 0350, Task 0351 and [merged integration recovery](guides/dag-integration-recovery.md).
+
+## ADR-0129 - The completion gate re-proves done tasks from their persisted completion record
+
+Status: accepted
+
+Date: 2026-12-08
+
+### Context
+
+`apk task gate` and the `done` evaluator re-derived the completion candidate for a task already in the `done` state from the live HEAD and worktree. Later commits from other tasks legitimately moved that baseline-to-HEAD comparison: a later commit touching a path inside the done task's allowed scope was reported as ownership-ambiguous and failed the completed task closed (lifecycle integrity reproduction A4), and a done task whose journal predates completion records could pass or fail on live state alone. Completed history was not independently re-provable, so unrelated later work could invalidate a completed task.
+
+### Decision
+
+For a task in the `done` state the completion gate resolves the single persisted gate-eligible `completion` evidence record for that task and validates it against the pinned candidate instead of the live tree. Exactly one `result=pass`, gate-eligible record with a complete subject bound to a committed Git candidate, including `headSha`, is required. The pinned commit must still be retained as a commit object and be an ancestor of the current HEAD. The committed tree at the pinned commit must match the recorded baseline-aware worktree fingerprints with bookkeeping paths excluded. Every evidence-set id must resolve to exactly one passing non-completion record bound to the same candidate subject. The material contract pin, scope verification, and review/decision policy are evaluated against the pinned subject. Later unrelated commits cannot invalidate a completed task, and the live `changedFiles` override is ignored for done tasks. A done task whose journal contains no completion record is labeled legacy/unknown and fails closed with an explicit diagnostic naming the task and the missing record. Duplicated completion records, completion ownership inconsistent with the task file or the bound baseline, an unretained or rewritten (non-ancestor) pinned commit, a recorded tree that does not match the pinned commit, and an inconsistent evidence set each fail closed with a distinct reason. The gate never synthesizes a PASS.
+
+### Compatibility
+
+Identity-hash inputs, evidence schema enums, and run-event semantics are unchanged, so existing journals and records remain readable, and the `done` transition itself still evaluates the live gate before persisting the completion record. A legacy done task that previously could pass on live state now fails closed until its completion history is recorded or recovered by an operator. Rewritten history fails closed by design. Interleaved proven history across tasks remains a known false-negative boundary handled by bounded attribution, not by this gate.
+
+Reference: Task 0355 and the [lifecycle integrity audit](audits/2026-12-07-lifecycle-integrity/README.md).
