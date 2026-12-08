@@ -1,10 +1,12 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
-import { appendRunLog, durationSinceLastClaim, normalizeReasonText, REASON_STORAGE_LIMIT, requireAgent, } from "../agents/index.js";
+import { appendRunLog, durationSinceLastClaim, listAgents, normalizeReasonText, REASON_STORAGE_LIMIT, requireAgent, } from "../agents/index.js";
 import { acquireTaskReservationDetailed, currentTaskCheckoutId, forceReleaseTaskReservation, legacyTaskCheckoutId, readTaskReservation, releaseTaskReservation, reservationCheckoutBinding, resolveReservationContext, TaskReservationError } from "../workspaces/reservations.js";
 import { withCommonTaskLock } from "./common-lock.js";
 import { appendTaskEvidence } from "./evidence.js";
 import { captureTaskCompletionCandidate, evaluateTaskCompletionGate, TaskCompletionGateError, } from "./gate.js";
+import { listTaskHumanDecisions } from "./review.js";
+import { readTaskReconciliation } from "./reconciliation.js";
 import { allTaskFiles, findTaskFile, ensureTaskBaseline, loadTaskFile, recordTaskHandoff, startTaskVerificationEpoch, taskContractHash, taskContractSnapshot, withTaskMutationLock, writeTaskFile, } from "./index.js";
 import { resolveContainedRepositoryPath } from "../config/paths.js";
 import { requireLifecycleCheckoutRoot } from "../repository/lifecycle-sources.js";
@@ -373,6 +375,12 @@ export async function doneTask(options) {
             });
         }
         const completionRunId = `completion-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+        // 0363: Snapshot the policy inputs a historical re-proof must not
+        // re-evaluate against live state. The write is all-or-nothing: if any
+        // input cannot be read, completion fails without a snapshot-less record.
+        const agentsAtDone = await listAgents(options.rootDirectory);
+        const decisionsAtDone = await listTaskHumanDecisions(options.rootDirectory, task.id);
+        const reconciliationAtDone = await readTaskReconciliation(options.rootDirectory, task.id);
         await appendTaskEvidence(options.rootDirectory, {
             taskId: task.id,
             runId: completionRunId,
@@ -383,6 +391,17 @@ export async function doneTask(options) {
             subject: gate.subject,
             evidenceSet: gate.evidenceIds,
             evidenceRequiredAtDone: gate.evidenceRequiredAtDone,
+            completionTimeSnapshot: {
+                agentIds: agentsAtDone.map((registered) => registered.id).sort(),
+                dependencyIds: [...task.dependsOn],
+                decisionIds: decisionsAtDone.map((record) => record.id),
+                reconciliationId: reconciliationAtDone.record?.id ?? null,
+                reviewUsage: {
+                    passesUsed: gate.resourceUsageAtEval.passesUsed,
+                    frontierPasses: gate.resourceUsageAtEval.frontierPasses,
+                    frontierRuns: gate.resourceUsageAtEval.frontierRuns,
+                },
+            },
             summary: "Completion gate passed for the evaluated candidate.",
         });
         const durationSec = await durationSinceLastClaim(options.rootDirectory, task.id, agent.id);

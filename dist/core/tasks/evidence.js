@@ -126,6 +126,86 @@ function optionalMetrics(value, label, issues) {
         latencyMs: optionalNonNegativeInteger(value.latencyMs, `${label}.latencyMs`, issues, 86_400_000),
     };
 }
+function requiredTextList(value, label, issues, maxItems, maxItemLength) {
+    if (value === undefined) {
+        issues.push(`${label} is required in the completion-time snapshot.`);
+        return undefined;
+    }
+    if (!Array.isArray(value)) {
+        issues.push(`${label} must be an array when provided.`);
+        return undefined;
+    }
+    if (value.length > maxItems) {
+        issues.push(`${label} must contain at most ${maxItems} items.`);
+    }
+    return value.map((item, index) => textValue(item, `${label}[${index}]`, issues, maxItemLength));
+}
+/**
+ * Strict parse of the completion-time policy snapshot (0363). Every field is
+ * required inside a present snapshot; anything malformed adds an issue so the
+ * whole journal file fails closed instead of silently dropping the snapshot.
+ */
+function parseCompletionTimeSnapshot(value, prefix, issues) {
+    if (value === undefined) {
+        return undefined;
+    }
+    const label = `${prefix}.completionTimeSnapshot`;
+    if (!isRecord(value)) {
+        issues.push(`${label} must be an object when provided.`);
+        return undefined;
+    }
+    const allowed = new Set(["agentIds", "dependencyIds", "decisionIds", "reconciliationId", "reviewUsage"]);
+    for (const key of Object.keys(value)) {
+        if (!allowed.has(key)) {
+            issues.push(`${label}.${key} is not a supported completion-time snapshot field.`);
+        }
+    }
+    const agentIds = requiredTextList(value.agentIds, `${label}.agentIds`, issues, 256, 120);
+    const dependencyIds = requiredTextList(value.dependencyIds, `${label}.dependencyIds`, issues, 128, 120);
+    const decisionIds = requiredTextList(value.decisionIds, `${label}.decisionIds`, issues, 128, 160);
+    let reconciliationId;
+    if (value.reconciliationId === undefined) {
+        issues.push(`${label}.reconciliationId is required in the completion-time snapshot; use null when no reconciliation existed at completion time.`);
+    }
+    else if (value.reconciliationId === null) {
+        reconciliationId = null;
+    }
+    else {
+        reconciliationId = optionalText(value.reconciliationId, `${label}.reconciliationId`, issues, 160);
+    }
+    const usageLabel = `${label}.reviewUsage`;
+    let reviewUsage;
+    if (value.reviewUsage === undefined) {
+        issues.push(`${usageLabel} is required in the completion-time snapshot.`);
+    }
+    else if (!isRecord(value.reviewUsage)) {
+        issues.push(`${usageLabel} must be an object.`);
+    }
+    else {
+        const usageFields = new Set(["passesUsed", "frontierPasses", "frontierRuns"]);
+        for (const key of Object.keys(value.reviewUsage)) {
+            if (!usageFields.has(key)) {
+                issues.push(`${usageLabel}.${key} is not a supported review-usage field.`);
+            }
+        }
+        for (const field of usageFields) {
+            if (value.reviewUsage[field] === undefined) {
+                issues.push(`${usageLabel}.${field} is required in the completion-time snapshot.`);
+            }
+        }
+        const passesUsed = optionalNonNegativeInteger(value.reviewUsage.passesUsed, `${usageLabel}.passesUsed`, issues);
+        const frontierPasses = optionalNonNegativeInteger(value.reviewUsage.frontierPasses, `${usageLabel}.frontierPasses`, issues);
+        const frontierRuns = optionalNonNegativeInteger(value.reviewUsage.frontierRuns, `${usageLabel}.frontierRuns`, issues);
+        if (passesUsed !== undefined && frontierPasses !== undefined && frontierRuns !== undefined) {
+            reviewUsage = { passesUsed, frontierPasses, frontierRuns };
+        }
+    }
+    if (agentIds === undefined || dependencyIds === undefined || decisionIds === undefined
+        || reconciliationId === undefined || reviewUsage === undefined) {
+        return undefined;
+    }
+    return { agentIds, dependencyIds, decisionIds, reconciliationId, reviewUsage };
+}
 function oneOf(value, allowed, label, issues) {
     if (allowed.includes(value)) {
         return value;
@@ -216,7 +296,11 @@ function normalizeEvidenceRecord(value, lineNumber) {
         findings: optionalTextList(value.findings, `${prefix}.findings`, issues),
         evidenceSet: optionalTextList(value.evidenceSet, `${prefix}.evidenceSet`, issues),
         evidenceRequiredAtDone: optionalBoolean(value.evidenceRequiredAtDone, `${prefix}.evidenceRequiredAtDone`, issues),
+        completionTimeSnapshot: parseCompletionTimeSnapshot(value.completionTimeSnapshot, prefix, issues),
     };
+    if (record.type !== "completion" && value.completionTimeSnapshot !== undefined) {
+        issues.push(`${prefix}.completionTimeSnapshot is only allowed on completion evidence records.`);
+    }
     if (record.type === "human-decision") {
         if (!record.decision) {
             issues.push(`${prefix}.decision is required for human-decision evidence.`);

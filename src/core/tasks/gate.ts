@@ -30,6 +30,7 @@ import {
 import {
   compareTaskEvidenceFreshness,
   readTaskEvidenceWithSources,
+  type TaskCompletionTimeSnapshot,
   type TaskEvidenceCandidateSubject,
   type TaskEvidenceFreshness,
   type TaskEvidenceRecord,
@@ -57,6 +58,7 @@ import {
 import type { ResourceCostClass } from "../resources/index.js";
 import { listWorkerSessions, readActiveWorkerSession } from "../work/session.js";
 import {
+  readTaskReconciliations,
   readTaskReconciliation,
   validateTaskReconciliationForGate,
   type TaskReconciliationRecord,
@@ -136,6 +138,16 @@ export interface TaskCompletionGateResult {
   comparisonKnown: boolean;
   /** True when the evaluated gate required verification evidence, evidence categories, or independent review (0362). */
   evidenceRequiredAtDone?: boolean;
+  /**
+   * Review/frontier resource usage counted by this evaluation (0363). The
+   * done-time gate persists this into the completion record's snapshot so a
+   * historical re-proof never re-counts consumption against live state.
+   */
+  resourceUsageAtEval: {
+    passesUsed: number;
+    frontierPasses: number;
+    frontierRuns: number;
+  };
 }
 
 export class TaskCompletionGateError extends Error {
@@ -454,6 +466,12 @@ interface HistoricalGateContext {
   diagnostics: string[];
   /** Persisted completion evidence set; historical selection is bounded to these ids (0362). */
   evidenceSet?: readonly string[];
+  /**
+   * Completion-time policy snapshot pinned into the completion record (0363).
+   * Eligibility, dependencies, decisions, reconciliation, and budget
+   * accounting are evaluated against this snapshot instead of live state.
+   */
+  completionTimeSnapshot?: TaskCompletionTimeSnapshot;
 }
 
 /**
@@ -478,7 +496,6 @@ async function evaluateDoneTaskCompletionGate(
   options.diagnosticSnapshot?.assertLocation(options.rootDirectory, options.taskDirectory);
   const evidenceRead = await readTaskEvidenceWithSources(options.rootDirectory, task.id, options.diagnosticSnapshot);
   const records = evidenceRead.records;
-  const registeredAgents = new Set((await listAgents(options.rootDirectory, options.diagnosticSnapshot)).map((agent) => agent.id));
   const baselineHistory = await readTaskBaselineHistory(options.rootDirectory, task.id, options.diagnosticSnapshot);
   const diagnostics: string[] = [
     ...evidenceRead.diagnostics,
@@ -491,18 +508,32 @@ async function evaluateDoneTaskCompletionGate(
   const completions = records.filter((record) => (
     record.type === "completion" && record.subject.taskId === task.id
   ));
+  // 0363: Completion-record eligibility is judged by the registry captured in
+  // the record's own completion-time snapshot; the live registry is not
+  // consulted, so later agent changes can neither re-prove nor invalidate it.
   const gateEligibleCompletions = completions.filter((record) => (
-    record.result === "pass" && isGateEligibleEvidence(record, registeredAgents)
+    record.result === "pass"
+    && record.completionTimeSnapshot !== undefined
+    && isGateEligibleEvidence(record, new Set(record.completionTimeSnapshot.agentIds))
   ));
   if (gateEligibleCompletions.length === 0) {
-    const blockers = completions.length === 0
-      ? [
-          `Task ${task.id} is done but its evidence journal contains no completion record; a legacy or unknown completion cannot be re-proven from committed history and fails closed.`,
-        ]
-      : [
-          `Task ${task.id} is done but its completion record is not gate-eligible; a pass result from a registered agent is required and historical completion fails closed.`,
-        ];
-    return historicalBlockedResult(task, completions[0]?.subject ?? unknownSubject(task, undefined), blockers, diagnostics);
+    let blocker: string;
+    if (completions.length === 0) {
+      blocker = `Task ${task.id} is done but its evidence journal contains no completion record; a legacy or unknown completion cannot be re-proven from committed history and fails closed.`;
+    } else if (completions.every((record) => record.completionTimeSnapshot === undefined)) {
+      blocker = `Task ${task.id} is done but its completion record carries no completion-time policy snapshot (legacy/unknown); historical completion fails closed.`;
+    } else {
+      const snapshotWithoutAgent = completions.find((record) => (
+        record.result === "pass"
+        && record.gateEligible === true
+        && record.completionTimeSnapshot !== undefined
+        && !record.completionTimeSnapshot.agentIds.includes(record.agent)
+      ));
+      blocker = snapshotWithoutAgent
+        ? `The completion record for task ${task.id} carries a completion-time snapshot that does not include its recording agent ${snapshotWithoutAgent.agent}; the snapshot is inconsistent and fails closed.`
+        : `Task ${task.id} is done but its completion record is not gate-eligible; a pass result from a registered agent is required and historical completion fails closed.`;
+    }
+    return historicalBlockedResult(task, completions[0]?.subject ?? unknownSubject(task, undefined), [blocker], diagnostics);
   }
   if (gateEligibleCompletions.length > 1) {
     return historicalBlockedResult(
@@ -513,6 +544,13 @@ async function evaluateDoneTaskCompletionGate(
     );
   }
   const completion = gateEligibleCompletions[0];
+  const completionSnapshot = completion.completionTimeSnapshot;
+  if (!completionSnapshot) {
+    // Unreachable: the selection above requires a snapshot. Fail closed anyway.
+    return historicalBlockedResult(task, completion.subject, [
+      `The completion record for task ${task.id} carries no completion-time policy snapshot (legacy/unknown); historical completion fails closed.`,
+    ], diagnostics);
+  }
   const subject = completion.subject;
   const headSha = subject.headSha;
   if (subject.repository !== "git" || !headSha) {
@@ -625,7 +663,12 @@ async function evaluateDoneTaskCompletionGate(
     scope,
     comparisonKnown: treeAssessment?.matches === true,
     diagnostics,
-  }, { blockers: historicalBlockers, diagnostics: [], evidenceSet });
+  }, {
+    blockers: historicalBlockers,
+    diagnostics: [],
+    evidenceSet,
+    completionTimeSnapshot: completionSnapshot,
+  });
 }
 
 function historicalBlockedResult(
@@ -649,6 +692,7 @@ function historicalBlockedResult(
     blockers: [...new Set(blockers)],
     diagnostics: [...new Set(diagnostics)],
     comparisonKnown: false,
+    resourceUsageAtEval: { passesUsed: 0, frontierPasses: 0, frontierRuns: 0 },
   };
 }
 
@@ -665,6 +709,11 @@ async function evaluateCompletionGateForCandidate(
 ): Promise<TaskCompletionGateResult> {
   const { task, scope, subject } = candidate;
   const policy = resolveTaskPolicy(task);
+  // Completion-time policy snapshot (0363): a historical re-proof evaluates
+  // agent eligibility, dependencies, human decisions, reconciliation, and
+  // resource usage against the snapshot pinned into the completion record
+  // instead of live state that later activity may legitimately have moved.
+  const snapshot = historical.completionTimeSnapshot;
   // Historical re-proof is bounded by the persisted completion evidence set
   // (0362): only records named by the completion may be selected as gate
   // evidence, so journal records appended after completion cannot re-prove it.
@@ -672,7 +721,9 @@ async function evaluateCompletionGateForCandidate(
   const inEvidenceSet = (id: string): boolean => evidenceConstraint === undefined || evidenceConstraint.has(id);
   const evidenceRead = await readTaskEvidenceWithSources(options.rootDirectory, task.id, options.diagnosticSnapshot);
   const records = evidenceRead.records;
-  const registeredAgents = new Set((await listAgents(options.rootDirectory, options.diagnosticSnapshot)).map((agent) => agent.id));
+  const registeredAgents = snapshot !== undefined
+    ? new Set(snapshot.agentIds)
+    : new Set((await listAgents(options.rootDirectory, options.diagnosticSnapshot)).map((agent) => agent.id));
   const blockers = [...historical.blockers, ...policy.blockers];
   const baselineDiagnostics = await readTaskBaselineDiagnostics(options.rootDirectory, options.diagnosticSnapshot);
   const contractPin = await assessTaskContractPin(options.rootDirectory, task, candidate.baseline);
@@ -721,9 +772,44 @@ async function evaluateCompletionGateForCandidate(
   }
   let reconciliation: TaskReconciliationRecord | undefined;
   try {
-    const reconciliationRead = await readTaskReconciliation(options.rootDirectory, task.id);
-    reconciliation = reconciliationRead.record;
-    diagnostics.push(...reconciliationRead.diagnostics);
+    if (snapshot !== undefined) {
+      // 0363: Resolve the reconciliation pinned by the snapshot. Records
+      // appended after completion are diagnostics only; they cannot
+      // retroactively invalidate the completion.
+      const all = await readTaskReconciliations(options.rootDirectory);
+      diagnostics.push(...all.diagnostics);
+      if (!all.complete) {
+        blockers.push(`Historical reconciliation metadata is unreadable for task ${task.id}: incomplete lifecycle source discovery.`);
+      } else {
+        const taskRecords = all.records.filter((record) => record.taskId === task.id);
+        if (snapshot.reconciliationId === null) {
+          if (taskRecords.length > 0) {
+            diagnostics.push(
+              `${taskRecords.length} reconciliation record(s) for task ${task.id} exist beyond the completion-time snapshot, which pinned none; they are diagnostics only and do not invalidate the historical completion.`,
+            );
+          }
+        } else {
+          const matches = taskRecords.filter((record) => record.id === snapshot.reconciliationId);
+          if (matches.length !== 1) {
+            blockers.push(
+              `The completion-time snapshot for task ${task.id} references reconciliation ${snapshot.reconciliationId}, but ${matches.length} matching journal record(s) exist; the snapshot is inconsistent and fails closed.`,
+            );
+          } else {
+            reconciliation = matches[0];
+            const others = taskRecords.length - matches.length;
+            if (others > 0) {
+              diagnostics.push(
+                `${others} additional reconciliation record(s) for task ${task.id} exist beyond the snapshot's reconciliation ${snapshot.reconciliationId}; they are diagnostics only and do not invalidate the historical completion.`,
+              );
+            }
+          }
+        }
+      }
+    } else {
+      const reconciliationRead = await readTaskReconciliation(options.rootDirectory, task.id);
+      reconciliation = reconciliationRead.record;
+      diagnostics.push(...reconciliationRead.diagnostics);
+    }
   } catch (error: unknown) {
     // Malformed or conflicting reconciliation journals fail closed instead of
     // silently falling back to a zero-diff or baseline-only evaluation.
@@ -779,16 +865,37 @@ async function evaluateCompletionGateForCandidate(
     }
   }
 
-  const allFiles = await allTaskFiles(options.rootDirectory, options.taskDirectory, options.diagnosticSnapshot);
   const dependencies: string[] = [];
-  for (const dependency of task.dependsOn) {
-    const dependencyFile = allFiles.find((file) => file.task.id === dependency);
-    if (!dependencyFile) {
-      blockers.push(`Dependency ${dependency} is missing.`);
-    } else if (dependencyFile.task.state !== "done") {
-      blockers.push(`Dependency ${dependency} is ${dependencyFile.task.state}, not done.`);
+  if (snapshot !== undefined) {
+    // 0363: The dependency set declared at completion is snapshotted. The live
+    // task-file declaration must still match (the contract pin also covers
+    // it), but a dependency's current state belongs to that dependency's own
+    // lifecycle and must not re-evaluate this completion.
+    const declared = task.dependsOn;
+    const snapshotIds = new Set(snapshot.dependencyIds);
+    const declaredIds = new Set(declared);
+    const consistent = snapshotIds.size === snapshot.dependencyIds.length
+      && declaredIds.size === declared.length
+      && snapshotIds.size === declaredIds.size
+      && [...snapshotIds].every((id) => declaredIds.has(id));
+    if (!consistent) {
+      blockers.push(
+        `The completion-time snapshot for task ${task.id} lists dependencies [${snapshot.dependencyIds.join(",") || "none"}] that do not match the task's declared dependencies [${declared.join(",") || "none"}]; the snapshot is inconsistent and fails closed.`,
+      );
     } else {
-      dependencies.push(dependency);
+      dependencies.push(...declared);
+    }
+  } else {
+    const allFiles = await allTaskFiles(options.rootDirectory, options.taskDirectory, options.diagnosticSnapshot);
+    for (const dependency of task.dependsOn) {
+      const dependencyFile = allFiles.find((file) => file.task.id === dependency);
+      if (!dependencyFile) {
+        blockers.push(`Dependency ${dependency} is missing.`);
+      } else if (dependencyFile.task.state !== "done") {
+        blockers.push(`Dependency ${dependency} is ${dependencyFile.task.state}, not done.`);
+      } else {
+        dependencies.push(dependency);
+      }
     }
   }
 
@@ -892,10 +999,22 @@ async function evaluateCompletionGateForCandidate(
 
   const reviewBudget = policy.requirements.reviewBudget;
   const allReviewRecords = await listTaskReviews(options.rootDirectory, task.id, options.diagnosticSnapshot);
+  const reviewRecords = allReviewRecords.filter((record) => isGateEligibleEvidence(record, registeredAgents));
+  // 0363: Resource usage is always computed for the gate result (the
+  // done-time snapshot persists it). With a completion-time snapshot, budget
+  // accounting uses the usage pinned at completion; live journal and worker
+  // session state is not re-counted.
+  const passesUsed = snapshot !== undefined ? snapshot.reviewUsage.passesUsed : reviewRecords.length;
   // Frontier run usage is a task-level resource limit, including when the
   // current role is implementation, fix, verification, or another worker
   // role rather than semantic review.
-  const frontierUsage = await countFrontierUsage(options.rootDirectory, task.id, allReviewRecords, options.diagnosticSnapshot);
+  const frontierUsage = snapshot !== undefined
+    ? {
+        frontierPasses: snapshot.reviewUsage.frontierPasses,
+        frontierRuns: snapshot.reviewUsage.frontierRuns,
+        diagnostics: [] as string[],
+      }
+    : await countFrontierUsage(options.rootDirectory, task.id, allReviewRecords, options.diagnosticSnapshot);
   for (const diagnostic of frontierUsage.diagnostics) {
     diagnostics.push(diagnostic);
   }
@@ -908,10 +1027,24 @@ async function evaluateCompletionGateForCandidate(
 
   const review: TaskGateReview = { freshness: "missing", reason: "independent review is not required" };
   if (policy.requirements.independentReview) {
-    const reviewRecords = allReviewRecords.filter((record) => isGateEligibleEvidence(record, registeredAgents));
+    const allDecisionRecords = await listTaskHumanDecisions(options.rootDirectory, task.id, options.diagnosticSnapshot);
+    // 0363: Only decisions that existed at completion are assessed. Later
+    // decisions are diagnostics only; reopening stays an explicit operator path.
+    const snapshotDecisionIds = snapshot !== undefined ? new Set(snapshot.decisionIds) : undefined;
+    if (snapshotDecisionIds !== undefined) {
+      const laterDecisions = allDecisionRecords.filter((record) => !snapshotDecisionIds.has(record.id));
+      if (laterDecisions.length > 0) {
+        diagnostics.push(
+          `${laterDecisions.length} human-decision record(s) for task ${task.id} were recorded after the completion-time snapshot; they are diagnostics only and do not invalidate the historical completion.`,
+        );
+      }
+    }
     const decisionAssessments = assessTaskHumanDecisions(
-      (await listTaskHumanDecisions(options.rootDirectory, task.id, options.diagnosticSnapshot))
-        .filter((record) => isGateEligibleEvidence(record, registeredAgents)),
+      allDecisionRecords
+        .filter((record) => (
+          (snapshotDecisionIds === undefined || snapshotDecisionIds.has(record.id))
+          && isGateEligibleEvidence(record, registeredAgents)
+        )),
       subject,
     );
     const decisionAssessmentsOrdered = [...decisionAssessments]
@@ -951,7 +1084,6 @@ async function evaluateCompletionGateForCandidate(
     const effectiveMaxReviewPasses = reviewBudget !== undefined
       ? Math.min(reviewBudget.maxReviewPasses + effectiveGrantPasses, MAX_EFFECTIVE_REVIEW_PASSES)
       : undefined;
-    const passesUsed = reviewRecords.length;
     const budgetExhausted = effectiveMaxReviewPasses !== undefined
       && passesUsed >= effectiveMaxReviewPasses;
     const budgetOverrun = effectiveMaxReviewPasses !== undefined
@@ -1111,6 +1243,11 @@ async function evaluateCompletionGateForCandidate(
     diagnostics: [...new Set(diagnostics)],
     comparisonKnown: candidate.comparisonKnown || attributionApproved,
     evidenceRequiredAtDone,
+    resourceUsageAtEval: {
+      passesUsed,
+      frontierPasses: frontierUsage.frontierPasses,
+      frontierRuns: frontierUsage.frontierRuns,
+    },
   };
 }
 

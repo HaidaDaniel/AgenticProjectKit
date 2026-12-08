@@ -2690,3 +2690,31 @@ Live completion capture persists the exclusion set it used — normalized exclud
 Only additive optional fields are introduced: existing journals and records remain parseable because absent fields parse as `undefined`, identity-hash inputs, evidence-type enums, and live done-gate behavior are unchanged, and older APK versions ignore the new fields. Legacy done tasks whose completions were recorded without an evidence set or exclusion metadata now fail closed as tampered or legacy/unknown instead of being vacuously re-proven; operators recover them through explicit record or reclaim flows, and APK never rewrites history.
 
 Reference: Task 0362 and the [lifecycle corrective audit](audits/2026-12-08-lifecycle-corrective.md).
+
+## ADR-0132 - Historical done-gate re-proof evaluates completion-time policy from a snapshot pinned at completion
+
+Status: accepted
+
+Date: 2026-12-08
+
+### Context
+
+The done-gate re-proof added by ADR-0129 and bounded by ADR-0131 still evaluated several policy inputs against live state at re-proof time: the agent registry (completion-recorder and reviewer gate eligibility), the dependency tasks' current task-file states, human-decision records, the reconciliation journal, and review/frontier resource consumption counted from the live journal and worker session history. Legitimate post-completion activity — a later frontier review spend against the same task, a retrospective operator changes-required decision, a later reconciliation of the historical range, an agent-registry change, or a dependency task being reopened — could flip a legitimately completed task to BLOCKED on re-proof, silently re-judging a completion against policy that was not true when it was recorded. The completion record is the single persisted proof of completion; policy inputs that later activity may legitimately move must not re-evaluate it.
+
+### Decision
+
+The done transition pins a `completionTimeSnapshot` object on the persisted completion record, computed from the gate result and live lifecycle reads inside the same mutation lock. The snapshot captures exactly the policy inputs a historical re-proof must not re-evaluate against live state:
+
+- `agentIds`: the sorted registered-agent id set at done time. Historical gate eligibility — the completion recorder and gate-eligible review/decision records — is evaluated against this set instead of the live registry.
+- `dependencyIds`: the task's declared `dependsOn` set at done time. A historical re-proof requires the live task-file declaration to still match the snapshot as a set and then does not read dependency task states; a dependency's current lifecycle belongs to that dependency's own completion proof. A mismatch fails closed as an inconsistent snapshot.
+- `decisionIds`: the ids of the human-decision records that existed at done time. Only those decisions are assessed; decisions recorded after completion are diagnostics only, and reopening remains an explicit operator path (release, reclaim, or an amended completion), never a silent gate flip.
+- `reconciliationId`: the id of the reconciliation record latest at done time, or an explicit `null` when none existed. A historical re-proof resolves exactly the pinned record; additional reconciliation records appended after completion are diagnostics only. A snapshot referencing a missing or ambiguous reconciliation id fails closed as tampered/inconsistent.
+- `reviewUsage`: the review pass count and frontier pass/run consumption as computed by the gate at done time. Historical budget and frontier accounting uses these pinned values instead of re-counting the live journal or reading worker session history.
+
+Snapshot parsing is strict on read: unknown top-level or `reviewUsage` keys, missing fields (including a missing `reconciliationId` — `null` must be explicit — and a missing `reviewUsage` object), and malformed structures fail the whole evidence-journal read closed, so a malformed snapshot can never degrade into a legacy/unknown interpretation or a synthesized PASS. The snapshot is only allowed on `completion` evidence records. A legacy completion record without a snapshot fails closed as legacy/unknown with an explicit blocker; a snapshot that omits its own recording agent fails closed as inconsistent. Live (non-historical) gate evaluation is unchanged: it still reads the live registry, dependency states, decisions, reconciliation journal, and resource consumption. The snapshot write at done is all-or-nothing — if any snapshot input cannot be read, the completion is not recorded.
+
+### Compatibility
+
+Only an additive optional field is introduced on completion records. Existing journals remain parseable because an absent snapshot parses as `undefined` and the record is treated as legacy/unknown on historical re-proof; identity-hash inputs are unchanged (the snapshot is not part of the candidate subject or its identity hash); and older APK versions ignore the field. Legacy done tasks now fail closed on re-proof with an explicit legacy/unknown reason instead of being re-judged against drifted live state; operators recover them through explicit record or reclaim flows, and APK never rewrites history.
+
+Reference: Task 0363 and the [lifecycle corrective audit](audits/2026-12-08-lifecycle-corrective.md).

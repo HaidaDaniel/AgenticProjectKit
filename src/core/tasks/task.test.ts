@@ -100,6 +100,7 @@ import {
   selectNextTask,
   TaskFormatError,
   TaskEvidenceFormatError,
+  TASK_DECISION_TRUST_MODEL,
   TASK_EVIDENCE_PATH,
   TASK_EVIDENCE_LOCK_PATH,
   TASK_BASELINES_PATH,
@@ -121,6 +122,7 @@ import {
   type TaskClaimBaseline,
   type ProjectTaskFile,
   type ProjectTask,
+  type TaskEvidenceRecord,
   type LocalLockMetadata,
 } from "./index.js";
 import { PROCESS_START, type ProcessLiveness } from "./lock.js";
@@ -10016,6 +10018,384 @@ test("done task gate fails closed for duplicated completion records", async () =
     });
     assert.equal(gate.passed, false);
     assert.ok(gate.blockers.some((blocker) => blocker.includes("2 gate-eligible completion records")));
+  });
+});
+
+async function tamperCompletionRecord(directory: string, mutate: (record: Record<string, unknown>) => void): Promise<void> {
+  const journalPath = join(directory, TASK_EVIDENCE_PATH);
+  const lines = (await readFile(journalPath, "utf8")).split("\n").filter((line) => line.trim().length > 0);
+  let rewritten = 0;
+  await writeFile(journalPath, `${lines.map((line) => {
+    const record = JSON.parse(line) as Record<string, unknown>;
+    if (record.type === "completion") {
+      rewritten += 1;
+      mutate(record);
+    }
+    return JSON.stringify(record);
+  }).join("\n")}\n`, "utf8");
+  assert.equal(rewritten, 1, "exactly one completion record must be tampered");
+}
+
+async function completionRecord(directory: string, taskId: string): Promise<TaskEvidenceRecord> {
+  const completion = (await readTaskEvidence(directory, taskId)).find((record) => record.type === "completion");
+  assert.ok(completion, `task ${taskId} must have a completion record`);
+  return completion;
+}
+
+test("done task persists a completion-time policy snapshot", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupDoneTaskRepository(directory);
+    await completeCommittedDoneTask(directory);
+
+    const completion = await completionRecord(directory, "0007");
+    assert.deepEqual(completion.completionTimeSnapshot, {
+      agentIds: ["codex-owner", "codex-reviewer"],
+      dependencyIds: [],
+      decisionIds: [],
+      reconciliationId: null,
+      reviewUsage: { passesUsed: 1, frontierPasses: 0, frontierRuns: 0 },
+    });
+
+    const gate = await evaluateTaskCompletionGate({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+    });
+    assert.equal(gate.passed, true, renderTaskCompletionGate(gate));
+    assert.deepEqual(gate.resourceUsageAtEval, { passesUsed: 1, frontierPasses: 0, frontierRuns: 0 });
+  });
+});
+
+test("done task gate keeps the completion-time frontier budget against later frontier spend", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupDoneTaskRepository(directory);
+    await completeCommittedDoneTask(directory);
+    const completion = await completionRecord(directory, "0007");
+
+    // Later scarce-frontier review activity against the same task. The record
+    // API would refuse it after done; a journal append models the later spend.
+    for (const [index, resourceId] of ["res-frontier-1", "res-frontier-2"].entries()) {
+      await appendTaskEvidence(directory, {
+        taskId: "0007",
+        runId: `late-frontier-${index}`,
+        agent: "codex-reviewer",
+        gateEligible: true,
+        type: "review",
+        result: "pass",
+        subject: completion.subject,
+        reviewer: "codex-reviewer",
+        resourceId,
+        resourceCostClass: "scarce-frontier",
+        summary: "Post-completion frontier review spend.",
+      });
+    }
+
+    const gate = await evaluateTaskCompletionGate({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+    });
+    assert.equal(gate.passed, true, renderTaskCompletionGate(gate));
+    assert.equal(gate.review.budget?.frontierPassesUsed, 0);
+    assert.equal(gate.review.budget?.passesUsed, 1);
+  });
+});
+
+test("done task gate keeps completion-time decisions against a later changes-required record", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupDoneTaskRepository(directory);
+    await completeCommittedDoneTask(directory);
+    const completion = await completionRecord(directory, "0007");
+
+    await appendTaskEvidence(directory, {
+      taskId: "0007",
+      runId: "late-decision-1",
+      agent: "codex-reviewer",
+      gateEligible: true,
+      type: "human-decision",
+      result: "changes_requested",
+      subject: completion.subject,
+      decision: "changes-required",
+      actor: "operator-1",
+      trustModel: TASK_DECISION_TRUST_MODEL,
+      summary: "Post-completion decision demanding reopening.",
+    });
+
+    const gate = await evaluateTaskCompletionGate({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+    });
+    assert.equal(gate.passed, true, renderTaskCompletionGate(gate));
+    assert.ok(gate.diagnostics.some((diagnostic) => diagnostic.includes("recorded after the completion-time snapshot")));
+  });
+});
+
+test("done task gate keeps done-time reconciliation state against a later reconciliation", async () => {
+  await withTempDirectory(async (directory) => {
+    const git = async (...args: string[]) => {
+      await execFileAsync("git", args, { cwd: directory });
+    };
+    await git("init", "--quiet");
+    await git("config", "user.email", "codex@example.test");
+    await git("config", "user.name", "Codex");
+    await mkdir(join(directory, ".tasks"), { recursive: true });
+    await mkdir(join(directory, "src"), { recursive: true });
+    await writeTaskFile(join(directory, ".tasks", "0007-gated-done-task.md"), {
+      ...TASK,
+      state: "todo",
+      owner: "none",
+      tags: [...TASK.tags, "large"],
+      dependsOn: [],
+      allowedFiles: ["src/**", ".tasks/0007-*"],
+      forbiddenFiles: [],
+      verificationCommands: ["pass"],
+    });
+    await git("add", ".");
+    await git("commit", "--quiet", "-m", "initial");
+    const initialSha = (await execFileAsync("git", ["rev-parse", "HEAD"], { cwd: directory })).stdout.trim();
+    await registerAgent(directory, { id: "codex-owner", developer: "alice", platform: "codex", model: "gpt-5" });
+    await registerAgent(directory, { id: "codex-reviewer", developer: "bob", platform: "generic-harness", model: "vendor-neutral" });
+    await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "codex-owner" });
+    await writeFile(join(directory, "src", "impl.ts"), "export const impl = true;\n", "utf8");
+    await git("add", "src/impl.ts");
+    await git("commit", "--quiet", "-m", "implement 0007");
+    const verification = await verifyTask({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+      owner: "codex-owner",
+      runCommand: async () => 0,
+    });
+    await recordTaskReview({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+      reviewer: "codex-reviewer",
+      outcome: "pass",
+      implementationRunId: verification.runId,
+    });
+    await doneTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "codex-owner" });
+    await git("add", ".tasks/0007-gated-done-task.md");
+    await git("commit", "--quiet", "-m", "completion bookkeeping");
+    await writeFile(join(directory, "src", "late.ts"), "export const late = true;\n", "utf8");
+    await git("add", "src/late.ts");
+    await git("commit", "--quiet", "-m", "late change after completion");
+
+    await applyHistoricalReconciliation({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+      baseRef: initialSha,
+      headRef: "HEAD",
+      actor: "operator-1",
+      reason: "Retrospective reconciliation of the historical range after completion.",
+      operatorConfirm: true,
+    });
+
+    const gate = await evaluateTaskCompletionGate({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+    });
+    assert.equal(gate.passed, true, renderTaskCompletionGate(gate));
+    assert.ok(gate.diagnostics.some((diagnostic) => diagnostic.includes("beyond the completion-time snapshot")));
+  });
+});
+
+test("done task gate keeps the snapshot dependency set against a later dependency state edit", async () => {
+  await withTempDirectory(async (directory) => {
+    const git = async (...args: string[]) => {
+      await execFileAsync("git", args, { cwd: directory });
+    };
+    await git("init", "--quiet");
+    await git("config", "user.email", "codex@example.test");
+    await git("config", "user.name", "Codex");
+    await mkdir(join(directory, ".tasks"), { recursive: true });
+    await mkdir(join(directory, "src"), { recursive: true });
+    await mkdir(join(directory, "docs", "task-b"), { recursive: true });
+    await writeTaskFile(join(directory, ".tasks", "0007-base-task.md"), {
+      ...TASK,
+      id: "0007",
+      title: "Base Task",
+      state: "todo",
+      owner: "none",
+      dependsOn: [],
+      allowedFiles: ["src/**"],
+      forbiddenFiles: [],
+      verificationCommands: ["pass"],
+    });
+    await writeTaskFile(join(directory, ".tasks", "0008-dependent-task.md"), {
+      ...TASK,
+      id: "0008",
+      title: "Dependent Task",
+      state: "todo",
+      owner: "none",
+      dependsOn: ["0007"],
+      allowedFiles: ["docs/task-b/**"],
+      forbiddenFiles: [],
+      verificationCommands: ["pass"],
+    });
+    await git("add", ".");
+    await git("commit", "--quiet", "-m", "initial");
+    await registerAgent(directory, { id: "codex-owner", developer: "alice", platform: "codex", model: "gpt-5" });
+    await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "codex-owner" });
+    await writeFile(join(directory, "src", "impl.ts"), "export const impl = true;\n", "utf8");
+    await git("add", "src/impl.ts");
+    await git("commit", "--quiet", "-m", "implement 0007");
+    await verifyTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "codex-owner", runCommand: async () => 0 });
+    await doneTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "codex-owner" });
+    await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0008", owner: "codex-owner" });
+    await writeFile(join(directory, "docs", "task-b", "change.md"), "task B change\n", "utf8");
+    await git("add", "docs/task-b/change.md");
+    await git("commit", "--quiet", "-m", "implement 0008");
+    await verifyTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0008", owner: "codex-owner", runCommand: async () => 0 });
+    await doneTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0008", owner: "codex-owner" });
+
+    const control = await evaluateTaskCompletionGate({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0008",
+    });
+    assert.equal(control.passed, true, renderTaskCompletionGate(control));
+
+    // Later activity reverts the dependency's task-file state (manual edit).
+    const taskText = await readFile(join(directory, ".tasks", "0007-base-task.md"), "utf8");
+    const updated = taskText.replace(/^State: .*$/m, "State: doing");
+    assert.notEqual(updated, taskText, "task state line must be found in 0007-base-task.md");
+    await writeFile(join(directory, ".tasks", "0007-base-task.md"), updated, "utf8");
+
+    const gate = await evaluateTaskCompletionGate({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0008",
+    });
+    assert.equal(gate.passed, true, renderTaskCompletionGate(gate));
+  });
+});
+
+test("done task gate keeps completion-time agent eligibility against later registry changes", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupDoneTaskRepository(directory);
+    await completeCommittedDoneTask(directory);
+
+    // Simulate later deregistration by removing the registry shards.
+    await rm(join(directory, ".agentic", "agents", "codex-owner.json"), { force: true });
+    await rm(join(directory, ".agentic", "agents", "codex-reviewer.json"), { force: true });
+
+    const gate = await evaluateTaskCompletionGate({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+    });
+    assert.equal(gate.passed, true, renderTaskCompletionGate(gate));
+  });
+});
+
+test("done task gate fails closed for a legacy completion without a snapshot", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupDoneTaskRepository(directory);
+    await completeCommittedDoneTask(directory);
+    await tamperCompletionRecord(directory, (record) => {
+      delete record.completionTimeSnapshot;
+    });
+
+    const gate = await evaluateTaskCompletionGate({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+    });
+    assert.equal(gate.passed, false);
+    assert.ok(
+      gate.blockers.some((blocker) => /legacy|unknown|snapshot/i.test(blocker)),
+      `expected a legacy/unknown snapshot blocker, got: ${JSON.stringify(gate.blockers)}`,
+    );
+  });
+});
+
+test("done task gate fails closed for a snapshot missing its recording agent", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupDoneTaskRepository(directory);
+    await completeCommittedDoneTask(directory);
+    await tamperCompletionRecord(directory, (record) => {
+      const snapshot = record.completionTimeSnapshot as { agentIds: string[] };
+      snapshot.agentIds = snapshot.agentIds.filter((id) => id !== record.agent);
+    });
+
+    const gate = await evaluateTaskCompletionGate({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+    });
+    assert.equal(gate.passed, false);
+    assert.ok(
+      gate.blockers.some((blocker) => /snapshot is inconsistent|does not include its recording agent/i.test(blocker)),
+      `expected a snapshot consistency blocker, got: ${JSON.stringify(gate.blockers)}`,
+    );
+  });
+});
+
+test("done task gate fails closed for a snapshot dependency-set mismatch", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupDoneTaskRepository(directory);
+    await completeCommittedDoneTask(directory);
+    await tamperCompletionRecord(directory, (record) => {
+      const snapshot = record.completionTimeSnapshot as { dependencyIds: string[] };
+      snapshot.dependencyIds = ["9999"];
+    });
+
+    const gate = await evaluateTaskCompletionGate({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+    });
+    assert.equal(gate.passed, false);
+    assert.ok(
+      gate.blockers.some((blocker) => /do not match the task's declared dependencies/i.test(blocker)),
+      `expected a dependency-set blocker, got: ${JSON.stringify(gate.blockers)}`,
+    );
+  });
+});
+
+test("done task gate fails closed for a dangling snapshot reconciliation id", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupDoneTaskRepository(directory);
+    await completeCommittedDoneTask(directory);
+    await tamperCompletionRecord(directory, (record) => {
+      const snapshot = record.completionTimeSnapshot as { reconciliationId: string | null };
+      snapshot.reconciliationId = "recon-does-not-exist";
+    });
+
+    const gate = await evaluateTaskCompletionGate({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+    });
+    assert.equal(gate.passed, false);
+    assert.ok(
+      gate.blockers.some((blocker) => /0 matching journal record/i.test(blocker)),
+      `expected a dangling-reconciliation blocker, got: ${JSON.stringify(gate.blockers)}`,
+    );
+  });
+});
+
+test("done task gate fails closed for a malformed snapshot via whole-file parsing", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupDoneTaskRepository(directory);
+    await completeCommittedDoneTask(directory);
+    await tamperCompletionRecord(directory, (record) => {
+      const snapshot = record.completionTimeSnapshot as { reviewUsage: unknown };
+      snapshot.reviewUsage = null;
+    });
+
+    await assert.rejects(
+      () => evaluateTaskCompletionGate({
+        rootDirectory: directory,
+        taskDirectory: ".tasks",
+        taskId: "0007",
+      }),
+      /Invalid task evidence|task evidence/i,
+    );
   });
 });
 

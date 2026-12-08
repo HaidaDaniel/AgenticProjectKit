@@ -84,6 +84,33 @@ export interface TaskEvidenceMetrics {
   latencyMs?: number;
 }
 
+/** Review/frontier resource consumption counted at a gate evaluation (0363). */
+export interface TaskCompletionTimeSnapshotReviewUsage {
+  passesUsed: number;
+  frontierPasses: number;
+  frontierRuns: number;
+}
+
+/**
+ * Policy inputs captured at completion time and pinned into the completion
+ * record (0363). Historical re-proofs evaluate the completion against this
+ * snapshot instead of live registry, dependency, human-decision,
+ * reconciliation, or resource-usage state. An absent snapshot marks a
+ * legacy/unknown completion, which fails closed.
+ */
+export interface TaskCompletionTimeSnapshot {
+  /** Registered agent ids at completion time. */
+  agentIds: string[];
+  /** Declared dependency ids of the task at completion time. */
+  dependencyIds: string[];
+  /** Human-decision record ids present in the journal at completion time. */
+  decisionIds: string[];
+  /** Latest reconciliation record id at completion time; null when none existed. */
+  reconciliationId: string | null;
+  /** Review/frontier resource consumption counted at completion time. */
+  reviewUsage: TaskCompletionTimeSnapshotReviewUsage;
+}
+
 export interface TaskEvidenceRecord {
   id: string;
   taskId: string;
@@ -126,6 +153,8 @@ export interface TaskEvidenceRecord {
   evidenceSet?: string[];
   /** True when the done-time gate required verification evidence, evidence categories, or independent review (0362). */
   evidenceRequiredAtDone?: boolean;
+  /** Completion-time policy snapshot pinned into the completion record (0363). */
+  completionTimeSnapshot?: TaskCompletionTimeSnapshot;
   scenario?: string;
   tool?: string;
   taskGoal?: string;
@@ -177,6 +206,7 @@ export interface AddTaskEvidenceInput {
   findings?: string[];
   evidenceSet?: string[];
   evidenceRequiredAtDone?: boolean;
+  completionTimeSnapshot?: TaskCompletionTimeSnapshot;
   scenario?: string;
   tool?: string;
   taskGoal?: string;
@@ -324,6 +354,98 @@ function optionalMetrics(
   };
 }
 
+function requiredTextList(
+  value: unknown,
+  label: string,
+  issues: string[],
+  maxItems: number,
+  maxItemLength: number,
+): string[] | undefined {
+  if (value === undefined) {
+    issues.push(`${label} is required in the completion-time snapshot.`);
+    return undefined;
+  }
+  if (!Array.isArray(value)) {
+    issues.push(`${label} must be an array when provided.`);
+    return undefined;
+  }
+  if (value.length > maxItems) {
+    issues.push(`${label} must contain at most ${maxItems} items.`);
+  }
+  return value.map((item, index) => textValue(item, `${label}[${index}]`, issues, maxItemLength));
+}
+
+/**
+ * Strict parse of the completion-time policy snapshot (0363). Every field is
+ * required inside a present snapshot; anything malformed adds an issue so the
+ * whole journal file fails closed instead of silently dropping the snapshot.
+ */
+function parseCompletionTimeSnapshot(
+  value: unknown,
+  prefix: string,
+  issues: string[],
+): TaskCompletionTimeSnapshot | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+  const label = `${prefix}.completionTimeSnapshot`;
+  if (!isRecord(value)) {
+    issues.push(`${label} must be an object when provided.`);
+    return undefined;
+  }
+  const allowed = new Set(["agentIds", "dependencyIds", "decisionIds", "reconciliationId", "reviewUsage"]);
+  for (const key of Object.keys(value)) {
+    if (!allowed.has(key)) {
+      issues.push(`${label}.${key} is not a supported completion-time snapshot field.`);
+    }
+  }
+
+  const agentIds = requiredTextList(value.agentIds, `${label}.agentIds`, issues, 256, 120);
+  const dependencyIds = requiredTextList(value.dependencyIds, `${label}.dependencyIds`, issues, 128, 120);
+  const decisionIds = requiredTextList(value.decisionIds, `${label}.decisionIds`, issues, 128, 160);
+
+  let reconciliationId: string | null | undefined;
+  if (value.reconciliationId === undefined) {
+    issues.push(`${label}.reconciliationId is required in the completion-time snapshot; use null when no reconciliation existed at completion time.`);
+  } else if (value.reconciliationId === null) {
+    reconciliationId = null;
+  } else {
+    reconciliationId = optionalText(value.reconciliationId, `${label}.reconciliationId`, issues, 160);
+  }
+
+  const usageLabel = `${label}.reviewUsage`;
+  let reviewUsage: TaskCompletionTimeSnapshotReviewUsage | undefined;
+  if (value.reviewUsage === undefined) {
+    issues.push(`${usageLabel} is required in the completion-time snapshot.`);
+  } else if (!isRecord(value.reviewUsage)) {
+    issues.push(`${usageLabel} must be an object.`);
+  } else {
+    const usageFields = new Set(["passesUsed", "frontierPasses", "frontierRuns"]);
+    for (const key of Object.keys(value.reviewUsage)) {
+      if (!usageFields.has(key)) {
+        issues.push(`${usageLabel}.${key} is not a supported review-usage field.`);
+      }
+    }
+    for (const field of usageFields) {
+      if (value.reviewUsage[field] === undefined) {
+        issues.push(`${usageLabel}.${field} is required in the completion-time snapshot.`);
+      }
+    }
+    const passesUsed = optionalNonNegativeInteger(value.reviewUsage.passesUsed, `${usageLabel}.passesUsed`, issues);
+    const frontierPasses = optionalNonNegativeInteger(value.reviewUsage.frontierPasses, `${usageLabel}.frontierPasses`, issues);
+    const frontierRuns = optionalNonNegativeInteger(value.reviewUsage.frontierRuns, `${usageLabel}.frontierRuns`, issues);
+    if (passesUsed !== undefined && frontierPasses !== undefined && frontierRuns !== undefined) {
+      reviewUsage = { passesUsed, frontierPasses, frontierRuns };
+    }
+  }
+
+  if (agentIds === undefined || dependencyIds === undefined || decisionIds === undefined
+    || reconciliationId === undefined || reviewUsage === undefined) {
+    return undefined;
+  }
+  return { agentIds, dependencyIds, decisionIds, reconciliationId, reviewUsage };
+}
+
 function oneOf<T extends string>(
   value: unknown,
   allowed: readonly T[],
@@ -442,7 +564,12 @@ function normalizeEvidenceRecord(
     findings: optionalTextList(value.findings, `${prefix}.findings`, issues),
     evidenceSet: optionalTextList(value.evidenceSet, `${prefix}.evidenceSet`, issues),
     evidenceRequiredAtDone: optionalBoolean(value.evidenceRequiredAtDone, `${prefix}.evidenceRequiredAtDone`, issues),
+    completionTimeSnapshot: parseCompletionTimeSnapshot(value.completionTimeSnapshot, prefix, issues),
   };
+
+  if (record.type !== "completion" && value.completionTimeSnapshot !== undefined) {
+    issues.push(`${prefix}.completionTimeSnapshot is only allowed on completion evidence records.`);
+  }
 
   if (record.type === "human-decision") {
     if (!record.decision) {
