@@ -1,6 +1,6 @@
 # Task 0363 - Snapshot completion-time policy for historical re-proof
 
-State: doing
+State: done
 Owner: opencode-lifecycle-sprint
 Mode: maintenance
 Lane: implementation
