@@ -264,6 +264,7 @@ const TASK_VERIFY_HELP_TEXT = [
   "Timeout, output overflow, external signal, cancellation, spawn failure, and observed exit are reported distinctly with duration and configured limits.",
   "Manual/live and unselected checks remain visible as unavailable or not-run.",
   "Use --resume to reuse existing gate-eligible PASS evidence for the unchanged current candidate instead of rerunning expensive checks; stale, changed, unknown, or failed checks still run.",
+  "Every verification run is journaled in .agentic/verification-runs.jsonl: a started record (runId, task, owner, PID plus process-start identity, checkout identity) is appended before checks execute and a terminal pass/fail record after. A run killed abnormally leaves its started record unsettled and writes no evidence; the next verify of the same task classifies provably dead runs as interrupted and reruns safely. Runs whose recorded process is still alive or whose liveness cannot be proven are left unsettled.",
   "Use --record for an externally observed manual/live result or a check explicitly declared evidenceType=benchmark; records bind to the current candidate.",
   "For a check with artifact, --record stores the declared artifact reference separately from the required --evidence observer reference; references are short single-line locators (at most 240 characters), while --summary carries bounded narrative.",
   "APK records artifact references but does not verify external artifact existence or integrity.",

@@ -10,7 +10,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { assertLifecycleSourceInventory, listLifecycleSources, readLifecycleDirectoryFiles, readLifecycleTextFiles } from "../repository/lifecycle-sources.js";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { promisify } from "node:util";
@@ -123,6 +123,13 @@ import {
   type ProjectTask,
   type LocalLockMetadata,
 } from "./index.js";
+import { PROCESS_START, type ProcessLiveness } from "./lock.js";
+import {
+  appendVerificationRunRecord,
+  readVerificationRunRecords,
+  settleInterruptedVerificationRuns,
+  VERIFICATION_RUNS_PATH,
+} from "./verification-runs.js";
 import {
   applyHistoricalReconciliation,
   previewHistoricalReconciliation,
@@ -16582,5 +16589,429 @@ test("the current checkout refuses a symlinked .agentic ancestor", async () => {
       () => readTaskBaseline(directory, "0007"),
       /\.agentic.*symbolic link|non-directory/i,
     );
+  });
+});
+
+async function setupSignalVerificationRepo(directory: string, checkCommand: string): Promise<void> {
+  const git = async (...args: string[]) => {
+    await execFileAsync("git", args, { cwd: directory });
+  };
+  await mkdir(join(directory, ".tasks"), { recursive: true });
+  await mkdir(join(directory, ".agentic"), { recursive: true });
+  await writeFile(join(directory, ".agentic", "config.json"), "{}\n", "utf8");
+  await writeTaskFile(join(directory, ".tasks", "0007-signal.md"), {
+    ...TASK,
+    risk: "low",
+    dependsOn: [],
+    allowedFiles: ["src/core/tasks/**", "CHECK_RUNNING"],
+    forbiddenFiles: [],
+    verificationCommands: [checkCommand],
+  });
+  await git("init", "--quiet");
+  await git("config", "user.email", "signal@example.test");
+  await git("config", "user.name", "Signal");
+  await git("add", ".");
+  await git("commit", "--quiet", "-m", "initial");
+  await registerAgent(directory, { id: "agent-a", developer: "alice", platform: "codex", model: "gpt-5" });
+  await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a" });
+}
+
+function spawnSignalVerification(directory: string, args: string[]): ReturnType<typeof spawn> {
+  const sourceMode = import.meta.url.endsWith(".ts");
+  const entrypoint = sourceMode
+    ? [
+        "--import",
+        pathToFileURL(join(process.cwd(), "node_modules/tsx/dist/loader.mjs")).href,
+        join(process.cwd(), "src/cli/index.ts"),
+      ]
+    : ["--enable-source-maps", fileURLToPath(new URL("../../cli/index.js", import.meta.url))];
+  return spawn(process.execPath, [...entrypoint, ...args], { cwd: directory, stdio: ["ignore", "pipe", "pipe"] });
+}
+
+async function waitForFile(path: string, timeoutMs: number): Promise<boolean> {
+  const started = Date.now();
+  while (Date.now() - started < timeoutMs) {
+    try {
+      await stat(path);
+      return true;
+    } catch {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  }
+  return false;
+}
+
+async function waitForExit(
+  child: ReturnType<typeof spawn>,
+  timeoutMs: number,
+): Promise<{ code: number | null; signal: NodeJS.Signals | null }> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      reject(new Error("CLI did not exit in time"));
+    }, timeoutMs);
+    timer.unref?.();
+    child.once("exit", (code, signal) => {
+      clearTimeout(timer);
+      resolve({ code, signal });
+    });
+  });
+}
+
+function killQuietly(pid: number | undefined): void {
+  if (pid === undefined) return;
+  try {
+    process.kill(pid, "SIGKILL");
+  } catch {}
+}
+
+test("verification run journal records a started/terminal pair for a completed verification", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupSignalVerificationRepo(directory, `node -e "setTimeout(()=>{}, 10)"`);
+    const result = await verifyTask({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+      owner: "agent-a",
+      changedFiles: [],
+      runCommand: async () => 0,
+    });
+    assert.equal(result.passed, true);
+    const records = await readVerificationRunRecords(directory, "0007");
+    assert.equal(records.length, 2);
+    assert.equal(records[0]?.event, "started");
+    assert.equal(records[0]?.runId, result.runId);
+    assert.equal(records[0]?.taskId, "0007");
+    assert.equal(records[0]?.owner, "agent-a");
+    assert.equal(records[0]?.agent?.id, "agent-a");
+    assert.equal(records[0]?.process.pid, process.pid);
+    assert.ok(!Number.isNaN(Date.parse(records[0]?.process.processStart ?? "")));
+    assert.equal(records[0]?.outcome, undefined);
+    assert.equal(records[0]?.checkout?.repository, "git");
+    const headSha = (await execFileAsync("git", ["rev-parse", "HEAD"], { cwd: directory })).stdout.trim();
+    assert.equal(records[0]?.checkout?.headSha, headSha);
+    assert.equal(records[1]?.event, "terminal");
+    assert.equal(records[1]?.runId, result.runId);
+    assert.equal(records[1]?.outcome, "pass");
+    assert.equal(records[1]?.reason, `verify passed (${result.runId})`);
+    assert.ok(!Number.isNaN(Date.parse(records[1]?.endTime ?? "")));
+    assert.equal(records[1]?.settledByRunId, undefined);
+  });
+});
+
+test("verification run journal round-trips records and rejects malformed journals fail-closed", async () => {
+  await withTempDirectory(async (directory) => {
+    const started = await appendVerificationRunRecord(directory, {
+      event: "started",
+      taskId: "0007",
+      runId: "vrun-roundtrip",
+      owner: "agent-a",
+      agent: { id: "agent-a", developer: "alice", platform: "codex", model: "gpt-5" },
+      process: { pid: 424242, processStart: "2026-01-01T00:00:00.000Z" },
+      checkout: {
+        repository: "git",
+        headSha: "a".repeat(40),
+        baselineId: "baseline-1",
+        candidateId: "candidate-1",
+        worktreeId: "worktree-1",
+      },
+      time: "2026-01-01T00:00:01.000Z",
+    });
+    const terminal = await appendVerificationRunRecord(directory, {
+      event: "terminal",
+      taskId: "0007",
+      runId: "vrun-roundtrip",
+      owner: "agent-a",
+      process: { pid: 424242, processStart: "2026-01-01T00:00:00.000Z" },
+      outcome: "pass",
+      endTime: "2026-01-01T00:00:02.000Z",
+      reason: "verify passed (vrun-roundtrip)",
+      time: "2026-01-01T00:00:02.000Z",
+    });
+    assert.deepEqual(await readVerificationRunRecords(directory, "0007"), [started, terminal]);
+
+    const base = {
+      schema: 1,
+      event: "started",
+      time: "2026-01-01T00:00:00.000Z",
+      taskId: "0007",
+      runId: "vrun-case",
+      owner: "agent-a",
+      process: { pid: 424242, processStart: "2026-01-01T00:00:00.000Z" },
+    };
+    const line = (patch: Record<string, unknown>): string =>
+      JSON.stringify({ ...base, ...patch });
+
+    await writeFile(join(directory, VERIFICATION_RUNS_PATH), `${line({ extraKey: "dropped" })}\n`, "utf8");
+    const [extraRecord] = await readVerificationRunRecords(directory, "0007");
+    assert.equal(extraRecord?.runId, "vrun-case");
+    assert.equal("extraKey" in (extraRecord as object), false);
+
+    const cases: [string, RegExp][] = [
+      ["not json\n", /must be valid JSON/],
+      [`${line({})}\n\n`, /line 2 must be valid JSON/],
+      [line({ schema: 2 }), /schema must be 1/],
+      [line({ outcome: "pass" }), /outcome is only valid for terminal records/],
+      [line({ event: "terminal" }), /outcome is required for terminal records/],
+      [
+        line({ event: "terminal", outcome: "interrupted", endTime: "2026-01-01T00:00:01.000Z" }),
+        /settledByRunId is required for interrupted records/,
+      ],
+      [line({ process: { pid: 0, processStart: "2026-01-01T00:00:00.000Z" } }), /pid must be a positive integer/],
+      [line({ time: "not-a-date" }), /valid ISO timestamp/],
+      [line({ runId: "r".repeat(121) }), /at most 120/],
+    ];
+    for (const [content, pattern] of cases) {
+      await writeFile(join(directory, VERIFICATION_RUNS_PATH), content.endsWith("\n") ? content : `${content}\n`, "utf8");
+      await assert.rejects(readVerificationRunRecords(directory), pattern);
+    }
+  });
+});
+
+test("verification run settlement classifies liveness, PID reuse, and uncertainty fail-closed", async () => {
+  await withTempDirectory(async (directory) => {
+    const appendStarted = async (runId: string, pid: number, taskId = "0007") =>
+      appendVerificationRunRecord(directory, {
+        event: "started",
+        taskId,
+        runId,
+        owner: "agent-a",
+        process: { pid, processStart: "2026-01-01T00:00:00.000Z" },
+        checkout: { repository: "none" },
+      });
+    await appendStarted("vrun-dead", 424242);
+    await appendStarted("vrun-alive-match", 424243);
+    await appendStarted("vrun-alive-reuse", 424244);
+    await appendStarted("vrun-uncertain", 424245);
+    await appendStarted("vrun-identity-then-dead", 424246);
+    await appendStarted("vrun-other-task", 424247, "0008");
+
+    const livenessCalls = new Map<number, number>();
+    const baseLiveness = new Map<number, ProcessLiveness>([
+      [424242, "dead"],
+      [424243, "alive"],
+      [424244, "alive"],
+      [424245, "uncertain"],
+      [424247, "dead"],
+    ]);
+    const settlement = await settleInterruptedVerificationRuns(directory, "0007", "vrun-recovery", {
+      now: () => new Date("2026-02-01T00:00:00.000Z"),
+      processLiveness: (pid) => {
+        const calls = (livenessCalls.get(pid) ?? 0) + 1;
+        livenessCalls.set(pid, calls);
+        if (pid === 424246) return calls === 1 ? "alive" : "dead";
+        return baseLiveness.get(pid) ?? "dead";
+      },
+      processStartIdentity: async (pid) => {
+        if (pid === 424243) return "2026-01-01T00:00:00.000Z";
+        if (pid === 424244) return "2026-06-01T00:00:00.000Z";
+        return undefined;
+      },
+    });
+
+    assert.deepEqual(
+      settlement.settled.map((record) => record.runId).sort(),
+      ["vrun-alive-reuse", "vrun-dead", "vrun-identity-then-dead"],
+    );
+    assert.deepEqual(
+      settlement.unsettled.map((entry) => entry.runId).sort(),
+      ["vrun-alive-match", "vrun-uncertain"],
+    );
+    assert.equal(settlement.diagnostics.length, 5);
+
+    const records = await readVerificationRunRecords(directory, "0007");
+    const terminals = records.filter((record) => record.event === "terminal");
+    assert.equal(terminals.length, 3);
+    for (const record of terminals) {
+      assert.equal(record.outcome, "interrupted");
+      assert.equal(record.settledByRunId, "vrun-recovery");
+      assert.match(record.reason ?? "", /classified interrupted by recovery run vrun-recovery/);
+      assert.equal(record.checkout?.repository, "none");
+    }
+    assert.match(
+      terminals.find((record) => record.runId === "vrun-dead")?.reason ?? "",
+      /is no longer running/,
+    );
+    assert.match(
+      terminals.find((record) => record.runId === "vrun-alive-reuse")?.reason ?? "",
+      /no longer matches the running process/,
+    );
+
+    const otherTask = await readVerificationRunRecords(directory, "0008");
+    assert.equal(otherTask.length, 1);
+    assert.equal(otherTask[0]?.event, "started");
+  });
+});
+
+test("verification run settlement leaves the live self verification process unsettled", async () => {
+  await withTempDirectory(async (directory) => {
+    await appendVerificationRunRecord(directory, {
+      event: "started",
+      taskId: "0007",
+      runId: "vrun-self",
+      owner: "agent-a",
+      process: { pid: process.pid, processStart: PROCESS_START },
+    });
+    const settlement = await settleInterruptedVerificationRuns(directory, "0007", "vrun-self-recovery");
+    assert.equal(settlement.settled.length, 0);
+    assert.equal(settlement.unsettled.length, 1);
+    assert.match(settlement.unsettled[0]?.reason ?? "", /still running with a matching start identity/);
+    const records = await readVerificationRunRecords(directory, "0007");
+    assert.equal(records.length, 1);
+    assert.equal(records[0]?.event, "started");
+  });
+});
+
+test("verification run settlement skips settled runs and refuses duplicate started records", async () => {
+  await withTempDirectory(async (directory) => {
+    const input = {
+      event: "started" as const,
+      taskId: "0007",
+      runId: "vrun-settled",
+      owner: "agent-a",
+      process: { pid: 424242, processStart: "2026-01-01T00:00:00.000Z" },
+    };
+    await appendVerificationRunRecord(directory, input);
+    await appendVerificationRunRecord(directory, {
+      event: "terminal",
+      taskId: "0007",
+      runId: "vrun-settled",
+      owner: "agent-a",
+      process: { pid: 424242, processStart: "2026-01-01T00:00:00.000Z" },
+      outcome: "pass",
+      endTime: "2026-01-01T00:00:01.000Z",
+    });
+    const settled = await settleInterruptedVerificationRuns(directory, "0007", "vrun-recovery", {
+      processLiveness: () => "dead",
+    });
+    assert.equal(settled.settled.length, 0);
+    assert.equal(settled.unsettled.length, 0);
+
+    await appendVerificationRunRecord(directory, { ...input, runId: "vrun-dup" });
+    await appendVerificationRunRecord(directory, { ...input, runId: "vrun-dup" });
+    await assert.rejects(
+      settleInterruptedVerificationRuns(directory, "0007", "vrun-recovery", {
+        processLiveness: () => "dead",
+      }),
+      /duplicate started records/,
+    );
+  });
+});
+
+test("verification fails closed when the verification run journal is corrupted", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupSignalVerificationRepo(directory, `node -e "0"`);
+    await writeFile(join(directory, VERIFICATION_RUNS_PATH), "{not json}\n", "utf8");
+    await assert.rejects(
+      verifyTask({
+        rootDirectory: directory,
+        taskDirectory: ".tasks",
+        taskId: "0007",
+        owner: "agent-a",
+        changedFiles: [],
+        runCommand: async () => 0,
+      }),
+      /Invalid verification run record/,
+    );
+    assert.equal(await readFile(join(directory, VERIFICATION_RUNS_PATH), "utf8"), "{not json}\n");
+  });
+});
+
+test("CLI SIGKILL leaves an unsettled verification run that the next verify settles as interrupted", { skip: process.platform === "win32", timeout: 90_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    const pidFile = join(directory, "CHECK_RUNNING");
+    const checkCommand = `node -e "require('fs').writeFileSync('${pidFile.replace(/\\/g, "/")}',String(process.pid));setInterval(()=>{},1000)"`;
+    await setupSignalVerificationRepo(directory, checkCommand);
+    const child = spawnSignalVerification(directory, ["task", "verify", "0007", "--owner", "agent-a", "--command-timeout-ms", "60000"]);
+    let stderr = "";
+    child.stderr?.on("data", (chunk) => { stderr += String(chunk); });
+    const checkStarted = await waitForFile(pidFile, 20_000);
+    assert.equal(checkStarted, true, `verification check never started: ${stderr}`);
+    let orphanPid: number | undefined;
+    try {
+      orphanPid = Number((await readFile(pidFile, "utf8")).trim());
+    } catch {
+      orphanPid = undefined;
+    }
+    child.kill("SIGKILL");
+    const exit = await waitForExit(child, 15_000);
+    killQuietly(orphanPid);
+    assert.equal(exit.signal, "SIGKILL");
+    assert.equal(exit.code, null);
+
+    const unsettled = await readVerificationRunRecords(directory, "0007");
+    assert.equal(unsettled.length, 1);
+    assert.equal(unsettled[0]?.event, "started");
+    assert.match(unsettled[0]?.runId ?? "", /^verify-/);
+    assert.equal(unsettled[0]?.process.pid, child.pid);
+    assert.equal(unsettled[0]?.owner, "agent-a");
+    assert.equal(unsettled[0]?.agent?.id, "agent-a");
+    assert.equal(unsettled[0]?.outcome, undefined);
+    await assert.rejects(readFile(join(directory, ".agentic", "evidence.jsonl")), /ENOENT/);
+    const runEvents = await readRunLog(directory);
+    assert.equal(runEvents.filter((event) => event.event === "verify").length, 0);
+
+    let recoveryStderr = "";
+    const recovery = spawnSignalVerification(directory, ["task", "verify", "0007", "--owner", "agent-a", "--check-files-only"]);
+    recovery.stderr?.on("data", (chunk) => { recoveryStderr += String(chunk); });
+    const recoveryExit = await waitForExit(recovery, 60_000);
+    assert.equal(recoveryExit.code, 0, `recovery verify failed: ${recoveryStderr}`);
+
+    const records = await readVerificationRunRecords(directory, "0007");
+    assert.equal(records.length, 4);
+    assert.equal(records[0]?.event, "started");
+    assert.equal(records[0]?.runId, unsettled[0]?.runId);
+    assert.equal(records[1]?.event, "terminal");
+    assert.equal(records[1]?.runId, unsettled[0]?.runId);
+    assert.equal(records[1]?.outcome, "interrupted");
+    assert.match(records[1]?.reason ?? "", /is no longer running; classified interrupted by recovery run/);
+    const recoveryRunId = records[2]?.runId;
+    assert.equal(records[1]?.settledByRunId, recoveryRunId);
+    assert.equal(records[2]?.event, "started");
+    assert.equal(records[2]?.runId, recoveryRunId);
+    assert.equal(records[3]?.event, "terminal");
+    assert.equal(records[3]?.runId, recoveryRunId);
+    assert.equal(records[3]?.outcome, "pass");
+  });
+});
+
+test("CLI SIGTERM preserves the graceful verification outcome instead of an interrupted record", { skip: process.platform === "win32", timeout: 90_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    const pidFile = join(directory, "CHECK_RUNNING");
+    const checkCommand = `node -e "require('fs').writeFileSync('${pidFile.replace(/\\/g, "/")}',String(process.pid));setInterval(()=>{},1000)"`;
+    await setupSignalVerificationRepo(directory, checkCommand);
+    const child = spawnSignalVerification(directory, ["task", "verify", "0007", "--owner", "agent-a", "--command-timeout-ms", "60000"]);
+    let stderr = "";
+    child.stderr?.on("data", (chunk) => { stderr += String(chunk); });
+    const checkStarted = await waitForFile(pidFile, 20_000);
+    assert.equal(checkStarted, true, `verification check never started: ${stderr}`);
+    let orphanPid: number | undefined;
+    try {
+      orphanPid = Number((await readFile(pidFile, "utf8")).trim());
+    } catch {
+      orphanPid = undefined;
+    }
+    child.kill("SIGTERM");
+    const exit = await waitForExit(child, 30_000);
+    killQuietly(orphanPid);
+    assert.equal(exit.code, 1, `SIGTERM verify did not exit with a failure code: ${stderr}`);
+
+    const evidence = await readFile(join(directory, ".agentic", "evidence.jsonl"), "utf8");
+    assert.match(evidence, /"result":"fail"/);
+    assert.match(evidence, /command was cancelled with SIGTERM/);
+
+    const records = await readVerificationRunRecords(directory, "0007");
+    assert.equal(records.length, 2);
+    assert.equal(records[0]?.event, "started");
+    assert.equal(records[0]?.process.pid, child.pid);
+    assert.equal(records[1]?.event, "terminal");
+    assert.equal(records[1]?.outcome, "fail");
+    assert.match(records[1]?.reason ?? "", /verify failed/);
+    assert.equal(records[1]?.settledByRunId, undefined);
+
+    const runEvents = await readRunLog(directory);
+    const verifyEvent = runEvents.find((event) => event.event === "verify" && event.runId === records[1]?.runId);
+    assert.ok(verifyEvent);
+    assert.equal(verifyEvent?.outcome, "error");
   });
 });

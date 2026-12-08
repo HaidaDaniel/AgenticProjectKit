@@ -2640,3 +2640,29 @@ For a task in the `done` state the completion gate resolves the single persisted
 Identity-hash inputs, evidence schema enums, and run-event semantics are unchanged, so existing journals and records remain readable, and the `done` transition itself still evaluates the live gate before persisting the completion record. A legacy done task that previously could pass on live state now fails closed until its completion history is recorded or recovered by an operator. Rewritten history fails closed by design. Interleaved proven history across tasks remains a known false-negative boundary handled by bounded attribution, not by this gate.
 
 Reference: Task 0355 and the [lifecycle integrity audit](audits/2026-12-07-lifecycle-integrity/README.md).
+
+## ADR-0130 - Verification runs are durably journaled from start to terminal outcome
+
+Status: accepted
+
+Date: 2026-12-08
+
+### Context
+
+`apk task verify` wrote its first durable artifact only after the check loop completed: the evidence journal. A verification process that died abnormally mid-run (crash, SIGKILL, supervisor kill) left zero durable trace of the run — no run identity, no owner binding, no record that a verification was attempted, and no way to distinguish "never run" from "ran and died" (lifecycle integrity reproduction B). The agent run journal could not carry the record either: it has no append lock, requires a `RegisteredAgent` identity that ownerless diagnostic verifies lack, its event/outcome enums do not fit verification runs, and its canonical event serializer drops unknown fields.
+
+### Decision
+
+Every `apk task verify` run appends a `started` record to a dedicated `.agentic/verification-runs.jsonl` journal before any check executes, and a `terminal` record (`pass`, `fail`, or `interrupted`) after the check loop resolves. Appends go through a dedicated bounded append lock (`.agentic/verification-runs.append.lock`) and the existing whole-file fail-closed JSONL parsing pattern.
+
+Record schema 1 carries: `schema`, `event`, `time`, `taskId`, `runId`, the task `owner`, the resolved owner `agent` identity when one exists, the verifying process `pid` plus its `processStart` start identity, and the `checkout` identity (`repository: git|none`, `headSha`, `baselineId`, `candidateId`, `worktreeId`). Terminal records add `outcome`, `endTime`, a bounded `reason`, and — for `interrupted` only — the `settledByRunId` of the recovery run that classified it. A `started` record may not carry outcome fields; a terminal record requires an outcome; an `interrupted` outcome requires a settler. Unknown record keys are dropped on read for forward compatibility; unknown event or outcome values, a blank line, malformed JSON, or any other schema violation is a format error that fails verification closed rather than being silently repaired.
+
+The recorded PID plus `processStart` defends against PID reuse, reusing the liveness and start-identity pattern from the task mutation lock. Because an abnormal death leaves the `started` record unsettled, every subsequent `apk task verify` (plain or `--resume`) first runs settlement over unsettled records for the task: a dead PID classifies the run `interrupted`; a live PID whose `processStart` still matches is a genuinely running verification and is left unsettled; a live PID whose start identity differs is PID reuse and is classified `interrupted`; uncertain liveness or unavailable start identity is left unsettled rather than guessed. Settlement is diagnostic-only: it appends terminal records and reports what it classified, never refuses the current run, and never fabricates evidence.
+
+Evidence semantics are unchanged: evidence records are still written only after checks complete, an interrupted run produces no gate-eligible evidence, and a graceful SIGTERM cancellation still produces its existing fail record plus terminal run event. Identity-hash inputs are not mutated, so existing evidence, epochs, and run journals remain readable.
+
+### Compatibility
+
+The journal is a new additive file; older APK versions neither read nor write it and are unaffected, and the file is excluded from file-scope bookkeeping like other lifecycle journals. The `--record` external-result path intentionally writes no verification-run records, so it keeps its current behavior. A corrupted or format-invalid journal fails verification closed until an operator removes or repairs it out of band; APK never rewrites or deletes journal history. Settlement never races the live run it observes: a running verification's own `started` record is only ever settled by a later recovery run after that process is provably dead or reused.
+
+Reference: Task 0356 and the [lifecycle integrity audit](audits/2026-12-07-lifecycle-integrity/README.md).

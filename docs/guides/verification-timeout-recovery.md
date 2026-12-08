@@ -57,6 +57,38 @@ pnpm exec apkit task policy <task-id>
 pnpm exec apkit task recover <task-id>
 ```
 
+## Verification run journal
+
+Every `apk task verify` run appends a `started` record to
+`.agentic/verification-runs.jsonl` before any check executes and a `terminal`
+record (`pass`, `fail`, or `interrupted`) once the run resolves. The records
+carry the run ID, task, owner, resolving process PID with its start identity,
+and the checkout identity, so a verification that dies abnormally (crash,
+SIGKILL, supervisor kill) still leaves a durable trace instead of a zero-trace
+death.
+
+An unsettled `started` record means a run died before it could record its
+outcome. The next `apk task verify` for that task settles it first: a provably
+dead process — or a live PID whose start identity no longer matches, which is
+PID reuse — is classified `interrupted` and attributed to the recovery run's
+ID. A live run whose start identity still matches is left unsettled, so
+settlement never races a genuinely running verification. Settlement is
+diagnostic-only: it appends terminal records, reports what it classified, and
+never refuses the current run. An interrupted run produces no evidence record,
+so a safe rerun is always available; a graceful SIGTERM cancellation keeps its
+existing fail record plus terminal run event and is not reclassified.
+
+Read the journal read-only when diagnosing an interrupted lifecycle:
+
+```sh
+cat .agentic/verification-runs.jsonl
+```
+
+The journal is parsed whole-file and fail-closed: a malformed record fails
+verification with an explicit format diagnostic until an operator repairs it
+out of band. APK never rewrites or deletes journal history. The `--record`
+external-result path writes no run records by design.
+
 ## Safe continuation and resume
 
 `apk task verify <task-id> --resume --owner <task-owner>` may reuse an existing
@@ -278,6 +310,8 @@ Keep `.agentic/` journals in place.
   `taskDirectory`.
 - Do not edit `.agentic/evidence.jsonl`, create PASS records by hand, backdate
   evidence, or write a command output log over a lifecycle journal.
+- Do not edit `.agentic/verification-runs.jsonl` or settle an unsettled run by
+  hand; settlement happens only through a later `apk task verify`.
 - Do not use `apk task decision --result accept-current` to bypass verification;
   it resolves only review-budget exhaustion.
 - Do not delete required checks, relabel an automated check as manual, live,

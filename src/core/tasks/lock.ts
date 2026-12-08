@@ -67,7 +67,7 @@ interface ResolvedLocalLockRuntime {
   beforeOwnedRemoval?: LocalLockRuntime["beforeOwnedRemoval"];
 }
 
-const PROCESS_START = new Date(Date.now() - process.uptime() * 1000).toISOString();
+export const PROCESS_START = new Date(Date.now() - process.uptime() * 1000).toISOString();
 const PROCESS_START_TOLERANCE_MS = 5_000;
 const LOCK_READ_MAX_ATTEMPTS = 4;
 const LOCK_READ_RETRY_MS = 5;
@@ -79,7 +79,7 @@ function errorCode(error: unknown): string | undefined {
     : undefined;
 }
 
-function defaultProcessLiveness(pid: number): ProcessLiveness {
+export function defaultProcessLiveness(pid: number): ProcessLiveness {
   try {
     process.kill(pid, 0);
     return "alive";
@@ -88,7 +88,7 @@ function defaultProcessLiveness(pid: number): ProcessLiveness {
   }
 }
 
-async function defaultProcessStartIdentity(pid: number): Promise<string | undefined> {
+export async function defaultProcessStartIdentity(pid: number): Promise<string | undefined> {
   if (pid === process.pid) return PROCESS_START;
   try {
     const result = process.platform === "win32"
@@ -172,7 +172,7 @@ function sameOwner(left: LocalLockMetadata | undefined, right: LocalLockMetadata
   return left !== undefined && right !== undefined && left.ownerId === right.ownerId;
 }
 
-function sameProcessStart(left: string, right: string): boolean {
+export function sameProcessStart(left: string, right: string): boolean {
   const leftTime = Date.parse(left);
   const rightTime = Date.parse(right);
   return !Number.isNaN(leftTime)

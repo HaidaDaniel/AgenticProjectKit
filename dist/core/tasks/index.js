@@ -12,7 +12,8 @@ import { appendTaskEvidence, compareTaskEvidenceFreshness, readTaskEvidence, rea
 import { TASK_APK_OPERATIONS, runTaskApkOperation, } from "./apk-verification.js";
 import { taskEvidenceCategoryBlockers, taskEvidenceCategoryRemediation } from "./policy.js";
 import { assertLifecycleCheckoutRoot, assertLifecycleSourceInventory, lifecycleGitArgs, lifecycleGitEnvironment, listLifecycleSources, readLifecycleTextFiles, rejectGitAuthorityOverrides, requireCompleteGitHistory, requireLifecycleCheckoutRoot, } from "../repository/lifecycle-sources.js";
-import { withLocalMutationLock } from "./lock.js";
+import { PROCESS_START, withLocalMutationLock } from "./lock.js";
+import { appendVerificationRunRecord, settleInterruptedVerificationRuns, VERIFICATION_RUNS_LOCK_PATH, VERIFICATION_RUNS_PATH, } from "./verification-runs.js";
 import { inspectArchiveGitSafety } from "./archive-git-safety.js";
 import { observedExecFile, withPerfSpan } from "../perf/index.js";
 const DEFAULT_TASK_COMMAND_TIMEOUT_MS = 10 * 60 * 1000;
@@ -2371,6 +2372,8 @@ const DEFAULT_BOOKKEEPING_PATHS = [
     ".agentic/task-recoveries.jsonl",
     ".agentic/evidence.jsonl",
     ".agentic/evidence.append.lock",
+    VERIFICATION_RUNS_PATH,
+    VERIFICATION_RUNS_LOCK_PATH,
     ".agentic/runs.jsonl",
     ".agentic/runs/",
     ".agentic/agents.jsonl",
@@ -6672,6 +6675,15 @@ function isHostedCiCheck(check) {
 function verificationRunId() {
     return `verify-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
+function verificationRunCheckoutIdentity(subject) {
+    return {
+        repository: subject.repository,
+        ...(subject.headSha ? { headSha: subject.headSha } : {}),
+        ...(subject.baselineId ? { baselineId: subject.baselineId } : {}),
+        ...(subject.candidateId ? { candidateId: subject.candidateId } : {}),
+        ...(subject.worktreeId ? { worktreeId: subject.worktreeId } : {}),
+    };
+}
 function findReusableVerificationEvidence(options) {
     const { check, task } = options;
     if (task.owner === "none")
@@ -6760,6 +6772,22 @@ export async function verifyTask(options) {
     const subject = baseline
         ? { ...capturedSubject, baselineId: baseline.baselineId }
         : capturedSubject;
+    const settlement = await settleInterruptedVerificationRuns(options.rootDirectory, task.id, runId);
+    diagnostics.push(...settlement.diagnostics);
+    const runProcess = { pid: process.pid, processStart: PROCESS_START };
+    const runCheckout = verificationRunCheckoutIdentity(subject);
+    const runAgentIdentity = ownerAgent
+        ? { id: ownerAgent.id, developer: ownerAgent.developer, platform: ownerAgent.platform, model: ownerAgent.model }
+        : undefined;
+    await appendVerificationRunRecord(options.rootDirectory, {
+        event: "started",
+        taskId: task.id,
+        runId,
+        owner: task.owner,
+        ...(runAgentIdentity ? { agent: runAgentIdentity } : {}),
+        process: runProcess,
+        checkout: runCheckout,
+    });
     const attributionApproval = await currentTaskAttributionApproval({
         rootDirectory: options.rootDirectory,
         task,
@@ -7047,6 +7075,18 @@ export async function verifyTask(options) {
         });
         evidenceWritten += 1;
     }
+    await appendVerificationRunRecord(options.rootDirectory, {
+        event: "terminal",
+        taskId: task.id,
+        runId,
+        owner: task.owner,
+        ...(runAgentIdentity ? { agent: runAgentIdentity } : {}),
+        process: runProcess,
+        checkout: runCheckout,
+        outcome: passed ? "pass" : "fail",
+        endTime: new Date().toISOString(),
+        reason: `${passed ? "verify passed" : "verify failed"} (${runId})`,
+    });
     if (options.owner) {
         await appendRunLog(options.rootDirectory, {
             event: "verify",
@@ -7329,6 +7369,7 @@ export function renderTaskDeps(result) {
 }
 export * from "./evidence.js";
 export * from "./lock.js";
+export * from "./verification-runs.js";
 export * from "./package-contract.js";
 export * from "./policy.js";
 export * from "./review.js";

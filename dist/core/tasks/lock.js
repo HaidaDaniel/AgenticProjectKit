@@ -4,7 +4,7 @@ import { hostname as readHostname } from "node:os";
 import { dirname } from "node:path";
 import { observedExecFile } from "../perf/index.js";
 export const LOCAL_LOCK_STALE_AFTER_MS = 5 * 60 * 1000;
-const PROCESS_START = new Date(Date.now() - process.uptime() * 1000).toISOString();
+export const PROCESS_START = new Date(Date.now() - process.uptime() * 1000).toISOString();
 const PROCESS_START_TOLERANCE_MS = 5_000;
 const LOCK_READ_MAX_ATTEMPTS = 4;
 const LOCK_READ_RETRY_MS = 5;
@@ -14,7 +14,7 @@ function errorCode(error) {
         ? String(error.code)
         : undefined;
 }
-function defaultProcessLiveness(pid) {
+export function defaultProcessLiveness(pid) {
     try {
         process.kill(pid, 0);
         return "alive";
@@ -23,7 +23,7 @@ function defaultProcessLiveness(pid) {
         return errorCode(error) === "ESRCH" ? "dead" : "uncertain";
     }
 }
-async function defaultProcessStartIdentity(pid) {
+export async function defaultProcessStartIdentity(pid) {
     if (pid === process.pid)
         return PROCESS_START;
     try {
@@ -106,7 +106,7 @@ function parseMetadata(raw) {
 function sameOwner(left, right) {
     return left !== undefined && right !== undefined && left.ownerId === right.ownerId;
 }
-function sameProcessStart(left, right) {
+export function sameProcessStart(left, right) {
     const leftTime = Date.parse(left);
     const rightTime = Date.parse(right);
     return !Number.isNaN(leftTime)
