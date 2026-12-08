@@ -139,6 +139,7 @@ import {
   TASK_RECONCILIATIONS_PATH,
 } from "./reconciliation.js";
 import {
+  classifyDuplicateTaskCompletions,
   inspectTaskClaim,
   readTaskRecoveries,
   recoverTaskClaim,
@@ -9902,7 +9903,9 @@ async function setupDoneTaskRepository(directory: string): Promise<void> {
   await registerAgent(directory, { id: "codex-reviewer", developer: "bob", platform: "generic-harness", model: "vendor-neutral" });
 }
 
-async function completeCommittedDoneTask(directory: string): Promise<string> {
+// Everything doneTask needs (claim -> committed implementation -> verification
+// -> passing review), stopped immediately before the doneTask call itself.
+async function prepareCommittedDoneTask(directory: string): Promise<string> {
   const git = async (...args: string[]) => {
     await execFileAsync("git", args, { cwd: directory });
   };
@@ -9928,6 +9931,11 @@ async function completeCommittedDoneTask(directory: string): Promise<string> {
     outcome: "pass",
     implementationRunId: verification.runId,
   });
+  return implementSha;
+}
+
+async function completeCommittedDoneTask(directory: string): Promise<string> {
+  const implementSha = await prepareCommittedDoneTask(directory);
   await doneTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "codex-owner" });
   return implementSha;
 }
@@ -16299,6 +16307,309 @@ process.kill(process.pid, "SIGKILL");`;
       assert.equal(await readTaskReservation(directory, "0007"), undefined);
     });
   }
+});
+
+// 0364: doneTask crash-consistency tests. Each window's persisted state is produced
+// by a REAL child node process that mirrors doneTask's persistence tail with the
+// real exported primitives and terminates itself with a real SIGKILL (the
+// established pattern from the terminal-reservation kill test above); the crash is
+// never mocked. doneTask has no injectable seam, so the child reproduces the exact
+// persistence order: completion append -> task-file write -> run-log done append ->
+// reservation release. Child module URLs resolve against this compiled test file so
+// the child runs the same code under test regardless of the process cwd.
+function doneTaskCrashChildCode(): string {
+  const tasksIndex = new URL("./index.js", import.meta.url).href;
+  const gateModule = new URL("./gate.js", import.meta.url).href;
+  const agentsModule = new URL("../agents/index.js", import.meta.url).href;
+  const reviewModule = new URL("./review.js", import.meta.url).href;
+  const reconciliationModule = new URL("./reconciliation.js", import.meta.url).href;
+  return `
+const root = process.env.APK_ROOT;
+const taskId = process.env.APK_TASKID;
+const owner = process.env.APK_OWNER;
+const taskPath = process.env.APK_TASK;
+const crashWindow = process.env.APK_WINDOW;
+const { loadTaskFile, writeTaskFile, appendTaskEvidence } = await import("${tasksIndex}");
+const { evaluateTaskCompletionGate } = await import("${gateModule}");
+const { listAgents, appendRunLog } = await import("${agentsModule}");
+const { listTaskHumanDecisions } = await import("${reviewModule}");
+const { readTaskReconciliation } = await import("${reconciliationModule}");
+const { task } = await loadTaskFile(taskPath);
+const gate = await evaluateTaskCompletionGate({ rootDirectory: root, taskDirectory: ".tasks", taskId });
+if (!gate.passed) {
+  console.error("GATE_BLOCKED " + JSON.stringify(gate.blockers));
+  process.exit(2);
+}
+const agents = await listAgents(root);
+const agent = agents.find((candidate) => candidate.id === owner);
+const decisions = await listTaskHumanDecisions(root, taskId);
+const reconciliation = await readTaskReconciliation(root, taskId);
+const completionRunId = "completion-" + Date.now() + "-child";
+// Mirrors the doneTask completion append exactly.
+await appendTaskEvidence(root, {
+  taskId,
+  runId: completionRunId,
+  agent: owner,
+  type: "completion",
+  result: "pass",
+  gateEligible: true,
+  subject: gate.subject,
+  evidenceSet: gate.evidenceIds,
+  evidenceRequiredAtDone: gate.evidenceRequiredAtDone,
+  completionTimeSnapshot: {
+    agentIds: agents.map((registered) => registered.id).sort(),
+    dependencyIds: [...task.dependsOn],
+    decisionIds: decisions.map((record) => record.id),
+    reconciliationId: reconciliation.record?.id ?? null,
+    reviewUsage: {
+      passesUsed: gate.resourceUsageAtEval.passesUsed,
+      frontierPasses: gate.resourceUsageAtEval.frontierPasses,
+      frontierRuns: gate.resourceUsageAtEval.frontierRuns,
+    },
+  },
+  summary: "Completion gate passed for the evaluated candidate.",
+});
+if (crashWindow !== "A") {
+  await writeTaskFile(taskPath, { ...task, state: "done" }, root);
+}
+if (crashWindow === "C") {
+  await appendRunLog(root, {
+    event: "done",
+    agent,
+    task: taskId,
+    runId: completionRunId,
+    state: "done",
+    outcome: "ok",
+  });
+}
+process.kill(process.pid, "SIGKILL");
+`;
+}
+
+async function runDoneTaskCrashChild(
+  directory: string,
+  taskPath: string,
+  crashWindow: "A" | "B" | "C",
+): Promise<{ ok: boolean; signal?: string; stderr: string }> {
+  return execFileAsync("node", ["--input-type=module", "--eval", doneTaskCrashChildCode()], {
+    cwd: directory,
+    env: {
+      ...process.env,
+      APK_ROOT: directory,
+      APK_TASK: taskPath,
+      APK_TASKID: "0007",
+      APK_OWNER: "codex-owner",
+      APK_WINDOW: crashWindow,
+    },
+  }).then(() => ({ ok: true as const, stderr: "" }), (error: unknown) => ({
+    ok: false as const,
+    signal: error && typeof error === "object" && "signal" in error ? String(error.signal) : undefined,
+    stderr: error && typeof error === "object" && "stderr" in error ? String(error.stderr) : "",
+  }));
+}
+
+const DONE_TASK_FILE = ".tasks/0007-gated-done-task.md";
+
+async function allCompletionRecords(directory: string, taskId: string): Promise<TaskEvidenceRecord[]> {
+  return (await readTaskEvidence(directory, taskId)).filter((record) => record.type === "completion");
+}
+
+async function doneRunEventsFor(directory: string, taskId: string) {
+  return (await readAuthoritativeRunLog(directory)).filter((event) => event.event === "done" && event.task === taskId);
+}
+
+test("done re-run after a crash between the completion append and the task-file write reuses the persisted completion record", { timeout: 120_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    await setupDoneTaskRepository(directory);
+    await prepareCommittedDoneTask(directory);
+    const taskPath = join(directory, DONE_TASK_FILE);
+    const outcome = await runDoneTaskCrashChild(directory, taskPath, "A");
+    assert.equal(outcome.ok, false, outcome.ok ? "child unexpectedly survived" : outcome.stderr);
+    assert.equal(outcome.signal, "SIGKILL", outcome.stderr);
+    // Window A persisted state: completion record present, task still doing, reservation held.
+    const before = await allCompletionRecords(directory, "0007");
+    assert.equal(before.length, 1);
+    const persistedRunId = before[0].runId;
+    assert.equal((await loadTaskFile(taskPath)).task.state, "doing");
+    assert.notEqual(await readTaskReservation(directory, "0007"), undefined);
+    // The real doneTask re-run reuses the persisted completion record.
+    await doneTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "codex-owner" });
+    const completions = await allCompletionRecords(directory, "0007");
+    assert.equal(completions.length, 1, "the re-run must reuse the persisted completion record, not append a duplicate");
+    assert.equal(completions[0].runId, persistedRunId, "the reused completion record keeps its original run id");
+    assert.equal((await loadTaskFile(taskPath)).task.state, "done");
+    const gate = await evaluateTaskCompletionGate({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007" });
+    assert.equal(gate.passed, true, renderTaskCompletionGate(gate));
+    const doneEvents = await doneRunEventsFor(directory, "0007");
+    assert.equal(doneEvents.length, 1);
+    assert.equal(doneEvents[0].runId, persistedRunId, "the done run-log event binds to the reused completion run id");
+    assert.equal(await readTaskReservation(directory, "0007"), undefined, "the completed transition releases the reservation");
+  });
+});
+
+test("done re-run after a crash between the task-file write and the run-log done append resumes the missing event", { timeout: 120_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    await setupDoneTaskRepository(directory);
+    await prepareCommittedDoneTask(directory);
+    const taskPath = join(directory, DONE_TASK_FILE);
+    const outcome = await runDoneTaskCrashChild(directory, taskPath, "B");
+    assert.equal(outcome.ok, false, outcome.ok ? "child unexpectedly survived" : outcome.stderr);
+    assert.equal(outcome.signal, "SIGKILL", outcome.stderr);
+    // Window B persisted state: task done, no run-log done event, reservation held.
+    assert.equal((await loadTaskFile(taskPath)).task.state, "done");
+    assert.equal((await doneRunEventsFor(directory, "0007")).length, 0);
+    assert.notEqual(await readTaskReservation(directory, "0007"), undefined);
+    const before = await allCompletionRecords(directory, "0007");
+    assert.equal(before.length, 1);
+    const persistedRunId = before[0].runId;
+    // The real doneTask re-run resumes the missing done event from the persisted record.
+    const resumed = await doneTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "codex-owner" });
+    assert.equal(resumed.state, "done");
+    const doneEvents = await doneRunEventsFor(directory, "0007");
+    assert.equal(doneEvents.length, 1, "the resume appends the missing done event exactly once");
+    assert.equal(doneEvents[0].runId, persistedRunId, "the resumed done event binds to the persisted completion run id");
+    assert.equal((await allCompletionRecords(directory, "0007")).length, 1, "the resume must not re-append completion evidence");
+    assert.equal(await readTaskReservation(directory, "0007"), undefined, "the resumed transition releases the reservation");
+  });
+});
+
+test("done re-run after a crash before reservation release keeps the historical rejection and the supported recovery releases the reservation", { timeout: 120_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    await setupDoneTaskRepository(directory);
+    await prepareCommittedDoneTask(directory);
+    const taskPath = join(directory, DONE_TASK_FILE);
+    const outcome = await runDoneTaskCrashChild(directory, taskPath, "C");
+    assert.equal(outcome.ok, false, outcome.ok ? "child unexpectedly survived" : outcome.stderr);
+    assert.equal(outcome.signal, "SIGKILL", outcome.stderr);
+    // Window C persisted state: the transition is fully published; the reservation leaked.
+    assert.equal((await loadTaskFile(taskPath)).task.state, "done");
+    assert.equal((await doneRunEventsFor(directory, "0007")).length, 1);
+    assert.notEqual(await readTaskReservation(directory, "0007"), undefined);
+    // The re-run keeps the historical rejection: the transition already completed.
+    await assert.rejects(
+      () => doneTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "codex-owner" }),
+      /Task 0007 is done; expected one of: doing, review\./,
+    );
+    // The supported terminal recovery releases the leaked reservation, idempotently.
+    const recovered = await recoverTaskClaim({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+      actor: "operator-recovery",
+      reason: "Recover a reservation left by a killed done transition.",
+    });
+    assert.equal(recovered.applied, true);
+    assert.equal((await loadTaskFile(taskPath)).task.state, "done");
+    assert.equal(await readTaskReservation(directory, "0007"), undefined);
+    const again = await recoverTaskClaim({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+      actor: "operator-recovery",
+      reason: "Recover a reservation left by a killed done transition.",
+    });
+    assert.equal(again.alreadyApplied, true);
+  });
+});
+
+test("duplicate completion records are classified by the supported recovery command and the historical gate re-proves from the kept record", { timeout: 60_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    await setupDoneTaskRepository(directory);
+    await completeCommittedDoneTask(directory);
+    const original = await completionRecord(directory, "0007");
+    // Seed a second gate-eligible completion record with a distinct run id: the
+    // state a pre-fix crash window left behind. The mirror keeps the original
+    // subject, evidence set, and completion-time snapshot so both records are
+    // gate-eligible.
+    await appendTaskEvidence(directory, {
+      taskId: "0007",
+      runId: "completion-duplicate-seed",
+      agent: original.agent,
+      type: "completion",
+      result: "pass",
+      gateEligible: true,
+      subject: original.subject,
+      evidenceSet: original.evidenceSet,
+      evidenceRequiredAtDone: original.evidenceRequiredAtDone,
+      completionTimeSnapshot: original.completionTimeSnapshot,
+      summary: "Duplicate completion record seeded for the classification test.",
+    });
+    const blockedGate = await evaluateTaskCompletionGate({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007" });
+    assert.equal(blockedGate.passed, false);
+    assert.ok(blockedGate.blockers.some((blocker) => blocker.includes("2 gate-eligible completion records")), renderTaskCompletionGate(blockedGate));
+    assert.ok(blockedGate.blockers.some((blocker) => blocker.includes("--keep-run-id")), renderTaskCompletionGate(blockedGate));
+    const classified = await classifyDuplicateTaskCompletions({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+      keepRunId: original.runId,
+      actor: "operator-recovery",
+      reason: "Classify the duplicate completion record left by a pre-fix crash window.",
+    });
+    assert.equal(classified.applied, true);
+    assert.deepEqual(classified.duplicateRunIds, ["completion-duplicate-seed"]);
+    const gate = await evaluateTaskCompletionGate({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007" });
+    assert.equal(gate.passed, true, renderTaskCompletionGate(gate));
+    const repeated = await classifyDuplicateTaskCompletions({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+      keepRunId: original.runId,
+      actor: "operator-recovery",
+      reason: "Classify the duplicate completion record left by a pre-fix crash window.",
+    });
+    assert.equal(repeated.applied, false);
+    assert.equal(repeated.alreadyApplied, true);
+    await assert.rejects(
+      () => classifyDuplicateTaskCompletions({
+        rootDirectory: directory,
+        taskDirectory: ".tasks",
+        taskId: "0007",
+        keepRunId: "completion-duplicate-seed",
+        actor: "operator-recovery",
+        reason: "Re-classification with a different keep run id must be refused.",
+      }),
+      /already has a committed completion-deduplication classification keeping run/,
+    );
+  });
+});
+
+test("done refuses to append a second completion record when a non-eligible completion record exists", { timeout: 30_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    await setupDoneTaskRepository(directory);
+    await prepareCommittedDoneTask(directory);
+    const gate = await evaluateTaskCompletionGate({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007" });
+    assert.equal(gate.passed, true, renderTaskCompletionGate(gate));
+    await appendTaskEvidence(directory, {
+      taskId: "0007",
+      runId: "completion-noneligible-seed",
+      agent: "codex-owner",
+      type: "completion",
+      result: "pass",
+      gateEligible: false,
+      subject: gate.subject,
+      summary: "Non-eligible completion record seeded to verify the fail-closed branch.",
+    });
+    await assert.rejects(
+      () => doneTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "codex-owner" }),
+      /already has a completion record that is not a gate-eligible pass/,
+    );
+    assert.equal((await allCompletionRecords(directory, "0007")).length, 1, "the refused re-run must not append a second record");
+    assert.equal((await loadTaskFile(join(directory, DONE_TASK_FILE))).task.state, "doing");
+  });
+});
+
+test("done re-run on a fully completed task keeps the historical rejection", { timeout: 30_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    await setupDoneTaskRepository(directory);
+    await completeCommittedDoneTask(directory);
+    await assert.rejects(
+      () => doneTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "codex-owner" }),
+      /Task 0007 is done; expected one of: doing, review\./,
+    );
+    assert.equal((await allCompletionRecords(directory, "0007")).length, 1);
+    assert.equal((await doneRunEventsFor(directory, "0007")).length, 1);
+  });
 });
 
 test("block handoff failure restores the doing state", { timeout: 30_000 }, async () => {

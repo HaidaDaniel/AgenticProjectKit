@@ -8,6 +8,9 @@ import { listWorkerSessions } from "../work/session.js";
 import { readMergedLifecycleJsonl } from "../repository/lifecycle-sources.js";
 import { resolveContainedAgenticPath } from "../config/paths.js";
 import { readTaskEvidenceWithSources } from "./evidence.js";
+// 0364: gate.ts only ever loads this module lazily, so this static import
+// keeps the module graph acyclic.
+import { isGateEligibleEvidence } from "./gate.js";
 import { ensureTaskBaseline, findTaskFile, loadTaskFile, readTaskBaseline, readTaskBaselineDiagnostics, readTaskBaselineHistory, readTaskBaselineLocations, recordTaskHandoff, taskContractHash, taskContractSnapshot, withTaskMutationLock, writeTaskFile, } from "./index.js";
 export const TASK_RECOVERIES_PATH = ".agentic/task-recoveries.jsonl";
 export const TASK_RECOVERY_PROTOCOL = "apk-task-recovery-v1";
@@ -60,6 +63,33 @@ function isRecoveryRecord(value, lineNumber) {
         issues.push(`Recovery line ${lineNumber}.toOwner must be a string or null.`);
     const releasedBaselineId = typeof record.releasedBaselineId === "string" ? record.releasedBaselineId : undefined;
     const claimedBaselineId = typeof record.claimedBaselineId === "string" ? record.claimedBaselineId : undefined;
+    let completionDedup;
+    if (record.completionDedup !== undefined) {
+        const raw = record.completionDedup;
+        if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+            issues.push(`Recovery line ${lineNumber}.completionDedup must be an object.`);
+        }
+        else {
+            const candidate = raw;
+            const keepRunId = typeof candidate.keepRunId === "string" ? candidate.keepRunId : "";
+            if (keepRunId.length === 0) {
+                issues.push(`Recovery line ${lineNumber}.completionDedup.keepRunId must be a non-empty string.`);
+            }
+            const rawDuplicates = candidate.duplicateRunIds;
+            const duplicateRunIds = Array.isArray(rawDuplicates) ? rawDuplicates : undefined;
+            if (!duplicateRunIds || duplicateRunIds.length === 0
+                || duplicateRunIds.some((id) => typeof id !== "string" || id.length === 0)
+                || new Set(duplicateRunIds).size !== duplicateRunIds.length) {
+                issues.push(`Recovery line ${lineNumber}.completionDedup.duplicateRunIds must be a non-empty list of unique non-empty strings.`);
+            }
+            else if (keepRunId.length > 0 && duplicateRunIds.includes(keepRunId)) {
+                issues.push(`Recovery line ${lineNumber}.completionDedup cannot classify the kept run id as a duplicate.`);
+            }
+            else if (keepRunId.length > 0) {
+                completionDedup = { keepRunId, duplicateRunIds: [...duplicateRunIds] };
+            }
+        }
+    }
     let previousReservation;
     if (record.previousReservation !== undefined) {
         const raw = record.previousReservation;
@@ -97,6 +127,7 @@ function isRecoveryRecord(value, lineNumber) {
         toOwner: toOwner,
         previousState: previousState,
         nextState: nextState,
+        ...(completionDedup ? { completionDedup } : {}),
         ...(previousReservation ? { previousReservation } : {}),
         ...(releasedBaselineId ? { releasedBaselineId } : {}),
         ...(claimedBaselineId ? { claimedBaselineId } : {}),
@@ -110,6 +141,7 @@ function recoveryTransactionId(options) {
         reason: options.reason.trim(),
         fromOwner: options.fromOwner,
         toOwner: options.toOwner,
+        ...(options.dedup ? { completionDedup: options.dedup } : {}),
     })).digest("hex").slice(0, 40)}`;
 }
 function recoveryRecordId(transactionId, status) {
@@ -320,6 +352,9 @@ async function recoverTerminalReservation(options, inspection) {
             const records = (await readTaskRecoveries(options.rootDirectory)).records
                 .filter((record) => record.taskId === options.taskId
                 && record.toOwner === null
+                // 0364: Completion-deduplication classifications are not terminal
+                // reservation recoveries and must never match this filter.
+                && record.completionDedup === undefined
                 && record.previousState === inspection.state
                 && record.nextState === inspection.state);
             const committed = [...records].reverse().find((record) => record.status === "committed");
@@ -349,6 +384,9 @@ async function recoverTerminalReservation(options, inspection) {
     const terminalRecords = (await readTaskRecoveries(options.rootDirectory)).records
         .filter((record) => record.taskId === options.taskId
         && record.toOwner === null
+        // 0364: Completion-deduplication classifications are not terminal
+        // reservation recoveries and must never match this filter.
+        && record.completionDedup === undefined
         && (record.previousState === "done" || record.previousState === "canceled")
         && (record.nextState === "done" || record.nextState === "canceled"));
     if (terminalRecords.some((record) => record.status === "committed")) {
@@ -785,6 +823,111 @@ export async function recoverTaskClaim(options) {
         });
     }, { timeoutMs: 0, ...options.coordination });
 }
+/**
+ * 0364: Classify duplicate gate-eligible completion records left by a crash
+ * inside doneTask's persistence sequence before the append uniqueness guard
+ * existed. The operator names the completion record to keep; the command
+ * appends one committed recovery record classifying the remaining
+ * gate-eligible records as duplicates. The historical done gate then
+ * re-proves completion from the kept record. Re-classification with a
+ * different keepRunId is refused: the recovery journal is append-only and a
+ * classification is a permanent operator decision.
+ */
+export async function classifyDuplicateTaskCompletions(options) {
+    if (options.actor.trim().length === 0)
+        throw new TaskClaimRecoveryError(["An explicit operator --actor is required."]);
+    if (options.reason.trim().length === 0)
+        throw new TaskClaimRecoveryError(["An explicit --reason is required so the recovery stays auditable."]);
+    const keepRunId = options.keepRunId.trim();
+    if (keepRunId.length === 0) {
+        throw new TaskClaimRecoveryError(["An explicit --keep-run-id naming the completion record to keep is required."]);
+    }
+    return await withCommonTaskLock(options.rootDirectory, options.taskId, "recovery", async () => {
+        const taskPath = await findTaskFile(options.rootDirectory, options.taskId, options.taskDirectory);
+        const directory = dirname(taskPath);
+        const taskDirectory = relative(options.rootDirectory, directory).replace(/\\/g, "/");
+        return await withTaskMutationLock(options.rootDirectory, taskDirectory === "." ? options.taskDirectory : taskDirectory, "recovery", options.taskId, async () => {
+            const { task } = await loadTaskFile(taskPath);
+            if (task.state !== "done" && task.state !== "doing" && task.state !== "review") {
+                throw new TaskClaimRecoveryError([`Task ${task.id} is ${task.state}; completion-deduplication classification only applies to doing, review, or done tasks.`]);
+            }
+            const evidence = await readTaskEvidenceWithSources(options.rootDirectory, task.id);
+            const eligible = evidence.records
+                .filter((record) => record.type === "completion" && record.subject.taskId === task.id)
+                .filter((record) => (record.result === "pass"
+                && record.completionTimeSnapshot !== undefined
+                && isGateEligibleEvidence(record, new Set(record.completionTimeSnapshot.agentIds))));
+            if (eligible.length === 0) {
+                throw new TaskClaimRecoveryError([`Task ${task.id} has no gate-eligible completion record to classify.`]);
+            }
+            const eligibleRunIds = eligible.map((record) => record.runId);
+            if (!eligibleRunIds.includes(keepRunId)) {
+                throw new TaskClaimRecoveryError([
+                    `--keep-run-id ${keepRunId} is not a gate-eligible completion record for task ${task.id}; gate-eligible run ids: ${eligibleRunIds.join(", ")}.`,
+                ]);
+            }
+            const priorRecords = (await readTaskRecoveries(options.rootDirectory)).records
+                .filter((record) => record.taskId === task.id && record.completionDedup !== undefined);
+            const priorCommitted = [...priorRecords].reverse().find((record) => record.status === "committed");
+            if (priorCommitted?.completionDedup) {
+                if (priorCommitted.completionDedup.keepRunId !== keepRunId) {
+                    throw new TaskClaimRecoveryError([
+                        `Task ${task.id} already has a committed completion-deduplication classification keeping run ${priorCommitted.completionDedup.keepRunId}; re-classification is not supported and the recovery journal is append-only. Inspect ${TASK_RECOVERIES_PATH} before retrying.`,
+                    ]);
+                }
+                return {
+                    applied: false,
+                    alreadyApplied: true,
+                    taskId: task.id,
+                    keptRunId: priorCommitted.completionDedup.keepRunId,
+                    duplicateRunIds: [...priorCommitted.completionDedup.duplicateRunIds],
+                    record: priorCommitted,
+                    diagnostics: [],
+                };
+            }
+            const duplicateRunIds = eligibleRunIds.filter((runId) => runId !== keepRunId);
+            if (duplicateRunIds.length === 0) {
+                throw new TaskClaimRecoveryError([
+                    `Task ${task.id} has exactly one gate-eligible completion record (${keepRunId}); there are no duplicate completion records to classify.`,
+                ]);
+            }
+            const completionDedup = { keepRunId, duplicateRunIds };
+            const transactionId = `${recoveryTransactionId({
+                taskId: task.id,
+                actor: options.actor,
+                reason: options.reason,
+                fromOwner: task.owner,
+                toOwner: null,
+                dedup: completionDedup,
+            })}#completion-dedup`;
+            const record = {
+                protocol: TASK_RECOVERY_PROTOCOL,
+                id: recoveryRecordId(transactionId, "committed"),
+                transactionId,
+                status: "committed",
+                taskId: task.id,
+                actor: options.actor,
+                reason: options.reason,
+                fromOwner: task.owner,
+                toOwner: null,
+                previousState: task.state,
+                nextState: task.state,
+                completionDedup,
+                time: new Date().toISOString(),
+            };
+            await appendRecoveryRecord(options.rootDirectory, record);
+            return {
+                applied: true,
+                alreadyApplied: false,
+                taskId: task.id,
+                keptRunId: keepRunId,
+                duplicateRunIds,
+                record,
+                diagnostics: [`Classified ${duplicateRunIds.length} duplicate completion record(s) for task ${task.id}; the historical done gate now re-proves completion from the kept run ${keepRunId}.`],
+            };
+        });
+    }, { timeoutMs: 0, ...options.coordination });
+}
 export function renderTaskClaimInspection(inspection) {
     return [
         `Task: ${inspection.taskId}`,
@@ -814,6 +957,17 @@ export function renderTaskClaimRecovery(result) {
             `To owner: ${result.record.toOwner ?? "none (released)"}`,
             `Transition: ${result.record.previousState} -> ${result.record.nextState}`,
         ] : []),
+        ...(result.diagnostics.length > 0 ? ["Diagnostics:", ...result.diagnostics.map((entry) => `  - ${entry}`)] : []),
+        "",
+    ].join("\n");
+}
+export function renderDuplicateCompletionClassification(result) {
+    return [
+        `Task: ${result.taskId}`,
+        `Completion deduplication: ${result.alreadyApplied ? "already applied (idempotent)" : result.applied ? "applied" : "not applied"}`,
+        `Kept run: ${result.keptRunId}`,
+        `Duplicate runs: ${result.duplicateRunIds.length > 0 ? result.duplicateRunIds.join(", ") : "none"}`,
+        ...(result.record ? [`Recovery record: ${result.record.id}`] : []),
         ...(result.diagnostics.length > 0 ? ["Diagnostics:", ...result.diagnostics.map((entry) => `  - ${entry}`)] : []),
         "",
     ].join("\n");

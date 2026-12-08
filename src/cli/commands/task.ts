@@ -67,8 +67,10 @@ import {
   renderTaskReconciliation,
 } from "../../core/tasks/reconciliation.js";
 import {
+  classifyDuplicateTaskCompletions,
   inspectTaskClaim,
   recoverTaskClaim,
+  renderDuplicateCompletionClassification,
   renderTaskClaimInspection,
   renderTaskClaimRecovery,
 } from "../../core/tasks/claim-recovery.js";
@@ -93,7 +95,7 @@ const TASK_HELP_TEXT = [
   "  apk task epoch <task-id> --owner <agent-id> --reason <text> [--prior-snapshot <path> --actor <human-id> --approval-digest <sha256>]",
   "  apk task decision <task-id> --actor <human-id> --result <decision> --reason <text> [--passes <1-2>] [--commits <sha,sha,...>] [--owner <agent-id>]",
   "  apk task reconcile <task-id> --base <ref> --head <ref> --actor <human-id> --reason <text> [--operator-confirm] [--apply] [--json]",
-  "  apk task recover <task-id> [--from-owner <agent-id>] [--to-owner <agent-id>] [--actor <human-id>] [--reason <text>] [--apply] [--json]",
+  "  apk task recover <task-id> [--from-owner <agent-id>] [--to-owner <agent-id>] [--keep-run-id <run-id>] [--actor <human-id>] [--reason <text>] [--apply] [--json]",
   "  apk task provenance <task-id> [--json]",
   "  apk task dogfood start <task-id> --owner <agent-id> --tool <tool> --scenario <text>",
   "  apk task dogfood result <task-id> --owner <agent-id> --session <session-id> --outcome <pass|fail>",
@@ -111,7 +113,7 @@ const TASK_HELP_TEXT = [
   "  epoch   Start an append-only verification epoch with carried-forward scope.",
   "  decision Record an operator-asserted human decision for review-budget exhaustion.",
   "  reconcile Record a validated historical implementation range for already-integrated work.",
-  "  recover Inspect or explicitly recover a stale claim with an operator audit record.",
+  "  recover Inspect or explicitly recover a stale claim, or classify duplicate completion records (--keep-run-id), with an operator audit record.",
   "  provenance Show bounded task/run/evidence provenance.",
   "  dogfood Start a bounded agent usability session or record its result.",
   "  verify  Check files, resolve profiles, and record per-check evidence.",
@@ -1413,14 +1415,15 @@ async function runReconcileSubcommand(argv: string[]): Promise<number> {
 async function runRecoverSubcommand(argv: string[]): Promise<number> {
   if (hasHelpFlag(argv)) {
     console.log([
-      "Usage: apk task recover <task-id> [--from-owner <agent-id>] [--to-owner <agent-id>] [--actor <human-id>] [--reason <text>] [--apply] [--json]",
+      "Usage: apk task recover <task-id> [--from-owner <agent-id>] [--to-owner <agent-id>] [--keep-run-id <run-id>] [--actor <human-id>] [--reason <text>] [--apply] [--json]",
       "",
       "Without --apply this is read-only inspection. --apply requires --actor and --reason and records an immutable recovery record.",
+      "--keep-run-id --apply classifies duplicate completion records left by a crashed done transition; the named run is kept and the rest are classified as duplicates.",
       "A missing process, heartbeat, or session is never sufficient proof for automatic recovery.",
     ].join("\n"));
     return 0;
   }
-  const allowedFlags = new Set(["--from-owner", "--to-owner", "--actor", "--reason", "--apply", "--json"]);
+  const allowedFlags = new Set(["--from-owner", "--to-owner", "--keep-run-id", "--actor", "--reason", "--apply", "--json"]);
   const positional: string[] = [];
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
@@ -1436,12 +1439,15 @@ async function runRecoverSubcommand(argv: string[]): Promise<number> {
     index += 1;
   }
   if (positional.length !== 1) {
-    throw new Error("Usage: apk task recover <task-id> [--from-owner <agent-id>] [--to-owner <agent-id>] [--actor <human-id>] [--reason <text>] [--apply] [--json]");
+    throw new Error("Usage: apk task recover <task-id> [--from-owner <agent-id>] [--to-owner <agent-id>] [--keep-run-id <run-id>] [--actor <human-id>] [--reason <text>] [--apply] [--json]");
   }
   const rootDirectory = resolve(process.cwd());
   const config = await readAgenticConfigFile(rootDirectory);
   const base = { rootDirectory, taskDirectory: config.taskDirectory, taskId: positional[0] };
   if (!hasFlag(argv, "--apply")) {
+    if (hasFlag(argv, "--keep-run-id")) {
+      throw new Error("--keep-run-id requires --apply; inspection is read-only and does not classify duplicate completion records.");
+    }
     const inspection = await inspectTaskClaim(base);
     if (hasFlag(argv, "--json")) {
       console.log(JSON.stringify(inspection, null, 2));
@@ -1454,6 +1460,29 @@ async function runRecoverSubcommand(argv: string[]): Promise<number> {
   const reason = parseFlag(argv, "--reason");
   if (!actor || !reason) {
     throw new Error("--actor and --reason are required when applying a claim recovery.");
+  }
+  const keepRunId = parseFlag(argv, "--keep-run-id");
+  if (keepRunId) {
+    const fromOwner = parseFlag(argv, "--from-owner");
+    const toOwner = parseFlag(argv, "--to-owner");
+    if (fromOwner || toOwner) {
+      throw new Error("--keep-run-id cannot be combined with --from-owner or --to-owner; completion-deduplication classification does not transfer ownership.");
+    }
+    const result = await classifyDuplicateTaskCompletions({ ...base, actor, reason, keepRunId });
+    if (hasFlag(argv, "--json")) {
+      console.log(JSON.stringify({
+        applied: result.applied,
+        alreadyApplied: result.alreadyApplied,
+        taskId: result.taskId,
+        keptRunId: result.keptRunId,
+        duplicateRunIds: result.duplicateRunIds,
+        record: result.record ?? null,
+        diagnostics: result.diagnostics,
+      }, null, 2));
+    } else {
+      console.log(renderDuplicateCompletionClassification(result));
+    }
+    return 0;
   }
   const fromOwner = parseFlag(argv, "--from-owner");
   const toOwner = parseFlag(argv, "--to-owner");

@@ -7,13 +7,14 @@ import {
   listAgents,
   normalizeReasonText,
   REASON_STORAGE_LIMIT,
+  readAuthoritativeRunLog,
   requireAgent,
   type RegisteredAgent,
   type RunEventType,
 } from "../agents/index.js";
 import { acquireTaskReservationDetailed, currentTaskCheckoutId, forceReleaseTaskReservation, legacyTaskCheckoutId, readTaskReservation, releaseTaskReservation, reservationCheckoutBinding, resolveReservationContext, TaskReservationError } from "../workspaces/reservations.js";
 import { withCommonTaskLock, type TaskCoordinationOptions } from "./common-lock.js";
-import { appendTaskEvidence } from "./evidence.js";
+import { appendTaskEvidence, readTaskEvidence, type TaskEvidenceRecord } from "./evidence.js";
 import {
   captureTaskCompletionCandidate,
   evaluateTaskCompletionGate,
@@ -461,6 +462,182 @@ export async function reviewTask(options: TaskTransitionOptions): Promise<Projec
   });
 }
 
+interface CompletionRecordSelection {
+  /** Completion records remaining after committed dedup classifications. */
+  surviving: TaskEvidenceRecord[];
+  /** How many completion records a committed classification excluded. */
+  excludedCount: number;
+}
+
+/**
+ * 0364: Select the completion records a done transition may rely on.
+ * Committed completion-deduplication classifications (see
+ * classifyDuplicateTaskCompletions) exclude the duplicates a pre-fix crash
+ * window left behind. An unreadable or malformed recovery journal propagates
+ * its error so callers fail closed instead of guessing.
+ */
+async function selectCompletionRecords(
+  rootDirectory: string,
+  taskId: string,
+): Promise<CompletionRecordSelection> {
+  const completions = (await readTaskEvidence(rootDirectory, taskId))
+    .filter((record) => record.type === "completion" && record.subject.taskId === taskId);
+  if (completions.length === 0) {
+    return { surviving: [], excludedCount: 0 };
+  }
+  const { readTaskRecoveries } = await import("./claim-recovery.js");
+  const classifications = (await readTaskRecoveries(rootDirectory)).records
+    .filter((record) => (
+      record.taskId === taskId
+      && record.status === "committed"
+      && record.completionDedup !== undefined
+    ));
+  if (classifications.length === 0) {
+    return { surviving: completions, excludedCount: 0 };
+  }
+  const keepRunIds = new Set(classifications.map((record) => record.completionDedup?.keepRunId ?? ""));
+  if (keepRunIds.size > 1) {
+    throw new Error(
+      `Task ${taskId} has conflicting committed completion-deduplication classifications keeping run ids ${[...keepRunIds].sort().join(", ")}; completion fails closed. Inspect the recovery journal before retrying.`,
+    );
+  }
+  const latest = classifications.at(-1)?.completionDedup;
+  if (!latest) {
+    throw new Error(
+      `Task ${taskId} has a committed completion-deduplication recovery record without a classification payload; completion fails closed. Inspect the recovery journal before retrying.`,
+    );
+  }
+  const completionRunIds = new Set(completions.map((record) => record.runId));
+  if (!completionRunIds.has(latest.keepRunId)) {
+    throw new Error(
+      `The committed completion-deduplication record for task ${taskId} keeps run ${latest.keepRunId}, which is not a completion record in the evidence journal; completion fails closed.`,
+    );
+  }
+  const unknown = latest.duplicateRunIds.filter((runId) => !completionRunIds.has(runId));
+  if (unknown.length > 0) {
+    throw new Error(
+      `The committed completion-deduplication record for task ${taskId} classifies run ids ${unknown.join(", ")} as duplicates, but they are not completion records in the evidence journal; completion fails closed.`,
+    );
+  }
+  const excluded = new Set(latest.duplicateRunIds);
+  return {
+    surviving: completions.filter((record) => !excluded.has(record.runId)),
+    excludedCount: completions.filter((record) => excluded.has(record.runId)).length,
+  };
+}
+
+/**
+ * 0364 Window B: reservation authority for resuming a done transition.
+ * A live reservation must be held by the resuming owner in this checkout,
+ * exactly like requireReservationOwner. When the reservation is absent, a
+ * committed terminal recovery that released it (toOwner none, done -> done)
+ * is the only accepted alternative: that recovery is the operator-authorized
+ * path that can leave a done task without its reservation. Legacy tasks with
+ * no reservation context remain resumable, as in requireReservationOwner.
+ */
+async function requireResumableDoneReservation(
+  rootDirectory: string,
+  taskId: string,
+  owner: string,
+): Promise<void> {
+  let reservation;
+  try {
+    reservation = await readTaskReservation(rootDirectory, taskId);
+  } catch (error: unknown) {
+    if (error instanceof TaskReservationError) {
+      throw new Error(`Task ${taskId} reservation cannot be verified: ${error.message}`);
+    }
+    throw error;
+  }
+  if (reservation) {
+    const checkoutId = await currentTaskCheckoutId(rootDirectory);
+    const legacyCheckoutId = await legacyTaskCheckoutId(rootDirectory);
+    if (reservation.owner !== owner || (reservation.checkoutId !== checkoutId && reservation.checkoutId !== legacyCheckoutId)) {
+      throw new Error(
+        `Task ${taskId} is reserved in the shared Git scope by ${reservation.owner} in ${reservation.checkoutId}; ${owner} in ${checkoutId} cannot resume its done transition. Use apk task recover after operator inspection.`,
+      );
+    }
+    return;
+  }
+  const context = await resolveReservationContext(rootDirectory);
+  if (!context) return;
+  const { readTaskRecoveries } = await import("./claim-recovery.js");
+  const terminalRelease = [...(await readTaskRecoveries(rootDirectory)).records]
+    .reverse()
+    .find((record) => (
+      record.taskId === taskId
+      && record.status === "committed"
+      && record.completionDedup === undefined
+      && record.toOwner === null
+      && record.previousState === "done"
+      && record.nextState === "done"
+    ));
+  if (terminalRelease) return;
+  throw new Error(
+    `Task ${taskId} is done but holds no shared reservation and no committed terminal recovery released one; the done transition cannot be resumed safely. Inspect the task claim before retrying.`,
+  );
+}
+
+/**
+ * 0364 Window B: complete a done transition that crashed after the task-file
+ * write but before the run-log done append. The persisted completion record
+ * already proved the candidate; the resume appends the missing done event with
+ * that record's run id and releases the reservation. Completion evidence is
+ * never re-appended and the gate is not re-run: the done state is already
+ * published and the historical done gate re-proves the record downstream.
+ */
+async function resumeDoneTask(
+  options: TaskTransitionOptions,
+  agent: RegisteredAgent,
+  task: ProjectTask,
+): Promise<ProjectTask> {
+  const doneEvents = (await readAuthoritativeRunLog(options.rootDirectory))
+    .filter((event) => event.event === "done" && event.task === task.id);
+  if (doneEvents.length > 1) {
+    throw new Error(
+      `Task ${task.id} is done but its run log contains ${doneEvents.length} done events; the run log is inconsistent and the transition cannot be resumed safely.`,
+    );
+  }
+  if (doneEvents.length === 1) {
+    // The transition completed; a second done run is a caller error and keeps
+    // the historical rejection verbatim.
+    throw new Error(`Task ${task.id} is done; expected one of: doing, review.`);
+  }
+  requireOwner(task, options.owner);
+  await requireResumableDoneReservation(options.rootDirectory, task.id, options.owner);
+  const selection = await selectCompletionRecords(options.rootDirectory, task.id);
+  if (selection.surviving.length !== 1) {
+    throw new Error(
+      `Task ${task.id} is done without a unique unclassified completion record (${selection.surviving.length} found); the missing run-log done event cannot be resumed safely. `
+      + (selection.excludedCount > 0
+        ? `Classify the duplicates with a supported recovery command, for example: apk task recover ${task.id} --keep-run-id <run-id> --apply --actor <operator-id> --reason <text>, then re-run.`
+        : "Inspect the evidence journal before retrying."),
+    );
+  }
+  const completion = selection.surviving[0];
+  if (completion.agent !== task.owner) {
+    throw new Error(
+      `Task ${task.id} is done and owned by ${task.owner}, but its completion record was recorded by ${completion.agent}; the transition cannot be resumed safely.`,
+    );
+  }
+  const durationSec = await durationSinceLastClaim(options.rootDirectory, task.id, agent.id);
+  await appendRunLog(options.rootDirectory, {
+    event: "done",
+    agent,
+    task: task.id,
+    runId: completion.runId,
+    state: "done",
+    outcome: "ok",
+    reason: options.reason,
+    durationSec,
+  });
+  // 0364 Window C: release is idempotent. A crash between the run-log append
+  // and the release, or a recovery that already released, leaves nothing to
+  // release here; releaseTaskReservation is a clean no-op in that case.
+  await releaseTerminalReservation(options.rootDirectory, task.id, agent.id);
+  return task;
+}
+
 export async function doneTask(options: TaskTransitionOptions): Promise<ProjectTask> {
   await requireLifecycleCheckoutRoot(options.rootDirectory, { allowNonGit: true });
   return withCommonTaskLock(options.rootDirectory, options.taskId, "done", () => withTaskLock(options.rootDirectory, options.taskDirectory, "done", options.taskId, async () => {
@@ -471,6 +648,13 @@ export async function doneTask(options: TaskTransitionOptions): Promise<ProjectT
       options.taskDirectory,
     );
     const { task } = await loadTaskFile(taskPath);
+    if (task.state === "done") {
+      // 0364 Window B: a crash between the task-file write and the run-log
+      // done append leaves a done task without its done event. Resume the
+      // sequence from the persisted completion record instead of rejecting
+      // the re-run.
+      return await resumeDoneTask(options, agent, task);
+    }
     requireState(task, ["doing", "review"]);
     requireOwner(task, options.owner);
     await requireReservationOwner(options.rootDirectory, task.id, options.owner);
@@ -503,36 +687,85 @@ export async function doneTask(options: TaskTransitionOptions): Promise<ProjectT
       });
     }
 
-    const completionRunId = `completion-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    // 0363: Snapshot the policy inputs a historical re-proof must not
-    // re-evaluate against live state. The write is all-or-nothing: if any
-    // input cannot be read, completion fails without a snapshot-less record.
-    const agentsAtDone = await listAgents(options.rootDirectory);
-    const decisionsAtDone = await listTaskHumanDecisions(options.rootDirectory, task.id);
-    const reconciliationAtDone = await readTaskReconciliation(options.rootDirectory, task.id);
-    await appendTaskEvidence(options.rootDirectory, {
-      taskId: task.id,
-      runId: completionRunId,
-      agent: agent.id,
-      type: "completion",
-      result: "pass",
-      gateEligible: true,
-      subject: gate.subject,
-      evidenceSet: gate.evidenceIds,
-      evidenceRequiredAtDone: gate.evidenceRequiredAtDone,
-      completionTimeSnapshot: {
-        agentIds: agentsAtDone.map((registered) => registered.id).sort(),
-        dependencyIds: [...task.dependsOn],
-        decisionIds: decisionsAtDone.map((record) => record.id),
-        reconciliationId: reconciliationAtDone.record?.id ?? null,
-        reviewUsage: {
-          passesUsed: gate.resourceUsageAtEval.passesUsed,
-          frontierPasses: gate.resourceUsageAtEval.frontierPasses,
-          frontierRuns: gate.resourceUsageAtEval.frontierRuns,
+    // 0364 Window A: a crash between the completion-evidence append and the
+    // task-file write leaves a completion record behind. Reuse it instead of
+    // appending a duplicate that would permanently block the historical gate.
+    const selection = await selectCompletionRecords(options.rootDirectory, task.id);
+    if (selection.surviving.length > 1) {
+      throw new Error(
+        `Task ${task.id} has ${selection.surviving.length} completion records after deduplication classification; completion cannot proceed. `
+        + `Classify the duplicates with a supported recovery command, for example: apk task recover ${task.id} --keep-run-id <run-id> --apply --actor <operator-id> --reason <text>, then re-run.`,
+      );
+    }
+    const existing = selection.surviving[0];
+    const reusable = existing !== undefined
+      && existing.result === "pass"
+      && existing.gateEligible === true
+      && existing.completionTimeSnapshot !== undefined;
+    if (existing !== undefined && !reusable) {
+      throw new Error(
+        `Task ${task.id} already has a completion record that is not a gate-eligible pass; completion cannot append a second record. Inspect the evidence journal before retrying.`,
+      );
+    }
+    let completionRunId: string;
+    if (reusable && existing) {
+      if (existing.agent !== agent.id) {
+        throw new Error(
+          `Task ${task.id} has a persisted completion record recorded by ${existing.agent}, not ${agent.id}; completion fails closed.`,
+        );
+      }
+      if (
+        existing.subject.candidateId !== gate.subject.candidateId
+        || existing.subject.worktreeId !== gate.subject.worktreeId
+      ) {
+        throw new TaskCompletionGateError({
+          ...gate,
+          passed: false,
+          blockers: [
+            ...gate.blockers,
+            "Candidate changed between the persisted completion record and this re-run; completion fails closed.",
+          ],
+        });
+      }
+      completionRunId = existing.runId;
+    } else {
+      completionRunId = `completion-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      // 0363: Snapshot the policy inputs a historical re-proof must not
+      // re-evaluate against live state. The write is all-or-nothing: if any
+      // input cannot be read, completion fails without a snapshot-less record.
+      const agentsAtDone = await listAgents(options.rootDirectory);
+      const decisionsAtDone = await listTaskHumanDecisions(options.rootDirectory, task.id);
+      const reconciliationAtDone = await readTaskReconciliation(options.rootDirectory, task.id);
+      await appendTaskEvidence(options.rootDirectory, {
+        taskId: task.id,
+        runId: completionRunId,
+        agent: agent.id,
+        type: "completion",
+        result: "pass",
+        gateEligible: true,
+        subject: gate.subject,
+        evidenceSet: gate.evidenceIds,
+        evidenceRequiredAtDone: gate.evidenceRequiredAtDone,
+        completionTimeSnapshot: {
+          agentIds: agentsAtDone.map((registered) => registered.id).sort(),
+          dependencyIds: [...task.dependsOn],
+          decisionIds: decisionsAtDone.map((record) => record.id),
+          reconciliationId: reconciliationAtDone.record?.id ?? null,
+          reviewUsage: {
+            passesUsed: gate.resourceUsageAtEval.passesUsed,
+            frontierPasses: gate.resourceUsageAtEval.frontierPasses,
+            frontierRuns: gate.resourceUsageAtEval.frontierRuns,
+          },
         },
-      },
-      summary: "Completion gate passed for the evaluated candidate.",
-    });
+        summary: "Completion gate passed for the evaluated candidate.",
+      }, {
+        // The selection above is a pre-check outside the append lock; this
+        // guard is the fail-closed net if a concurrent append slips a
+        // completion record in between.
+        conflictsWith: (record) => record.type === "completion" && record.subject.taskId === task.id,
+        conflictMessage: `Task ${task.id} already has a completion record; completion refuses to append a duplicate. Inspect the evidence journal; a record left by a crashed transition can be resumed or classified with supported recovery.`,
+      });
+    }
 
     const durationSec = await durationSinceLastClaim(options.rootDirectory, task.id, agent.id);
     const nextTask = {

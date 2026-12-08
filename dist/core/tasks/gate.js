@@ -103,7 +103,7 @@ function currentRecord(records, subject) {
 function isOtherCandidate(record, subject) {
     return record.subject.candidateId !== subject.candidateId;
 }
-function isGateEligibleEvidence(record, registeredAgents) {
+export function isGateEligibleEvidence(record, registeredAgents) {
     if (record.agent.trim().length === 0 || record.agent === "unknown" || record.gateEligible === false) {
         return false;
     }
@@ -245,6 +245,60 @@ export async function evaluateTaskCompletionGate(options) {
     return evaluateCompletionGateForCandidate(options, candidate, { blockers: [], diagnostics: [] });
 }
 /**
+ * 0364: Honor committed completion-deduplication recovery records. A crash
+ * inside doneTask's persistence sequence could leave duplicate completion
+ * records before the append uniqueness guard existed; the supported
+ * classification command (apk task recover --keep-run-id ... --apply) appends
+ * a committed recovery record naming the run id to keep. The historical gate
+ * excludes the classified duplicates so the kept completion can re-prove the
+ * task. An unreadable journal, a conflicting classification, or a kept or
+ * classified run id that no longer matches the evidence journal fails closed.
+ */
+async function classifyCompletionsForHistoricalGate(options, gateEligibleCompletions, diagnostics) {
+    // claim-recovery statically imports this module, so the journal reader is
+    // loaded lazily to keep the module graph acyclic (same pattern as
+    // workflow.ts's lazy review import).
+    const { readTaskRecoveries } = await import("./claim-recovery.js");
+    const journal = await readTaskRecoveries(options.rootDirectory);
+    const classifications = journal.records.filter((record) => (record.taskId === options.taskId
+        && record.status === "committed"
+        && record.completionDedup !== undefined));
+    if (classifications.length === 0)
+        return { status: "unchanged" };
+    const keepRunIds = new Set(classifications.map((record) => record.completionDedup.keepRunId));
+    if (keepRunIds.size > 1) {
+        return {
+            status: "blocked",
+            blocker: `Task ${options.taskId} has conflicting committed completion-deduplication classifications keeping run ids ${[...keepRunIds].sort().join(", ")}; the completion history is inconsistent and fails closed.`,
+        };
+    }
+    const latest = classifications.at(-1);
+    const dedup = latest?.completionDedup;
+    if (!dedup) {
+        return {
+            status: "blocked",
+            blocker: `Task ${options.taskId} has a committed completion-deduplication recovery record without a classification payload; the recovery journal is inconsistent and fails closed.`,
+        };
+    }
+    const eligibleRunIds = gateEligibleCompletions.map((record) => record.runId);
+    if (!eligibleRunIds.includes(dedup.keepRunId)) {
+        return {
+            status: "blocked",
+            blocker: `The committed completion-deduplication record for task ${options.taskId} keeps run ${dedup.keepRunId}, which is not among the gate-eligible completion records (${eligibleRunIds.join(", ")}); the classification is inconsistent and fails closed.`,
+        };
+    }
+    const unknownDuplicates = dedup.duplicateRunIds.filter((runId) => !eligibleRunIds.includes(runId));
+    if (unknownDuplicates.length > 0) {
+        return {
+            status: "blocked",
+            blocker: `The committed completion-deduplication record for task ${options.taskId} classifies run ids ${unknownDuplicates.join(", ")} as duplicates, but they are not among the gate-eligible completion records (${eligibleRunIds.join(", ")}); the classification is inconsistent and fails closed.`,
+        };
+    }
+    const completions = gateEligibleCompletions.filter((record) => !dedup.duplicateRunIds.includes(record.runId));
+    diagnostics.push(`Committed completion-deduplication record ${latest.id} classifies ${dedup.duplicateRunIds.length} duplicate completion record(s) for task ${options.taskId}; the historical gate re-proves completion from the kept run ${dedup.keepRunId}.`);
+    return { status: "applied", completions, emptied: completions.length === 0 };
+}
+/**
  * Re-prove a done task from its persisted completion record. The record's
  * pinned commit must still be retained and ancestral to HEAD, the committed
  * tree at that commit must match the recorded candidate, and the bound
@@ -268,12 +322,40 @@ async function evaluateDoneTaskCompletionGate(options, task, taskPath) {
     // 0363: Completion-record eligibility is judged by the registry captured in
     // the record's own completion-time snapshot; the live registry is not
     // consulted, so later agent changes can neither re-prove nor invalidate it.
-    const gateEligibleCompletions = completions.filter((record) => (record.result === "pass"
+    let gateEligibleCompletions = completions.filter((record) => (record.result === "pass"
         && record.completionTimeSnapshot !== undefined
         && isGateEligibleEvidence(record, new Set(record.completionTimeSnapshot.agentIds))));
+    // 0364: A committed completion-deduplication record classifies duplicates
+    // left by a pre-fix crash window; only a duplicate situation can be changed
+    // by it, so the journal is read only when more than one eligible record
+    // remains and the single-completion path keeps its failure surface.
+    let dedupEmptiedSelection = false;
+    if (gateEligibleCompletions.length > 1) {
+        let classification;
+        try {
+            classification = await classifyCompletionsForHistoricalGate(options, gateEligibleCompletions, diagnostics);
+        }
+        catch (error) {
+            return historicalBlockedResult(task, gateEligibleCompletions[0].subject, [
+                `The task-recovery journal could not be read while classifying completion records for task ${task.id} (${error instanceof Error ? error.message : String(error)}); duplicate classification cannot be proven and fails closed.`,
+            ], diagnostics);
+        }
+        if (classification.status === "blocked") {
+            return historicalBlockedResult(task, gateEligibleCompletions[0].subject, [classification.blocker], diagnostics);
+        }
+        if (classification.status === "applied") {
+            gateEligibleCompletions = classification.completions;
+            dedupEmptiedSelection = classification.emptied;
+        }
+    }
     if (gateEligibleCompletions.length === 0) {
         let blocker;
-        if (completions.length === 0) {
+        if (dedupEmptiedSelection) {
+            // Unreachable by construction: the kept run is gate-eligible and can
+            // never be classified as a duplicate. Fail closed anyway.
+            blocker = `Task ${task.id} is done but every gate-eligible completion record was classified as a duplicate by a committed recovery record; no completion record remains to re-prove and the classification is inconsistent; fails closed.`;
+        }
+        else if (completions.length === 0) {
             blocker = `Task ${task.id} is done but its evidence journal contains no completion record; a legacy or unknown completion cannot be re-proven from committed history and fails closed.`;
         }
         else if (completions.every((record) => record.completionTimeSnapshot === undefined)) {
@@ -291,7 +373,11 @@ async function evaluateDoneTaskCompletionGate(options, task, taskPath) {
         return historicalBlockedResult(task, completions[0]?.subject ?? unknownSubject(task, undefined), [blocker], diagnostics);
     }
     if (gateEligibleCompletions.length > 1) {
-        return historicalBlockedResult(task, gateEligibleCompletions[0].subject, [`Task ${task.id} is done but ${gateEligibleCompletions.length} gate-eligible completion records exist; duplicated or forged completion history fails closed.`], diagnostics);
+        // 0364: The block stays, but it now names the supported repair: the
+        // operator classifies the duplicates with apk task recover --keep-run-id,
+        // which appends a committed recovery record this gate then honors.
+        const eligibleRunIds = gateEligibleCompletions.map((record) => record.runId).sort();
+        return historicalBlockedResult(task, gateEligibleCompletions[0].subject, [`Task ${task.id} is done but ${gateEligibleCompletions.length} gate-eligible completion records exist; duplicated or forged completion history fails closed. Classify the duplicates with a supported recovery command, for example: apk task recover ${task.id} --keep-run-id <run-id> --apply --actor <operator-id> --reason <text>; gate-eligible run ids: ${eligibleRunIds.join(", ")}.`], diagnostics);
     }
     const completion = gateEligibleCompletions[0];
     const completionSnapshot = completion.completionTimeSnapshot;

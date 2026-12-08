@@ -2718,3 +2718,28 @@ Snapshot parsing is strict on read: unknown top-level or `reviewUsage` keys, mis
 Only an additive optional field is introduced on completion records. Existing journals remain parseable because an absent snapshot parses as `undefined` and the record is treated as legacy/unknown on historical re-proof; identity-hash inputs are unchanged (the snapshot is not part of the candidate subject or its identity hash); and older APK versions ignore the field. Legacy done tasks now fail closed on re-proof with an explicit legacy/unknown reason instead of being re-judged against drifted live state; operators recover them through explicit record or reclaim flows, and APK never rewrites history.
 
 Reference: Task 0363 and the [lifecycle corrective audit](audits/2026-12-08-lifecycle-corrective.md).
+
+## ADR-0133 - The done transition is crash-consistent and duplicate completions are resolved by append-only operator classification
+
+Status: accepted
+
+Date: 2026-12-08
+
+### Context
+
+`doneTask` sequences four durable writes: the `completion` evidence append, the task-file `State: done` write, the run-log done-event append, and the shared-reservation release. A crash between any pair left state that a later run could not safely resolve (lifecycle corrective audit 2026-12-08, H4). A crash after the completion append left the task `doing` with a completion record already persisted; the pre-fix re-run appended a second completion record, which the historical done gate then failed closed on permanently, with no supported resolution short of forbidden journal editing. A crash after the task-file write left a done task whose run-log done event was missing; the pre-fix re-run rejected it (`expected one of: doing, review`), so the transition could never complete and the reservation leaked. A crash before the reservation release leaked the reservation, clearable only through the terminal recovery path. The completion append also had no uniqueness guard, so repeated or concurrent appends could duplicate the record.
+
+### Decision
+
+The persisted completion record is the durable proof of the gate decision, and every step of the done sequence is resumable from it:
+
+- The completion append is guarded inside the append lock and refuses a duplicate completion record for the same task, so repeated or concurrent appends fail closed.
+- A `done` re-run on a `doing`/`review` task first selects the task's completion records, honoring committed completion-deduplication classifications. A single gate-eligible pass record carrying a completion-time snapshot, recorded by the same agent and bound to the same candidate subject, is reused: the re-run skips the append, writes `State: done`, and appends the run-log done event with the persisted completion run id. A record that is not a gate-eligible pass, was recorded by a different agent, or is bound to a different candidate fails closed instead of appending.
+- A `done` re-run on a done task resumes the missing done event from the persisted completion record. It requires the registered task owner and a resumable reservation — live and owner-matched in this checkout, or released by a committed terminal recovery — appends the done event bound to the persisted completion run id, and releases the reservation. It never re-appends completion evidence and never re-runs the gate: the done state is already published, and the historical gate re-proves the record downstream. A done task whose run log already contains exactly one done event keeps the historical rejection verbatim; any other run-log ambiguity fails closed.
+- Duplicate gate-eligible completion records are resolved only by the supported operator path: `apk task recover <task-id> --keep-run-id <run-id> --actor <human-id> --reason <text> --apply` appends one committed recovery record classifying the named run as kept and the remaining gate-eligible completion records as duplicates. The historical gate and the done transition both select completion records through the committed classification. Re-applying the same classification is idempotent; re-classification with a different kept run id is refused because the recovery journal is append-only and a classification is a permanent operator decision. Classification never transfers ownership, never writes evidence, and never changes lifecycle state.
+
+### Compatibility
+
+The changes are additive: the completion append gains an optional uniqueness guard, the done re-run paths are new resumable branches, and the recovery journal gains an optional `completionDedup` classification payload whose absence preserves the existing terminal-recovery semantics. Existing journals, records, and completed transitions remain readable and unchanged, and identity-hash inputs are untouched. Duplicates left by a pre-fix crash still fail closed until an operator classifies them; APK never rewrites or deletes evidence to resolve ambiguity. Legacy done tasks without a completion record keep failing closed as legacy/unknown under ADR-0129.
+
+Reference: Task 0364 and the [lifecycle corrective audit](audits/2026-12-08-lifecycle-corrective.md).
