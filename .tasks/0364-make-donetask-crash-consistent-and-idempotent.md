@@ -28,6 +28,7 @@ apk task done is crash-consistent and idempotent: a crash between the completion
 
 - src/core/tasks/**
 - src/cli/commands/task.ts
+- src/cli/command-registry.ts
 - docs/task-system.md
 - docs/decisions.md
 - docs/guides/**
@@ -110,3 +111,4 @@ apk task done is crash-consistent and idempotent: a crash between the completion
   - Post-fix reproducer: tmp/apk/repro-0364.mjs flipped to post-fix expectations, node --test 3/3 pass (captured output tmp/apk/repro-0364-postfix.log): Window A re-run reuses the persisted completion runId with exactly one completion record and a passing gate; Window B re-run appends exactly one done event bound to the persisted runId with no evidence re-append; Window C keeps the historical rejection and recoverTaskClaim releases the leaked reservation idempotently (applied then alreadyApplied), state stays done.
   - pnpm exec tsc --noEmit -p tsconfig.json clean; pnpm lint clean; rm -rf dist && pnpm build clean.
   - Docs: docs/task-system.md Completion-gate crash-consistency paragraph and the recovery --keep-run-id classification paragraph added; ADR-0133 appended to docs/decisions.md.
+- Scope expansion (recorded after candidate 120d88f): canonical verify failed on one suite test, "command-handler help options are represented by the canonical reference registry" (src/cli/command.test.ts:280) — the task recover help now exposes --keep-run-id, but the canonical registry usage for task recover (src/cli/command-registry.ts) did not list it. Adding the flag to the registry usage/description is the minimal fix, so src/cli/command-registry.ts was added to Files allowed to edit. No other suite failure (1226/1227 pass on the candidate).
