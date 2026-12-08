@@ -1,7 +1,7 @@
 # Task 0356 - Journal verification run start and terminal outcomes durably
 
-State: todo
-Owner: none
+State: doing
+Owner: opencode-lifecycle-sprint
 Mode: maintenance
 Lane: implementation
 Type: bugfix
