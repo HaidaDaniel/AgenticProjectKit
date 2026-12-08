@@ -29,6 +29,7 @@ apk task done is crash-consistent and idempotent: a crash between the completion
 - src/core/tasks/**
 - src/cli/commands/task.ts
 - src/cli/command-registry.ts
+- docs/cli-commands.md
 - docs/task-system.md
 - docs/decisions.md
 - docs/guides/**
@@ -112,3 +113,4 @@ apk task done is crash-consistent and idempotent: a crash between the completion
   - pnpm exec tsc --noEmit -p tsconfig.json clean; pnpm lint clean; rm -rf dist && pnpm build clean.
   - Docs: docs/task-system.md Completion-gate crash-consistency paragraph and the recovery --keep-run-id classification paragraph added; ADR-0133 appended to docs/decisions.md.
 - Scope expansion (recorded after candidate 120d88f): canonical verify failed on one suite test, "command-handler help options are represented by the canonical reference registry" (src/cli/command.test.ts:280) — the task recover help now exposes --keep-run-id, but the canonical registry usage for task recover (src/cli/command-registry.ts) did not list it. Adding the flag to the registry usage/description is the minimal fix, so src/cli/command-registry.ts was added to Files allowed to edit. No other suite failure (1226/1227 pass on the candidate).
+- Scope expansion 2 (recorded after candidate be95d2d and operator-approved amendment epoch epoch:0e8069bf...): the registry change made the generated CLI reference block in docs/cli-commands.md stale, failing "CLI command registry keeps help and the public reference aligned" and "workspace CLI help, registry and reference agree with executable parsing" (src/cli/cli.test.ts:256,1374) plus scripts/check-docs-consistency.mjs. The block was regenerated from the compiled registry (tmp/apk/regen-cli-reference.mjs; single-line change on the task recover entry; docs consistency check passes; both tests pass in the focused runner). docs/cli-commands.md was added to Files allowed to edit; a second operator-approved amendment epoch is required for the contract change.
