@@ -26,6 +26,7 @@ apk task verify persists a run-started record (runId, taskId, owner, child PID w
 
 - src/core/tasks/**
 - src/core/agents/**
+- src/core/config/mutation-boundary.test.ts
 - src/cli/commands/task.ts
 - docs/task-system.md
 - docs/decisions.md
