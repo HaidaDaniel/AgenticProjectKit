@@ -1740,7 +1740,7 @@ async function pathExists(path) {
         throw error;
     }
 }
-function normalizeRepoPath(path) {
+export function normalizeRepoPath(path) {
     return path.replace(/\\/g, "/").replace(/^\.\//, "");
 }
 function escapeRegex(text) {
@@ -2855,6 +2855,47 @@ async function gitCommitIsAncestor(rootDirectory, ancestorSha, descendantSha) {
     }
 }
 /**
+ * Re-validate a completion record's pinned commit against the current
+ * repository state without resolving live task lineage. The commit must still
+ * exist as a commit object and must remain an ancestor of current HEAD;
+ * rewritten, rebased, or garbage-collected history cannot re-prove a done
+ * task, so callers treat a failed validation as fail-closed.
+ */
+export async function validatePinnedCommitProvenance(rootDirectory, pinnedHeadSha) {
+    let currentHeadSha;
+    try {
+        currentHeadSha = (await observedExecFile("git", lifecycleGitArgs(["rev-parse", "--verify", "HEAD"]), { cwd: rootDirectory, env: lifecycleGitEnvironment(), windowsHide: true })).stdout.trim() || undefined;
+    }
+    catch {
+        currentHeadSha = undefined;
+    }
+    if (!currentHeadSha) {
+        return { retained: false, ancestor: false, diagnostic: "Current HEAD cannot be resolved; historical completion fails closed." };
+    }
+    try {
+        await observedExecFile("git", lifecycleGitArgs(["cat-file", "-e", `${pinnedHeadSha}^{commit}`]), { cwd: rootDirectory, env: lifecycleGitEnvironment(), windowsHide: true });
+    }
+    catch {
+        return {
+            currentHeadSha,
+            retained: false,
+            ancestor: false,
+            diagnostic: `Pinned completion commit ${shortenSha(pinnedHeadSha)} is not retained as a commit object in this repository; historical completion fails closed.`,
+        };
+    }
+    const ancestor = await gitCommitIsAncestor(rootDirectory, pinnedHeadSha, currentHeadSha);
+    return {
+        currentHeadSha,
+        retained: true,
+        ancestor,
+        ...(ancestor
+            ? {}
+            : {
+                diagnostic: `Pinned completion commit ${shortenSha(pinnedHeadSha)} is not an ancestor of current HEAD ${shortenSha(currentHeadSha)}; history may have been rewritten or rebased and historical completion fails closed.`,
+            }),
+    };
+}
+/**
  * Resolve whether a currently mutable task was active when a historical
  * commit was made. A task can have an old claim baseline that is an ancestor
  * of later foreign work while being explicitly released during that interval;
@@ -3721,7 +3762,7 @@ async function listGitDagCommits(rootDirectory, fromSha, toSha) {
     }
     return { commits };
 }
-function sameEvidenceCandidate(left, right) {
+export function sameEvidenceCandidate(left, right) {
     return left.taskId === right.taskId
         && left.repository === right.repository
         && left.baselineId === right.baselineId
@@ -4303,11 +4344,16 @@ async function gitCandidateFingerprint(rootDirectory, headSha, path) {
         return undefined;
     return hashCandidatePart({ type: "file", executable: mode === "100755", contentSha256 });
 }
-/** Historic evidence must describe the committed tree, rather than a dirty candidate at that HEAD. */
-async function completionMatchesGitTree(rootDirectory, task, baseline, evidence) {
+/**
+ * Historic evidence must describe the committed tree, rather than a dirty
+ * candidate at that HEAD. Returns undefined when the committed tree cannot be
+ * assessed (unresolvable HEADs, bounded-path limits, or Git errors); callers
+ * that need a plain boolean use completionMatchesGitTree.
+ */
+export async function assessCompletionGitTree(rootDirectory, task, baseline, evidence) {
     const head = evidence.subject.headSha;
     if (!head || !baseline.headSha)
-        return false;
+        return undefined;
     try {
         const carried = new Set(baseline.carriedForwardFiles?.map(({ path }) => path));
         const gitPathsAtCandidate = await gitPathsBounded(rootDirectory, [
@@ -4315,25 +4361,31 @@ async function completionMatchesGitTree(rootDirectory, task, baseline, evidence)
         ], MAX_TASK_ATTRIBUTION_FILES);
         const paths = [...new Set([...gitPathsAtCandidate.map(normalizeGitPath), ...carried])].sort();
         if (paths.length > MAX_TASK_ATTRIBUTION_FILES)
-            return false;
+            return undefined;
         const fingerprints = [];
         for (const path of paths) {
             if (path === "docs/progress.md" || isBookkeepingPath(path, baseline))
                 continue;
             const sha256 = await gitCandidateFingerprint(rootDirectory, head, path);
             if (!sha256)
-                return false;
+                return undefined;
             if (!carried.has(path) && baseline.dirtyFiles[path] === sha256)
                 continue;
             fingerprints.push({ path, sha256 });
         }
         const changedFiles = fingerprints.map(({ path }) => path);
-        return evidence.subject.worktreeId === `worktree:${hashCandidatePart({ changedFiles, fingerprints })}`
-            && evidence.subject.candidateId === `candidate:${hashCandidatePart({ taskContract: comparableTaskContract(task), changedFiles, fingerprints })}`;
+        return {
+            matches: evidence.subject.worktreeId === `worktree:${hashCandidatePart({ changedFiles, fingerprints })}`
+                && evidence.subject.candidateId === `candidate:${hashCandidatePart({ taskContract: comparableTaskContract(task), changedFiles, fingerprints })}`,
+            changedFiles,
+        };
     }
     catch {
-        return false;
+        return undefined;
     }
+}
+async function completionMatchesGitTree(rootDirectory, task, baseline, evidence) {
+    return (await assessCompletionGitTree(rootDirectory, task, baseline, evidence))?.matches ?? false;
 }
 /** Find another validated completion whose proven chain also contains these source commits. */
 async function competingCompletedTaskClaim(rootDirectory, taskId, sourceNodes, sourceBaseline, baselines, evidence, runEvents) {
