@@ -51,11 +51,24 @@ export async function captureTaskCompletionCandidate(options) {
             snapshot.comparisonKnown = false;
             capturedSubject = unknownSubject(task, baseline);
         }
+        // Persist the live-capture exclusion set on the subject (0362): historical
+        // replay must subtract exactly the files that proven other-task attribution
+        // excluded before fingerprinting, or an interleaved completion cannot be
+        // re-proven from the committed tree.
+        const excludedFiles = [...new Set((scope.attribution?.excludedFiles ?? []).map((path) => normalizeRepoPath(path)))]
+            .filter((path) => path.length > 0)
+            .sort();
+        const excludedCommitShas = [...new Set((scope.attribution?.excludedCommits ?? []).map((commit) => commit.sha))]
+            .filter((sha) => sha.length > 0)
+            .sort();
+        const subjectWithExclusions = excludedFiles.length > 0 || excludedCommitShas.length > 0
+            ? { ...capturedSubject, excludedFiles, excludedCommitShas }
+            : capturedSubject;
         return {
             task,
             taskPath,
             baseline,
-            subject: subjectWithBaseline(capturedSubject, baseline),
+            subject: subjectWithBaseline(subjectWithExclusions, baseline),
             changedFiles: scope.changedFiles,
             scope,
             comparisonKnown: snapshot.comparisonKnown,
@@ -310,6 +323,16 @@ async function evaluateDoneTaskCompletionGate(options, task, taskPath) {
             historicalBlockers.push(`Completion evidence-set id ${id} is not a passing non-completion record bound to the completion candidate.`);
         }
     }
+    if (evidenceSet.length === 0) {
+        if (completion.evidenceRequiredAtDone === true) {
+            historicalBlockers.push(`The completion record for task ${task.id} has an empty evidence set although the done-time gate required evidence; the record is tampered or inconsistent and fails closed.`);
+        }
+        else if (completion.evidenceRequiredAtDone === undefined) {
+            historicalBlockers.push(`The completion record for task ${task.id} has an empty or absent evidence set and no persisted done-time evidence requirement (legacy/unknown); historical completion fails closed.`);
+        }
+        // evidenceRequiredAtDone === false: a legitimate zero-evidence completion;
+        // selection stays bounded by the empty set below.
+    }
     const provenance = await validatePinnedCommitProvenance(options.rootDirectory, headSha);
     if (provenance.diagnostic)
         diagnostics.push(provenance.diagnostic);
@@ -324,6 +347,14 @@ async function evaluateDoneTaskCompletionGate(options, task, taskPath) {
         treeAssessment = await assessCompletionGitTree(options.rootDirectory, task, baseline, completion);
         changedFiles = treeAssessment?.changedFiles ?? [];
     }
+    if (treeAssessment && !treeAssessment.matches) {
+        if (subject.excludedFiles === undefined && subject.excludedCommitShas === undefined) {
+            diagnostics.push(`The completion record for task ${task.id} does not persist exclusion replay metadata (legacy/unknown); the recorded candidate cannot be reproduced from current history, and the mismatch fails closed.`);
+        }
+        else {
+            diagnostics.push(`Exclusion replay for task ${task.id} did not reproduce the recorded candidate; the persisted exclusion metadata is inconsistent with current history.`);
+        }
+    }
     const scope = verifyTaskFileScope(task, changedFiles);
     return evaluateCompletionGateForCandidate(options, {
         task,
@@ -334,7 +365,7 @@ async function evaluateDoneTaskCompletionGate(options, task, taskPath) {
         scope,
         comparisonKnown: treeAssessment?.matches === true,
         diagnostics,
-    }, { blockers: historicalBlockers, diagnostics: [] });
+    }, { blockers: historicalBlockers, diagnostics: [], evidenceSet });
 }
 function historicalBlockedResult(task, subject, blockers, diagnostics) {
     return {
@@ -357,6 +388,11 @@ function historicalBlockedResult(task, subject, blockers, diagnostics) {
 async function evaluateCompletionGateForCandidate(options, candidate, historical) {
     const { task, scope, subject } = candidate;
     const policy = resolveTaskPolicy(task);
+    // Historical re-proof is bounded by the persisted completion evidence set
+    // (0362): only records named by the completion may be selected as gate
+    // evidence, so journal records appended after completion cannot re-prove it.
+    const evidenceConstraint = historical.evidenceSet === undefined ? undefined : new Set(historical.evidenceSet);
+    const inEvidenceSet = (id) => evidenceConstraint === undefined || evidenceConstraint.has(id);
     const evidenceRead = await readTaskEvidenceWithSources(options.rootDirectory, task.id, options.diagnosticSnapshot);
     const records = evidenceRead.records;
     const registeredAgents = new Set((await listAgents(options.rootDirectory, options.diagnosticSnapshot)).map((agent) => agent.id));
@@ -483,7 +519,8 @@ async function evaluateCompletionGateForCandidate(options, candidate, historical
         // Hosted CI trials are recorded externally, and manual/live observations may
         // come from an operator or reviewer, so they stay outside this binding.
         const ownerBoundAutomated = check.type === "automated" && check.environment !== "ci";
-        const checkRecords = records.filter((record) => (record.type !== "review" &&
+        const checkRecords = records.filter((record) => (inEvidenceSet(record.id) &&
+            record.type !== "review" &&
             record.type !== "completion" &&
             isGateEligibleEvidence(record, registeredAgents) &&
             (!ownerBoundAutomated || (task.owner !== "none" && record.agent === task.owner)) &&
@@ -540,7 +577,8 @@ async function evaluateCompletionGateForCandidate(options, candidate, historical
         .filter((check) => check.required && check.artifact)
         .map((check) => check.artifact));
     for (const category of requiredCategories) {
-        const categoryRecords = records.filter((record) => (record.type !== "review" &&
+        const categoryRecords = records.filter((record) => (inEvidenceSet(record.id) &&
+            record.type !== "review" &&
             record.type !== "completion" &&
             isGateEligibleEvidence(record, registeredAgents) &&
             record.result === "pass" &&
@@ -634,7 +672,13 @@ async function evaluateCompletionGateForCandidate(options, candidate, historical
             frontierRunsUsed: frontierUsage.frontierRuns,
             frontierExhausted: frontierReviewExhausted || frontierRunsExhausted,
         };
-        const assessments = assessTaskReviews(reviewRecords, subject);
+        // Selection is bounded to the persisted set; budget and frontier usage
+        // accounting above intentionally remain over all gate-eligible reviews
+        // because resource spend is a historical fact, not completion proof.
+        const reviewSelectionRecords = evidenceConstraint === undefined
+            ? reviewRecords
+            : reviewRecords.filter((record) => evidenceConstraint.has(record.id));
+        const assessments = assessTaskReviews(reviewSelectionRecords, subject);
         const selected = reviewAssessment(assessments, subject);
         const currentPassingReview = selected?.freshness === "current" && selected.record.result === "pass";
         if (reviewBudget && budgetOverrun) {
@@ -711,7 +755,7 @@ async function evaluateCompletionGateForCandidate(options, candidate, historical
                 }
             }
             if (selected.record.result === "pass" && policy.requirements.assurance === "diverse") {
-                const families = new Set(reviewRecords
+                const families = new Set(reviewSelectionRecords
                     .filter((record) => record.result === "pass" && record.resourceFamily && compareTaskEvidenceFreshness(record, subject).freshness === "current")
                     .map((record) => record.resourceFamily));
                 if (families.size < 2)
@@ -732,6 +776,9 @@ async function evaluateCompletionGateForCandidate(options, candidate, historical
             blockers.push(`Human decision changes-required (actor=${latestDecision.record.actor}) requires further changes; the gate needs an independent review pass.`);
         }
     }
+    const evidenceRequiredAtDone = getTaskVerification(task).some((check) => check.required)
+        || requiredCategories.size > 0
+        || policy.requirements.independentReview;
     return {
         taskId: task.id,
         passed: blockers.length === 0,
@@ -748,6 +795,7 @@ async function evaluateCompletionGateForCandidate(options, candidate, historical
         blockers: [...new Set(blockers)],
         diagnostics: [...new Set(diagnostics)],
         comparisonKnown: candidate.comparisonKnown || attributionApproved,
+        evidenceRequiredAtDone,
     };
 }
 export function renderTaskCompletionGate(result) {

@@ -10092,6 +10092,248 @@ test("done task gate fails closed when the committed tree does not match the com
   });
 });
 
+async function rewriteTaskEvidenceRecord(
+  directory: string,
+  taskId: string,
+  type: string,
+  mutate: (record: Record<string, unknown>) => void,
+): Promise<void> {
+  const journalPath = join(directory, TASK_EVIDENCE_PATH);
+  const lines = (await readFile(journalPath, "utf8")).split("\n").filter((line) => line.trim().length > 0);
+  let rewritten = 0;
+  await writeFile(journalPath, `${lines.map((line) => {
+    const record = JSON.parse(line) as Record<string, unknown>;
+    if (record.type === type && record.taskId === taskId) {
+      rewritten += 1;
+      mutate(record);
+    }
+    return JSON.stringify(record);
+  }).join("\n")}\n`, "utf8");
+  assert.equal(rewritten, 1);
+}
+
+test("done task gate fails closed when the completion evidence set is emptied", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupDoneTaskRepository(directory);
+    await completeCommittedDoneTask(directory);
+    await rewriteTaskEvidenceRecord(directory, "0007", "completion", (record) => {
+      record.evidenceSet = [];
+    });
+
+    const gate = await evaluateTaskCompletionGate({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+    });
+    assert.equal(gate.passed, false);
+    assert.ok(gate.blockers.some((blocker) => blocker.includes("tampered or inconsistent")));
+    assert.ok(gate.blockers.some((blocker) => blocker.includes("missing verification evidence")));
+  });
+});
+
+test("done task gate fails closed for a legacy completion with an empty evidence set", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupDoneTaskRepository(directory);
+    await completeCommittedDoneTask(directory);
+    await rewriteTaskEvidenceRecord(directory, "0007", "completion", (record) => {
+      delete record.evidenceRequiredAtDone;
+      record.evidenceSet = [];
+    });
+
+    const gate = await evaluateTaskCompletionGate({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+    });
+    assert.equal(gate.passed, false);
+    assert.ok(gate.blockers.some((blocker) => blocker.includes("legacy/unknown")));
+    assert.ok(gate.blockers.some((blocker) => blocker.includes("missing verification evidence")));
+  });
+});
+
+test("done task gate ignores evidence journal records outside the persisted evidence set", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupDoneTaskRepository(directory);
+    await completeCommittedDoneTask(directory);
+    const records = await readTaskEvidence(directory, "0007");
+    const completion = records.find((record) => record.type === "completion");
+    assert.ok(completion?.evidenceSet?.length);
+    const byId = new Map(records.map((record) => [record.id, record] as const));
+    const evidenceId = (completion.evidenceSet ?? []).find((id) => {
+      const record = byId.get(id);
+      return record !== undefined && record.type !== "review" && record.type !== "completion";
+    });
+    assert.ok(evidenceId);
+    await rewriteTaskEvidenceRecord(directory, "0007", "completion", (record) => {
+      record.evidenceSet = (record.evidenceSet as string[]).filter((id) => id !== evidenceId);
+    });
+
+    const gate = await evaluateTaskCompletionGate({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+    });
+    assert.equal(gate.passed, false);
+    assert.ok(gate.blockers.some((blocker) => blocker.includes("missing verification evidence")));
+  });
+});
+
+async function setupInterleavedDoneTaskRepository(directory: string): Promise<void> {
+  const git = async (...args: string[]) => {
+    await execFileAsync("git", args, { cwd: directory });
+  };
+  await git("init", "--quiet");
+  await git("config", "user.email", "codex@example.test");
+  await git("config", "user.name", "Codex");
+  await mkdir(join(directory, ".tasks"), { recursive: true });
+  await mkdir(join(directory, "src"), { recursive: true });
+  await mkdir(join(directory, "docs", "task-b"), { recursive: true });
+  await writeTaskFile(join(directory, ".tasks", "0007-gated-done-task.md"), {
+    ...TASK,
+    state: "todo",
+    owner: "none",
+    tags: [...TASK.tags, "large"],
+    dependsOn: [],
+    allowedFiles: ["src/**"],
+    forbiddenFiles: [],
+    verificationCommands: ["pass"],
+  });
+  await writeTaskFile(join(directory, ".tasks", "0008-bounded-task.md"), {
+    ...TASK,
+    id: "0008",
+    title: "Bounded Task B",
+    state: "todo",
+    owner: "none",
+    dependsOn: [],
+    allowedFiles: ["docs/task-b/**"],
+    forbiddenFiles: [],
+    verificationCommands: ["pass"],
+  });
+  await git("add", ".");
+  await git("commit", "--quiet", "-m", "initial");
+  await registerAgent(directory, { id: "codex-owner", developer: "alice", platform: "codex", model: "gpt-5" });
+  await registerAgent(directory, { id: "codex-reviewer", developer: "bob", platform: "generic-harness", model: "vendor-neutral" });
+}
+
+async function completeInterleavedDoneTask(directory: string): Promise<{
+  otherCandidateSha: string;
+  otherBookkeepingSha: string;
+}> {
+  const git = async (...args: string[]) => {
+    await execFileAsync("git", args, { cwd: directory });
+  };
+  const headSha = async () => (await execFileAsync("git", ["rev-parse", "HEAD"], { cwd: directory })).stdout.trim();
+
+  await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "codex-owner" });
+  await releaseTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "codex-owner" });
+
+  await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0008", owner: "codex-reviewer" });
+  await writeFile(join(directory, "docs", "task-b", "change.md"), "task B change\n", "utf8");
+  await git("add", "docs/task-b/change.md");
+  await git("commit", "--quiet", "-m", "task B candidate");
+  const otherCandidateSha = await headSha();
+  await verifyTask({
+    rootDirectory: directory,
+    taskDirectory: ".tasks",
+    taskId: "0008",
+    owner: "codex-reviewer",
+    runCommand: async () => 0,
+  });
+  await doneTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0008", owner: "codex-reviewer" });
+  await git("add", ".tasks/0008-bounded-task.md");
+  await git("commit", "--quiet", "-m", "task B completion bookkeeping");
+  const otherBookkeepingSha = await headSha();
+
+  await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "codex-owner" });
+  const baseline = await readTaskBaseline(directory, "0007");
+  assert.equal(baseline?.lineageStatus, "attributed", baseline?.lineageDiagnostic);
+  assert.ok(baseline?.provenOtherTaskCommits?.some(({ sha }) => sha === otherCandidateSha));
+
+  await writeFile(join(directory, "src", "impl.ts"), "export const impl = true;\n", "utf8");
+  await git("add", "src/impl.ts");
+  await git("commit", "--quiet", "-m", "implement 0007");
+  const verification = await verifyTask({
+    rootDirectory: directory,
+    taskDirectory: ".tasks",
+    taskId: "0007",
+    owner: "codex-owner",
+    runCommand: async () => 0,
+  });
+  await recordTaskReview({
+    rootDirectory: directory,
+    taskDirectory: ".tasks",
+    taskId: "0007",
+    reviewer: "codex-reviewer",
+    outcome: "pass",
+    implementationRunId: verification.runId,
+  });
+  await doneTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "codex-owner" });
+  return { otherCandidateSha, otherBookkeepingSha };
+}
+
+test("done task gate re-proves a completion with interleaved proven other-task commits", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupInterleavedDoneTaskRepository(directory);
+    const { otherCandidateSha, otherBookkeepingSha } = await completeInterleavedDoneTask(directory);
+
+    const completion = (await readTaskEvidence(directory, "0007")).find((record) => record.type === "completion");
+    assert.ok(completion);
+    assert.ok(completion.evidenceSet && completion.evidenceSet.length > 0);
+    assert.equal(completion.evidenceRequiredAtDone, true);
+    assert.deepEqual(completion.subject.excludedFiles, [".tasks/0008-bounded-task.md", "docs/task-b/change.md"]);
+    assert.ok(completion.subject.excludedCommitShas?.includes(otherCandidateSha));
+    assert.ok(completion.subject.excludedCommitShas?.includes(otherBookkeepingSha));
+
+    const gate = await evaluateTaskCompletionGate({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+    });
+    assert.equal(gate.passed, true, renderTaskCompletionGate(gate));
+    assert.deepEqual(gate.changedFiles, ["src/impl.ts"]);
+  });
+});
+
+test("done task gate fails closed when persisted exclusion replay is tampered", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupInterleavedDoneTaskRepository(directory);
+    await completeInterleavedDoneTask(directory);
+    await rewriteTaskEvidenceRecord(directory, "0007", "completion", (record) => {
+      (record.subject as Record<string, unknown>).excludedFiles = [];
+    });
+
+    const gate = await evaluateTaskCompletionGate({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+    });
+    assert.equal(gate.passed, false);
+    assert.equal(gate.comparisonKnown, false);
+    assert.ok(gate.diagnostics.some((diagnostic) => diagnostic.includes("did not reproduce the recorded candidate")));
+    assert.ok(gate.blockers.length > 0);
+  });
+});
+
+test("done task gate labels a legacy completion missing exclusion replay metadata", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupInterleavedDoneTaskRepository(directory);
+    await completeInterleavedDoneTask(directory);
+    await rewriteTaskEvidenceRecord(directory, "0007", "completion", (record) => {
+      const subject = record.subject as Record<string, unknown>;
+      delete subject.excludedFiles;
+      delete subject.excludedCommitShas;
+    });
+
+    const gate = await evaluateTaskCompletionGate({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+    });
+    assert.equal(gate.passed, false);
+    assert.ok(gate.diagnostics.some((diagnostic) => diagnostic.includes("does not persist exclusion replay metadata")));
+  });
+});
+
 test("task provenance reconstructs stale and superseded runs plus final evidence set", async () => {
   await withTempDirectory(async (directory) => {
     const git = async (...args: string[]) => {

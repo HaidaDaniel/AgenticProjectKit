@@ -2666,3 +2666,27 @@ Evidence semantics are unchanged: evidence records are still written only after 
 The journal is a new additive file; older APK versions neither read nor write it and are unaffected, and the file is excluded from file-scope bookkeeping like other lifecycle journals. The `--record` external-result path intentionally writes no verification-run records, so it keeps its current behavior. A corrupted or format-invalid journal fails verification closed until an operator removes or repairs it out of band; APK never rewrites or deletes journal history. Settlement never races the live run it observes: a running verification's own `started` record is only ever settled by a later recovery run after that process is provably dead or reused.
 
 Reference: Task 0356 and the [lifecycle integrity audit](audits/2026-12-07-lifecycle-integrity/README.md).
+
+## ADR-0131 - Historical done-gate re-proof is bounded by the persisted evidence set and replays captured exclusions
+
+Status: accepted
+
+Date: 2026-12-08
+
+### Context
+
+The done-state completion gate added by ADR-0129 still had two re-proof gaps (lifecycle corrective audit 2026-12-08, H1 and H3). First, the historical evidence selection re-read the whole evidence journal instead of the evidence-set declared in the persisted completion record: a completion whose evidence set was emptied or absent (legacy shape) could be re-proven with no evidence binding, and journal records appended after completion — including legitimate same-candidate re-verifications — could be selected as proof of completion. Second, the historical tree match compared the raw baseline-to-pinned diff against the recorded fingerprints without re-applying the proven other-task exclusions used at live capture, so a done task completed while another task's candidate or bookkeeping commits were interleaved inside the stale pinned range could never reproduce its recorded candidate and was permanently blocked.
+
+### Decision
+
+The persisted completion record's evidence set is the authoritative selection boundary for historical re-proof. Verification-check, evidence-category, and review selection — including the diverse-family assurance check — consider only journal records whose id appears in the persisted set. Records appended after completion, including legitimate same-candidate re-verifications, are never selected as historical proof of completion and remain diagnostic-only unless an operator declares them in an amended completion path. Review pass/budget consumption and frontier-usage accounting intentionally remain unconstrained over all gate-eligible records, because resource consumption is historical fact rather than proof of completion. Human-decision and attribution-approval evidence are operator-asserted authorizations evaluated independently, not journal selections.
+
+The done transition persists an additive optional boolean `evidenceRequiredAtDone` on the completion record, true when the task policy required any verification check, evidence category, or independent review. A historical re-proof with an empty or absent evidence set fails closed: marker `true` means the record is tampered or inconsistent, marker absent means a legacy record with unknown requirements; either way the gate blocks with an explicit reason and never synthesizes a PASS. Marker `false` represents a legitimate zero-evidence completion and proceeds with an empty selection.
+
+Live completion capture persists the exclusion set it used — normalized excluded file paths and proven other-task commit shas — as additive optional subject fields (`excludedFiles`, `excludedCommitShas`) that are not identity-hash inputs. The historical tree match subtracts the persisted excluded files from the raw diff path set before fingerprinting, alongside the existing bookkeeping and progress skips, so interleaved proven other-task commits inside the pinned range reproduce the recorded candidate. When the tree match fails and the record carries no exclusion metadata, the gate labels the completion legacy/unknown with an explicit diagnostic and fails closed through the existing comparison-unknown blocker; when exclusion metadata is persisted but the replay does not reproduce the recorded candidate, the gate reports the replay mismatch and fails closed.
+
+### Compatibility
+
+Only additive optional fields are introduced: existing journals and records remain parseable because absent fields parse as `undefined`, identity-hash inputs, evidence-type enums, and live done-gate behavior are unchanged, and older APK versions ignore the new fields. Legacy done tasks whose completions were recorded without an evidence set or exclusion metadata now fail closed as tampered or legacy/unknown instead of being vacuously re-proven; operators recover them through explicit record or reclaim flows, and APK never rewrites history.
+
+Reference: Task 0362 and the [lifecycle corrective audit](audits/2026-12-08-lifecycle-corrective.md).

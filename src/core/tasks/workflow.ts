@@ -510,6 +510,7 @@ export async function doneTask(options: TaskTransitionOptions): Promise<ProjectT
       gateEligible: true,
       subject: gate.subject,
       evidenceSet: gate.evidenceIds,
+      evidenceRequiredAtDone: gate.evidenceRequiredAtDone,
       summary: "Completion gate passed for the evaluated candidate.",
     });
 

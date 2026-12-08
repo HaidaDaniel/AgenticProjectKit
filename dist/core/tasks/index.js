@@ -4359,6 +4359,10 @@ export async function assessCompletionGitTree(rootDirectory, task, baseline, evi
         return undefined;
     try {
         const carried = new Set(baseline.carriedForwardFiles?.map(({ path }) => path));
+        // Replay the persisted live-capture exclusion set (0362): files excluded by
+        // proven other-task attribution at capture time must be subtracted before
+        // fingerprinting, or interleaved completions cannot be re-proven.
+        const recordedExclusions = new Set(evidence.subject.excludedFiles ?? []);
         const gitPathsAtCandidate = await gitPathsBounded(rootDirectory, [
             "diff", "--name-only", "--no-renames", "--no-ext-diff", "--ignore-submodules=none", "-z", baseline.headSha, head,
         ], MAX_TASK_ATTRIBUTION_FILES);
@@ -4367,6 +4371,8 @@ export async function assessCompletionGitTree(rootDirectory, task, baseline, evi
             return undefined;
         const fingerprints = [];
         for (const path of paths) {
+            if (recordedExclusions.has(path))
+                continue;
             if (path === "docs/progress.md" || isBookkeepingPath(path, baseline))
                 continue;
             const sha256 = await gitCandidateFingerprint(rootDirectory, head, path);

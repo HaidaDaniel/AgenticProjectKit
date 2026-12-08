@@ -156,6 +156,8 @@ function validateSubject(value, label, issues) {
     if (repository === "git" && !subject.headSha) {
         issues.push(`${label}.headSha is required for git evidence.`);
     }
+    subject.excludedFiles = optionalTextList(value.excludedFiles, `${label}.excludedFiles`, issues, 128, 320);
+    subject.excludedCommitShas = optionalTextList(value.excludedCommitShas, `${label}.excludedCommitShas`, issues, 64, 160);
     return subject;
 }
 function normalizeEvidenceRecord(value, lineNumber) {
@@ -213,6 +215,7 @@ function normalizeEvidenceRecord(value, lineNumber) {
         workerEvidence: optionalTextList(value.workerEvidence, `${prefix}.workerEvidence`, issues, 64, 160),
         findings: optionalTextList(value.findings, `${prefix}.findings`, issues),
         evidenceSet: optionalTextList(value.evidenceSet, `${prefix}.evidenceSet`, issues),
+        evidenceRequiredAtDone: optionalBoolean(value.evidenceRequiredAtDone, `${prefix}.evidenceRequiredAtDone`, issues),
     };
     if (record.type === "human-decision") {
         if (!record.decision) {
