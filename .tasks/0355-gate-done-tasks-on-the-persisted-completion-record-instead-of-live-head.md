@@ -1,7 +1,7 @@
 # Task 0355 - Gate done tasks on the persisted completion record instead of live HEAD
 
-State: todo
-Owner: none
+State: doing
+Owner: opencode-lifecycle-sprint
 Mode: maintenance
 Lane: implementation
 Type: bugfix
