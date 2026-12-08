@@ -6,6 +6,7 @@ import {
 } from "../agents/index.js";
 import {
   allTaskFiles,
+  assessCompletionGitTree,
   assessTaskContractPin,
   captureTaskScope,
   captureTaskEvidenceSubject,
@@ -13,9 +14,15 @@ import {
   findTaskFile,
   getTaskVerification,
   loadTaskFile,
+  normalizeRepoPath,
   readTaskBaseline,
   readTaskBaselineDiagnostics,
+  readTaskBaselineHistory,
   readTaskBaselineLocations,
+  sameEvidenceCandidate,
+  validatePinnedCommitProvenance,
+  verifyTaskFileScope,
+  type CompletionGitTreeAssessment,
   type ProjectTask,
   type TaskClaimBaseline,
   type TaskFileScopeResult,
@@ -415,17 +422,224 @@ export async function evaluateTaskCompletionGate(options: {
   changedFiles?: readonly string[];
   diagnosticSnapshot?: TaskDiagnosticSnapshot;
 }): Promise<TaskCompletionGateResult> {
+  const taskPath = await findTaskFile(options.rootDirectory, options.taskId, options.taskDirectory, options.diagnosticSnapshot);
+  const { task } = await loadTaskFile(taskPath, options.diagnosticSnapshot);
+  if (task.state === "done") {
+    // A done task has no mutable candidate to capture. Its gate must be
+    // re-proven from the persisted completion record instead of the live
+    // worktree/HEAD state, which later tasks have legitimately moved on.
+    return evaluateDoneTaskCompletionGate(options, task, taskPath);
+  }
   const candidate = await captureTaskCompletionCandidate(options);
+  return evaluateCompletionGateForCandidate(options, candidate, { blockers: [], diagnostics: [] });
+}
+
+interface HistoricalGateContext {
+  blockers: string[];
+  diagnostics: string[];
+}
+
+/**
+ * Re-prove a done task from its persisted completion record. The record's
+ * pinned commit must still be retained and ancestral to HEAD, the committed
+ * tree at that commit must match the recorded candidate, and the bound
+ * baseline, owner, and evidence-set integrity must all hold. Anything else
+ * fails closed with an explicit historical/legacy diagnostic instead of
+ * silently re-evaluating the live worktree.
+ */
+async function evaluateDoneTaskCompletionGate(
+  options: {
+    rootDirectory: string;
+    taskDirectory: string;
+    taskId: string;
+    changedFiles?: readonly string[];
+    diagnosticSnapshot?: TaskDiagnosticSnapshot;
+  },
+  task: ProjectTask,
+  taskPath: string,
+): Promise<TaskCompletionGateResult> {
+  options.diagnosticSnapshot?.assertLocation(options.rootDirectory, options.taskDirectory);
+  const evidenceRead = await readTaskEvidenceWithSources(options.rootDirectory, task.id, options.diagnosticSnapshot);
+  const records = evidenceRead.records;
+  const registeredAgents = new Set((await listAgents(options.rootDirectory, options.diagnosticSnapshot)).map((agent) => agent.id));
+  const baselineHistory = await readTaskBaselineHistory(options.rootDirectory, task.id, options.diagnosticSnapshot);
+  const diagnostics: string[] = [
+    ...evidenceRead.diagnostics,
+    ...(await readTaskBaselineDiagnostics(options.rootDirectory, options.diagnosticSnapshot)),
+  ];
+  if (evidenceRead.sourceCount > 1) {
+    diagnostics.push(`Lifecycle metadata was read from ${evidenceRead.sourceCount} linked Git worktrees; task identity remained bound to its canonical worktree, baseline, and candidate.`);
+  }
+
+  const completions = records.filter((record) => (
+    record.type === "completion" && record.subject.taskId === task.id
+  ));
+  const gateEligibleCompletions = completions.filter((record) => (
+    record.result === "pass" && isGateEligibleEvidence(record, registeredAgents)
+  ));
+  if (gateEligibleCompletions.length === 0) {
+    const blockers = completions.length === 0
+      ? [
+          `Task ${task.id} is done but its evidence journal contains no completion record; a legacy or unknown completion cannot be re-proven from committed history and fails closed.`,
+        ]
+      : [
+          `Task ${task.id} is done but its completion record is not gate-eligible; a pass result from a registered agent is required and historical completion fails closed.`,
+        ];
+    return historicalBlockedResult(task, completions[0]?.subject ?? unknownSubject(task, undefined), blockers, diagnostics);
+  }
+  if (gateEligibleCompletions.length > 1) {
+    return historicalBlockedResult(
+      task,
+      gateEligibleCompletions[0].subject,
+      [`Task ${task.id} is done but ${gateEligibleCompletions.length} gate-eligible completion records exist; duplicated or forged completion history fails closed.`],
+      diagnostics,
+    );
+  }
+  const completion = gateEligibleCompletions[0];
+  const subject = completion.subject;
+  const headSha = subject.headSha;
+  if (subject.repository !== "git" || !headSha) {
+    return historicalBlockedResult(
+      task,
+      subject,
+      [`The persisted completion record for task ${task.id} is not bound to a committed Git candidate (repository=${subject.repository}, head=${headSha ?? "none"}); historical completion fails closed.`],
+      diagnostics,
+    );
+  }
+
+  const taskRelativePath = normalizeRepoPath(relative(options.rootDirectory, taskPath));
+  const baseline = [...baselineHistory]
+    .filter((record) => (
+      record.repository === "git"
+      && record.baselineId === subject.baselineId
+      && ((record.phase ?? "claim") === "claim" || record.phase === "epoch")
+      && record.taskFile === taskRelativePath
+    ))
+    .at(-1);
+  if (!baseline) {
+    const locations = await readTaskBaselineLocations(options.rootDirectory, task.id, options.diagnosticSnapshot);
+    if (locations.linked > 0) {
+      diagnostics.push(
+        `No claim baseline exists in this checkout for task ${task.id}, but ${locations.linked} claim/epoch record(s) exist in linked Git worktrees. The done task's historical completion cannot be re-validated here; run the lifecycle command from the claiming checkout.`,
+      );
+    }
+    return historicalBlockedResult(
+      task,
+      subject,
+      [`The completion record for task ${task.id} references baseline ${subject.baselineId}, but no matching claim/epoch baseline for ${taskRelativePath} exists in this checkout; historical completion fails closed.`],
+      diagnostics,
+    );
+  }
+  if (task.owner !== completion.agent) {
+    return historicalBlockedResult(
+      task,
+      subject,
+      [`Task ${task.id} is done, but its completion record was recorded by agent ${completion.agent} while the task file is owned by ${task.owner}; completion history is inconsistent and fails closed.`],
+      diagnostics,
+    );
+  }
+  if (baseline.owner !== completion.agent) {
+    return historicalBlockedResult(
+      task,
+      subject,
+      [`The completion record for task ${task.id} was recorded by agent ${completion.agent}, but bound baseline ${baseline.baselineId} belongs to ${baseline.owner}; completion history is inconsistent and fails closed.`],
+      diagnostics,
+    );
+  }
+
+  const historicalBlockers: string[] = [];
+  const evidenceSet = completion.evidenceSet ?? [];
+  if (new Set(evidenceSet).size !== evidenceSet.length) {
+    historicalBlockers.push(`The completion record for task ${task.id} lists duplicate ids in its evidence set.`);
+  }
+  for (const id of new Set(evidenceSet)) {
+    const matchesById = records.filter((record) => record.id === id);
+    if (matchesById.length !== 1) {
+      historicalBlockers.push(`Completion evidence-set id ${id} matches ${matchesById.length} journal records for task ${task.id}; exactly one passing record bound to the completion candidate is required.`);
+      continue;
+    }
+    if (matchesById[0].result !== "pass"
+      || matchesById[0].type === "completion"
+      || !sameEvidenceCandidate(matchesById[0].subject, subject)) {
+      historicalBlockers.push(`Completion evidence-set id ${id} is not a passing non-completion record bound to the completion candidate.`);
+    }
+  }
+
+  const provenance = await validatePinnedCommitProvenance(options.rootDirectory, headSha);
+  if (provenance.diagnostic) diagnostics.push(provenance.diagnostic);
+  if (!provenance.retained || !provenance.ancestor) {
+    historicalBlockers.push(
+      `Historical completion of task ${task.id} is bound to commit ${headSha}, which ${provenance.retained ? `is not an ancestor of current HEAD ${provenance.currentHeadSha ?? "unknown"}` : "is not retained in this repository"}; the completion cannot be re-proven and fails closed.`,
+    );
+  }
+
+  // options.changedFiles is a live-capture override and is meaningless for a
+  // done task; the pinned committed tree is the only admissible candidate.
+  let treeAssessment: CompletionGitTreeAssessment | undefined;
+  let changedFiles: string[] = [];
+  if (provenance.retained && provenance.ancestor) {
+    treeAssessment = await assessCompletionGitTree(options.rootDirectory, task, baseline, completion);
+    changedFiles = treeAssessment?.changedFiles ?? [];
+  }
+  const scope = verifyTaskFileScope(task, changedFiles);
+  return evaluateCompletionGateForCandidate(options, {
+    task,
+    taskPath,
+    baseline,
+    subject,
+    changedFiles,
+    scope,
+    comparisonKnown: treeAssessment?.matches === true,
+    diagnostics,
+  }, { blockers: historicalBlockers, diagnostics: [] });
+}
+
+function historicalBlockedResult(
+  task: ProjectTask,
+  subject: TaskEvidenceCandidateSubject,
+  blockers: string[],
+  diagnostics: string[],
+): TaskCompletionGateResult {
+  return {
+    taskId: task.id,
+    passed: false,
+    subject,
+    changedFiles: [],
+    outOfScopeFiles: [],
+    forbiddenTouchedFiles: [],
+    policy: resolveTaskPolicy(task),
+    dependencies: [],
+    verification: [],
+    review: { freshness: "missing", reason: "historical completion cannot be proven" },
+    evidenceIds: [],
+    blockers: [...new Set(blockers)],
+    diagnostics: [...new Set(diagnostics)],
+    comparisonKnown: false,
+  };
+}
+
+async function evaluateCompletionGateForCandidate(
+  options: {
+    rootDirectory: string;
+    taskDirectory: string;
+    taskId: string;
+    changedFiles?: readonly string[];
+    diagnosticSnapshot?: TaskDiagnosticSnapshot;
+  },
+  candidate: TaskCompletionCandidate,
+  historical: HistoricalGateContext,
+): Promise<TaskCompletionGateResult> {
   const { task, scope, subject } = candidate;
   const policy = resolveTaskPolicy(task);
   const evidenceRead = await readTaskEvidenceWithSources(options.rootDirectory, task.id, options.diagnosticSnapshot);
   const records = evidenceRead.records;
   const registeredAgents = new Set((await listAgents(options.rootDirectory, options.diagnosticSnapshot)).map((agent) => agent.id));
-  const blockers = [...policy.blockers];
+  const blockers = [...historical.blockers, ...policy.blockers];
   const baselineDiagnostics = await readTaskBaselineDiagnostics(options.rootDirectory, options.diagnosticSnapshot);
   const contractPin = await assessTaskContractPin(options.rootDirectory, task, candidate.baseline);
   if (contractPin.mismatch) blockers.push(contractPin.mismatch);
   const diagnostics = [
+    ...historical.diagnostics,
     ...candidate.diagnostics,
     ...(scope.attribution?.diagnostics ?? []),
     ...policy.diagnostics,
