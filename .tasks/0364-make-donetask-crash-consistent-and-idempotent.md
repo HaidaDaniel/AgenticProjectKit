@@ -1,6 +1,6 @@
 # Task 0364 - Make doneTask crash-consistent and idempotent
 
-State: doing
+State: done
 Owner: opencode-lifecycle-sprint
 Mode: maintenance
 Lane: implementation
