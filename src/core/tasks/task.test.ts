@@ -10066,6 +10066,27 @@ test("done task persists a completion-time policy snapshot", async () => {
   });
 });
 
+test("done task snapshot accepts a registry larger than the historical agent-id bound", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupDoneTaskRepository(directory);
+    for (let index = 0; index < 255; index += 1) {
+      await registerAgent(directory, { id: `extra-agent-${index}`, developer: "dev", platform: "generic-harness", model: "vendor-neutral" });
+    }
+    await completeCommittedDoneTask(directory);
+
+    const completion = await completionRecord(directory, "0007");
+    assert.equal(completion.completionTimeSnapshot?.agentIds.length, 257);
+    assert.ok(completion.completionTimeSnapshot?.agentIds.includes("codex-owner"));
+
+    const gate = await evaluateTaskCompletionGate({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+    });
+    assert.equal(gate.passed, true, renderTaskCompletionGate(gate));
+  });
+});
+
 test("done task gate keeps the completion-time frontier budget against later frontier spend", async () => {
   await withTempDirectory(async (directory) => {
     await setupDoneTaskRepository(directory);

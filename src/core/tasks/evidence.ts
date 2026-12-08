@@ -400,7 +400,7 @@ function parseCompletionTimeSnapshot(
     }
   }
 
-  const agentIds = requiredTextList(value.agentIds, `${label}.agentIds`, issues, 256, 120);
+  const agentIds = requiredTextList(value.agentIds, `${label}.agentIds`, issues, 4096, 120);
   const dependencyIds = requiredTextList(value.dependencyIds, `${label}.dependencyIds`, issues, 128, 120);
   const decisionIds = requiredTextList(value.decisionIds, `${label}.decisionIds`, issues, 128, 160);
 
