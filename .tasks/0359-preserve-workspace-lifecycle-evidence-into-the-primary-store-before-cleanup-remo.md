@@ -8,7 +8,7 @@ Type: feature
 Scope: src,docs
 Risk: high
 Parallel: false
-Depends on: 0354,0358
+Depends on: 0354,0358,0362,0363,0364,0365,0366,0367
 Tags: lifecycle-sprint,evidence-preservation
 
 ## Goal
@@ -69,4 +69,5 @@ Workspace cleanup preserves workspace-local lifecycle evidence (evidence.jsonl, 
 ## Notes
 
 - Avoid unrelated refactors.
+- Preservation must account for every new authoritative record format from the corrective tasks (0362 exclusion-set field, 0363 completion-time snapshot, 0364 recovery/idempotency records, 0365-0367 journal validation, publication/recovery protocol, and run-ownership coordination); rewired 2026-12-08 per the corrective audit decision.
 - Select runnable host-repository checks with --verification-json; template shell commands are examples. Prefer focused feedback and a non-overlapping final set; do not repeat a suite through test, coverage, quality, and release aggregates. Report checks must execute the relevant tests and produce the declared artifact in one host command. Preserve required domain evidence.

@@ -8,7 +8,7 @@ Type: migration
 Scope: src,docs
 Risk: medium
 Parallel: false
-Depends on: 0354,0355
+Depends on: 0354,0355,0356,0357,0359,0362,0363,0364,0365,0366,0367
 Tags: lifecycle-sprint,compatibility,migration
 
 ## Goal
@@ -91,4 +91,5 @@ Enforce and test v0.6.6 format constraints: never mutate identity-hash inputs; n
 ## Notes
 
 - Prefer reversible, idempotent steps.
+- This task pins the final v0.6.6 formats, not intermediate implementations: it depends on every format-affecting task (0356 journal, 0357 recovery audit, 0359 preservation receipts, 0362-0367 corrective record/journal changes); only 0358 has no format surface; rewired 2026-12-08 per the corrective audit decision.
 - Select runnable host-repository checks with --verification-json; template shell commands are examples. Prefer focused feedback and a non-overlapping final set; do not repeat a suite through test, coverage, quality, and release aggregates. Report checks must execute the relevant tests and produce the declared artifact in one host command. Preserve required domain evidence.

@@ -1,0 +1,99 @@
+# Task 0364 - Make doneTask crash-consistent and idempotent
+
+State: todo
+Owner: none
+Mode: maintenance
+Lane: implementation
+Type: bugfix
+Scope: src,docs
+Risk: high
+Parallel: false
+Depends on: 0354,0356,0363
+Tags: lifecycle-sprint,done-consistency
+
+## Goal
+
+apk task done is crash-consistent and idempotent: a crash between the completion-evidence append and the task-file write does not produce a duplicate completion record that permanently blocks the historical gate (uniqueness-guarded append plus resumable done); a crash between the task-file write and the run-log done append is recoverable without re-appending completion evidence; reservation release is idempotent and covered by supported recovery (verifying whether recoverTerminalReservation already covers Window C); each window gets a crash-injection test without mocks for the crash itself; no synthetic PASS.
+
+## Context files
+
+- AGENTS.md
+- docs/task-system.md
+- docs/decisions.md
+- docs/architecture.md
+- docs/audits/2026-12-07-lifecycle-integrity/README.md
+- docs/audits/2026-12-08-lifecycle-corrective.md
+
+## Files allowed to edit
+
+- src/core/tasks/**
+- src/cli/commands/task.ts
+- docs/task-system.md
+- docs/decisions.md
+- docs/guides/**
+- dist/**
+
+## Files forbidden to edit
+
+- .agentic/**
+
+## Steps
+
+1. Establish failing signals before the fix: crash-injection reproducers for Window A (crash between the completion-evidence append and the task-file write in doneTask, src/core/tasks/workflow.ts, leaving a second completion record on re-run and a permanent gate block), Window B (crash between the task-file write and the run-log done append leaving a done task without its done event), and Window C (crash between the run-log append and reservation release); record the observations in the audit directory or task notes.
+2. Window A: make the completion append idempotent using appendTaskEvidence's existing uniqueness parameter (src/core/tasks/evidence.ts) keyed on (taskId, candidate subject, agent, type=completion) so a re-run after a crash detects the existing completion record and proceeds to the task-file write instead of appending a duplicate.
+3. Window A recovery: extend the supported recovery path (apk task recover / claim-recovery.ts) to detect and classify duplicate completion records left by a crash before the uniqueness guard existed, with an operator-legal repair; manual journal editing stays forbidden.
+4. Window B: allow resumable done on a task already in done state that lacks its run-log done event, completing the sequence without re-appending completion evidence (guarded by the same uniqueness key).
+5. Window C: verify whether recoverTerminalReservation already releases a leaked reservation on a done task; if it does, add a regression test proving it; if not, make release idempotent and covered by recovery.
+6. Add a crash-injection test per window (no mocks for the crash itself) plus a re-run idempotency test; keep the 0355/0362/0363 historical-gate semantics intact (a single gate-eligible completion record).
+7. Record the doneTask crash-consistency design and the recovery behavior in an ADR (docs/decisions.md).
+
+## Acceptance criteria
+
+- a crash in any doneTask window leaves a state that a supported command classifies and repairs without manual journal editing
+- re-running done after a Window-A crash does not append a duplicate completion record and does not permanently block the gate
+- Window B re-run completes the run-log done event without re-appending completion evidence; Window C is proven recoverable or fixed
+- crash-injection tests cover all three windows without mocking the crash itself; pnpm quality passes
+- an ADR entry records the crash-consistency design and recovery behavior
+
+## Correctness assumptions
+
+- A reproducer or captured failing observation is usually available but not universally deterministic or economical.
+
+## Invariants
+
+- No implementation patch precedes a documented failing-signal attempt; objective reproduction limits stay explicit.
+
+## Required evidence
+
+- Pre-fix failing signal or captured best-effort observation with environment and limits
+- plus the post-fix result and regression output where practical.
+
+## Review questions
+
+- Was a failing signal attempted before the fix
+- and are hypotheses distinguished from proven root cause?
+
+## Counterexample searches
+
+- Search a UI-only defect
+- an intermittent race
+- an inaccessible provider
+- a host without a test framework
+- and an expensive reproducer.
+
+## Verification
+
+- `{"id":"focused-tests","type":"automated","required":true,"environment":"local","profile":"report","command":"pnpm test:source"}`
+- `{"id":"typecheck","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"pnpm typecheck"}`
+- `{"id":"lint","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"pnpm lint"}`
+- `{"id":"build-current","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"rm -rf dist && pnpm build && test -z \"$(git status --porcelain --untracked-files=all --ignored=matching -- dist)\""}`
+
+## Documentation updates
+
+- docs/decisions.md
+- docs/task-system.md
+
+## Notes
+
+- Keep the fix narrow. Crash injection uses real process termination in tests, not mocks; reproduction limits stay explicit.
+- Select runnable host-repository checks with --verification-json; template shell commands are examples. Prefer focused feedback and a non-overlapping final set; do not repeat a suite through test, coverage, quality, and release aggregates. Report checks must execute the relevant tests and produce the declared artifact in one host command. Preserve required domain evidence.

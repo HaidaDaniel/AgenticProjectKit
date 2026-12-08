@@ -8,7 +8,7 @@ Type: security
 Scope: src,docs
 Risk: high
 Parallel: false
-Depends on: 0354,0356
+Depends on: 0354,0356,0365,0366,0367
 Tags: lifecycle-sprint,process-lifecycle
 
 ## Goal
@@ -88,4 +88,5 @@ Verification child processes must not become undetectable orphans when the apk p
 ## Notes
 
 - Prefer explicit denial over heuristic sanitization.
+- Orphan recovery builds on the hardened run journal (0365), the proven crash-consistent recovery semantics (0366), and unambiguous run ownership (0367); rewired 2026-12-08 per the corrective audit decision.
 - Select runnable host-repository checks with --verification-json; template shell commands are examples. Prefer focused feedback and a non-overlapping final set; do not repeat a suite through test, coverage, quality, and release aggregates. Report checks must execute the relevant tests and produce the declared artifact in one host command. Preserve required domain evidence.

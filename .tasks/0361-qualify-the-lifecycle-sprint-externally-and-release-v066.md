@@ -8,7 +8,7 @@ Type: release
 Scope: release,documentation
 Risk: high
 Parallel: false
-Depends on: 0354,0355,0356,0357,0358,0359,0360
+Depends on: 0354,0355,0356,0357,0358,0359,0360,0362,0363,0364,0365,0366,0367
 Tags: lifecycle-sprint,release
 
 ## Goal
@@ -97,4 +97,5 @@ Qualify the integrated v0.6.6 candidate externally, then release: canonical qual
 ## Notes
 
 - Treat pre-tag evidence as the gate for tag creation and post-tag evidence as a separate record; never fabricate future facts inside an immutable commit.
+- Eligibility covers the integrated result of the whole sprint including corrective tasks 0362-0367 (all release-blocking per the 2026-12-08 corrective audit); qualification replays reproductions A-F plus the corrective failing-signal reproducers against the integrated candidate; rewired 2026-12-08.
 - Select runnable host-repository checks with --verification-json; template shell commands are examples. Prefer focused feedback and a non-overlapping final set; do not repeat a suite through test, coverage, quality, and release aggregates. Report checks must execute the relevant tests and produce the declared artifact in one host command. Preserve required domain evidence.
