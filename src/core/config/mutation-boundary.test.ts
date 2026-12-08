@@ -7,7 +7,7 @@ import test from "node:test";
 
 import { resolveContainedAgenticPath, resolveContainedDeleteBatch, resolveContainedWriteBatch } from "./paths.js";
 
-const EXPECTED_CALL_SITE_FINGERPRINT = "b8bdb162187e4e2dcbc58bda3c39ba818ec61413cb008f463751c06549fdd4b3";
+const EXPECTED_CALL_SITE_FINGERPRINT = "59dcf6fdc49bde3dc10c6b06487f5a622132f9c448871585310ec33d80c4a547";
 
 const SITE_BOUNDARIES: Record<string, string> = {
   "src/core/agents/index.ts::migrateAgentLogs::rm": "repository-contained",
@@ -96,6 +96,8 @@ const SITE_BOUNDARIES: Record<string, string> = {
   "src/core/tasks/review.ts::cleanupPreparedWorkerReview::rm": "repository-contained",
   "src/core/tasks/review.ts::writePreparedReview::mkdir": "repository-contained",
   "src/core/tasks/review.ts::writePreparedReview::writeFile": "repository-contained",
+  "src/core/tasks/verification-runs.ts::appendVerificationRunRecordUnlocked::appendFile": "repository-contained",
+  "src/core/tasks/verification-runs.ts::appendVerificationRunRecordUnlocked::mkdir": "repository-contained",
   "src/core/tasks/workflow.ts::createStaleTaskLock::mkdir": "repository-contained",
   "src/core/tasks/workflow.ts::createStaleTaskLock::writeFile": "repository-contained",
   "src/core/work/index.ts::activateIssuedWorkerRun::writeFile": "repository-contained",
@@ -165,6 +167,7 @@ const MUTATION_DECISIONS: Record<string, MutationDecision> = {
   "src/core/tasks/index.ts": { category: "repository-contained", reason: "Task files use contained publication and the task mutation lock. Epoch journal replacement uses a contained, exclusively opened temporary file." },
   "src/core/tasks/lock.ts": { category: "repository-contained", reason: "Lock files are published under the contained task directory with exclusive linking." },
   "src/core/tasks/review.ts": { category: "repository-contained", reason: "Review sessions are written under the contained .agentic/reviews directory." },
+  "src/core/tasks/verification-runs.ts": { category: "repository-contained", reason: "Verification run journal appends are resolved through the contained .agentic path guard and published under the dedicated journal append lock." },
   "src/core/tasks/workflow.ts": { category: "repository-contained", reason: "Stale-lock markers are written under the contained task directory." },
   "src/core/work/index.ts": { category: "repository-contained", reason: "Worker packages are staged in a temporary directory and published into the contained session directory." },
   "src/core/work/session.ts": { category: "repository-contained", reason: "Work session locks live under the contained .agentic runtime directory." },
