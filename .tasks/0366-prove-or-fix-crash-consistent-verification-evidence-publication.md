@@ -1,6 +1,6 @@
 # Task 0366 - Prove or fix crash-consistent verification evidence publication
 
-State: doing
+State: done
 Owner: opencode-lifecycle-sprint-2
 Mode: maintenance
 Lane: implementation
