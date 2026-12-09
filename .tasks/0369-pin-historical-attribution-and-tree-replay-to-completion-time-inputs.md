@@ -1,7 +1,7 @@
 # Task 0369 - Pin historical attribution and tree replay to completion-time inputs
 
-State: todo
-Owner: none
+State: doing
+Owner: opencode-lifecycle-sprint-2
 Mode: maintenance
 Lane: implementation
 Type: bugfix
@@ -94,3 +94,15 @@ For tasks in done state, make historical re-proof use completion-time inputs: ex
 - Derived from second corrective pass findings H7 and H8 in docs/audits/2026-12-08-lifecycle-corrective.md; operator confirmed 2026-12-09 as release-blocking and bundled.
 - Keep the fix narrow. Reproduce in a throwaway repo or test fixture, not by mutating real task state.
 - No implementation patch precedes a documented failing-signal attempt (repository invariant).
+- Failing signal recorded before any implementation patch (2026-12-09, local Linux checkout, node --test on a tsc fast-dist build of src/core/tasks/task.test.js). Five new tests were added first; pre-fix result was 4 fail / 1 pass (raw logs tmp/apk/0369-red-run.log, scratch only):
+  - H7a symlink candidate: historical re-proof blocked with "Baseline-aware Git comparison could not be established" because gitCandidateFingerprint returned undefined for tree mode 120000.
+  - H7b nested-repository candidate (gitlink staged via update-index --cacheinfo 160000): same blocker; mode 160000 was not fingerprinted.
+  - H8a accept-attribution decision appended after completion: gate.evidenceIds contained the appended record id instead of the pinned snapshot decision id, because selection took the latest fresh eligible record from live state.
+  - H8b post-done split commit touching an approved out-of-scope path: "Scope violation: urgent-hotfix.md" plus the ownership-split diagnostic, because validation ran against live rev-parse HEAD instead of the pinned completion head.
+  - H7c characterization (core.autocrlf=true, CRLF worktree over an LF blob): passed both pre-fix and post-fix by design.
+- H7 resolution: gitCandidateFingerprint now replays mode 120000 as {type:"symlink", targetBase64} from the committed blob (new gitRevisionBlob helper, git show without filters) and mode 160000 as {type:"nested-repository", commitSha} from the recorded gitlink entry, matching the live fingerprintChangedFiles material shapes and key order exactly; every other mode still fails closed (undefined). Identity-hash inputs and live capture are untouched.
+- EOL/clean-smudge question resolved explicitly: the committed blob is canonical for replay while live capture hashes worktree bytes, so configured EOL conversion or clean filters make the two diverge; divergence yields matches=false, comparisonKnown=false, and the existing "Baseline-aware Git comparison could not be established" blocker (fail closed, never a false pass). This matches the pre-existing staged-candidate behavior in "staged candidate checks fail closed on EOL conversion and never run custom clean filters" (task.test.ts) and the no-custom-filter principle; replay never materializes files or runs clean/smudge filters. Documented in ADR-0135 and docs/task-system.md.
+- H8 resolution: currentTaskAttributionApproval gained optional decisionIds and pinnedHeadSha; validateTaskAttributionApproval gained optional pinnedHeadSha (validates the bounded baseline..pinned-head history and skips the live working-tree overlap check, which only applies to live validation). The historical gate path passes snapshot.decisionIds and the completion subject headSha only when a completion-time snapshot exists; live callers (review flows, verifyTask, evidence append) are byte-identical. Selection still requires freshness against the completion subject and a registered, non-self actor, so the pinned decision must have been gate-eligible at completion.
+- Out-of-scope observation recorded, not fixed: currentTaskAttributionApproval still consults the live agent registry via requireAgent in historical mode; the completion-time snapshot agentIds are enforced separately by the gate. A future task may pin agent eligibility into historical attribution selection.
+- Nested-repository reproducer uses a manually staged gitlink (git update-index --add --cacheinfo 160000) instead of git submodule add: resolveContainedRepositoryPath only enforces path containment, so an unregistered nested repository is a valid fixture and keeps the allowed-files scope narrow (no .gitmodules).
+- Verification: pnpm typecheck and pnpm lint clean on the working tree; the five focused tests pass post-fix (tmp/apk/0369-green-run2.log, scratch only). Canonical task verification (pnpm test:source, typecheck, lint, build-current) is run once against the committed candidate via apk task verify.

@@ -3938,6 +3938,20 @@ async function gitFileFingerprint(rootDirectory, revision, path) {
         }
     }
 }
+async function gitRevisionBlob(rootDirectory, revision, path) {
+    try {
+        const result = await observedExecFile("git", lifecycleGitArgs(["show", `${revision}:${path}`]), {
+            cwd: rootDirectory, env: lifecycleGitEnvironment(),
+            encoding: "buffer",
+            maxBuffer: 8 * 1024 * 1024,
+            windowsHide: true,
+        });
+        return result.stdout;
+    }
+    catch {
+        return undefined;
+    }
+}
 async function gitTreeEntryFingerprint(rootDirectory, revision, path) {
     try {
         const result = await observedExecFile("git", lifecycleGitArgs(["ls-tree", "-z", revision, "--", `:(literal)${path}`]), {
@@ -4340,12 +4354,29 @@ async function gitCandidateFingerprint(rootDirectory, headSha, path) {
     if (entry === "missing")
         return entry;
     const mode = /^entry:(100644|100755) blob /.exec(entry)?.[1];
-    if (!mode)
-        return undefined;
-    const contentSha256 = await gitFileFingerprint(rootDirectory, headSha, path);
-    if (!/^[a-f0-9]{64}$/.test(contentSha256))
-        return undefined;
-    return hashCandidatePart({ type: "file", executable: mode === "100755", contentSha256 });
+    if (mode) {
+        const contentSha256 = await gitFileFingerprint(rootDirectory, headSha, path);
+        if (!/^[a-f0-9]{64}$/.test(contentSha256))
+            return undefined;
+        return hashCandidatePart({ type: "file", executable: mode === "100755", contentSha256 });
+    }
+    // Historical replay must reproduce the live capture shapes from
+    // fingerprintChangedFiles exactly (0369): symlinks hash their committed
+    // target bytes and gitlinks hash their recorded commit. The committed blob
+    // is the canonical replay material; when configured EOL or clean filters
+    // make worktree bytes diverge from it, the fingerprints mismatch and the
+    // re-proof fails closed instead of re-proving against smudged content.
+    if (/^entry:120000 blob /.test(entry)) {
+        const blob = await gitRevisionBlob(rootDirectory, headSha, path);
+        if (blob === undefined)
+            return undefined;
+        return hashCandidatePart({ type: "symlink", targetBase64: blob.toString("base64") });
+    }
+    const gitlink = /^entry:160000 commit ([0-9a-f]{40}|[0-9a-f]{64})$/.exec(entry);
+    if (gitlink) {
+        return hashCandidatePart({ type: "nested-repository", commitSha: gitlink[1] });
+    }
+    return undefined;
 }
 /**
  * Historic evidence must describe the committed tree, rather than a dirty
@@ -5908,7 +5939,8 @@ export async function validateTaskAttributionApproval(options) {
     let firstParentChain = new Set();
     if (baseline?.headSha) {
         try {
-            currentHead = (await gitOutput(options.rootDirectory, ["rev-parse", "HEAD"])).trim();
+            const pinnedHeadSha = options.pinnedHeadSha?.trim();
+            currentHead = pinnedHeadSha ?? (await gitOutput(options.rootDirectory, ["rev-parse", "HEAD"])).trim();
             if (currentHead === baseline.headSha) {
                 diagnostics.push("Attribution approval requires committed history after the task baseline.");
             }
@@ -6008,7 +6040,10 @@ export async function validateTaskAttributionApproval(options) {
     if (uncoveredFiles.length > 0) {
         diagnostics.push(`Attribution approval does not cover disputed paths: ${uncoveredFiles.join(", ")}.`);
     }
-    if (currentHead) {
+    // 0369: The live working-tree overlap check only applies to live
+    // validation; a historical re-proof must not let current edits influence an
+    // approval that was already recorded against the pinned history.
+    if (currentHead && options.pinnedHeadSha === undefined) {
         const workingTreeFiles = (await listGitChangedFiles(options.rootDirectory, options.diagnosticSnapshot))
             .map(normalizeRepoPath)
             .filter((file) => !isDefaultBookkeepingPath(file, baseline?.taskFile ?? ""));
@@ -6030,6 +6065,7 @@ export async function currentTaskAttributionApproval(options) {
         && record.decision === "accept-attribution"
         && record.gateEligible === true
         && Array.isArray(record.acceptedCommits)
+        && (options.decisionIds === undefined || options.decisionIds.includes(record.id))
         && compareTaskEvidenceFreshness(record, options.subject).freshness === "current"))
         .sort((left, right) => left.time.localeCompare(right.time) || left.id.localeCompare(right.id));
     const eligibleRecords = [];
@@ -6055,6 +6091,7 @@ export async function currentTaskAttributionApproval(options) {
         outOfScopeFiles: options.outOfScopeFiles,
         forbiddenTouchedFiles: options.forbiddenTouchedFiles,
         acceptedCommits: record.acceptedCommits ?? [],
+        ...(options.pinnedHeadSha !== undefined ? { pinnedHeadSha: options.pinnedHeadSha } : {}),
         diagnosticSnapshot: options.diagnosticSnapshot,
     }).then((approval) => ({ ...approval, evidenceId: record.id }));
 }

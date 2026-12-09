@@ -60,6 +60,7 @@ import {
   listTaskReviews,
   listTaskHumanDecisions,
   recordTaskHumanDecision,
+  type TaskHumanDecisionResult,
   loadTaskFile,
   nextTaskId,
   normalizeVerificationCommands,
@@ -10027,6 +10028,235 @@ test("done task gate fails closed for duplicated completion records", async () =
     });
     assert.equal(gate.passed, false);
     assert.ok(gate.blockers.some((blocker) => blocker.includes("2 gate-eligible completion records")));
+  });
+});
+
+test("done task gate re-proves historical completion for symlink candidates", async () => {
+  await withTempDirectory(async (directory) => {
+    const git = async (...args: string[]) => {
+      await execFileAsync("git", args, { cwd: directory });
+    };
+    await setupDoneTaskRepository(directory);
+    await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "codex-owner" });
+    await git("add", ".tasks/0007-gated-done-task.md");
+    await git("commit", "--quiet", "-m", "claim 0007");
+    await writeFile(join(directory, "src", "impl.ts"), "export const impl = true;\n", "utf8");
+    await git("add", "src/impl.ts");
+    await git("commit", "--quiet", "-m", "implement 0007");
+    await symlink("impl.ts", join(directory, "src", "link.ts"));
+    await git("add", "src/link.ts");
+    await git("commit", "--quiet", "-m", "add symlink candidate");
+    const verification = await verifyTask({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+      owner: "codex-owner",
+      runCommand: async () => 0,
+    });
+    await recordTaskReview({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+      reviewer: "codex-reviewer",
+      outcome: "pass",
+      implementationRunId: verification.runId,
+    });
+    await doneTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "codex-owner" });
+
+    const gate = await evaluateTaskCompletionGate({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+    });
+    assert.equal(gate.passed, true, renderTaskCompletionGate(gate));
+    assert.deepEqual(gate.changedFiles, ["src/impl.ts", "src/link.ts"]);
+  });
+});
+
+test("done task gate re-proves historical completion for nested repository candidates", async () => {
+  await withTempDirectory(async (directory) => {
+    const git = async (...args: string[]) => {
+      await execFileAsync("git", args, { cwd: directory });
+    };
+    await setupDoneTaskRepository(directory);
+    await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "codex-owner" });
+    await git("add", ".tasks/0007-gated-done-task.md");
+    await git("commit", "--quiet", "-m", "claim 0007");
+    const nestedDirectory = join(directory, "src", "nested");
+    await mkdir(nestedDirectory, { recursive: true });
+    const nestedGit = async (...args: string[]) => {
+      await execFileAsync("git", args, { cwd: nestedDirectory });
+    };
+    await nestedGit("init", "--quiet");
+    await nestedGit("config", "user.email", "nested@example.test");
+    await nestedGit("config", "user.name", "Nested");
+    await writeFile(join(nestedDirectory, "content.txt"), "nested baseline\n", "utf8");
+    await nestedGit("add", "content.txt");
+    await nestedGit("commit", "--quiet", "-m", "nested baseline");
+    const nestedSha = (await execFileAsync("git", ["rev-parse", "HEAD"], { cwd: nestedDirectory })).stdout.trim();
+    await git("update-index", "--add", "--cacheinfo", `160000,${nestedSha},src/nested`);
+    await git("commit", "--quiet", "-m", "add nested repository candidate");
+    const verification = await verifyTask({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+      owner: "codex-owner",
+      runCommand: async () => 0,
+    });
+    await recordTaskReview({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+      reviewer: "codex-reviewer",
+      outcome: "pass",
+      implementationRunId: verification.runId,
+    });
+    await doneTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "codex-owner" });
+
+    const gate = await evaluateTaskCompletionGate({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+    });
+    assert.equal(gate.passed, true, renderTaskCompletionGate(gate));
+    assert.deepEqual(gate.changedFiles, ["src/nested"]);
+  });
+});
+
+test("done task gate historical replay fails closed when worktree line endings diverge from committed blobs", async () => {
+  await withTempDirectory(async (directory) => {
+    const git = async (...args: string[]) => {
+      await execFileAsync("git", args, { cwd: directory });
+    };
+    await setupDoneTaskRepository(directory);
+    // Characterization of the documented resolution: replay hashes canonical
+    // committed blobs while live capture hashes worktree bytes, so configured
+    // line-ending conversion fails closed instead of re-proving falsely.
+    await git("config", "core.autocrlf", "true");
+    await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "codex-owner" });
+    await git("add", ".tasks/0007-gated-done-task.md");
+    await git("commit", "--quiet", "-m", "claim 0007");
+    await writeFile(join(directory, "src", "impl.ts"), "export const impl = true;\r\n", "utf8");
+    await git("add", "src/impl.ts");
+    await git("commit", "--quiet", "-m", "implement 0007");
+    const verification = await verifyTask({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+      owner: "codex-owner",
+      runCommand: async () => 0,
+    });
+    await recordTaskReview({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+      reviewer: "codex-reviewer",
+      outcome: "pass",
+      implementationRunId: verification.runId,
+    });
+    await doneTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "codex-owner" });
+
+    const gate = await evaluateTaskCompletionGate({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+    });
+    assert.equal(gate.passed, false, renderTaskCompletionGate(gate));
+    assert.equal(gate.comparisonKnown, false);
+    assert.ok(gate.blockers.some((blocker) => blocker.includes("Baseline-aware Git comparison could not be established")));
+  });
+});
+
+async function prepareAttributionDoneTask(directory: string): Promise<{ hotfixSha: string; decision: TaskHumanDecisionResult }> {
+  const git = async (...args: string[]) => {
+    await execFileAsync("git", args, { cwd: directory });
+  };
+  await setupDoneTaskRepository(directory);
+  await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "codex-owner" });
+  await git("add", ".tasks/0007-gated-done-task.md");
+  await git("commit", "--quiet", "-m", "claim 0007");
+  await writeFile(join(directory, "src", "impl.ts"), "export const impl = true;\n", "utf8");
+  await git("add", "src/impl.ts");
+  await git("commit", "--quiet", "-m", "implement 0007");
+  await writeFile(join(directory, "urgent-hotfix.md"), "urgent out-of-scope hotfix\n", "utf8");
+  await git("add", "urgent-hotfix.md");
+  await git("commit", "--quiet", "-m", "urgent out-of-scope hotfix");
+  const hotfixSha = (await execFileAsync("git", ["rev-parse", "HEAD"], { cwd: directory })).stdout.trim();
+  const decision = await recordTaskHumanDecision({
+    rootDirectory: directory,
+    taskDirectory: ".tasks",
+    taskId: "0007",
+    recorder: "codex-reviewer",
+    actor: "repository-operator",
+    decision: "accept-attribution",
+    acceptedCommits: [hotfixSha],
+    reason: "Operator accepts the out-of-scope hotfix as an intervening commit.",
+  });
+  const verification = await verifyTask({
+    rootDirectory: directory,
+    taskDirectory: ".tasks",
+    taskId: "0007",
+    owner: "codex-owner",
+    runCommand: async () => 0,
+  });
+  await recordTaskReview({
+    rootDirectory: directory,
+    taskDirectory: ".tasks",
+    taskId: "0007",
+    reviewer: "codex-reviewer",
+    outcome: "pass",
+    implementationRunId: verification.runId,
+  });
+  await doneTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "codex-owner" });
+  return { hotfixSha, decision };
+}
+
+test("done task gate historical re-proof ignores attribution decisions appended after completion", async () => {
+  await withTempDirectory(async (directory) => {
+    const { hotfixSha, decision } = await prepareAttributionDoneTask(directory);
+    const records = await readTaskEvidence(directory, "0007");
+    const completion = records.find((record) => record.type === "completion");
+    assert.ok(completion);
+    const appended = await appendTaskEvidence(directory, {
+      taskId: "0007",
+      runId: "post-completion-attribution",
+      agent: "codex-reviewer",
+      gateEligible: true,
+      type: "human-decision",
+      result: "pass",
+      subject: completion.subject,
+      decision: "accept-attribution",
+      actor: "post-completion-operator",
+      trustModel: "operator-asserted",
+      resolvedBlocker: "scope-attribution",
+      acceptedCommits: [hotfixSha],
+      summary: "Attribution approval appended after completion; historical re-proof must ignore it.",
+    });
+
+    const gate = await evaluateTaskCompletionGate({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+    });
+    assert.equal(gate.passed, true, renderTaskCompletionGate(gate));
+    assert.ok(gate.evidenceIds.includes(decision.evidence.id));
+    assert.ok(!gate.evidenceIds.includes(appended.id));
+  });
+});
+
+test("done task gate historical re-proof validates attribution against the pinned completion head", async () => {
+  await withTempDirectory(async (directory) => {
+    await prepareAttributionDoneTask(directory);
+    await writeFile(join(directory, "urgent-hotfix.md"), "post-completion split edit\n", "utf8");
+    await execFileAsync("git", ["add", "urgent-hotfix.md"], { cwd: directory });
+    await execFileAsync("git", ["commit", "--quiet", "-m", "post-completion split edit of approved path"], { cwd: directory });
+
+    const gate = await evaluateTaskCompletionGate({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+    });
+    assert.equal(gate.passed, true, renderTaskCompletionGate(gate));
   });
 });
 

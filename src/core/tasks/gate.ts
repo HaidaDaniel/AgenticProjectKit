@@ -871,6 +871,12 @@ async function evaluateCompletionGateForCandidate(
     changedFiles: candidate.changedFiles,
     outOfScopeFiles: scope.outOfScopeFiles,
     forbiddenTouchedFiles: scope.forbiddenTouchedFiles,
+    // 0369: A historical re-proof selects only the attribution decisions
+    // pinned by the completion-time snapshot and validates them against the
+    // pinned completion head; decision records appended after completion and
+    // later HEAD movement cannot re-evaluate the historical approval.
+    ...(snapshot !== undefined ? { decisionIds: snapshot.decisionIds } : {}),
+    ...(snapshot !== undefined && subject.headSha ? { pinnedHeadSha: subject.headSha } : {}),
     diagnosticSnapshot: options.diagnosticSnapshot,
   });
   const attributionApproved = attributionApproval?.valid === true;
