@@ -8,7 +8,7 @@ Type: release
 Scope: release,documentation
 Risk: high
 Parallel: false
-Depends on: 0354,0355,0356,0357,0358,0359,0360,0362,0363,0364,0365,0366,0367
+Depends on: 0354,0355,0356,0357,0358,0359,0360,0362,0363,0364,0365,0366,0367,0368,0369,0370
 Tags: lifecycle-sprint,release
 
 ## Goal

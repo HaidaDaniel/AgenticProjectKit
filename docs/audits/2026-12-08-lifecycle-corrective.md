@@ -500,3 +500,442 @@ coverage or gates.
   run-05-final.txt` (scenarios A, E, F), `run-06-focus.txt` (scenarios C, D).
 - Sprint contract: `2026-12-07-lifecycle-integrity/README.md`; tasks 0354–0361
   plus corrective tasks 0362–0367.
+
+---
+
+# Second Corrective Pass — H5–H13 (2026-12-09)
+
+Targeted correctness review of the sprint implementations **0362–0364** (and the
+surrounding historical-gate / `doneTask` paths) at the post-sprint HEAD. This
+pass extends the classification contract with findings **H5–H13**. As in the
+first pass, these are **mechanism-level source confirmations with exact code
+paths**; they were not each reproduced with a new runtime script in this pass.
+Per the repository invariant ("no implementation patch precedes a documented
+failing-signal attempt"), every corrective task below is required to establish
+its own failing signal / minimal reproducer before a fix.
+
+## Scope and evidence basis (H5–H13)
+
+- Audited at HEAD `b7b93c9` (`chore(tasks): complete 0364 lifecycle bookkeeping`
+  line of work), which contains the 0362, 0363, and 0364 implementations.
+- Classification basis: **source inspection with exact code paths**
+  (`file:line`). The H5–H13 findings are mechanism-level confirmations;
+  reproducers are deferred to the corrective tasks per the repository invariant.
+- Host: Linux, Node v24.22.3, pnpm 10.28.1. Invocation `node dist/cli/index.js`
+  after `pnpm build`.
+- Severity and "fix before v0.6.6 release?" are **proposed** by this pass and
+  are operator decisions (see "Operator decisions (pending)").
+
+## Classification scale
+
+CONFIRMED DEFECT / PARTIAL / DESIGN GAP / REQUIRES OWNER DECISION /
+EXPECTED BEHAVIOUR / NOT REPRODUCED / INVALID.
+
+## Summary (H5–H13)
+
+| ID | Title | Classification | Severity (proposed) | Fix before v0.6.6? |
+|----|-------|----------------|---------------------|--------------------|
+| H5 | Diverse-assurance completions cannot re-prove historically (only the selected review id is persisted) | CONFIRMED DEFECT (0362 interaction) | high | **Proposed yes** |
+| H6 | Historical evidence-set validation rejects the non-passing selected review the live gate legitimately persisted | CONFIRMED DEFECT | medium-high | **Proposed yes** |
+| H7 | Historical tree replay returns `undefined` for symlink/submodule changes that live capture fingerprints | CONFIRMED DEFECT (narrow, fail-closed) | low-medium | **Proposed yes (or document as known limitation)** |
+| H8 | Historical gate re-resolves attribution approval live (no snapshot filter; validated against live HEAD) | CONFIRMED DEFECT (0363 constraint gap) | medium | **Proposed yes** |
+| H9 | TOCTOU: a `changes-required` decision can be pinned in the completion snapshot without being gate-evaluated | CONFIRMED DEFECT (race) | low-medium | **Proposed yes** |
+| H10 | Completion snapshot / evidence-journal growth (agentIds bounded at 4096) | DESIGN TRADEOFF (bounded) | low | **Proposed no (defer per constraint)** |
+| H11 | Completion-record reuse path does not validate `baselineId` | PARTIAL (gap, bounded impact) | low | **Proposed no (cheap defense-in-depth)** |
+| H12 | `doneTask` run-log append failure releases the reservation, leaving an unrecoverable missing done event | CONFIRMED DEFECT | medium | **Proposed yes** |
+| H13 | Fault-injection coverage gap: caught-error run-log failure and the H9 race path are untested | CONFIRMED coverage gap | low-medium | **Proposed yes** |
+
+---
+
+## H5 — Diverse-assurance completions cannot re-prove historically
+
+**Classification:** CONFIRMED DEFECT. **Severity (proposed):** high.
+
+**Contract relation.** 0362 (H1 fix) made the persisted `evidenceSet` the
+authoritative boundary for historical review selection. The diverse-assurance
+policy class requires current passing review evidence from **two** model/resource
+families; that requirement cannot survive the 0362 selection constraint.
+
+**Root cause / code evidence (gate.ts).**
+
+- The live gate persists only the **selected** review id into the evidence set:
+  `appendUnique(evidenceIds, selected.record.id)` (`gate.ts:1273`). The diverse
+  check counts families but adds no ids (`gate.ts:1297-1301`).
+- The historical gate constrains review selection to the persisted set:
+  `reviewSelectionRecords = evidenceConstraint === undefined ? reviewRecords :
+  reviewRecords.filter((record) => evidenceConstraint.has(record.id))`
+  (`gate.ts:1214-1216`).
+- For a diverse-assurance task, the persisted set therefore contains exactly one
+  review id, so `families.size` collapses to `1 < 2` and the gate pushes the hard
+  blocker "Diverse assurance requires current passing review evidence from two
+  model/resource families." (`gate.ts:1297-1301`).
+- That blocker is pushed to `blockers`, **not** `exhaustionBlockers`, so a current
+  `accept-current` decision (which removes only `exhaustionBlockers`,
+  `gate.ts:1305-1313`) cannot clear it. The historical re-proof is permanently
+  blocked.
+
+**Interaction with 0362.** Before 0362, historical review selection re-read the
+whole journal, so two current passing families could be found and the re-proof
+passed. Making `evidenceSet` authoritative (0362) without also persisting the
+contributing reviews regressed this class. (Confirm via git history in the
+reproducer.)
+
+**Impact.** Every completion whose policy requires `assurance === "diverse"`
+fails historical re-validation. This is a systematic failure of a whole policy
+class, not an edge case.
+
+**Fix direction (corrective task, proposed bundle with H6).** When the
+diverse-assurance check passes at the live gate, add **all** contributing review
+ids (every current passing review with a `resourceFamily` bound to the candidate)
+to `evidenceIds`, keeping the selected review as the latest current one. The
+historical selection then sees ≥2 families within the authoritative set. Additive
+optional-field semantics only; no identity-hash input mutation.
+
+---
+
+## H6 — Historical evidence-set validation rejects the persisted non-passing selected review
+
+**Classification:** CONFIRMED DEFECT. **Severity (proposed):** medium-high.
+
+**Contract relation.** The live gate may legitimately pass on a structured
+review-budget exhaustion resolved by a current `accept-current` decision, where
+the selected review is `changes_requested`/`fail` (non-pass). The historical
+gate must re-prove that same completion.
+
+**Root cause / code evidence (gate.ts).**
+
+- The live gate persists the selected review id unconditionally
+  (`appendUnique(evidenceIds, selected.record.id)`, `gate.ts:1273`), even when
+  `selected.record.result !== "pass"`. When the budget is exhausted the
+  non-pass message is routed to `exhaustionBlockers` (`gate.ts:1282-1295`) and a
+  current `accept-current` removes it (`gate.ts:1305-1313`), so the gate passes
+  and the non-pass review id lands in the persisted `evidenceSet`.
+- The historical evidence-set validation requires **every** id to be a passing
+  record: `if (matchesById[0].result !== "pass" || matchesById[0].type ===
+  "completion" || !sameEvidenceCandidate(...))` pushes "is not a passing
+  non-completion record bound to the completion candidate." (`gate.ts:707-718`).
+- The legitimately persisted `changes_requested`/`fail` review id therefore fails
+  historical validation, and the completion cannot re-prove.
+
+**Impact.** Completions accepted via `accept-current` on a non-passing selected
+review are accepted live but rejected historically — an accept-current path that
+cannot survive its own audit.
+
+**Fix direction (corrective task, proposed bundle with H5).** Role-based
+validation: for evidence-set records of `type === "review"`, do not require
+`result === "pass"`; the review's acceptability is already decided by the review
+assessment plus the snapshot decisions (exhaustion/accept-current) in the
+historical path. Keep the `result === "pass"` requirement for all other record
+types (verification, category). Preserve the same-candidate and non-completion
+checks.
+
+---
+
+## H7 — Historical tree replay cannot fingerprint symlink/submodule changes
+
+**Classification:** CONFIRMED DEFECT (narrow, fail-closed). **Severity
+(proposed):** low-medium.
+
+**Contract relation.** The historical done gate re-proves a completion by
+replaying the committed tree at the recorded HEAD and comparing fingerprints to
+the live-captured subject. Live capture and historical replay must fingerprint
+the same file classes.
+
+**Root cause / code evidence (index.ts).**
+
+- Live capture (`fingerprintChangedFiles`) fingerprints every class: symlinks
+  (`{type:"symlink", targetBase64}`, `index.ts:3146-3148`), nested repositories /
+  submodules (`{type:"nested-repository", commitSha}`, `index.ts:3155-3166`),
+  regular files (`index.ts:3149-3154`), and other modes
+  (`{type:"other", mode}`, `index.ts:3170-3171`); deletions use the `"missing"`
+  sentinel (`index.ts:3178-3179`).
+- Historical replay (`gitCandidateFingerprint`) matches only regular blobs:
+  `/^entry:(100644|100755) blob /` and returns `undefined` for any other mode
+  (`index.ts:5385-5386`). Deletions correctly return `"missing"`
+  (`index.ts:5384`), matching the live sentinel.
+- `assessCompletionGitTree` propagates the `undefined`: `if (!sha256) return
+  undefined;` (`index.ts:5426-5427`), so a candidate whose diff includes a
+  symlink (mode 120000) or submodule/gitlink (mode 160000) yields
+  `comparisonKnown === false` and the historical gate cannot re-prove.
+
+**Asymmetry.** Live fingerprints symlink/submodule/other changes; historical
+replay refuses them. The failure is fail-closed (no synthetic pass), but a whole
+class of legitimate completions becomes permanently non-re-provable.
+
+**Secondary concern (verify in reproducer).** `gitFileFingerprint` reads the
+committed blob via `git show`, while live capture hashes worktree bytes; EOL
+normalization / clean-smudge filters could make the two disagree for text files
+independently of the mode gap.
+
+**Fix direction (corrective task, proposed bundle with H8).** Extend
+`gitCandidateFingerprint` to fingerprint symlink targets and gitlink commits
+consistently with `fingerprintChangedFiles` (same `hashCandidatePart` material
+shapes), or record a per-path class map at capture time and replay it. Resolve
+the EOL/clean-smudge question explicitly.
+
+---
+
+## H8 — Historical gate re-resolves attribution approval against live state
+
+**Classification:** CONFIRMED DEFECT (0363 constraint gap). **Severity
+(proposed):** medium.
+
+**Contract relation.** 0363 established that the historical gate uses a
+completion-time snapshot and must **not** re-evaluate against live state (the
+"no impersonation" constraint). Decision evaluation honors this: only
+`snapshot.decisionIds` are assessed, later decisions are diagnostics
+(`gate.ts:1128-1146`). Attribution approval does not.
+
+**Root cause / code evidence (gate.ts, index.ts).**
+
+- The gate calls `currentTaskAttributionApproval(...)` without passing the
+  snapshot's decision ids (`gate.ts:840-849`).
+- `currentTaskAttributionApproval` reads the **live** journal and selects any
+  gate-eligible `accept-attribution` decision whose freshness is "current"
+  against the subject, with no `snapshot.decisionIds` filter
+  (`index.ts:7282-7290`), then validates the latest one
+  (`index.ts:7301-7312`).
+- `validateTaskAttributionApproval` proves the commit chain against the **live**
+  HEAD: `git rev-parse HEAD` and `listGitDagCommits(baseline.headSha,
+  currentHead)` (`index.ts:7147-7160`), not the pinned completion candidate.
+- When `attributionApproved` is true, the historical gate clears the
+  "Baseline-aware Git comparison could not be established" blocker
+  (`gate.ts:949-951`) and contributes the approval's evidence id
+  (`gate.ts:954-955`).
+
+**Impact.** An `accept-attribution` decision recorded **after** completion (same
+subject, HEAD not moved) can be honored by the historical re-proof, and a moved
+HEAD changes the validation. The historical gate thus re-evaluates live state
+for attribution, violating the 0363 snapshot constraint and admitting
+post-completion operator decisions into a historical verdict.
+
+**Fix direction (corrective task, proposed bundle with H7).** In historical
+mode, filter attribution approval to `snapshot.decisionIds` and validate against
+the pinned candidate/baseline (recorded HEAD), not live `rev-parse HEAD`. Keep
+the live path for the live gate.
+
+---
+
+## H9 — TOCTOU: a `changes-required` decision can be pinned without being gate-evaluated
+
+**Classification:** CONFIRMED DEFECT (race). **Severity (proposed):** low-medium.
+
+**Contract relation.** The completion-time snapshot must reflect the inputs the
+gate actually evaluated, so historical re-proof and the live verdict agree
+(0363 snapshot semantics).
+
+**Root cause / code evidence (workflow.ts, review.ts, gate.ts).**
+
+- `doneTask` evaluates the gate (`workflow.ts:662`), then **re-reads** the
+  snapshot inputs afterward: `listAgents`, `listTaskHumanDecisions`,
+  `readTaskReconciliation` (`workflow.ts:736-738`), pinning
+  `decisionIds: decisionsAtDone.map((record) => record.id)`
+  (`workflow.ts:752`).
+- `recordTaskHumanDecision` takes **no** task/common lock
+  (`review.ts:817-942`); it appends the decision record directly.
+- A `changes-required` decision appended between the gate evaluation
+  (`workflow.ts:662`) and the snapshot read (`workflow.ts:737`) is pinned into
+  `decisionIds` but was never evaluated by the gate.
+- The historical gate assesses decisions from `snapshot.decisionIds`
+  (`gate.ts:1130-1146`); a current `changes-required` adds the blocker "Human
+  decision changes-required ... requires further changes" (`gate.ts:1315-1318`).
+
+**Impact.** A completion that passed the live gate can be pinned with a
+post-gate `changes-required` decision, so the historical re-proof is blocked by
+a decision the live verdict never saw — the snapshot and the gate input diverge.
+The window spans several awaits (candidate re-capture, record selection, agent
+listing), so it is reachable under concurrency, though narrow.
+
+**Fix direction (corrective task, proposed bundle with H11/H12/H13).** Read the
+snapshot inputs **before** gate evaluation and/or pass them into the gate so the
+snapshot equals the gate's evaluated inputs; alternatively re-verify after the
+gate that the decision set is unchanged and fail closed if it moved. Add a
+concurrency reproducer (H13).
+
+---
+
+## H10 — Completion snapshot / evidence-journal growth
+
+**Classification:** DESIGN TRADEOFF (bounded). **Severity (proposed):** low.
+
+**Basis and uncertainty.** The original H10 brief wording was not recovered in
+the repository; this classification is based on the standing constraints ("do
+not optimize H10 prematurely"; "do not serialize the whole repository into the
+snapshot") and the code bounds below. Confirm the intended scope with the
+operator.
+
+**Code evidence.**
+
+- The completion snapshot embeds `agentIds` (capped at 4096 entries, 120 chars
+  each: `evidence.ts:403`), `decisionIds`, `dependencyIds`, `reconciliationId`,
+  and `reviewUsage` (`workflow.ts:749-759`); the subject embeds changed-file
+  fingerprints (`workflow.ts:746`).
+- Per-record size is bounded (4096 agents); journal growth is proportional to
+  the number of completions and to diff size. No correctness impact.
+
+**Disposition (proposed).** Defer optimization per the constraint. Document the
+4096-agent bound and the growth profile; revisit only if journal size becomes an
+operational problem. No corrective task proposed for v0.6.6.
+
+---
+
+## H11 — Completion-record reuse path does not validate `baselineId`
+
+**Classification:** PARTIAL (code gap confirmed; impact bounded). **Severity
+(proposed):** low.
+
+**Contract relation.** 0364 Window A reuses a persisted completion record after a
+crash instead of appending a duplicate. The reuse check must bind the record to
+the same subject the gate just evaluated.
+
+**Root cause / code evidence (workflow.ts, gate.ts).**
+
+- The reuse path validates `result === "pass"`, `gateEligible`, snapshot
+  presence (`workflow.ts:701-704`), matching agent (`workflow.ts:712`), and
+  matching `candidateId` + `worktreeId` (`workflow.ts:717-720`). It does **not**
+  compare `existing.subject.baselineId` with `gate.subject.baselineId`.
+- `candidateId` hashes `{taskContract, changedFiles, fingerprints}` and does not
+  include `baselineId`, so a baseline change with identical content (e.g.
+  release + re-claim, or a no-op epoch) yields the same `candidateId` and passes
+  the reuse check, leaving the completion bound to the superseded baseline.
+- The historical gate resolves the baseline by `subject.baselineId` and checks
+  existence and owner (`gate.ts:666-697`) but does **not** require it to be the
+  authoritative/latest baseline.
+
+**Why impact is bounded (PARTIAL).** Because `candidateId` binds the content and
+the agent check binds ownership, a stale-baseline reuse cannot manufacture a
+synthetic pass: the historical tree replay still compares the same content, and
+a contract/HEAD change would alter `candidateId` and fail the reuse check. The
+residual defect is provenance staleness (the completion points at a superseded
+baseline), not a wrong verdict.
+
+**Fix direction (proposed, cheap defense-in-depth).** Add
+`existing.subject.baselineId === gate.subject.baselineId` to the reuse check
+(`workflow.ts:717-720`), failing closed with the existing "candidate changed"
+blocker otherwise. Bundle with the H9/H12 doneTask task.
+
+---
+
+## H12 — `doneTask` run-log append failure leaves an unrecoverable missing done event
+
+**Classification:** CONFIRMED DEFECT. **Severity (proposed):** medium.
+
+**Contract relation.** 0364 made `doneTask` crash-consistent (Window B resumes a
+missing run-log done event). The caught-error path must leave a state at least as
+recoverable as the crash path.
+
+**Root cause / code evidence (workflow.ts, claim-recovery.ts).**
+
+- After the completion record and task-file write, `doneTask` appends the run-log
+  done event in a `try/catch` (`workflow.ts:776-790`), then **always** runs
+  `releaseTerminalReservation` (`workflow.ts:792-797`), then rethrows
+  (`workflow.ts:799-806`).
+- `releaseTerminalReservation` releases the shared reservation without writing a
+  recovery record (`workflow.ts:167-213`).
+- If the run-log append failed, the resulting state is: task `done`, completion
+  record persisted, **no** run-log done event, reservation **released**, no
+  recovery record.
+- Re-running `done` enters `resumeDoneTask` → `requireResumableDoneReservation`,
+  which needs either a held reservation or a committed terminal recovery record
+  (`workflow.ts:538-579`); neither exists, so it throws "the done transition
+  cannot be resumed safely."
+- `recoverTerminalReservation` can only complete a pending **intent** or act on
+  an existing reservation; with no reservation and no intent it throws "there is
+  no terminal reservation to recover" (`claim-recovery.ts:498-531`). The missing
+  done event can never be appended through supported commands.
+
+**Contrast with the crash path.** A SIGKILL between the task-file write and the
+run-log append (Window B) leaves the reservation **held**, so
+`requireResumableDoneReservation` passes and `resumeDoneTask` appends the event
+(`workflow.ts:601-637`; test at `task.test.ts:16450`). The caught-error path is
+strictly worse than a process crash.
+
+**Impact.** A rare-but-real run-log failure (disk full, journal corruption, lock
+error) permanently desynchronizes the run log for a done task and defeats the
+0364 crash-consistency guarantee.
+
+**Fix direction (corrective task, proposed bundle with H9/H11/H13).** When
+`runLogError` is set, skip `releaseTerminalReservation` (keep the reservation so
+`resumeDoneTask` can complete the sequence), or write a committed terminal
+recovery record as part of the failure-path release so
+`requireResumableDoneReservation` accepts the resume. Add a fault-injection test
+(H13) for the caught-error path.
+
+---
+
+## H13 — Fault-injection coverage gap for doneTask failure paths
+
+**Classification:** CONFIRMED coverage gap. **Severity (proposed):** low-medium.
+
+**Contract relation.** The final sprint report requires a crash/concurrency
+qualification. 0364 added real-SIGKILL crash-window tests; the caught-error and
+concurrency paths are not covered.
+
+**Code evidence (task.test.ts).**
+
+- Crash windows A/B/C are covered with real SIGKILL
+  (`task.test.ts:16312-16560`, esp. `16421`, `16450`, `16476`).
+- The only run-log-failure test exercises `releaseTask`, not `doneTask`
+  (`task.test.ts:16064-16088`).
+- Untested: the `doneTask` caught-error run-log-failure path (H12), the snapshot
+  read-failure-before-append path (`workflow.ts:736-738`), and the H9
+  concurrent-`changes-required` race.
+
+**Impact.** The coverage gap is why H12 (and the H9 race) went undetected; the
+crash/concurrency qualification cannot cite these paths as proven.
+
+**Fix direction (corrective task, proposed bundle with H9/H11/H12).** Add
+fault-injection tests: (a) `doneTask` run-log append failure leaves a resumable
+state (H12); (b) concurrent `changes-required` during `doneTask` cannot diverge
+the snapshot from the gate input (H9); (c) snapshot read failure aborts without a
+record. Use the established real-process/SIGKILL and lock-contention patterns.
+
+---
+
+## Operator decisions (confirmed 2026-12-09 — H5–H13)
+
+The operator confirmed the following out-of-band. These are authorized decisions;
+the classifications and severities above remain this pass's technical analysis.
+
+1. **Release-blocking (confirmed).** H5, H6, H7, H8, H9, H12, and H13 are all
+   **release-blocking for v0.6.6**. Their corrective tasks become formal
+   dependencies of 0361 (same wiring as the first pass), with no dependency
+   cycles.
+2. **H10 disposition (confirmed): defer.** No task for v0.6.6. Document the
+   4096-agent bound and the growth profile; revisit only if journal size becomes
+   an operational problem. Matches the "do not optimize prematurely" constraint.
+3. **H11 disposition (confirmed): cheap fix, bundled.** Add
+   `existing.subject.baselineId === gate.subject.baselineId` to the completion
+   reuse check as defense-in-depth, bundled into Task C.
+4. **Bundling (confirmed): 3-task split** (one coherent invariant set per task):
+   - **Task A — historical review-completion re-proof soundness (H5 + H6):**
+     persist all contributing reviews for diverse assurance; role-based
+     evidence-set validation. Files: `src/core/tasks/gate.ts`,
+     `src/core/tasks/workflow.ts`.
+   - **Task B — historical attribution and tree-replay pinning (H7 + H8):**
+     fingerprint symlink/submodule classes consistently; pin attribution approval
+     to snapshot decisions and the recorded HEAD. Files: `src/core/tasks/index.ts`,
+     `src/core/tasks/gate.ts`.
+   - **Task C — `doneTask` failure-path consistency (H9 + H11 + H12 + H13):**
+     snapshot reflects gate inputs; reuse validates `baselineId`; run-log failure
+     stays recoverable; fault-injection coverage. Files:
+     `src/core/tasks/workflow.ts`, `src/core/tasks/review.ts`,
+     `src/core/tasks/task.test.ts`.
+5. **Dependency wiring (confirmed).** Tasks A, B, and C are formal dependencies
+   of 0361. Each task must establish its own failing signal / minimal reproducer
+   before a fix (repository invariant).
+
+## Provenance (H5–H13)
+
+- Second corrective pass: independent source inspection at HEAD `b7b93c9`
+  (Linux, Node v24.22.3, pnpm 10.28.1). Findings concern the 0362/0363/0364
+  implementations and the surrounding historical-gate / `doneTask` paths.
+- Evidence basis: mechanism-level source confirmation with exact `file:line`
+  paths; no new runtime reproducer scripts in this pass. Each corrective task
+  must establish its own failing signal / minimal reproducer before a fix
+  (repository invariant).
+- Operator decisions: **confirmed 2026-12-09** (see "Operator decisions
+  (confirmed 2026-12-09 — H5–H13)"). H5/H6/H7/H8/H9/H12/H13 are release-blocking
+  and wired as dependencies of 0361; H10 deferred (documented bound, no task);
+  H11 bundled into Task C as a cheap defense-in-depth fix; 3-task bundling
+  (A: H5+H6, B: H7+H8, C: H9+H11+H12+H13) approved.
