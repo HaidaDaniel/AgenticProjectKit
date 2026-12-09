@@ -1,6 +1,6 @@
 # Task 0370 - Make doneTask failure-path snapshot, reuse, and run-log recovery consistent
 
-State: doing
+State: done
 Owner: opencode-lifecycle-sprint-2
 Mode: maintenance
 Lane: implementation
