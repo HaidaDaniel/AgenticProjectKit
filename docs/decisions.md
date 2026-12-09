@@ -2812,3 +2812,26 @@ The lifecycle corrective audit (lifecycle corrective audit 2026-12-08, task C) f
 No record schema changes, no identity-hash input mutation, and no new options. The reuse path becomes stricter: a completion record bound to a superseded baseline now fails closed instead of being reused. The run-log failure path becomes self-recovering: the kept reservation is released by the resuming done re-run, and no operator recovery is required. The doneTask combined run-log-and-release error branch is unreachable by construction now that release is only attempted when the run-log append succeeded, and it was removed; the transition path's combined error is unchanged. Existing completion records remain readable and unchanged, and a done re-run on a fully completed task keeps its historical rejection.
 
 Reference: Task 0370 and the [lifecycle corrective audit](audits/2026-12-08-lifecycle-corrective.md).
+
+## ADR-0137 - Verification-run journal appends enforce journal containment, reads are bounded, and structural lifecycle inconsistencies fail closed
+
+Status: accepted
+
+Date: 2026-12-09
+
+### Context
+
+The lifecycle corrective audit (lifecycle corrective audit 2026-12-08) found three durability defects in the verification-run journal. V3: `appendVerificationRunRecord` validated only the lock path while `readVerificationRunRecords` validated the journal path, so a symlinked `.agentic/verification-runs.jsonl` accepted appends that wrote through the link into an outside file while every read of the same journal was refused — an asymmetry that let a compromised or mistaken checkout escape-write outside the repository. V4: reads were unbounded; gate/verify evaluation and settlement parsed the whole file with no byte, line, or record cap, so an oversized journal was accepted with no diagnostic. V2: the journal was accepted with structurally inconsistent lifecycles — a terminal record without any started record, duplicate terminals for one run, conflicting outcomes for one run, a terminal `endTime` before the started record time, a run identifier reused across tasks, and a `settledByRunId` reference with no started record; settlement detected only duplicate started records.
+
+### Decision
+
+- Append containment symmetry: the unlocked append helper resolves the journal through `resolveContainedAgenticPath` immediately before every mutation, covering both the public append and the settlement terminal loop. A symlinked or escaping journal is refused on both paths and is never written through.
+- Bounded reads mirroring the lifecycle-sources precedent: an 8 MiB per-file bound (`MAX_VERIFICATION_RUN_JOURNAL_BYTES`, matching `MAX_LIFECYCLE_FILE_BYTES`) and a 20,000-record bound (`MAX_VERIFICATION_RUN_RECORDS`). The reader lstat-checks the size, opens with `O_RDONLY | O_NOFOLLOW`, rechecks the opened handle, reads a size-plus-one sentinel, and refuses a journal that changed while reading. Bound breaches and integrity refusals throw `TaskVerificationRunJournalError` with explicit diagnostics naming the offending line numbers and run identifiers; nothing is silently truncated or dropped, and a missing journal still reads as empty.
+- Structural lifecycle validation runs over the whole journal inside `readVerificationRunRecords` before any task filtering, so settlement and every filtered read fail closed on: terminal-without-started; duplicate terminals for one run, annotated when the outcomes conflict; a terminal `endTime` before the started record's time — compared against the started record, not the terminal's own `time`, because the real flow legitimately computes `endTime` before the append default; a run identifier reused across tasks; and a `settledByRunId` reference with no started record anywhere in the journal. The dangling check is existence-based, not order-based, because the real settle window appends the settlement terminal before the recovery run's own `started` record.
+- Duplicate-started detection stays solely in settlement, preserving its existing semantics; the read path does not add it. The caps are generous fail-closed protection, not aggressive truncation: 8 MiB holds tens of thousands of realistic records and 20,000 records spans years of verification runs.
+
+### Compatibility
+
+No record schema changes, no identity-hash input mutation, and whole-file fail-closed parsing are preserved; existing journals remain readable and unchanged. Append behavior becomes stricter: a symlinked journal is refused instead of written through. Oversized journals and journals with the structural inconsistencies above now fail closed with `TaskVerificationRunJournalError` instead of being accepted. A crash inside the settlement window (terminal appended, recovery `started` never appended) leaves a permanently dangling `settledByRunId` that fails closed until an operator repairs it out of band; the guide documents the sanctioned repair.
+
+Reference: Task 0365 and the [lifecycle corrective audit](audits/2026-12-08-lifecycle-corrective.md).

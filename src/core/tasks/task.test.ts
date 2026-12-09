@@ -18210,6 +18210,7 @@ test("verification run settlement classifies liveness, PID reuse, and uncertaint
         taskId,
         runId,
         owner: "agent-a",
+        time: "2026-01-01T00:00:00.000Z",
         process: { pid, processStart: "2026-01-01T00:00:00.000Z" },
         checkout: { repository: "none" },
       });
@@ -18242,6 +18243,7 @@ test("verification run settlement classifies liveness, PID reuse, and uncertaint
         return undefined;
       },
     });
+    await appendStarted("vrun-recovery", 424248);
 
     assert.deepEqual(
       settlement.settled.map((record) => record.runId).sort(),
@@ -18303,6 +18305,7 @@ test("verification run settlement skips settled runs and refuses duplicate start
       taskId: "0007",
       runId: "vrun-settled",
       owner: "agent-a",
+      time: "2026-01-01T00:00:00.000Z",
       process: { pid: 424242, processStart: "2026-01-01T00:00:00.000Z" },
     };
     await appendVerificationRunRecord(directory, input);
@@ -18348,6 +18351,185 @@ test("verification fails closed when the verification run journal is corrupted",
       /Invalid verification run record/,
     );
     assert.equal(await readFile(join(directory, VERIFICATION_RUNS_PATH), "utf8"), "{not json}\n");
+  });
+});
+
+test("verification run journal append refuses a symlinked journal and never writes through", async () => {
+  await withTempDirectory(async (directory) => {
+    const outsideDirectory = await mkdtemp(join(tmpdir(), "apk-verification-journal-outside-"));
+    try {
+      const outsideFile = join(outsideDirectory, "outside.jsonl");
+      await writeFile(outsideFile, "", "utf8");
+      await mkdir(join(directory, ".agentic"), { recursive: true });
+      await symlink(outsideFile, join(directory, VERIFICATION_RUNS_PATH));
+      await assert.rejects(
+        appendVerificationRunRecord(directory, {
+          event: "started",
+          taskId: "0007",
+          runId: "vrun-symlink",
+          owner: "agent-a",
+          process: { pid: 424242, processStart: "2026-01-01T00:00:00.000Z" },
+        }),
+        /symbolic link/,
+      );
+      await assert.rejects(
+        settleInterruptedVerificationRuns(directory, "0007", "vrun-recovery", { processLiveness: () => "dead" }),
+        /symbolic link/,
+      );
+      await assert.rejects(readVerificationRunRecords(directory), /symbolic link/);
+      assert.equal(await readFile(outsideFile, "utf8"), "");
+    } finally {
+      await rm(outsideDirectory, { force: true, recursive: true, maxRetries: 5, retryDelay: 20 });
+    }
+  });
+});
+
+test("verification run journal reads and settlement refuse an oversized journal without truncating it", async () => {
+  await withTempDirectory(async (directory) => {
+    await mkdir(join(directory, ".agentic"), { recursive: true });
+    const lines: string[] = [];
+    for (let index = 0; index < 50_000; index += 1) {
+      lines.push(JSON.stringify({
+        schema: 1,
+        event: "started",
+        time: "2026-01-01T00:00:00.000Z",
+        taskId: "0007",
+        runId: `vrun-${String(index).padStart(6, "0")}`,
+        owner: "agent-a",
+        process: { pid: 424242, processStart: "2026-01-01T00:00:00.000Z" },
+      }));
+    }
+    const content = `${lines.join("\n")}\n`;
+    await writeFile(join(directory, VERIFICATION_RUNS_PATH), content, "utf8");
+    await assert.rejects(readVerificationRunRecords(directory), /exceeds the 8388608-byte safety bound/);
+    await assert.rejects(
+      settleInterruptedVerificationRuns(directory, "0007", "vrun-recovery", { processLiveness: () => "dead" }),
+      /exceeds the 8388608-byte safety bound/,
+    );
+    assert.equal(await readFile(join(directory, VERIFICATION_RUNS_PATH), "utf8"), content);
+  });
+});
+
+test("verification run journal reads refuse a journal over the record safety bound", async () => {
+  await withTempDirectory(async (directory) => {
+    await mkdir(join(directory, ".agentic"), { recursive: true });
+    const lines: string[] = [];
+    for (let index = 0; index < 20_001; index += 1) {
+      lines.push(JSON.stringify({
+        schema: 1,
+        event: "started",
+        time: "2026-01-01T00:00:00.000Z",
+        taskId: "0007",
+        runId: `vrun-${index}`,
+        owner: "a",
+        process: { pid: 1, processStart: "2026-01-01T00:00:00.000Z" },
+      }));
+    }
+    const content = `${lines.join("\n")}\n`;
+    await writeFile(join(directory, VERIFICATION_RUNS_PATH), content, "utf8");
+    await assert.rejects(readVerificationRunRecords(directory), /exceeds the 20000-record safety bound at line 20001/);
+    assert.equal(await readFile(join(directory, VERIFICATION_RUNS_PATH), "utf8"), content);
+  });
+});
+
+test("verification run journal reads refuse structural lifecycle inconsistencies", async () => {
+  const started = (runId: string, taskId = "0007", time = "2026-01-02T00:00:00.000Z") =>
+    JSON.stringify({
+      schema: 1,
+      event: "started",
+      time,
+      taskId,
+      runId,
+      owner: "agent-a",
+      process: { pid: 424242, processStart: "2026-01-01T00:00:00.000Z" },
+    });
+  const terminal = (runId: string, patch: Record<string, unknown>) =>
+    JSON.stringify({
+      schema: 1,
+      event: "terminal",
+      time: "2026-01-03T00:00:00.000Z",
+      taskId: "0007",
+      runId,
+      owner: "agent-a",
+      process: { pid: 424242, processStart: "2026-01-01T00:00:00.000Z" },
+      ...patch,
+    });
+  await withTempDirectory(async (directory) => {
+    await mkdir(join(directory, ".agentic"), { recursive: true });
+    const cases: [string, string[], RegExp][] = [
+      [
+        "terminal without a started record",
+        [terminal("vrun-orphan", { outcome: "pass", endTime: "2026-01-03T00:00:01.000Z" })],
+        /terminal record for run "vrun-orphan" has no started record/,
+      ],
+      [
+        "duplicate terminals for one run",
+        [
+          started("vrun-dup"),
+          terminal("vrun-dup", { outcome: "pass", endTime: "2026-01-03T00:00:01.000Z" }),
+          terminal("vrun-dup", { outcome: "pass", endTime: "2026-01-03T00:00:02.000Z" }),
+        ],
+        /duplicate terminal records for run "vrun-dup"/,
+      ],
+      [
+        "conflicting outcomes for one run",
+        [
+          started("vrun-con"),
+          started("vrun-settler"),
+          terminal("vrun-con", { outcome: "pass", endTime: "2026-01-03T00:00:01.000Z" }),
+          terminal("vrun-con", {
+            outcome: "interrupted",
+            endTime: "2026-01-03T00:00:02.000Z",
+            reason: "classified interrupted by recovery run vrun-settler",
+            settledByRunId: "vrun-settler",
+          }),
+        ],
+        /conflicting outcomes \(pass, interrupted\)/,
+      ],
+      [
+        "terminal endTime before the started record time",
+        [
+          started("vrun-temp", "0007", "2026-01-05T00:00:00.000Z"),
+          terminal("vrun-temp", { outcome: "pass", endTime: "2026-01-03T00:00:01.000Z" }),
+        ],
+        /before the started record time/,
+      ],
+      [
+        "run identifier reused across tasks",
+        [started("vrun-x", "0007"), started("vrun-x", "0008")],
+        /reuses run "vrun-x".*for a different task/,
+      ],
+      [
+        "dangling settledByRunId",
+        [
+          started("vrun-dang"),
+          terminal("vrun-dang", {
+            outcome: "interrupted",
+            endTime: "2026-01-03T00:00:02.000Z",
+            reason: "classified interrupted by recovery run vrun-missing",
+            settledByRunId: "vrun-missing",
+          }),
+        ],
+        /references settledByRunId "vrun-missing", which has no started record/,
+      ],
+    ];
+    for (const [name, records, pattern] of cases) {
+      await writeFile(join(directory, VERIFICATION_RUNS_PATH), `${records.join("\n")}\n`, "utf8");
+      await assert.rejects(readVerificationRunRecords(directory), pattern, name);
+      await assert.rejects(readVerificationRunRecords(directory, "0007"), pattern, name);
+    }
+    await writeFile(join(directory, VERIFICATION_RUNS_PATH), `${started("vrun-dang")}\n${terminal("vrun-dang", {
+      outcome: "interrupted",
+      endTime: "2026-01-03T00:00:02.000Z",
+      reason: "classified interrupted by recovery run vrun-missing",
+      settledByRunId: "vrun-missing",
+    })}\n`, "utf8");
+    await assert.rejects(
+      settleInterruptedVerificationRuns(directory, "0007", "vrun-recovery", { processLiveness: () => "dead" }),
+      /references settledByRunId "vrun-missing"/,
+    );
+    await writeFile(join(directory, VERIFICATION_RUNS_PATH), `${started("vrun-ok")}\n${terminal("vrun-ok", { outcome: "pass", endTime: "2026-01-03T00:00:01.000Z" })}\n`, "utf8");
+    assert.equal((await readVerificationRunRecords(directory)).length, 2);
   });
 });
 

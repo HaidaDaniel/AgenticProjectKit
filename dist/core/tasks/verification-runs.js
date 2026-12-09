@@ -1,10 +1,13 @@
-import { appendFile, mkdir, readFile } from "node:fs/promises";
+import { constants } from "node:fs";
+import { appendFile, lstat, mkdir, open } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { resolveContainedAgenticPath } from "../config/paths.js";
 import { PROCESS_START, defaultProcessLiveness, defaultProcessStartIdentity, sameProcessStart, withLocalMutationLock, } from "./lock.js";
 import { TASK_EVIDENCE_REPOSITORIES } from "./evidence.js";
 export const VERIFICATION_RUNS_PATH = ".agentic/verification-runs.jsonl";
 export const VERIFICATION_RUNS_LOCK_PATH = ".agentic/verification-runs.append.lock";
+export const MAX_VERIFICATION_RUN_JOURNAL_BYTES = 8 * 1024 * 1024;
+export const MAX_VERIFICATION_RUN_RECORDS = 20_000;
 export const VERIFICATION_RUN_EVENTS = ["started", "terminal"];
 export const VERIFICATION_RUN_OUTCOMES = ["pass", "fail", "interrupted"];
 export class TaskVerificationRunFormatError extends Error {
@@ -12,6 +15,14 @@ export class TaskVerificationRunFormatError extends Error {
     constructor(issues) {
         super(`Invalid verification run record:\n- ${issues.join("\n- ")}`);
         this.name = "TaskVerificationRunFormatError";
+        this.issues = issues;
+    }
+}
+export class TaskVerificationRunJournalError extends Error {
+    issues;
+    constructor(issues) {
+        super(`Invalid verification run journal:\n- ${issues.join("\n- ")}`);
+        this.name = "TaskVerificationRunJournalError";
         this.issues = issues;
     }
 }
@@ -167,7 +178,89 @@ export function normalizeVerificationRunRecord(value, lineNumber) {
     throwIfInvalid(record, issues);
     return record;
 }
+async function readVerificationRunJournalBytes(path) {
+    const info = await lstat(path);
+    if (info.size > MAX_VERIFICATION_RUN_JOURNAL_BYTES) {
+        throw new TaskVerificationRunJournalError([
+            `Verification run journal ${VERIFICATION_RUNS_PATH} is ${info.size} bytes and exceeds the ${MAX_VERIFICATION_RUN_JOURNAL_BYTES}-byte safety bound; refusing to read or settle.`,
+        ]);
+    }
+    const handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+    try {
+        const opened = await handle.stat();
+        if (!opened.isFile() || opened.size > MAX_VERIFICATION_RUN_JOURNAL_BYTES) {
+            throw new TaskVerificationRunJournalError([
+                `Verification run journal ${VERIFICATION_RUNS_PATH} changed while opening and was refused.`,
+            ]);
+        }
+        const bytes = Buffer.alloc(opened.size + 1);
+        let offset = 0;
+        while (offset < bytes.length) {
+            const { bytesRead } = await handle.read(bytes, offset, bytes.length - offset, offset);
+            if (bytesRead === 0)
+                break;
+            offset += bytesRead;
+        }
+        if (offset !== opened.size) {
+            throw new TaskVerificationRunJournalError([
+                `Verification run journal ${VERIFICATION_RUNS_PATH} changed while reading and was refused.`,
+            ]);
+        }
+        return bytes.subarray(0, offset).toString("utf8");
+    }
+    finally {
+        await handle.close();
+    }
+}
+function validateVerificationRunJournalStructure(entries) {
+    const issues = [];
+    const startedByRunId = new Map();
+    const taskByRunId = new Map();
+    const terminalsByRunId = new Map();
+    for (const entry of entries) {
+        const { record, lineNumber } = entry;
+        const existingTask = taskByRunId.get(record.runId);
+        if (existingTask === undefined) {
+            taskByRunId.set(record.runId, { taskId: record.taskId, lineNumber });
+        }
+        else if (existingTask.taskId !== record.taskId) {
+            issues.push(`Verification run journal line ${lineNumber} reuses run ${JSON.stringify(record.runId)} from line ${existingTask.lineNumber} for a different task (${JSON.stringify(existingTask.taskId)} vs ${JSON.stringify(record.taskId)}); a run identifier must belong to exactly one task.`);
+        }
+        if (record.event === "started") {
+            if (!startedByRunId.has(record.runId))
+                startedByRunId.set(record.runId, entry);
+        }
+        else {
+            const terminals = terminalsByRunId.get(record.runId) ?? [];
+            terminals.push(entry);
+            terminalsByRunId.set(record.runId, terminals);
+        }
+    }
+    for (const [runId, terminals] of terminalsByRunId) {
+        const started = startedByRunId.get(runId);
+        for (const terminal of terminals) {
+            if (started === undefined) {
+                issues.push(`Verification run journal line ${terminal.lineNumber}: terminal record for run ${JSON.stringify(runId)} has no started record anywhere in the journal.`);
+            }
+            else if (Date.parse(terminal.record.endTime) < Date.parse(started.record.time)) {
+                issues.push(`Verification run journal line ${terminal.lineNumber}: terminal record for run ${JSON.stringify(runId)} has endTime ${terminal.record.endTime} before the started record time ${started.record.time} (line ${started.lineNumber}).`);
+            }
+            if (terminal.record.settledByRunId !== undefined && !startedByRunId.has(terminal.record.settledByRunId)) {
+                issues.push(`Verification run journal line ${terminal.lineNumber}: terminal record for run ${JSON.stringify(runId)} references settledByRunId ${JSON.stringify(terminal.record.settledByRunId)}, which has no started record anywhere in the journal.`);
+            }
+        }
+        if (terminals.length > 1) {
+            const outcomes = [...new Set(terminals.map((terminal) => terminal.record.outcome))];
+            const conflict = outcomes.length > 1 ? ` with conflicting outcomes (${outcomes.join(", ")})` : "";
+            issues.push(`Verification run journal has duplicate terminal records for run ${JSON.stringify(runId)} (${terminals.map((terminal) => `line ${terminal.lineNumber}`).join(" and ")})${conflict}; journal integrity cannot be proven.`);
+        }
+    }
+    if (issues.length > 0) {
+        throw new TaskVerificationRunJournalError(issues);
+    }
+}
 async function appendVerificationRunRecordUnlocked(rootDirectory, record) {
+    await resolveContainedAgenticPath(rootDirectory, VERIFICATION_RUNS_PATH, "file");
     const path = join(rootDirectory, VERIFICATION_RUNS_PATH);
     await mkdir(dirname(path), { recursive: true });
     await appendFile(path, `${JSON.stringify(record)}\n`, "utf8");
@@ -195,7 +288,7 @@ export async function readVerificationRunRecords(rootDirectory, taskId) {
     const path = join(rootDirectory, VERIFICATION_RUNS_PATH);
     let content;
     try {
-        content = await readFile(path, "utf8");
+        content = await readVerificationRunJournalBytes(path);
     }
     catch (error) {
         if (error.code === "ENOENT")
@@ -206,7 +299,13 @@ export async function readVerificationRunRecords(rootDirectory, taskId) {
     if (lines.length > 0 && lines[lines.length - 1] === "")
         lines.pop();
     const records = [];
+    const entries = [];
     for (const [index, line] of lines.entries()) {
+        if (records.length >= MAX_VERIFICATION_RUN_RECORDS) {
+            throw new TaskVerificationRunJournalError([
+                `Verification run journal exceeds the ${MAX_VERIFICATION_RUN_RECORDS}-record safety bound at line ${index + 1}; refusing to read or settle.`,
+            ]);
+        }
         if (line.trim() === "") {
             throw new TaskVerificationRunFormatError([`Verification run journal line ${index + 1} must be valid JSON.`]);
         }
@@ -218,8 +317,11 @@ export async function readVerificationRunRecords(rootDirectory, taskId) {
             const detail = error instanceof Error ? error.message : String(error);
             throw new TaskVerificationRunFormatError([`Verification run journal line ${index + 1} must be valid JSON (${detail}).`]);
         }
-        records.push(normalizeVerificationRunRecord(value, index + 1));
+        const record = normalizeVerificationRunRecord(value, index + 1);
+        records.push(record);
+        entries.push({ record, lineNumber: index + 1 });
     }
+    validateVerificationRunJournalStructure(entries);
     return taskId === undefined ? records : records.filter((record) => record.taskId === taskId);
 }
 export async function settleInterruptedVerificationRuns(rootDirectory, taskId, recoveryRunId, runtime = {}) {

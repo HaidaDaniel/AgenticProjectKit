@@ -86,7 +86,22 @@ cat .agentic/verification-runs.jsonl
 
 The journal is parsed whole-file and fail-closed: a malformed record fails
 verification with an explicit format diagnostic until an operator repairs it
-out of band. APK never rewrites or deletes journal history. The `--record`
+out of band. Appends resolve the journal through the same containment guard as
+reads, so a symlinked journal is refused on both paths and never written
+through. Reads and settlement are bounded by an 8 MiB file bound and a
+20,000-record bound; exceeding either fails closed with an explicit journal
+diagnostic instead of truncating or dropping records. The journal is also
+structurally validated: a terminal record without a started record, duplicate
+or outcome-conflicting terminals for one run, a terminal `endTime` before the
+started record time, a run identifier reused across tasks, and a
+`settledByRunId` reference with no started record all fail verification until
+repaired. One structural case can arise from a crash inside the settlement
+window — the settlement terminal is appended before the recovery run's own
+`started` record, so a recovery run that dies in between leaves a permanently
+dangling `settledByRunId`. The sanctioned repair is to append the missing
+recovery run's `started` record out of band (that run did exist; it died
+mid-settlement), or to follow the operator repair procedure for the journal as
+a whole. APK never rewrites or deletes journal history. The `--record`
 external-result path writes no run records by design.
 
 ## Safe continuation and resume
