@@ -1,6 +1,6 @@
 # Task 0365 - Harden the verification-run journal with containment bounds and structural lifecycle validation
 
-State: doing
+State: done
 Owner: opencode-lifecycle-sprint-2
 Mode: maintenance
 Lane: implementation
