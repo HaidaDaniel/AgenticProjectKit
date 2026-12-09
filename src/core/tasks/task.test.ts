@@ -18983,3 +18983,43 @@ test("CLI SIGTERM preserves the graceful verification outcome instead of an inte
     assert.equal(verifyEvent?.outcome, "error");
   });
 });
+
+test("verification treats transient lock artifacts as bookkeeping instead of candidate drift", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupReclaimRepo(directory);
+    await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a" });
+    const transientNames = [
+      "verification-runs.append.lock.owner-6f1c2a34-5b67-4c8d-9a05c34e9e0c.tmp",
+      "verification-runs.append.lock.recovery.owner-7a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d.tmp",
+    ];
+    let checkCalls = 0;
+    const verification = await verifyTask({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+      owner: "agent-a",
+      runCommand: async () => {
+        checkCalls += 1;
+        await mkdir(join(directory, ".agentic"), { recursive: true });
+        for (const name of transientNames) {
+          await writeFile(join(directory, ".agentic", name), "{}\n", "utf8");
+        }
+        return 0;
+      },
+    });
+    assert.ok(checkCalls >= 1, "the injected runner must execute so the transients exist at the after-capture");
+    const attribution = verification.attribution;
+    assert.ok(attribution, "scope attribution must be present for a claimed task");
+    for (const name of transientNames) {
+      assert.ok(
+        attribution.bookkeepingFiles.includes(`.agentic/${name}`),
+        `the transient lock artifact .agentic/${name} must be classified as bookkeeping`,
+      );
+      assert.ok(
+        !verification.outOfScopeFiles.includes(`.agentic/${name}`),
+        `the transient lock artifact .agentic/${name} must not count as out of scope`,
+      );
+    }
+    assert.equal(verification.passed, true, "transient lock artifacts must not flip the candidate subject or fail the run");
+  });
+});

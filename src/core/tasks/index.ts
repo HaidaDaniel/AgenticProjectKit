@@ -3203,16 +3203,26 @@ const DEFAULT_BOOKKEEPING_PATHS = [
   ".agentic/reviews/",
 ];
 
+function matchesBookkeepingEntry(path: string, entry: string): boolean {
+  if (path === entry) return true;
+  if (entry.endsWith("/")) return path.startsWith(entry);
+  if (!entry.endsWith(".lock")) return false;
+  if (path === `${entry}.recovery`) return true;
+  if (path.startsWith(`${entry}.owner-`) && path.endsWith(".tmp")) return true;
+  if (path.startsWith(`${entry}.recovery.owner-`) && path.endsWith(".tmp")) return true;
+  return false;
+}
+
 function isBookkeepingPath(path: string, baseline: TaskClaimBaseline): boolean {
   return [baseline.taskFile, ...baseline.bookkeepingPaths, ...DEFAULT_BOOKKEEPING_PATHS]
     .map(normalizeRepoPath)
-    .some((entry) => path === entry || (entry.endsWith("/") && path.startsWith(entry)));
+    .some((entry) => matchesBookkeepingEntry(path, entry));
 }
 
 function isDefaultBookkeepingPath(path: string, taskFile: string): boolean {
   return [taskFile, ...DEFAULT_BOOKKEEPING_PATHS]
     .map(normalizeRepoPath)
-    .some((entry) => path === entry || (entry.endsWith("/") && path.startsWith(entry)));
+    .some((entry) => matchesBookkeepingEntry(path, entry));
 }
 
 function normalizeBaseline(value: unknown, lineNumber: number): TaskClaimBaseline {

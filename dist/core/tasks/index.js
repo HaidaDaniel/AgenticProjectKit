@@ -2381,15 +2381,30 @@ const DEFAULT_BOOKKEEPING_PATHS = [
     ".agentic/sessions/",
     ".agentic/reviews/",
 ];
+function matchesBookkeepingEntry(path, entry) {
+    if (path === entry)
+        return true;
+    if (entry.endsWith("/"))
+        return path.startsWith(entry);
+    if (!entry.endsWith(".lock"))
+        return false;
+    if (path === `${entry}.recovery`)
+        return true;
+    if (path.startsWith(`${entry}.owner-`) && path.endsWith(".tmp"))
+        return true;
+    if (path.startsWith(`${entry}.recovery.owner-`) && path.endsWith(".tmp"))
+        return true;
+    return false;
+}
 function isBookkeepingPath(path, baseline) {
     return [baseline.taskFile, ...baseline.bookkeepingPaths, ...DEFAULT_BOOKKEEPING_PATHS]
         .map(normalizeRepoPath)
-        .some((entry) => path === entry || (entry.endsWith("/") && path.startsWith(entry)));
+        .some((entry) => matchesBookkeepingEntry(path, entry));
 }
 function isDefaultBookkeepingPath(path, taskFile) {
     return [taskFile, ...DEFAULT_BOOKKEEPING_PATHS]
         .map(normalizeRepoPath)
-        .some((entry) => path === entry || (entry.endsWith("/") && path.startsWith(entry)));
+        .some((entry) => matchesBookkeepingEntry(path, entry));
 }
 function normalizeBaseline(value, lineNumber) {
     const issues = [];
