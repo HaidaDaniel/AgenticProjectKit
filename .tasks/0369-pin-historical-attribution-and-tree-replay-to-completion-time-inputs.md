@@ -1,6 +1,6 @@
 # Task 0369 - Pin historical attribution and tree replay to completion-time inputs
 
-State: doing
+State: done
 Owner: opencode-lifecycle-sprint-2
 Mode: maintenance
 Lane: implementation
