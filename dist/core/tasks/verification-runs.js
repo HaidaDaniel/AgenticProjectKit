@@ -3,7 +3,7 @@ import { appendFile, lstat, mkdir, open } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { resolveContainedAgenticPath } from "../config/paths.js";
 import { PROCESS_START, defaultProcessLiveness, defaultProcessStartIdentity, sameProcessStart, withLocalMutationLock, } from "./lock.js";
-import { TASK_EVIDENCE_REPOSITORIES } from "./evidence.js";
+import { TASK_EVIDENCE_REPOSITORIES, readTaskEvidence } from "./evidence.js";
 export const VERIFICATION_RUNS_PATH = ".agentic/verification-runs.jsonl";
 export const VERIFICATION_RUNS_LOCK_PATH = ".agentic/verification-runs.append.lock";
 export const MAX_VERIFICATION_RUN_JOURNAL_BYTES = 8 * 1024 * 1024;
@@ -352,6 +352,19 @@ export async function settleInterruptedVerificationRuns(rootDirectory, taskId, r
         const settled = [];
         const unsettled = [];
         const diagnostics = [];
+        try {
+            const evidenceRecords = await readTaskEvidence(rootDirectory, taskId);
+            const orphanedEvidence = evidenceRecords.filter((record) => seenStarted.has(record.runId) && !settledByRunId.has(record.runId));
+            if (orphanedEvidence.length > 0) {
+                const listed = orphanedEvidence
+                    .map((record) => `${record.id} (run ${record.runId})`)
+                    .join(", ");
+                diagnostics.push(`Verification evidence appended without a terminal run event: ${listed}; the records remain bound to their recorded candidate, and recovery run ${recoveryRunId} settles the owning runs as interrupted when process liveness is proven.`);
+            }
+        }
+        catch (error) {
+            diagnostics.push(`Orphan verification-evidence check skipped: ${error instanceof Error ? error.message : String(error)}`);
+        }
         for (const record of candidates) {
             let liveness = livenessOf(record.process.pid);
             let reason;

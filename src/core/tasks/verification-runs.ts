@@ -10,7 +10,7 @@ import {
   withLocalMutationLock,
   type ProcessLiveness,
 } from "./lock.js";
-import { TASK_EVIDENCE_REPOSITORIES, type TaskEvidenceRepository } from "./evidence.js";
+import { TASK_EVIDENCE_REPOSITORIES, readTaskEvidence, type TaskEvidenceRepository } from "./evidence.js";
 
 export const VERIFICATION_RUNS_PATH = ".agentic/verification-runs.jsonl";
 export const VERIFICATION_RUNS_LOCK_PATH = ".agentic/verification-runs.append.lock";
@@ -497,6 +497,21 @@ export async function settleInterruptedVerificationRuns(
     const settled: VerificationRunRecord[] = [];
     const unsettled: { runId: string; reason: string }[] = [];
     const diagnostics: string[] = [];
+
+    try {
+      const evidenceRecords = await readTaskEvidence(rootDirectory, taskId);
+      const orphanedEvidence = evidenceRecords.filter(
+        (record) => seenStarted.has(record.runId) && !settledByRunId.has(record.runId),
+      );
+      if (orphanedEvidence.length > 0) {
+        const listed = orphanedEvidence
+          .map((record) => `${record.id} (run ${record.runId})`)
+          .join(", ");
+        diagnostics.push(`Verification evidence appended without a terminal run event: ${listed}; the records remain bound to their recorded candidate, and recovery run ${recoveryRunId} settles the owning runs as interrupted when process liveness is proven.`);
+      }
+    } catch (error: unknown) {
+      diagnostics.push(`Orphan verification-evidence check skipped: ${error instanceof Error ? error.message : String(error)}`);
+    }
 
     for (const record of candidates) {
       let liveness = livenessOf(record.process.pid);

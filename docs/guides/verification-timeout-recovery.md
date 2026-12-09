@@ -74,9 +74,14 @@ PID reuse — is classified `interrupted` and attributed to the recovery run's
 ID. A live run whose start identity still matches is left unsettled, so
 settlement never races a genuinely running verification. Settlement is
 diagnostic-only: it appends terminal records, reports what it classified, and
-never refuses the current run. An interrupted run produces no evidence record,
-so a safe rerun is always available; a graceful SIGTERM cancellation keeps its
-existing fail record plus terminal run event and is not reclassified.
+never refuses the current run. A run killed inside the publication window
+between per-check evidence appends and the terminal run event can leave
+gate-eligible evidence on disk without a terminal record; settlement names each
+such orphan record in its diagnostics (appended without a terminal run event),
+listing the record and run IDs. That evidence stays bound to its recorded
+candidate and is honored by the gate and by `--resume`, so a safe rerun is
+always available; a graceful SIGTERM cancellation keeps its existing fail
+record plus terminal run event and is not reclassified.
 
 Read the journal read-only when diagnosing an interrupted lifecycle:
 

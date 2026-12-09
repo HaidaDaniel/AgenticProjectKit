@@ -2835,3 +2835,27 @@ The lifecycle corrective audit (lifecycle corrective audit 2026-12-08) found thr
 No record schema changes, no identity-hash input mutation, and whole-file fail-closed parsing are preserved; existing journals remain readable and unchanged. Append behavior becomes stricter: a symlinked journal is refused instead of written through. Oversized journals and journals with the structural inconsistencies above now fail closed with `TaskVerificationRunJournalError` instead of being accepted. A crash inside the settlement window (terminal appended, recovery `started` never appended) leaves a permanently dangling `settledByRunId` that fails closed until an operator repairs it out of band; the guide documents the sanctioned repair.
 
 Reference: Task 0365 and the [lifecycle corrective audit](audits/2026-12-08-lifecycle-corrective.md).
+
+## ADR-0138 - Crash-consistent verification evidence publication is proven: orphan evidence stays candidate-bound, is named by settlement, and needs no protocol change
+
+Status: accepted
+
+Date: 2026-12-09
+
+### Context
+
+The lifecycle corrective audit (lifecycle corrective audit 2026-12-08) found V1: the `apk task verify` help claimed a run killed abnormally "writes no evidence", which is false inside the publication window between the per-check evidence appends and the terminal run-event append of `verifyTask`; the audit classified this PARTIAL (low-medium severity) with an owner decision of proof-first — prove the behavior or fix it — and required the help-text correction before release. The audit also flagged a nested-lock inversion risk to assess before any protocol change: evidence appends hold `.agentic/evidence.append.lock` while the run journal holds `.agentic/verification-runs.append.lock`. Task 0366 required crash-injection proof with no mocks for the crash, answers for the behavior questions (orphan-evidence gate eligibility, `--resume` recovery, unambiguity and repeatability, partial results of required checks, a second crash in the window), a corrected help claim, an orphan-evidence diagnostic in the recovery path, and this record.
+
+### Decision
+
+- Proof by crash injection: the test harness spawns a real `apk task verify` child, SIGKILLs it inside the publication window (gated by a marker file placed outside the git worktree so candidate stability is untouched), and asserts the resulting state. Proven behavior: the orphan evidence record is gate-eligible — `isGateEligibleEvidence` reads only the record's own flags and the registered-agent set, with no journal cross-reference — and stays bound to its recorded candidate subject, so the gate and `--resume` honor it; in-process resume recovers repeatably (the crashed run is settled `interrupted` by the recovery run's ID and gate-eligible PASS evidence is reused); partial required-check results resume correctly for mixed pass/fail outcomes; a second crash in the window compounds without corrupting settlement, because each crash leaves exactly one unsettled started record plus its orphan evidence and recovery names each; and a zero-evidence partial state (report profile with no selected evidence) resumes by rerunning.
+- No publication-protocol change: the architecture is proven correct for the demonstrated behavior. Evidence appends and the terminal append are independent lock-protected appends; recovery treats a missing terminal as `interrupted` rather than attempting to roll back or complete evidence; gate and resume selection are evidence-record-local and candidate-bound, so orphan or stale records cannot fabricate a PASS for a changed candidate. No synthetic PASS is introduced on any path.
+- Nested-lock inversion assessment: no inversion risk exists. `appendTaskEvidence` holds only `evidence.append.lock`, `readTaskEvidence` is lock-free, and settlement holds only `verification-runs.append.lock` while now reading evidence lock-free inside it. No code path acquires both locks in opposite order, so there is nothing to mitigate.
+- Orphan-evidence diagnostic: `settleInterruptedVerificationRuns` performs a best-effort `readTaskEvidence(rootDirectory, taskId)` inside the settlement lock and emits one aggregate diagnostic naming every evidence record whose run ID is started but has no terminal record — "appended without a terminal run event" — listing the record and run IDs and stating the supported resolution: the records remain bound to their recorded candidate and are honored by the gate and `--resume`, and the recovery run settles the owning runs as interrupted when process liveness is proven. A read failure degrades to a skipped-check diagnostic and never fails settlement.
+- Documentation alignment: `TASK_VERIFY_HELP_TEXT`, `docs/task-system.md`, and `docs/guides/verification-timeout-recovery.md` now state the proven window semantics — a killed run can leave gate-eligible evidence on disk; that evidence is gate-eligible only while bound to the current candidate; the next verify names such evidence in its settlement diagnostics. The false no-evidence claim does not ship.
+
+### Compatibility
+
+No record-schema, identity-hash, gate, or journal changes; settlement output gains only an additive diagnostic, and existing journals and evidence files remain readable and unchanged. The help-text and documentation corrections fix an accuracy defect rather than altering a contract.
+
+Reference: Task 0366 and the [lifecycle corrective audit](audits/2026-12-08-lifecycle-corrective.md) (V1).

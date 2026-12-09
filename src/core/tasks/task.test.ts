@@ -128,10 +128,12 @@ import {
   type LocalLockMetadata,
 } from "./index.js";
 import { PROCESS_START, type ProcessLiveness } from "./lock.js";
+import { isGateEligibleEvidence } from "./gate.js";
 import {
   appendVerificationRunRecord,
   readVerificationRunRecords,
   settleInterruptedVerificationRuns,
+  VERIFICATION_RUNS_LOCK_PATH,
   VERIFICATION_RUNS_PATH,
 } from "./verification-runs.js";
 import {
@@ -18026,7 +18028,11 @@ test("the current checkout refuses a symlinked .agentic ancestor", async () => {
   });
 });
 
-async function setupSignalVerificationRepo(directory: string, checkCommand: string): Promise<void> {
+async function setupSignalVerificationRepo(
+  directory: string,
+  checkCommand: string,
+  additionalCheckCommands: string[] = [],
+): Promise<void> {
   const git = async (...args: string[]) => {
     await execFileAsync("git", args, { cwd: directory });
   };
@@ -18039,7 +18045,7 @@ async function setupSignalVerificationRepo(directory: string, checkCommand: stri
     dependsOn: [],
     allowedFiles: ["src/core/tasks/**", "CHECK_RUNNING"],
     forbiddenFiles: [],
-    verificationCommands: [checkCommand],
+    verificationCommands: [checkCommand, ...additionalCheckCommands],
   });
   await git("init", "--quiet");
   await git("config", "user.email", "signal@example.test");
@@ -18097,6 +18103,113 @@ function killQuietly(pid: number | undefined): void {
   try {
     process.kill(pid, "SIGKILL");
   } catch {}
+}
+
+function windowCheckMarker(directory: string): string {
+  return join(dirname(directory), `${basename(directory)}-CHECK_RUNNING`);
+}
+
+function windowCheckCommand(directory: string): string {
+  const marker = windowCheckMarker(directory).replace(/\\/g, "/");
+  return `node -e "const fs=require('fs');const marker='${marker}';const timer=setInterval(()=>{if(fs.existsSync(marker)){clearInterval(timer);process.exit(0)}},10)"`;
+}
+
+async function waitForRunRecordByPid(directory: string, pid: number, timeoutMs = 30_000): Promise<{ runId: string }> {
+  const journalPath = join(directory, VERIFICATION_RUNS_PATH);
+  const started = Date.now();
+  while (Date.now() - started < timeoutMs) {
+    let content = "";
+    try {
+      content = await readFile(journalPath, "utf8");
+    } catch {
+      content = "";
+    }
+    for (const line of content.split("\n")) {
+      if (line.trim() === "") continue;
+      try {
+        const record = JSON.parse(line) as { event?: string; runId?: string; process?: { pid?: number } };
+        if (record.event === "started" && record.process?.pid === pid) return { runId: String(record.runId) };
+      } catch {
+        continue;
+      }
+    }
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  throw new Error(`verification started record for PID ${pid} never appeared`);
+}
+
+async function waitForEvidenceForRun(directory: string, runId: string, expectedCount: number, timeoutMs = 30_000): Promise<void> {
+  const evidencePath = join(directory, ".agentic", "evidence.jsonl");
+  const needle = `"runId":"${runId}"`;
+  const started = Date.now();
+  while (Date.now() - started < timeoutMs) {
+    let content = "";
+    try {
+      content = await readFile(evidencePath, "utf8");
+    } catch {
+      content = "";
+    }
+    const matched = content.split("\n").filter((line) => line.trim() !== "" && line.includes(needle));
+    if (matched.length >= expectedCount) return;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  throw new Error(`evidence for run ${runId} never reached ${expectedCount} records`);
+}
+
+async function readEvidenceRecords(directory: string): Promise<TaskEvidenceRecord[]> {
+  const content = await readFile(join(directory, ".agentic", "evidence.jsonl"), "utf8");
+  return content
+    .split("\n")
+    .filter((line) => line.trim() !== "")
+    .map((line) => JSON.parse(line) as TaskEvidenceRecord);
+}
+
+async function crashVerificationInEvidenceWindow(
+  directory: string,
+  verifyArgs: string[],
+  options: { expectedEvidenceCount: number },
+): Promise<{ childPid: number; runId: string }> {
+  const child = spawnSignalVerification(directory, verifyArgs);
+  const childPid = child.pid;
+  assert.ok(childPid !== undefined, "spawned verification child has no pid");
+  let stderr = "";
+  child.stderr?.on("data", (chunk) => { stderr += String(chunk); });
+  const startedRecord = await waitForRunRecordByPid(directory, childPid);
+  let releaseHold!: () => void;
+  const holdRelease = new Promise<void>((resolve) => { releaseHold = resolve; });
+  let markHoldAcquired!: () => void;
+  const holdAcquired = new Promise<void>((resolve) => { markHoldAcquired = resolve; });
+  const hold = withLocalMutationLock({
+    path: join(directory, VERIFICATION_RUNS_LOCK_PATH),
+    kind: "crash-injection-hold",
+    command: "test crash-injection hold",
+    timeoutMs: 30_000,
+  }, async () => {
+    markHoldAcquired();
+    await holdRelease;
+  });
+  try {
+    const acquired = await Promise.race([
+      holdAcquired.then(() => true),
+      hold.then(() => false, () => false),
+    ]);
+    assert.ok(acquired, `crash-injection journal-lock hold failed: ${stderr}`);
+    await writeFile(windowCheckMarker(directory), "go\n", "utf8");
+    if (options.expectedEvidenceCount > 0) {
+      await waitForEvidenceForRun(directory, startedRecord.runId, options.expectedEvidenceCount);
+    } else {
+      await new Promise((resolve) => setTimeout(resolve, 750));
+    }
+    child.kill("SIGKILL");
+    const exit = await waitForExit(child, 15_000);
+    assert.equal(exit.signal, "SIGKILL", `crash-injection child exited before SIGKILL: ${stderr}`);
+    return { childPid, runId: startedRecord.runId };
+  } finally {
+    killQuietly(childPid);
+    releaseHold();
+    await hold.catch(() => undefined);
+    await rm(windowCheckMarker(directory), { force: true });
+  }
 }
 
 test("verification run journal records a started/terminal pair for a completed verification", async () => {
@@ -18530,6 +18643,245 @@ test("verification run journal reads refuse structural lifecycle inconsistencies
     );
     await writeFile(join(directory, VERIFICATION_RUNS_PATH), `${started("vrun-ok")}\n${terminal("vrun-ok", { outcome: "pass", endTime: "2026-01-03T00:00:01.000Z" })}\n`, "utf8");
     assert.equal((await readVerificationRunRecords(directory)).length, 2);
+  });
+});
+
+test("window SIGKILL leaves gate-eligible orphan evidence that settle names", { skip: process.platform === "win32", timeout: 90_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    await setupSignalVerificationRepo(directory, windowCheckCommand(directory));
+    const crash = await crashVerificationInEvidenceWindow(
+      directory,
+      ["task", "verify", "0007", "--owner", "agent-a", "--command-timeout-ms", "60000"],
+      { expectedEvidenceCount: 1 },
+    );
+    const journal = await readVerificationRunRecords(directory, "0007");
+    assert.equal(journal.length, 1);
+    assert.equal(journal[0]?.event, "started");
+    assert.equal(journal[0]?.runId, crash.runId);
+    assert.equal(journal[0]?.process.pid, crash.childPid);
+    const [orphan] = await readEvidenceRecords(directory);
+    assert.ok(orphan);
+    assert.equal(orphan.checkId, "check-1");
+    assert.equal(orphan.result, "pass");
+    assert.equal(orphan.gateEligible, true);
+    assert.equal(orphan.agent, "agent-a");
+    assert.equal(orphan.runId, crash.runId);
+    assert.equal(isGateEligibleEvidence(orphan, new Set(["agent-a"])), true);
+    const runEvents = await readRunLog(directory);
+    assert.equal(runEvents.filter((event) => event.event === "verify").length, 0);
+    const gate = await evaluateTaskCompletionGate({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007" });
+    const checkVerification = gate.verification.find((entry) => entry.checkId === "check-1");
+    assert.equal(checkVerification?.result, "pass");
+    assert.equal(checkVerification?.freshness, "current");
+    assert.equal(checkVerification?.evidenceId, orphan.id);
+    const recovery = await verifyTask({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+      owner: "agent-a",
+      changedFiles: [],
+      runCommand: async () => 0,
+    });
+    const orphanDiagnostic = recovery.diagnostics.find((diagnostic) => diagnostic.includes("appended without a terminal run event"));
+    assert.ok(orphanDiagnostic, `settle did not name the orphan evidence: ${recovery.diagnostics.join(" | ")}`);
+    assert.ok(orphanDiagnostic.includes(String(orphan.id)));
+    assert.ok(orphanDiagnostic.includes(crash.runId));
+    const settled = await readVerificationRunRecords(directory, "0007");
+    assert.equal(settled.length, 4);
+    assert.equal(settled[1]?.event, "terminal");
+    assert.equal(settled[1]?.outcome, "interrupted");
+    assert.equal(settled[1]?.settledByRunId, settled[2]?.runId);
+    assert.equal(settled[3]?.event, "terminal");
+    assert.equal(settled[3]?.outcome, "pass");
+  });
+});
+
+test("resume recovers orphan evidence repeatably after a window SIGKILL", { skip: process.platform === "win32", timeout: 90_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    await setupSignalVerificationRepo(directory, windowCheckCommand(directory));
+    await crashVerificationInEvidenceWindow(
+      directory,
+      ["task", "verify", "0007", "--owner", "agent-a", "--command-timeout-ms", "60000"],
+      { expectedEvidenceCount: 1 },
+    );
+    const [orphan] = await readEvidenceRecords(directory);
+    assert.ok(orphan);
+    const calls: string[] = [];
+    const resumeOne = await verifyTask({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+      owner: "agent-a",
+      changedFiles: [],
+      resume: true,
+      runCommand: async (command) => {
+        calls.push(command);
+        return 0;
+      },
+    });
+    assert.equal(resumeOne.checkResults[0]?.reusedFromEvidenceId, orphan.id);
+    assert.equal(calls.length, 0);
+    const diagnostic = resumeOne.diagnostics.find((entry) => entry.includes("appended without a terminal run event"));
+    assert.ok(diagnostic?.includes(String(orphan.id)));
+    assert.equal(resumeOne.passed, true);
+    const journal = await readVerificationRunRecords(directory, "0007");
+    assert.equal(journal.length, 4);
+    assert.equal(journal[1]?.outcome, "interrupted");
+    assert.equal(journal[3]?.outcome, "pass");
+    const resumeTwo = await verifyTask({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+      owner: "agent-a",
+      changedFiles: [],
+      resume: true,
+      runCommand: async (command) => {
+        calls.push(command);
+        return 0;
+      },
+    });
+    assert.equal(resumeTwo.checkResults[0]?.reusedFromEvidenceId, orphan.id);
+    assert.equal(calls.length, 0);
+    assert.equal((await readEvidenceRecords(directory)).length, 1);
+    const finalJournal = await readVerificationRunRecords(directory, "0007");
+    assert.equal(finalJournal.length, 6);
+    assert.equal(finalJournal[5]?.outcome, "pass");
+  });
+});
+
+test("window SIGKILL with mixed required-check results resumes correctly", { skip: process.platform === "win32", timeout: 90_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    await setupSignalVerificationRepo(directory, windowCheckCommand(directory), ['node -e "process.exit(1)"']);
+    const crash = await crashVerificationInEvidenceWindow(
+      directory,
+      ["task", "verify", "0007", "--owner", "agent-a", "--command-timeout-ms", "60000"],
+      { expectedEvidenceCount: 2 },
+    );
+    const journal = await readVerificationRunRecords(directory, "0007");
+    assert.equal(journal.length, 1);
+    assert.equal(journal[0]?.runId, crash.runId);
+    const records = await readEvidenceRecords(directory);
+    assert.equal(records.length, 2);
+    const byCheck = new Map(records.map((record) => [record.checkId, record]));
+    assert.equal(byCheck.get("check-1")?.result, "pass");
+    assert.equal(byCheck.get("check-2")?.result, "fail");
+    assert.equal(byCheck.get("check-1")?.gateEligible, true);
+    assert.equal(byCheck.get("check-2")?.gateEligible, true);
+    const calls: string[] = [];
+    const resume = await verifyTask({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+      owner: "agent-a",
+      changedFiles: [],
+      resume: true,
+      runCommand: async (command) => {
+        calls.push(command);
+        return 0;
+      },
+    });
+    assert.equal(resume.checkResults[0]?.reusedFromEvidenceId, byCheck.get("check-1")?.id);
+    assert.equal(calls.length, 1);
+    assert.equal(resume.checkResults[1]?.status, "pass");
+    assert.equal(resume.checkResults[1]?.reusedFromEvidenceId, undefined);
+    const finalJournal = await readVerificationRunRecords(directory, "0007");
+    assert.equal(finalJournal.length, 4);
+    assert.equal(finalJournal[1]?.outcome, "interrupted");
+    assert.equal(finalJournal[3]?.outcome, "pass");
+    assert.equal((await readEvidenceRecords(directory)).length, 3);
+  });
+});
+
+test("window SIGKILL with no selected evidence reruns on resume", { skip: process.platform === "win32", timeout: 90_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    await setupSignalVerificationRepo(directory, windowCheckCommand(directory));
+    const crash = await crashVerificationInEvidenceWindow(
+      directory,
+      ["task", "verify", "0007", "--owner", "agent-a", "--command-timeout-ms", "60000", "--profile", "report"],
+      { expectedEvidenceCount: 0 },
+    );
+    const journal = await readVerificationRunRecords(directory, "0007");
+    assert.equal(journal.length, 1);
+    assert.equal(journal[0]?.event, "started");
+    assert.equal(journal[0]?.runId, crash.runId);
+    await assert.rejects(readFile(join(directory, ".agentic", "evidence.jsonl")), /ENOENT/);
+    const calls: string[] = [];
+    const resume = await verifyTask({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+      owner: "agent-a",
+      changedFiles: [],
+      resume: true,
+      runCommand: async (command) => {
+        calls.push(command);
+        return 0;
+      },
+    });
+    assert.equal(calls.length, 1);
+    assert.equal(resume.checkResults[0]?.status, "pass");
+    assert.equal(resume.checkResults[0]?.reusedFromEvidenceId, undefined);
+    const settled = await readVerificationRunRecords(directory, "0007");
+    assert.equal(settled.length, 4);
+    assert.equal(settled[1]?.outcome, "interrupted");
+    assert.equal(settled[1]?.settledByRunId, settled[2]?.runId);
+    assert.equal(settled[3]?.outcome, "pass");
+  });
+});
+
+test("second window SIGKILL compounds without corrupting settlement", { skip: process.platform === "win32", timeout: 90_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    await setupSignalVerificationRepo(directory, windowCheckCommand(directory));
+    const verifyArgs = ["task", "verify", "0007", "--owner", "agent-a", "--command-timeout-ms", "60000"];
+    const crashOne = await crashVerificationInEvidenceWindow(directory, verifyArgs, { expectedEvidenceCount: 1 });
+    const crashTwo = await crashVerificationInEvidenceWindow(directory, verifyArgs, { expectedEvidenceCount: 1 });
+    const journal = await readVerificationRunRecords(directory, "0007");
+    assert.equal(journal.length, 3);
+    assert.equal(journal[0]?.runId, crashOne.runId);
+    assert.equal(journal[1]?.event, "terminal");
+    assert.equal(journal[1]?.outcome, "interrupted");
+    assert.equal(journal[1]?.settledByRunId, crashTwo.runId);
+    assert.equal(journal[2]?.event, "started");
+    assert.equal(journal[2]?.runId, crashTwo.runId);
+    assert.equal(journal[2]?.process.pid, crashTwo.childPid);
+    const records = await readEvidenceRecords(directory);
+    assert.equal(records.length, 2);
+    const orphanOne = records.find((record) => record.runId === crashOne.runId);
+    const orphanTwo = records.find((record) => record.runId === crashTwo.runId);
+    assert.ok(orphanOne && orphanTwo);
+    const recovery = await verifyTask({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+      owner: "agent-a",
+      changedFiles: [],
+      runCommand: async () => 0,
+    });
+    const diagnostic = recovery.diagnostics.find((entry) => entry.includes("appended without a terminal run event"));
+    assert.ok(diagnostic?.includes(String(orphanTwo.id)));
+    assert.ok(!diagnostic?.includes(String(orphanOne.id)));
+    const settled = await readVerificationRunRecords(directory, "0007");
+    assert.equal(settled.length, 6);
+    assert.equal(settled[3]?.event, "terminal");
+    assert.equal(settled[3]?.outcome, "interrupted");
+    assert.equal(settled[3]?.settledByRunId, settled[4]?.runId);
+    assert.equal(settled[5]?.event, "terminal");
+    assert.equal(settled[5]?.outcome, "pass");
+  });
+});
+
+test("task verify help text matches proven window behavior", async () => {
+  await withTempDirectory(async (directory) => {
+    const child = spawnSignalVerification(directory, ["task", "verify", "--help"]);
+    let stdout = "";
+    let stderr = "";
+    child.stdout?.on("data", (chunk) => { stdout += String(chunk); });
+    child.stderr?.on("data", (chunk) => { stderr += String(chunk); });
+    const exit = await waitForExit(child, 30_000);
+    assert.equal(exit.code, 0, `help command failed: ${stderr}`);
+    assert.ok(!stdout.includes("writes no evidence"), "help still claims a killed run writes no evidence");
+    assert.match(stdout, /gate-eligible only while bound to the current candidate/);
+    assert.match(stdout, /names any such evidence/);
   });
 });
 

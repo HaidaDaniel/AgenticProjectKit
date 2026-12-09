@@ -1,7 +1,7 @@
 # Task 0366 - Prove or fix crash-consistent verification evidence publication
 
-State: todo
-Owner: none
+State: doing
+Owner: opencode-lifecycle-sprint-2
 Mode: maintenance
 Lane: implementation
 Type: bugfix
@@ -99,3 +99,18 @@ The evidence-to-terminal publication window of apk task verify is proven or fixe
 
 - Keep the fix narrow. The proof itself is a deliverable: document what was proven, how, and the limits.
 - Select runnable host-repository checks with --verification-json; template shell commands are examples. Prefer focused feedback and a non-overlapping final set; do not repeat a suite through test, coverage, quality, and release aggregates. Report checks must execute the relevant tests and produce the declared artifact in one host command. Preserve required domain evidence.
+- RED attempt 1 (tmp/apk/0366-red-run-1.log, fast-dist harness, Linux node 22): all six window tests failed. The window SIGKILL test asserted the orphan evidence record had result pass; it was fail.
+  - Root cause proven with a temporary dump: the evidence record carried summary "candidate changed during verification; result is mixed-revision" and gateEligible false. The harness wrote its CHECK_RUNNING marker at the repository root; the untracked marker changed the candidate subject during the run, so the check legitimately failed at the candidate-stability comparison (src/core/tasks/index.ts mixed-revision branch). Harness defect, not a product defect.
+  - Harness fix: the marker now lives outside the git worktree (windowCheckMarker resolves to a sibling of the checkout directory), so verification candidate stability is untouched.
+- RED attempt 2 (tmp/apk/0366-red-run-2.log, stable across three full-set reruns, 2 pass / 4 fail each):
+  - Proven behavior (tests passed pre-fix): window SIGKILL leaves gate-eligible orphan evidence bound to the recorded candidate; in-process resume recovers it repeatably (mixed required-check results and the zero-evidence report-profile variant both resume correctly).
+  - T1 failed: settle classified the run interrupted but its diagnostics did not name the orphan evidence ("appended without a terminal run event" absent).
+  - T2 failed: the first settle diagnostic after a window crash did not include the orphan evidence record id.
+  - T4 failed: after a second window crash the settle diagnostic did not name the second orphan record id.
+  - T5 failed: task verify help still claimed a killed run "writes no evidence".
+- Determinism limits: in RED attempt 2 the mixed-results resume test flipped one in-process resume check to fail exactly once; one standalone rerun plus three full-set reruns never reproduced it and the capture dump never fired. Treated as an unexplained one-off flake of the harness resume path, not of the product; if it recurs, capture the resume diagnostics dump before drawing conclusions.
+- Fix implemented: settleInterruptedVerificationRuns now performs a best-effort readTaskEvidence(rootDirectory, taskId) inside the settlement lock (readTaskEvidence is lock-free; the verification-runs to evidence import edge already existed, so no new cycle) and emits one aggregate diagnostic naming every evidence record whose runId is started but has no terminal record, listing record and run ids and stating the supported resolution (records remain bound to their recorded candidate; the recovery run settles the owning runs as interrupted when process liveness is proven). A read failure degrades to a skipped-check diagnostic, never a settlement failure.
+- Fix implemented: TASK_VERIFY_HELP_TEXT (src/cli/commands/task.ts) now states the proven window semantics: a killed run can leave per-check evidence on disk; that evidence is gate-eligible only while bound to the current candidate; the next verify names such evidence in its settlement diagnostics.
+- GREEN (tmp/apk/0366-green-run-1.log): all six window tests pass (4.4 s, fast-dist harness).
+- GREEN related subset (tmp/apk/0366-green-run-2.log): 60 verification/journal/signal/verify-pattern tests, 59 pass. The single failure ("diagnostic snapshots share inventory journals registry and candidate without changing gate or provenance") was a fast-dist harness artifact: compiled templates resolved .hbs assets from a nested templates/templates path created by an early cp -r; after merging src/core/templates/. into the fast-dist output the test passes on rerun.
+- Full task.test.js run (tmp/apk/0366-green-full-task-file.log, 440 s): 552 of 556 pass. The four failures (docs templates avoid application suites; default APK operation resolver is path-independent and read-only; builtin APK operations ignore unavailable launchers, shims, and spaced roots; verification keeps the ten-minute timeout and lint does not execute task commands) share one environmental cause: currentApkIdentity (src/core/tasks/apk-verification.ts) resolves package.json at a fixed ../../.. depth from the compiled module, which under the fast-dist cache lands on node_modules/.cache/package.json (ENOENT). This is layout-dependent and pre-existing under fast-dist; none of the four touch the changed settle/evidence/help paths, and all four passed under the canonical dist layout in the 0365 full-suite verification. Canonical task verification will re-execute them in the correct layout.
