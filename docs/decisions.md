@@ -2743,3 +2743,25 @@ The persisted completion record is the durable proof of the gate decision, and e
 The changes are additive: the completion append gains an optional uniqueness guard, the done re-run paths are new resumable branches, and the recovery journal gains an optional `completionDedup` classification payload whose absence preserves the existing terminal-recovery semantics. Existing journals, records, and completed transitions remain readable and unchanged, and identity-hash inputs are untouched. Duplicates left by a pre-fix crash still fail closed until an operator classifies them; APK never rewrites or deletes evidence to resolve ambiguity. Legacy done tasks without a completion record keep failing closed as legacy/unknown under ADR-0129.
 
 Reference: Task 0364 and the [lifecycle corrective audit](audits/2026-12-08-lifecycle-corrective.md).
+
+## ADR-0134 - Historical evidence-set validation is role-based and diverse-assurance completions persist every contributing review
+
+Status: accepted
+
+Date: 2026-12-09
+
+### Context
+
+The historical done-gate re-proof (ADR-0129, bounded by ADR-0131) required every evidence-set id to resolve to exactly one passing non-completion record bound to the completion candidate. The live gate, however, legitimately persists the selected review id even when that review is non-passing: when the review budget is exhausted and a current `accept-current` decision resolves the structured `review-budget-exhausted` condition, the gate passes and `done` records the non-passing review id in the authoritative evidence set. Such a completion passed the live gate but could never re-prove historically — the evidence-set validation rejected the non-passing review record and permanently blocked a legitimately accepted completion (lifecycle corrective audit 2026-12-09, H6). Separately, for a diverse-assurance task the historical gate requires at least two model/resource families among the current passing reviews inside the persisted evidence set, but the done gate persisted only the single selected review id; because historical selection is bounded by the persisted set, the family check collapsed to one family and produced a hard blocker that `accept-current` cannot resolve — a diverse-assurance completion could never re-prove historically (H5). The H5 policy class is currently latent: the canonical policy resolver cannot emit `diverse` assurance (the risk map caps at `independent`, every trigger raise and rule floor caps at `independent`, tag rules carry no assurance field, and gate call sites resolve policy without options), so the defect is a soundness gap for the day policy starts requiring diverse assurance rather than a live blocker.
+
+### Decision
+
+- Historical evidence-set validation is role-based: every id must still resolve to exactly one journal record that is not a completion record and is bound to the same candidate; review-type records are accepted regardless of `result`, because review acceptability is decided by the review assessment plus the completion-time snapshot decisions (exhaustion or `accept-current`). Every other evidence role — verification checks, evidence categories, attribution approval — keeps requiring `result=pass`.
+- When the done-time gate evaluates the diverse-assurance check and it passes (at least two current passing reviews with resource families bound to the candidate), the gate persists every contributing review id — each current passing review with a `resourceFamily` bound to the candidate — into the evidence set, keeping the selected review as the latest current one, so the authoritative evidence set retains at least two model/resource families for historical re-proof. The contribution predicate is exposed as `diverseAssuranceContributingReviews` for direct regression coverage.
+- Neither change synthesizes a PASS: the historical gate still requires the selected-review assessment, the pinned provenance, the tree replay, and the snapshot decisions, and a non-passing review remains a hard blocker unless a current `accept-current` decision resolves the structured exhaustion condition.
+
+### Compatibility
+
+The changes are additive and touch no record schema: no new fields, no identity-hash input mutation, and whole-file fail-closed parsing is preserved. Existing completion records remain readable and unchanged. Records persisted by a pre-fix `accept-current` completion — previously blocked on historical re-proof by the passing-requirement — now re-prove as intended. A diverse-assurance completion persisted by a pre-fix gate still fails closed because its evidence set lacks the second family; no such record can exist while the canonical policy cannot require diverse assurance, and APK never rewrites history. Tampered or emptied evidence sets, out-of-set journal records, and legacy empty sets keep failing closed exactly as before.
+
+Reference: Task 0368 and the [lifecycle corrective audit](audits/2026-12-08-lifecycle-corrective.md).

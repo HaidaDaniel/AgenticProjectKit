@@ -134,6 +134,15 @@ function reviewAssessment(assessments, subject) {
     const otherCandidate = assessments.find((assessment) => isOtherCandidate(assessment.record, subject));
     return otherCandidate;
 }
+// 0368 H5: every currently-passing review with a resource family bound to the
+// candidate contributes diverse-assurance evidence; the done-time gate must
+// persist all of them so the authoritative evidence set keeps at least two
+// model/resource families for historical re-proof.
+export function diverseAssuranceContributingReviews(records, subject) {
+    return records.filter((record) => (record.result === "pass"
+        && Boolean(record.resourceFamily)
+        && compareTaskEvidenceFreshness(record, subject).freshness === "current"));
+}
 function recordedResourceCostClass(record) {
     return record.resourceCostClass;
 }
@@ -423,9 +432,20 @@ async function evaluateDoneTaskCompletionGate(options, task, taskPath) {
             historicalBlockers.push(`Completion evidence-set id ${id} matches ${matchesById.length} journal records for task ${task.id}; exactly one passing record bound to the completion candidate is required.`);
             continue;
         }
-        if (matchesById[0].result !== "pass"
-            || matchesById[0].type === "completion"
-            || !sameEvidenceCandidate(matchesById[0].subject, subject)) {
+        const record = matchesById[0];
+        if (record.type === "completion"
+            || !sameEvidenceCandidate(record.subject, subject)) {
+            historicalBlockers.push(`Completion evidence-set id ${id} is not a passing non-completion record bound to the completion candidate.`);
+            continue;
+        }
+        // 0368 H6: role-based validation. The live gate legitimately persists the
+        // selected review id even when that review is non-passing, because a
+        // current accept-current decision resolved the structured
+        // review-budget-exhaustion condition; review acceptability is decided by
+        // the review assessment plus snapshot decisions below, not by the result
+        // field here. Every other evidence role (verification, category) must
+        // still pass.
+        if (record.result !== "pass" && record.type !== "review") {
             historicalBlockers.push(`Completion evidence-set id ${id} is not a passing non-completion record bound to the completion candidate.`);
         }
     }
@@ -949,11 +969,18 @@ async function evaluateCompletionGateForCandidate(options, candidate, historical
                 }
             }
             if (selected.record.result === "pass" && policy.requirements.assurance === "diverse") {
-                const families = new Set(reviewSelectionRecords
-                    .filter((record) => record.result === "pass" && record.resourceFamily && compareTaskEvidenceFreshness(record, subject).freshness === "current")
-                    .map((record) => record.resourceFamily));
-                if (families.size < 2)
+                // 0368 H5: persist every contributing review so the authoritative
+                // historical evidence set retains at least two model/resource
+                // families; the selected review remains the latest current one.
+                const contributing = diverseAssuranceContributingReviews(reviewSelectionRecords, subject);
+                const families = new Set(contributing.map((record) => record.resourceFamily));
+                if (families.size < 2) {
                     blockers.push("Diverse assurance requires current passing review evidence from two model/resource families.");
+                }
+                else {
+                    for (const record of contributing)
+                        appendUnique(evidenceIds, record.id);
+                }
             }
         }
         if (decisionResolvesExhaustion) {

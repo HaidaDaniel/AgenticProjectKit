@@ -49,6 +49,7 @@ import {
   captureTaskCompletionCandidate,
   createTask,
   compareTaskEvidenceFreshness,
+  diverseAssuranceContributingReviews,
   evaluateTaskCompletionGate,
   findTaskDependents,
   findTaskFile,
@@ -10584,6 +10585,89 @@ test("done task gate ignores evidence journal records outside the persisted evid
     });
     assert.equal(gate.passed, false);
     assert.ok(gate.blockers.some((blocker) => blocker.includes("missing verification evidence")));
+  });
+});
+
+test("done task gate re-proves historical completion after accept-current on an exhausted review budget", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupDoneTaskRepository(directory);
+    const git = async (...args: string[]) => {
+      await execFileAsync("git", args, { cwd: directory });
+    };
+    await registerAgent(directory, { id: "codex-recorder", developer: "carol", platform: "codex", model: "gpt-5" });
+    await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "codex-owner" });
+    await git("add", ".tasks/0007-gated-done-task.md");
+    await git("commit", "--quiet", "-m", "claim 0007");
+    await writeFile(join(directory, "src", "impl.ts"), "export const impl = true;\n", "utf8");
+    await git("add", "src/impl.ts");
+    await git("commit", "--quiet", "-m", "implement 0007");
+    const verification = await verifyTask({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+      owner: "codex-owner",
+      runCommand: async () => 0,
+    });
+    for (let index = 1; index <= 8; index += 1) {
+      await recordTaskReview({
+        rootDirectory: directory,
+        taskDirectory: ".tasks",
+        taskId: "0007",
+        reviewer: "codex-reviewer",
+        outcome: "changes_requested",
+        findings: [`Finding ${index}.`],
+        implementationRunId: verification.runId,
+      });
+    }
+    const options = { rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007" };
+    const blocked = await evaluateTaskCompletionGate(options);
+    assert.equal(blocked.passed, false);
+    assert.ok(blocked.blockers.some((blocker) => blocker.includes("Review budget exhausted")));
+    await recordTaskHumanDecision({
+      ...options,
+      recorder: "codex-recorder",
+      actor: "repo-operator",
+      decision: "accept-current",
+      reason: "Operator accepts the reviewed candidate after exhausted review budget.",
+    });
+    const accepted = await evaluateTaskCompletionGate(options);
+    assert.equal(accepted.passed, true);
+    await doneTask({ ...options, owner: "codex-owner" });
+    const historical = await evaluateTaskCompletionGate(options);
+    assert.equal(historical.passed, true);
+    assert.ok(historical.review.decision);
+    assert.equal(historical.review.decision?.decision, "accept-current");
+    assert.match(historical.review.reason, /resolved by human decision/);
+  });
+});
+
+test("diverse-assurance contributing reviews retain every current passing family-bound review", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupDoneTaskRepository(directory);
+    const git = async (...args: string[]) => {
+      await execFileAsync("git", args, { cwd: directory });
+    };
+    const options = { rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007" };
+    await claimTask({ ...options, owner: "codex-owner" });
+    await git("add", ".tasks/0007-gated-done-task.md");
+    await git("commit", "--quiet", "-m", "claim 0007");
+    await writeFile(join(directory, "src", "impl.ts"), "export const impl = 1;\n", "utf8");
+    await git("add", "src/impl.ts");
+    await git("commit", "--quiet", "-m", "implement 0007 revision 1");
+    // Stale contribution: recorded against the first candidate, then
+    // superseded by a second committed revision.
+    await recordTaskReview({ ...options, reviewer: "codex-reviewer", outcome: "pass", resourceFamily: "family-stale" });
+    await writeFile(join(directory, "src", "impl.ts"), "export const impl = 2;\n", "utf8");
+    await git("add", "src/impl.ts");
+    await git("commit", "--quiet", "-m", "implement 0007 revision 2");
+    const familyA = await recordTaskReview({ ...options, reviewer: "codex-reviewer", outcome: "pass", resourceFamily: "family-a" });
+    const familyB = await recordTaskReview({ ...options, reviewer: "codex-reviewer", outcome: "pass", resourceFamily: "family-b" });
+    await recordTaskReview({ ...options, reviewer: "codex-reviewer", outcome: "pass" });
+    await recordTaskReview({ ...options, reviewer: "codex-reviewer", outcome: "changes_requested", findings: ["Needs work."], resourceFamily: "family-failed" });
+    const gate = await evaluateTaskCompletionGate(options);
+    const records = await listTaskReviews(directory, "0007");
+    const contributing = diverseAssuranceContributingReviews(records, gate.subject);
+    assert.deepEqual(contributing.map((record) => record.id), [familyA.evidence.id, familyB.evidence.id]);
   });
 });
 
