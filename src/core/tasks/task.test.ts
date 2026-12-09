@@ -16926,6 +16926,172 @@ test("done re-run on a fully completed task keeps the historical rejection", { t
   });
 });
 
+test("a doneTask run-log append failure keeps the reservation so the missing done event can be resumed", { timeout: 60_000 }, async () => {
+  if (process.platform === "win32" || process.getuid?.() === 0) return;
+  await withTempDirectory(async (directory) => {
+    await setupDoneTaskRepository(directory);
+    await prepareCommittedDoneTask(directory);
+    const taskPath = join(directory, DONE_TASK_FILE);
+    const runsDir = join(directory, ".agentic", "runs");
+    // 0370 H12: remove the existing run-log shards and make the directory
+    // read-only, so the done append must create a new shard and fails while
+    // run-log reads keep working. The caught-error state must be at least as
+    // recoverable as the Window B crash: the reservation stays held so a
+    // done re-run can resume the missing event.
+    await rm(runsDir, { recursive: true, force: true });
+    await mkdir(runsDir, { recursive: true });
+    await chmod(runsDir, 0o500);
+    let caught: unknown;
+    try {
+      await doneTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "codex-owner" });
+    } catch (error) {
+      caught = error;
+    } finally {
+      await chmod(runsDir, 0o755);
+    }
+    assert.ok(caught instanceof Error, "the run-log append failure must reject the done transition");
+    assert.equal((await loadTaskFile(taskPath)).task.state, "done");
+    const completions = await allCompletionRecords(directory, "0007");
+    assert.equal(completions.length, 1);
+    assert.equal((await doneRunEventsFor(directory, "0007")).length, 0);
+    const reservation = await readTaskReservation(directory, "0007");
+    assert.notEqual(reservation, undefined, "the run-log failure must keep the terminal reservation held");
+    assert.equal(reservation?.owner, "codex-owner");
+    const resumed = await doneTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "codex-owner" });
+    assert.equal(resumed.state, "done");
+    const doneEvents = await doneRunEventsFor(directory, "0007");
+    assert.equal(doneEvents.length, 1, "the resume appends the missing done event exactly once");
+    assert.equal(doneEvents[0].runId, completions[0].runId, "the resumed done event binds to the persisted completion run id");
+    assert.equal((await allCompletionRecords(directory, "0007")).length, 1, "the resume must not re-append completion evidence");
+    assert.equal(await readTaskReservation(directory, "0007"), undefined, "the resumed transition releases the reservation");
+    assert.match(caught.message, /run log failed/);
+  });
+});
+
+test("done re-run fails closed when the persisted completion record binds a superseded baseline", { timeout: 60_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    await setupDoneTaskRepository(directory);
+    await prepareCommittedDoneTask(directory);
+    const gate = await evaluateTaskCompletionGate({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007" });
+    assert.equal(gate.passed, true, renderTaskCompletionGate(gate));
+    // 0370 H11: seed the Window A state with a completion record bound to a
+    // superseded baseline id. candidateId excludes baselineId, so without the
+    // baseline check this record would be reused after a release + re-claim or
+    // a no-op epoch with unchanged content.
+    const staleBaselineId = `${gate.subject.baselineId.slice(0, -1)}${gate.subject.baselineId.endsWith("0") ? "1" : "0"}`;
+    await appendTaskEvidence(directory, {
+      taskId: "0007",
+      runId: "completion-stale-baseline-seed",
+      agent: "codex-owner",
+      type: "completion",
+      result: "pass",
+      gateEligible: true,
+      subject: { ...gate.subject, baselineId: staleBaselineId },
+      evidenceSet: gate.evidenceIds,
+      evidenceRequiredAtDone: gate.evidenceRequiredAtDone,
+      completionTimeSnapshot: {
+        agentIds: ["codex-owner", "codex-reviewer"],
+        dependencyIds: [],
+        decisionIds: [],
+        reconciliationId: null,
+        reviewUsage: {
+          passesUsed: gate.resourceUsageAtEval.passesUsed,
+          frontierPasses: gate.resourceUsageAtEval.frontierPasses,
+          frontierRuns: gate.resourceUsageAtEval.frontierRuns,
+        },
+      },
+      summary: "Completion record seeded with a superseded baseline for the reuse-validation test.",
+    });
+    await assert.rejects(
+      () => doneTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "codex-owner" }),
+      /Candidate changed between the persisted completion record and this re-run; completion fails closed\./,
+    );
+    assert.equal((await allCompletionRecords(directory, "0007")).length, 1, "the refused re-run must not append a second record");
+    assert.equal((await loadTaskFile(join(directory, DONE_TASK_FILE))).task.state, "doing");
+  });
+});
+
+test("a changes-required decision appended during done cannot diverge the completion snapshot from the gate inputs", { timeout: 120_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    await setupDoneTaskRepository(directory);
+    await prepareCommittedDoneTask(directory);
+    const taskPath = join(directory, DONE_TASK_FILE);
+    // 0370 H9: concurrent changes-required probes staggered across the done
+    // transition. Every interleaving must end in either a gate-closed done
+    // (no completion record) or a success whose pinned snapshot excludes the
+    // probe decisions, so the historical re-proof cannot diverge from the
+    // gate-evaluated inputs.
+    const appendedIds: string[] = [];
+    const recordDecision = async (index: number): Promise<void> => {
+      await new Promise((resolve) => setTimeout(resolve, index * 60));
+      try {
+        const decision = await recordTaskHumanDecision({
+          rootDirectory: directory,
+          taskDirectory: ".tasks",
+          taskId: "0007",
+          recorder: "codex-reviewer",
+          actor: "operator-race",
+          decision: "changes-required",
+          reason: "Concurrent changes-required probe during the done transition.",
+        });
+        appendedIds.push(decision.evidence.id);
+      } catch {
+        // A probe that lands after the task file is published is refused by
+        // the state guard; that is a valid interleaving, not a failure.
+      }
+    };
+    const donePromise = doneTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "codex-owner" })
+      .then(
+        (task) => ({ status: "done" as const, task }),
+        (error: unknown) => ({ status: "failed" as const, error }),
+      );
+    const probes = [0, 1, 2, 3, 4, 5].map((index) => recordDecision(index));
+    const outcome = await donePromise;
+    await Promise.allSettled(probes);
+    const completions = await allCompletionRecords(directory, "0007");
+    if (outcome.status === "done") {
+      assert.equal(completions.length, 1);
+      const pinned = new Set(completions[0].completionTimeSnapshot?.decisionIds ?? []);
+      for (const id of appendedIds) {
+        assert.ok(!pinned.has(id), `changes-required decision ${id} was pinned without being gate-evaluated`);
+      }
+      const historical = await evaluateTaskCompletionGate({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007" });
+      assert.equal(historical.passed, true, renderTaskCompletionGate(historical));
+    } else {
+      const message = outcome.error instanceof Error ? outcome.error.message : String(outcome.error);
+      // Two valid fail-closed aborts: the gate (or the post-fix revalidation)
+      // blocked on the appended decision, or the journal-level guard refused a
+      // read that raced with the concurrent append.
+      assert.match(message, /Gate: blocked|changed while reading/);
+      assert.equal(completions.length, 0, "a gate-closed done transition must not leave a completion record");
+      assert.equal((await loadTaskFile(taskPath)).task.state, "doing");
+    }
+  });
+});
+
+test("an unreadable completion snapshot input aborts done without a completion record", { timeout: 60_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    await setupDoneTaskRepository(directory);
+    await prepareCommittedDoneTask(directory);
+    // 0370 H13: the reconciliation journal is a completion snapshot input.
+    // Replacing it with a directory makes its read fail, and done must abort
+    // without a snapshot-less completion record.
+    const reconciliationPath = join(directory, ".agentic", "task-reconciliations.jsonl");
+    await rm(reconciliationPath, { force: true });
+    await mkdir(reconciliationPath, { recursive: true });
+    try {
+      await assert.rejects(
+        () => doneTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "codex-owner" }),
+      );
+    } finally {
+      await rm(reconciliationPath, { recursive: true, force: true });
+    }
+    assert.equal((await allCompletionRecords(directory, "0007")).length, 0, "the aborted transition must not leave a completion record");
+    assert.equal((await loadTaskFile(join(directory, DONE_TASK_FILE))).task.state, "doing");
+    assert.notEqual(await readTaskReservation(directory, "0007"), undefined, "the aborted transition keeps the reservation");
+  });
+});
+
 test("block handoff failure restores the doing state", { timeout: 30_000 }, async () => {
   await withTempDirectory(async (directory) => {
     const { taskPath } = await initClaimRepo(directory);

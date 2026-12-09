@@ -493,6 +493,11 @@ export async function doneTask(options) {
         requireState(task, ["doing", "review"]);
         requireOwner(task, options.owner);
         await requireReservationOwner(options.rootDirectory, task.id, options.owner);
+        // 0370 H9: Read the human-decision set before gate evaluation so the
+        // completion record pins exactly the decisions the gate evaluated. The
+        // revalidation before the append fails closed if the append-only set
+        // changed in between.
+        const decisionsBeforeGate = await listTaskHumanDecisions(options.rootDirectory, task.id);
         const gate = await evaluateTaskCompletionGate({
             rootDirectory: options.rootDirectory,
             taskDirectory: options.taskDirectory,
@@ -538,8 +543,13 @@ export async function doneTask(options) {
             if (existing.agent !== agent.id) {
                 throw new Error(`Task ${task.id} has a persisted completion record recorded by ${existing.agent}, not ${agent.id}; completion fails closed.`);
             }
+            // 0370 H11: candidateId excludes baselineId, so a record reused after a
+            // release + re-claim or a no-op epoch with unchanged content must still
+            // bind the baseline the gate evaluated. A superseded baseline fails
+            // closed like any other candidate change.
             if (existing.subject.candidateId !== gate.subject.candidateId
-                || existing.subject.worktreeId !== gate.subject.worktreeId) {
+                || existing.subject.worktreeId !== gate.subject.worktreeId
+                || existing.subject.baselineId !== gate.subject.baselineId) {
                 throw new TaskCompletionGateError({
                     ...gate,
                     passed: false,
@@ -553,11 +563,28 @@ export async function doneTask(options) {
         }
         else {
             completionRunId = `completion-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+            // 0370 H9: The journal is append-only and the gate already evaluated a
+            // read taken after this pre-read, so an unchanged set proves the gate
+            // evaluated exactly the pinned decisions. Any change in between fails
+            // closed instead of pinning a set the gate never saw.
+            const decisionsAtRevalidation = await listTaskHumanDecisions(options.rootDirectory, task.id);
+            const pinnedDecisionIds = decisionsBeforeGate.map((record) => record.id);
+            const revalidatedDecisionIds = decisionsAtRevalidation.map((record) => record.id);
+            if (pinnedDecisionIds.length !== revalidatedDecisionIds.length
+                || pinnedDecisionIds.some((id, index) => id !== revalidatedDecisionIds[index])) {
+                throw new TaskCompletionGateError({
+                    ...gate,
+                    passed: false,
+                    blockers: [
+                        ...gate.blockers,
+                        "Human-decision set changed between gate evaluation and completion persistence; completion fails closed.",
+                    ],
+                });
+            }
             // 0363: Snapshot the policy inputs a historical re-proof must not
             // re-evaluate against live state. The write is all-or-nothing: if any
             // input cannot be read, completion fails without a snapshot-less record.
             const agentsAtDone = await listAgents(options.rootDirectory);
-            const decisionsAtDone = await listTaskHumanDecisions(options.rootDirectory, task.id);
             const reconciliationAtDone = await readTaskReconciliation(options.rootDirectory, task.id);
             await appendTaskEvidence(options.rootDirectory, {
                 taskId: task.id,
@@ -572,7 +599,7 @@ export async function doneTask(options) {
                 completionTimeSnapshot: {
                     agentIds: agentsAtDone.map((registered) => registered.id).sort(),
                     dependencyIds: [...task.dependsOn],
-                    decisionIds: decisionsAtDone.map((record) => record.id),
+                    decisionIds: pinnedDecisionIds,
                     reconciliationId: reconciliationAtDone.record?.id ?? null,
                     reviewUsage: {
                         passesUsed: gate.resourceUsageAtEval.passesUsed,
@@ -611,21 +638,26 @@ export async function doneTask(options) {
         catch (error) {
             runLogError = error;
         }
-        let releaseError;
-        try {
-            await releaseTerminalReservation(options.rootDirectory, task.id, agent.id);
+        // 0370 H12: a run-log append failure must not release the terminal
+        // reservation. Keeping the reservation held lets a done re-run resume the
+        // missing done event from the persisted completion record, the same
+        // recovery the 0364 Window B crash leaves behind.
+        if (runLogError === undefined) {
+            let releaseError;
+            try {
+                await releaseTerminalReservation(options.rootDirectory, task.id, agent.id);
+            }
+            catch (error) {
+                releaseError = error;
+            }
+            if (releaseError)
+                throw releaseError;
         }
-        catch (error) {
-            releaseError = error;
-        }
-        if (runLogError && releaseError) {
+        if (runLogError) {
             throw new Error(`Task ${task.id} state done was published, but the run log failed `
-                + `(${runLogError instanceof Error ? runLogError.message : String(runLogError)}) and ${releaseError instanceof Error ? releaseError.message : String(releaseError)}`);
+                + `(${runLogError instanceof Error ? runLogError.message : String(runLogError)}); `
+                + `the terminal reservation is kept held so re-running the done transition appends the missing run-log event.`);
         }
-        if (releaseError)
-            throw releaseError;
-        if (runLogError)
-            throw runLogError;
         return nextTask;
     }), options.coordination);
 }

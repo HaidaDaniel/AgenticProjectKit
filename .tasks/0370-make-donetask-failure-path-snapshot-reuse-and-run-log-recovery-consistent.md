@@ -1,7 +1,7 @@
 # Task 0370 - Make doneTask failure-path snapshot, reuse, and run-log recovery consistent
 
-State: todo
-Owner: none
+State: doing
+Owner: opencode-lifecycle-sprint-2
 Mode: maintenance
 Lane: implementation
 Type: bugfix
@@ -96,3 +96,11 @@ Make the doneTask completion path crash- and fault-consistent: the completion sn
 - Keep the fix narrow. Reproduce in a throwaway repo or test fixture, not by mutating real task state.
 - Use the established real-process/SIGKILL and lock-contention patterns from the 0364 crash-window tests.
 - No implementation patch precedes a documented failing-signal attempt (repository invariant).
+- Failing-signal attempt 2026-12-09 (Linux, uid 1000, node test runner via apk-fast-dist build; logs tmp/apk/0370-red-run-1.log, 0370-red-run-2.log, 0370-h9-run-{1..12}.log, 0370-h9-prefix-relaxed-{1..4}.log, 0370-green-run-1.log, 0370-h9-postfix-{1..8}.log):
+  - H12 deterministic pre-fix RED: with the run-log shards removed and `.agentic/runs` chmod 0o500 (read-only directory; appending to an existing shard still succeeds, so shard removal is required to force EACCES on the done append), doneTask rejected but released the terminal reservation — assertion "the run-log failure must keep the terminal reservation held" failed with actual undefined. The orphaned done task then needed operator recovery instead of a done re-run.
+  - H11 deterministic pre-fix RED: a seeded reusable completion record bound to a superseded baselineId was reused successfully ("Missing expected rejection"); candidateId does not incorporate baselineId, so the reuse checks missed it.
+  - H9 best-effort non-deterministic: 12 pre-fix runs of the concurrent changes-required probe test produced 6 divergent outcomes — doneTask aborted fail-closed with "Lifecycle metadata .agentic/evidence.jsonl changed while reading and was refused." (probe append racing an in-flight journal read), demonstrating that the done outcome depends on concurrent decision-append timing. The narrower pin divergence (append completing cleanly between the gate's decision read and the post-gate snapshot read) was not observed in 12 runs; the window is smaller than the read-race window and doneTask has no injectable seam between those reads. The added test asserts the interleaving invariants (success ⇒ pinned snapshot excludes probe decisions and the historical re-proof passes; failure ⇒ no completion record, task stays doing) and is stable post-fix (0/8 failures). The post-fix revalidation closes the divergence window by construction: an unchanged append-only decision set between the pre-gate read and the pre-append re-read proves the gate evaluated exactly the pinned set.
+  - H13 characterization: the unreadable-reconciliation-journal test (journal path replaced by a directory) rejects pre-fix and post-fix with no completion record, task doing, and the reservation held; the abort-without-record property is provided by the existing 0363 all-or-nothing snapshot write plus the gate's unreadable-reconciliation blocker, and is now covered.
+  - Post-fix: all four added tests pass (tmp/apk/0370-green-run-1.log).
+- Fix summary: H9 pre-gate decision read pinned into the snapshot plus pre-append revalidation fail-closed (workflow.ts doneTask); H11 baselineId equality added to the reuse checks reusing the candidate-changed blocker; H12 run-log failure skips releaseTerminalReservation and throws an error naming the kept reservation so a done re-run resumes via the existing Window B path; the doneTask combined run-log-and-release error branch became unreachable and was removed (transition path unchanged).
+- Docs: ADR-0136 and the task-system.md done-sequence/reservation/decision-pinning updates.
