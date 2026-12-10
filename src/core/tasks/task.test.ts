@@ -133,6 +133,8 @@ import {
   appendVerificationRunRecord,
   readVerificationRunRecords,
   settleInterruptedVerificationRuns,
+  startVerificationRun,
+  TaskVerificationRunConflictError,
   VERIFICATION_RUNS_LOCK_PATH,
   VERIFICATION_RUNS_PATH,
 } from "./verification-runs.js";
@@ -18448,6 +18450,64 @@ test("verification run settlement skips settled runs and refuses duplicate start
   });
 });
 
+test("verification run terminal append refuses a second terminal for an already-settled run", async () => {
+  await withTempDirectory(async (directory) => {
+    const base = {
+      taskId: "0007",
+      runId: "vrun-fence",
+      owner: "agent-a",
+      process: { pid: 424242, processStart: "2026-01-01T00:00:00.000Z" },
+    };
+    await appendVerificationRunRecord(directory, { event: "started", ...base, time: "2026-01-01T00:00:00.000Z" });
+    await appendVerificationRunRecord(directory, {
+      event: "terminal",
+      ...base,
+      outcome: "pass",
+      endTime: "2026-01-01T00:01:00.000Z",
+    });
+    await assert.rejects(
+      appendVerificationRunRecord(directory, {
+        event: "terminal",
+        ...base,
+        outcome: "fail",
+        endTime: "2026-01-01T00:02:00.000Z",
+      }),
+      /already settled|duplicate terminal/i,
+    );
+    const records = await readVerificationRunRecords(directory, "0007");
+    assert.equal(records.length, 2);
+    assert.equal(records.filter((record) => record.event === "terminal").length, 1);
+    assert.equal(records.find((record) => record.event === "terminal")?.outcome, "pass");
+  });
+});
+
+test("verification run settlement re-checks a transient dead reading before classifying interrupted", async () => {
+  await withTempDirectory(async (directory) => {
+    await appendVerificationRunRecord(directory, {
+      event: "started",
+      taskId: "0007",
+      runId: "vrun-transient",
+      owner: "agent-a",
+      time: "2026-01-01T00:00:00.000Z",
+      process: { pid: 424242, processStart: "2026-01-01T00:00:00.000Z" },
+    });
+    let calls = 0;
+    const settlement = await settleInterruptedVerificationRuns(directory, "0007", "vrun-recovery", {
+      now: () => new Date("2026-02-01T00:00:00.000Z"),
+      processLiveness: () => {
+        calls += 1;
+        return calls === 1 ? "dead" : "alive";
+      },
+      processStartIdentity: async () => "2026-01-01T00:00:00.000Z",
+    });
+    assert.equal(settlement.settled.length, 0);
+    assert.equal(settlement.unsettled.length, 1);
+    assert.match(settlement.unsettled[0]?.reason ?? "", /inconsistent|cannot be proven/i);
+    const records = await readVerificationRunRecords(directory, "0007");
+    assert.equal(records.filter((record) => record.event === "terminal").length, 0);
+  });
+});
+
 test("verification fails closed when the verification run journal is corrupted", async () => {
   await withTempDirectory(async (directory) => {
     await setupSignalVerificationRepo(directory, `node -e "0"`);
@@ -18688,9 +18748,10 @@ test("window SIGKILL leaves gate-eligible orphan evidence that settle names", { 
     assert.ok(orphanDiagnostic.includes(crash.runId));
     const settled = await readVerificationRunRecords(directory, "0007");
     assert.equal(settled.length, 4);
-    assert.equal(settled[1]?.event, "terminal");
-    assert.equal(settled[1]?.outcome, "interrupted");
-    assert.equal(settled[1]?.settledByRunId, settled[2]?.runId);
+    assert.equal(settled[1]?.event, "started");
+    assert.equal(settled[2]?.event, "terminal");
+    assert.equal(settled[2]?.outcome, "interrupted");
+    assert.equal(settled[2]?.settledByRunId, settled[1]?.runId);
     assert.equal(settled[3]?.event, "terminal");
     assert.equal(settled[3]?.outcome, "pass");
   });
@@ -18726,7 +18787,7 @@ test("resume recovers orphan evidence repeatably after a window SIGKILL", { skip
     assert.equal(resumeOne.passed, true);
     const journal = await readVerificationRunRecords(directory, "0007");
     assert.equal(journal.length, 4);
-    assert.equal(journal[1]?.outcome, "interrupted");
+    assert.equal(journal[2]?.outcome, "interrupted");
     assert.equal(journal[3]?.outcome, "pass");
     const resumeTwo = await verifyTask({
       rootDirectory: directory,
@@ -18786,7 +18847,7 @@ test("window SIGKILL with mixed required-check results resumes correctly", { ski
     assert.equal(resume.checkResults[1]?.reusedFromEvidenceId, undefined);
     const finalJournal = await readVerificationRunRecords(directory, "0007");
     assert.equal(finalJournal.length, 4);
-    assert.equal(finalJournal[1]?.outcome, "interrupted");
+    assert.equal(finalJournal[2]?.outcome, "interrupted");
     assert.equal(finalJournal[3]?.outcome, "pass");
     assert.equal((await readEvidenceRecords(directory)).length, 3);
   });
@@ -18823,8 +18884,9 @@ test("window SIGKILL with no selected evidence reruns on resume", { skip: proces
     assert.equal(resume.checkResults[0]?.reusedFromEvidenceId, undefined);
     const settled = await readVerificationRunRecords(directory, "0007");
     assert.equal(settled.length, 4);
-    assert.equal(settled[1]?.outcome, "interrupted");
-    assert.equal(settled[1]?.settledByRunId, settled[2]?.runId);
+    assert.equal(settled[1]?.event, "started");
+    assert.equal(settled[2]?.outcome, "interrupted");
+    assert.equal(settled[2]?.settledByRunId, settled[1]?.runId);
     assert.equal(settled[3]?.outcome, "pass");
   });
 });
@@ -18838,12 +18900,12 @@ test("second window SIGKILL compounds without corrupting settlement", { skip: pr
     const journal = await readVerificationRunRecords(directory, "0007");
     assert.equal(journal.length, 3);
     assert.equal(journal[0]?.runId, crashOne.runId);
-    assert.equal(journal[1]?.event, "terminal");
-    assert.equal(journal[1]?.outcome, "interrupted");
-    assert.equal(journal[1]?.settledByRunId, crashTwo.runId);
-    assert.equal(journal[2]?.event, "started");
-    assert.equal(journal[2]?.runId, crashTwo.runId);
-    assert.equal(journal[2]?.process.pid, crashTwo.childPid);
+    assert.equal(journal[1]?.event, "started");
+    assert.equal(journal[1]?.runId, crashTwo.runId);
+    assert.equal(journal[1]?.process.pid, crashTwo.childPid);
+    assert.equal(journal[2]?.event, "terminal");
+    assert.equal(journal[2]?.outcome, "interrupted");
+    assert.equal(journal[2]?.settledByRunId, crashTwo.runId);
     const records = await readEvidenceRecords(directory);
     assert.equal(records.length, 2);
     const orphanOne = records.find((record) => record.runId === crashOne.runId);
@@ -18862,9 +18924,10 @@ test("second window SIGKILL compounds without corrupting settlement", { skip: pr
     assert.ok(!diagnostic?.includes(String(orphanOne.id)));
     const settled = await readVerificationRunRecords(directory, "0007");
     assert.equal(settled.length, 6);
-    assert.equal(settled[3]?.event, "terminal");
-    assert.equal(settled[3]?.outcome, "interrupted");
-    assert.equal(settled[3]?.settledByRunId, settled[4]?.runId);
+    assert.equal(settled[3]?.event, "started");
+    assert.equal(settled[4]?.event, "terminal");
+    assert.equal(settled[4]?.outcome, "interrupted");
+    assert.equal(settled[4]?.settledByRunId, settled[3]?.runId);
     assert.equal(settled[5]?.event, "terminal");
     assert.equal(settled[5]?.outcome, "pass");
   });
@@ -18929,14 +18992,13 @@ test("CLI SIGKILL leaves an unsettled verification run that the next verify sett
     assert.equal(records.length, 4);
     assert.equal(records[0]?.event, "started");
     assert.equal(records[0]?.runId, unsettled[0]?.runId);
-    assert.equal(records[1]?.event, "terminal");
-    assert.equal(records[1]?.runId, unsettled[0]?.runId);
-    assert.equal(records[1]?.outcome, "interrupted");
-    assert.match(records[1]?.reason ?? "", /is no longer running; classified interrupted by recovery run/);
-    const recoveryRunId = records[2]?.runId;
-    assert.equal(records[1]?.settledByRunId, recoveryRunId);
-    assert.equal(records[2]?.event, "started");
-    assert.equal(records[2]?.runId, recoveryRunId);
+    const recoveryRunId = records[1]?.runId;
+    assert.equal(records[1]?.event, "started");
+    assert.equal(records[2]?.event, "terminal");
+    assert.equal(records[2]?.runId, unsettled[0]?.runId);
+    assert.equal(records[2]?.outcome, "interrupted");
+    assert.match(records[2]?.reason ?? "", /is no longer running; classified interrupted by recovery run/);
+    assert.equal(records[2]?.settledByRunId, recoveryRunId);
     assert.equal(records[3]?.event, "terminal");
     assert.equal(records[3]?.runId, recoveryRunId);
     assert.equal(records[3]?.outcome, "pass");
@@ -18981,6 +19043,160 @@ test("CLI SIGTERM preserves the graceful verification outcome instead of an inte
     const verifyEvent = runEvents.find((event) => event.event === "verify" && event.runId === records[1]?.runId);
     assert.ok(verifyEvent);
     assert.equal(verifyEvent?.outcome, "error");
+  });
+});
+
+test("verification run start publishes its started record before settlement so settledByRunId always resolves", async () => {
+  await withTempDirectory(async (directory) => {
+    const base = {
+      taskId: "0007",
+      owner: "agent-a",
+      process: { pid: 424242, processStart: "2026-01-01T00:00:00.000Z" },
+    };
+    await appendVerificationRunRecord(directory, {
+      event: "started",
+      ...base,
+      runId: "vrun-crashed",
+      time: "2026-01-01T00:00:00.000Z",
+    });
+    const start = await startVerificationRun(directory, {
+      taskId: "0007",
+      runId: "vrun-recovery",
+      owner: "agent-a",
+      process: { pid: process.pid, processStart: PROCESS_START },
+    }, {
+      now: () => new Date("2026-02-01T00:00:00.000Z"),
+      processLiveness: () => "dead",
+      processStartIdentity: async () => undefined,
+    });
+    assert.equal(start.record.event, "started");
+    assert.equal(start.record.runId, "vrun-recovery");
+    assert.equal(start.settled.length, 1);
+    assert.equal(start.settled[0]?.runId, "vrun-crashed");
+    assert.equal(start.settled[0]?.settledByRunId, "vrun-recovery");
+    assert.deepEqual(start.unsettled, []);
+    const records = await readVerificationRunRecords(directory, "0007");
+    assert.deepEqual(records.map((record) => `${record.runId}:${record.event}`), [
+      "vrun-crashed:started",
+      "vrun-recovery:started",
+      "vrun-crashed:terminal",
+    ]);
+  });
+});
+
+test("verification run start for one task leaves another task's runs untouched", async () => {
+  await withTempDirectory(async (directory) => {
+    await appendVerificationRunRecord(directory, {
+      event: "started",
+      taskId: "0007",
+      runId: "vrun-a",
+      owner: "agent-a",
+      time: "2026-01-01T00:00:00.000Z",
+      process: { pid: 424242, processStart: "2026-01-01T00:00:00.000Z" },
+    });
+    const start = await startVerificationRun(directory, {
+      taskId: "0008",
+      runId: "vrun-b",
+      owner: "agent-a",
+      process: { pid: process.pid, processStart: PROCESS_START },
+    }, { processLiveness: () => "dead" });
+    assert.equal(start.settled.length, 0);
+    assert.equal(start.unsettled.length, 0);
+    const taskA = await readVerificationRunRecords(directory, "0007");
+    assert.equal(taskA.length, 1);
+    assert.equal(taskA[0]?.event, "started");
+    const taskB = await readVerificationRunRecords(directory, "0008");
+    assert.equal(taskB.length, 1);
+    assert.equal(taskB[0]?.event, "started");
+    assert.equal(taskB[0]?.runId, "vrun-b");
+  });
+});
+
+test("verification run start admits a concurrent same-task run and names the in-progress run", async () => {
+  await withTempDirectory(async (directory) => {
+    const base = { taskId: "0007", owner: "agent-a" };
+    await appendVerificationRunRecord(directory, {
+      event: "started",
+      ...base,
+      runId: "vrun-live",
+      time: "2026-01-01T00:00:00.000Z",
+      process: { pid: 424243, processStart: "2026-01-01T00:00:00.000Z" },
+    });
+    const start = await startVerificationRun(directory, {
+      taskId: "0007",
+      runId: "vrun-second",
+      owner: "agent-a",
+      time: "2026-01-01T00:00:00.000Z",
+      process: { pid: process.pid, processStart: PROCESS_START },
+    }, {
+      processLiveness: (pid) => (pid === 424243 ? "alive" : "dead"),
+      processStartIdentity: async () => "2026-01-01T00:00:00.000Z",
+    });
+    assert.equal(start.record.runId, "vrun-second");
+    assert.equal(start.settled.length, 0);
+    assert.equal(start.unsettled.length, 1);
+    assert.equal(start.unsettled[0]?.runId, "vrun-live");
+    assert.match(start.unsettled[0]?.reason ?? "", /still running with a matching start identity/);
+    assert.ok(start.diagnostics.some((diagnostic) => diagnostic.includes("vrun-live") && diagnostic.includes("still in progress")));
+    const records = await readVerificationRunRecords(directory, "0007");
+    assert.equal(records.filter((record) => record.event === "started").length, 2);
+    await appendVerificationRunRecord(directory, {
+      event: "terminal",
+      ...base,
+      runId: "vrun-second",
+      process: { pid: process.pid, processStart: PROCESS_START },
+      outcome: "pass",
+      endTime: "2026-01-01T00:05:00.000Z",
+    });
+    const finalRecords = await readVerificationRunRecords(directory, "0007");
+    assert.equal(finalRecords.filter((record) => record.event === "terminal").length, 1);
+    assert.equal(finalRecords.filter((record) => record.runId === "vrun-live").length, 1);
+  });
+});
+
+test("verification run terminal fence blocks a mis-settled live run from duplicating its terminal", async () => {
+  await withTempDirectory(async (directory) => {
+    const liveProcess = { pid: 424242, processStart: "2026-01-01T00:00:00.000Z" };
+    await appendVerificationRunRecord(directory, {
+      event: "started",
+      taskId: "0007",
+      runId: "vrun-live",
+      owner: "agent-a",
+      process: liveProcess,
+      time: "2026-01-01T00:00:00.000Z",
+    });
+    await appendVerificationRunRecord(directory, {
+      event: "started",
+      taskId: "0007",
+      runId: "vrun-recovery",
+      owner: "agent-a",
+      process: { pid: process.pid, processStart: PROCESS_START },
+      time: "2026-01-01T00:00:01.000Z",
+    });
+    const settlement = await settleInterruptedVerificationRuns(directory, "0007", "vrun-recovery", {
+      now: () => new Date("2026-01-01T00:01:00.000Z"),
+      processLiveness: (pid) => (pid === 424242 ? "dead" : "alive"),
+    });
+    assert.equal(settlement.settled.length, 1);
+    assert.equal(settlement.settled[0]?.runId, "vrun-live");
+    assert.equal(settlement.settled[0]?.outcome, "interrupted");
+    await assert.rejects(
+      appendVerificationRunRecord(directory, {
+        event: "terminal",
+        taskId: "0007",
+        runId: "vrun-live",
+        owner: "agent-a",
+        process: liveProcess,
+        outcome: "pass",
+        endTime: "2026-01-01T00:02:00.000Z",
+      }),
+      TaskVerificationRunConflictError,
+    );
+    const records = await readVerificationRunRecords(directory, "0007");
+    const terminals = records.filter((record) => record.event === "terminal");
+    assert.equal(terminals.length, 1);
+    assert.equal(terminals[0]?.outcome, "interrupted");
+    assert.equal(terminals[0]?.settledByRunId, "vrun-recovery");
   });
 });
 

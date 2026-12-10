@@ -13,7 +13,7 @@ import { TASK_APK_OPERATIONS, runTaskApkOperation, } from "./apk-verification.js
 import { taskEvidenceCategoryBlockers, taskEvidenceCategoryRemediation } from "./policy.js";
 import { assertLifecycleCheckoutRoot, assertLifecycleSourceInventory, lifecycleGitArgs, lifecycleGitEnvironment, listLifecycleSources, readLifecycleTextFiles, rejectGitAuthorityOverrides, requireCompleteGitHistory, requireLifecycleCheckoutRoot, } from "../repository/lifecycle-sources.js";
 import { PROCESS_START, withLocalMutationLock } from "./lock.js";
-import { appendVerificationRunRecord, settleInterruptedVerificationRuns, VERIFICATION_RUNS_LOCK_PATH, VERIFICATION_RUNS_PATH, } from "./verification-runs.js";
+import { appendVerificationRunRecord, startVerificationRun, VERIFICATION_RUNS_LOCK_PATH, VERIFICATION_RUNS_PATH, } from "./verification-runs.js";
 import { inspectArchiveGitSafety } from "./archive-git-safety.js";
 import { observedExecFile, withPerfSpan } from "../perf/index.js";
 const DEFAULT_TASK_COMMAND_TIMEOUT_MS = 10 * 60 * 1000;
@@ -6830,15 +6830,12 @@ export async function verifyTask(options) {
     const subject = baseline
         ? { ...capturedSubject, baselineId: baseline.baselineId }
         : capturedSubject;
-    const settlement = await settleInterruptedVerificationRuns(options.rootDirectory, task.id, runId);
-    diagnostics.push(...settlement.diagnostics);
     const runProcess = { pid: process.pid, processStart: PROCESS_START };
     const runCheckout = verificationRunCheckoutIdentity(subject);
     const runAgentIdentity = ownerAgent
         ? { id: ownerAgent.id, developer: ownerAgent.developer, platform: ownerAgent.platform, model: ownerAgent.model }
         : undefined;
-    await appendVerificationRunRecord(options.rootDirectory, {
-        event: "started",
+    const settlement = await startVerificationRun(options.rootDirectory, {
         taskId: task.id,
         runId,
         owner: task.owner,
@@ -6846,6 +6843,7 @@ export async function verifyTask(options) {
         process: runProcess,
         checkout: runCheckout,
     });
+    diagnostics.push(...settlement.diagnostics);
     const attributionApproval = await currentTaskAttributionApproval({
         rootDirectory: options.rootDirectory,
         task,

@@ -95,6 +95,16 @@ export class TaskVerificationRunJournalError extends Error {
   }
 }
 
+export class TaskVerificationRunConflictError extends Error {
+  readonly runId: string;
+
+  constructor(runId: string, detail: string) {
+    super(`Verification run ${JSON.stringify(runId)} ${detail}`);
+    this.name = "TaskVerificationRunConflictError";
+    this.runId = runId;
+  }
+}
+
 export interface VerificationRunRecoveryRuntime {
   processLiveness?: (pid: number) => ProcessLiveness;
   processStartIdentity?: (pid: number) => Promise<string | undefined>;
@@ -415,6 +425,16 @@ export async function appendVerificationRunRecord(
     command: "task verify journal append",
     timeoutMs: 10_000,
   }, async () => {
+    if (record.event === "terminal") {
+      const existing = await readVerificationRunRecords(rootDirectory, record.taskId);
+      const prior = existing.find((entry) => entry.event === "terminal" && entry.runId === record.runId);
+      if (prior !== undefined) {
+        throw new TaskVerificationRunConflictError(
+          record.runId,
+          `already has a terminal record (outcome ${prior.outcome} recorded at ${prior.endTime}); refusing to append a duplicate terminal`,
+        );
+      }
+    }
     await appendVerificationRunRecordUnlocked(rootDirectory, record);
   });
   return record;
@@ -461,15 +481,126 @@ export async function readVerificationRunRecords(
   return taskId === undefined ? records : records.filter((record) => record.taskId === taskId);
 }
 
+interface SettleVerificationRunOptions {
+  now: () => Date;
+  livenessOf: (pid: number) => ProcessLiveness;
+  identityOf: (pid: number) => Promise<string | undefined>;
+  excludeRunId?: string;
+}
+
+async function settleVerificationRunRecordsUnlocked(
+  rootDirectory: string,
+  taskId: string,
+  recoveryRunId: string,
+  options: SettleVerificationRunOptions,
+): Promise<VerificationRunSettlement> {
+  const { now, livenessOf, identityOf, excludeRunId } = options;
+  const records = await readVerificationRunRecords(rootDirectory, taskId);
+  const settledByRunId = new Set(
+    records.filter((record) => record.event === "terminal").map((record) => record.runId),
+  );
+  const startedRecords = records.filter((record) => record.event === "started");
+  const seenStarted = new Set<string>();
+  for (const record of startedRecords) {
+    if (seenStarted.has(record.runId)) {
+      throw new TaskVerificationRunFormatError([
+        `Verification run journal contains duplicate started records for run ${record.runId}; journal integrity cannot be proven.`,
+      ]);
+    }
+    seenStarted.add(record.runId);
+  }
+  const candidates = startedRecords.filter(
+    (record) => !settledByRunId.has(record.runId) && record.runId !== excludeRunId,
+  );
+
+  const settled: VerificationRunRecord[] = [];
+  const unsettled: { runId: string; reason: string }[] = [];
+  const diagnostics: string[] = [];
+
+  try {
+    const evidenceRecords = await readTaskEvidence(rootDirectory, taskId);
+    const orphanedEvidence = evidenceRecords.filter(
+      (record) => seenStarted.has(record.runId) && !settledByRunId.has(record.runId),
+    );
+    if (orphanedEvidence.length > 0) {
+      const listed = orphanedEvidence
+        .map((record) => `${record.id} (run ${record.runId})`)
+        .join(", ");
+      diagnostics.push(`Verification evidence appended without a terminal run event: ${listed}; the records remain bound to their recorded candidate, and recovery run ${recoveryRunId} settles the owning runs as interrupted when process liveness is proven.`);
+    }
+  } catch (error: unknown) {
+    diagnostics.push(`Orphan verification-evidence check skipped: ${error instanceof Error ? error.message : String(error)}`);
+  }
+
+  for (const record of candidates) {
+    let liveness = livenessOf(record.process.pid);
+    let reason: string | undefined;
+    if (liveness === "uncertain") {
+      unsettled.push({ runId: record.runId, reason: "process liveness is unavailable" });
+      diagnostics.push(`Verification run ${record.runId} (PID ${record.process.pid}) left unsettled: process liveness is unavailable; interruption cannot be proven.`);
+      continue;
+    }
+    if (liveness === "alive") {
+      const observed = record.process.pid === process.pid
+        ? PROCESS_START
+        : await identityOf(record.process.pid);
+      if (observed === undefined) {
+        const rechecked = livenessOf(record.process.pid);
+        if (rechecked !== "dead") {
+          unsettled.push({ runId: record.runId, reason: "process is running but start identity is unavailable" });
+          diagnostics.push(`Verification run ${record.runId} (PID ${record.process.pid}) left unsettled: the process is running but its start identity is unavailable; interruption cannot be proven.`);
+          continue;
+        }
+        liveness = "dead";
+      } else if (sameProcessStart(record.process.processStart, observed)) {
+        unsettled.push({ runId: record.runId, reason: "recorded process is still running with a matching start identity" });
+        diagnostics.push(`Verification run ${record.runId} (PID ${record.process.pid}) is still in progress; left unsettled.`);
+        continue;
+      } else {
+        reason = `recorded process PID ${record.process.pid} (start ${record.process.processStart}) no longer matches the running process (start ${observed}); PID reuse proves the recorded verification process ended`;
+      }
+    }
+    if (liveness === "dead") {
+      const confirmed = livenessOf(record.process.pid);
+      if (confirmed !== "dead") {
+        unsettled.push({ runId: record.runId, reason: "process liveness readings are inconsistent; interruption cannot be proven" });
+        diagnostics.push(`Verification run ${record.runId} (PID ${record.process.pid}) left unsettled: liveness readings are inconsistent (latest reading: ${confirmed}); interruption cannot be proven.`);
+        continue;
+      }
+      if (reason === undefined) {
+        reason = `verification process PID ${record.process.pid} (start ${record.process.processStart}) is no longer running`;
+      }
+    }
+    const terminalTime = now().toISOString();
+    const terminal = normalizeVerificationRunRecord({
+      schema: 1,
+      event: "terminal",
+      time: terminalTime,
+      taskId: record.taskId,
+      runId: record.runId,
+      owner: record.owner,
+      ...(record.agent ? { agent: record.agent } : {}),
+      process: record.process,
+      ...(record.checkout ? { checkout: record.checkout } : {}),
+      outcome: "interrupted",
+      endTime: terminalTime,
+      reason: `${reason}; classified interrupted by recovery run ${recoveryRunId}`,
+      settledByRunId: recoveryRunId,
+    });
+    await appendVerificationRunRecordUnlocked(rootDirectory, terminal);
+    settled.push(terminal);
+    diagnostics.push(`Verification run ${record.runId} classified interrupted: ${reason}.`);
+  }
+
+  return { settled, unsettled, diagnostics };
+}
+
 export async function settleInterruptedVerificationRuns(
   rootDirectory: string,
   taskId: string,
   recoveryRunId: string,
   runtime: VerificationRunRecoveryRuntime = {},
 ): Promise<VerificationRunSettlement> {
-  const now = runtime.now ?? (() => new Date());
-  const livenessOf = runtime.processLiveness ?? defaultProcessLiveness;
-  const identityOf = runtime.processStartIdentity ?? defaultProcessStartIdentity;
   await resolveContainedAgenticPath(rootDirectory, VERIFICATION_RUNS_LOCK_PATH, "file");
   const lockPath = join(rootDirectory, VERIFICATION_RUNS_LOCK_PATH);
   return withLocalMutationLock({
@@ -477,94 +608,59 @@ export async function settleInterruptedVerificationRuns(
     kind: "verification-runs-append",
     command: "task verify journal settle",
     timeoutMs: 10_000,
+  }, async () => settleVerificationRunRecordsUnlocked(rootDirectory, taskId, recoveryRunId, {
+    now: runtime.now ?? (() => new Date()),
+    livenessOf: runtime.processLiveness ?? defaultProcessLiveness,
+    identityOf: runtime.processStartIdentity ?? defaultProcessStartIdentity,
+  }));
+}
+
+export interface StartVerificationRunInput {
+  taskId: string;
+  runId: string;
+  owner: string;
+  agent?: VerificationRunAgentIdentity;
+  process: VerificationRunProcessIdentity;
+  checkout?: VerificationRunCheckout;
+  time?: string;
+}
+
+export interface VerificationRunStart extends VerificationRunSettlement {
+  record: VerificationRunRecord;
+}
+
+export async function startVerificationRun(
+  rootDirectory: string,
+  input: StartVerificationRunInput,
+  runtime: VerificationRunRecoveryRuntime = {},
+): Promise<VerificationRunStart> {
+  await resolveContainedAgenticPath(rootDirectory, VERIFICATION_RUNS_LOCK_PATH, "file");
+  const lockPath = join(rootDirectory, VERIFICATION_RUNS_LOCK_PATH);
+  return withLocalMutationLock({
+    path: lockPath,
+    kind: "verification-runs-append",
+    command: "task verify journal start",
+    timeoutMs: 10_000,
   }, async () => {
-    const records = await readVerificationRunRecords(rootDirectory, taskId);
-    const settledByRunId = new Set(
-      records.filter((record) => record.event === "terminal").map((record) => record.runId),
-    );
-    const startedRecords = records.filter((record) => record.event === "started");
-    const seenStarted = new Set<string>();
-    for (const record of startedRecords) {
-      if (seenStarted.has(record.runId)) {
-        throw new TaskVerificationRunFormatError([
-          `Verification run journal contains duplicate started records for run ${record.runId}; journal integrity cannot be proven.`,
-        ]);
-      }
-      seenStarted.add(record.runId);
-    }
-    const candidates = startedRecords.filter((record) => !settledByRunId.has(record.runId));
-
-    const settled: VerificationRunRecord[] = [];
-    const unsettled: { runId: string; reason: string }[] = [];
-    const diagnostics: string[] = [];
-
-    try {
-      const evidenceRecords = await readTaskEvidence(rootDirectory, taskId);
-      const orphanedEvidence = evidenceRecords.filter(
-        (record) => seenStarted.has(record.runId) && !settledByRunId.has(record.runId),
-      );
-      if (orphanedEvidence.length > 0) {
-        const listed = orphanedEvidence
-          .map((record) => `${record.id} (run ${record.runId})`)
-          .join(", ");
-        diagnostics.push(`Verification evidence appended without a terminal run event: ${listed}; the records remain bound to their recorded candidate, and recovery run ${recoveryRunId} settles the owning runs as interrupted when process liveness is proven.`);
-      }
-    } catch (error: unknown) {
-      diagnostics.push(`Orphan verification-evidence check skipped: ${error instanceof Error ? error.message : String(error)}`);
-    }
-
-    for (const record of candidates) {
-      let liveness = livenessOf(record.process.pid);
-      let reason: string | undefined;
-      if (liveness === "uncertain") {
-        unsettled.push({ runId: record.runId, reason: "process liveness is unavailable" });
-        diagnostics.push(`Verification run ${record.runId} (PID ${record.process.pid}) left unsettled: process liveness is unavailable; interruption cannot be proven.`);
-        continue;
-      }
-      if (liveness === "alive") {
-        const observed = record.process.pid === process.pid
-          ? PROCESS_START
-          : await identityOf(record.process.pid);
-        if (observed === undefined) {
-          const rechecked = livenessOf(record.process.pid);
-          if (rechecked !== "dead") {
-            unsettled.push({ runId: record.runId, reason: "process is running but start identity is unavailable" });
-            diagnostics.push(`Verification run ${record.runId} (PID ${record.process.pid}) left unsettled: the process is running but its start identity is unavailable; interruption cannot be proven.`);
-            continue;
-          }
-          liveness = "dead";
-        } else if (sameProcessStart(record.process.processStart, observed)) {
-          unsettled.push({ runId: record.runId, reason: "recorded process is still running with a matching start identity" });
-          diagnostics.push(`Verification run ${record.runId} (PID ${record.process.pid}) is still in progress; left unsettled.`);
-          continue;
-        } else {
-          reason = `recorded process PID ${record.process.pid} (start ${record.process.processStart}) no longer matches the running process (start ${observed}); PID reuse proves the recorded verification process ended`;
-        }
-      }
-      if (liveness === "dead" && reason === undefined) {
-        reason = `verification process PID ${record.process.pid} (start ${record.process.processStart}) is no longer running`;
-      }
-      const terminalTime = now().toISOString();
-      const terminal = normalizeVerificationRunRecord({
-        schema: 1,
-        event: "terminal",
-        time: terminalTime,
-        taskId: record.taskId,
-        runId: record.runId,
-        owner: record.owner,
-        ...(record.agent ? { agent: record.agent } : {}),
-        process: record.process,
-        ...(record.checkout ? { checkout: record.checkout } : {}),
-        outcome: "interrupted",
-        endTime: terminalTime,
-        reason: `${reason}; classified interrupted by recovery run ${recoveryRunId}`,
-        settledByRunId: recoveryRunId,
-      });
-      await appendVerificationRunRecordUnlocked(rootDirectory, terminal);
-      settled.push(terminal);
-      diagnostics.push(`Verification run ${record.runId} classified interrupted: ${reason}.`);
-    }
-
-    return { settled, unsettled, diagnostics };
+    await readVerificationRunRecords(rootDirectory, input.taskId);
+    const record = normalizeVerificationRunRecord({
+      schema: 1,
+      event: "started",
+      time: input.time ?? (runtime.now ?? (() => new Date()))().toISOString(),
+      taskId: input.taskId,
+      runId: input.runId,
+      owner: input.owner,
+      ...(input.agent ? { agent: input.agent } : {}),
+      process: input.process,
+      ...(input.checkout ? { checkout: input.checkout } : {}),
+    });
+    await appendVerificationRunRecordUnlocked(rootDirectory, record);
+    const settlement = await settleVerificationRunRecordsUnlocked(rootDirectory, input.taskId, input.runId, {
+      now: runtime.now ?? (() => new Date()),
+      livenessOf: runtime.processLiveness ?? defaultProcessLiveness,
+      identityOf: runtime.processStartIdentity ?? defaultProcessStartIdentity,
+      excludeRunId: input.runId,
+    });
+    return { record, ...settlement };
   });
 }

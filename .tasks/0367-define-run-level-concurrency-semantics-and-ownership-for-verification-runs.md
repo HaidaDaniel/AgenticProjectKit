@@ -1,7 +1,7 @@
 # Task 0367 - Define run-level concurrency semantics and ownership for verification runs
 
-State: todo
-Owner: none
+State: doing
+Owner: opencode-lifecycle-sprint-2
 Mode: maintenance
 Lane: implementation
 Type: feature
@@ -97,3 +97,8 @@ Run-level concurrency semantics for verification runs are defined, proven, and e
 
 - Keep the fix narrow. Semantics documentation is a deliverable, not an afterthought; proven limits stay explicit.
 - Select runnable host-repository checks with --verification-json; template shell commands are examples. Prefer focused feedback and a non-overlapping final set; do not repeat a suite through test, coverage, quality, and release aggregates. Report checks must execute the relevant tests and produce the declared artifact in one host command. Preserve required domain evidence.
+- RED (pre-fix, tmp/apk/0367-repro.mjs + tmp/apk/0367-red-run-1.log, node v24.22.3): G1 a second terminal for one runId was silently ACCEPTED then rejected only at read time as duplicate terminals with conflicting outcomes (invalid journal, gate ambiguity); G2 settlement recorded settledByRunId pointing at a recovery run that had no started record anywhere (dangling reference, unreadable journal); G3 one transient dead liveness reading misclassified a live run as interrupted and the live run then appended a second terminal; G4 a concurrent same-task started was accepted with no append-time signal.
+- RED (focused tests, tmp/apk/0367-red-tests-run-1.log): "verification run terminal append refuses a second terminal for an already-settled run" and "verification run settlement re-checks a transient dead reading before classifying interrupted" both failed pre-fix (missing expected rejection; liveness misclassification).
+- Design (three V2 races): Race X duplicate terminals for one runId fenced by rejecting a second terminal for a settled runId in appendVerificationRunRecord (TaskVerificationRunConflictError); already-appended evidence stays candidate-bound. Race Y dangling settledByRunId closed by publication order: startVerificationRun appends its own started first, then settles under one append-lock acquisition, so settledByRunId always resolves to a published started. Race Z concurrent same-task runs are admissible, not fenced (journal stays valid, gate reads evidence not journal); settle names the in-progress run via its still-in-progress diagnostic. No global lock; settlement is per-task so independent tasks never serialize.
+- HARDENING: settle re-checks a dead classification with a second liveness reading before appending an interrupted terminal; inconsistent readings leave the run unsettled with reason "process liveness readings are inconsistent; interruption cannot be proven".
+- GREEN (focused, tmp/apk/0367-green-run-2.log): 25 tests pass (verification-run journal cluster, liveness classification, duplicate-started, corrupt-journal fail-closed, symlink containment, structural table, six new concurrency tests, two former RED tests, and all seven crash/recovery SIGKILL/SIGTERM tests re-ordered for the new journal sequence where a recovery started precedes the settlement terminal it owns). mutation-boundary fingerprint unchanged (no new fs mutation calls; reuses appendVerificationRunRecordUnlocked, reads via open/read/lstat). typecheck and eslint clean.

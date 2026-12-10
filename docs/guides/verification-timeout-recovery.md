@@ -71,10 +71,18 @@ An unsettled `started` record means a run died before it could record its
 outcome. The next `apk task verify` for that task settles it first: a provably
 dead process — or a live PID whose start identity no longer matches, which is
 PID reuse — is classified `interrupted` and attributed to the recovery run's
-ID. A live run whose start identity still matches is left unsettled, so
-settlement never races a genuinely running verification. Settlement is
-diagnostic-only: it appends terminal records, reports what it classified, and
-never refuses the current run. A run killed inside the publication window
+ID. A dead classification requires two consecutive dead liveness readings; an
+inconsistent reading leaves the run unsettled with an explicit "liveness
+readings are inconsistent" diagnostic, so a single transient reading can never
+misclassify a live run. A live run whose start identity still matches is left
+unsettled, so settlement never races a genuinely running verification.
+Settlement is diagnostic-only: it appends terminal records, reports what it
+classified, and never refuses the current run. The recovery run publishes its
+own `started` record before settling, under a single append-lock acquisition,
+so every `settledByRunId` it writes resolves to a published record. A terminal
+append for a `runId` that already has one is refused at append time with an
+explicit conflict error, so two conflicting outcomes for one run can never both
+reach the journal. A run killed inside the publication window
 between per-check evidence appends and the terminal run event can leave
 gate-eligible evidence on disk without a terminal record; settlement names each
 such orphan record in its diagnostics (appended without a terminal run event),
@@ -100,14 +108,51 @@ structurally validated: a terminal record without a started record, duplicate
 or outcome-conflicting terminals for one run, a terminal `endTime` before the
 started record time, a run identifier reused across tasks, and a
 `settledByRunId` reference with no started record all fail verification until
-repaired. One structural case can arise from a crash inside the settlement
-window — the settlement terminal is appended before the recovery run's own
-`started` record, so a recovery run that dies in between leaves a permanently
-dangling `settledByRunId`. The sanctioned repair is to append the missing
-recovery run's `started` record out of band (that run did exist; it died
-mid-settlement), or to follow the operator repair procedure for the journal as
-a whole. APK never rewrites or deletes journal history. The `--record`
-external-result path writes no run records by design.
+repaired. A dangling `settledByRunId` could historically arise from a crash
+inside the settlement window — the settlement terminal appended before the
+recovery run's own `started` record — but the verify path now publishes the
+recovery run's `started` record before settling, so the window is closed for
+new journals. Journals written by earlier versions may still contain the case;
+it fails closed like any structural inconsistency. The sanctioned repair is to
+append the missing recovery run's `started` record out of band (that run did
+exist; it died mid-settlement), or to follow the operator repair procedure for
+the journal as a whole. APK never rewrites or deletes journal history. The
+`--record` external-result path writes no run records by design.
+
+## Concurrent runs and run ownership
+
+Verification runs are owned per run ID, and the journal records ownership
+explicitly, so concurrent runs are admissible rather than forbidden. The
+admissible semantics and the minimal coordination that protects them are:
+
+- Each run owns its own `runId` and its own `started`/`terminal` pair. Two
+  concurrent `apk task verify` invocations on the same task each append their
+  own `started` record with a distinct run ID; this is allowed and does not
+  corrupt the journal.
+- Settlement is per-task and never serializes independent tasks. Running
+  verification on two different tasks in parallel is unaffected. There is no
+  global verification lock.
+- A run whose recorded process is still alive with a matching start identity is
+  left unsettled and named by the settlement diagnostics ("still in progress;
+  left unsettled"). A concurrent live run is surfaced, never silently absorbed
+  or interrupted.
+- A terminal append for a `runId` that already has a terminal record is refused
+  at append time with an explicit conflict error, so two conflicting outcomes
+  for one run can never both reach the journal. Evidence already appended stays
+  bound to its recorded candidate.
+- A recovery run publishes its own `started` record before settling, under a
+  single append-lock acquisition, so the `settledByRunId` it writes always
+  resolves to a published record.
+- A dead classification requires two consecutive dead liveness readings. A
+  transient single dead reading leaves the run unsettled with an explicit
+  "liveness readings are inconsistent" diagnostic.
+
+The gate reads evidence records, not the journal, and every evidence record is
+bound to its own candidate subject, so concurrent runs cannot fabricate a
+gate-eligible PASS for a changed candidate. Producers should assume each run is
+independent and owns its records; consumers (settlement, gate, `--resume`)
+assume the journal may contain several run IDs per task and select by candidate
+and freshness, never by run ordering alone.
 
 ## Safe continuation and resume
 
