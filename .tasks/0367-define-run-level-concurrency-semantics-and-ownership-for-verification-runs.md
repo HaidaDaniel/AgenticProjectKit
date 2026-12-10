@@ -1,6 +1,6 @@
 # Task 0367 - Define run-level concurrency semantics and ownership for verification runs
 
-State: doing
+State: done
 Owner: opencode-lifecycle-sprint-2
 Mode: maintenance
 Lane: implementation
