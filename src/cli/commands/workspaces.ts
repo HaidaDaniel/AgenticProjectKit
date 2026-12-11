@@ -6,6 +6,7 @@ import {
   listCommonGitWorktreeInventory,
   listWorkspaceStatuses,
   removeWorkspace,
+  preserveWorkspaceLifecycle,
   renderCreateWorkspaceResult,
   renderRemoveWorkspaceResult,
   renderWorkspaceStatuses,
@@ -23,6 +24,7 @@ const WORKSPACES_HELP_TEXT = [
   "  apk workspaces status [--json]",
   "  apk workspaces inventory [--json] [--paths]",
   "  apk workspaces adopt <workspace-id> --task <task-id> --owner <agent-id> --actor <operator-id> [--authorization <sha256>] [--apply] [--json]",
+  "  apk workspaces preserve <workspace-id> [--apply] [--json]",
   "  apk workspaces cleanup <workspace-id> [--apply] [--target <local-branch>] [--json]",
   "",
   "Safe Git worktree lifecycle for parallel top-level workers.",
@@ -31,6 +33,7 @@ const WORKSPACES_HELP_TEXT = [
   "Creation validates repository root, path containment, ownership, and collisions before mutation.",
   "--run proves the task/run binding against canonical session state before mutation and automatically captures that session's resource identity.",
   "--resource requires --run and must equal the canonical session resource exactly; omit it to inherit the canonical resource.",
+  "Preserve previews or publishes an immutable lifecycle snapshot without authorizing cleanup.",
   "Cleanup is dry-run and read-only by default; --apply removes only an exact APK-owned worktree after terminal task proof, retained candidate and integration into a named local target branch (default: the primary checkout's current branch).",
   "APK never deletes a repository root, foreign/user worktree, dirty worktree, unmarked path, branch ref or unrelated Git registration, and never runs a global prune.",
 ].join("\n");
@@ -205,6 +208,24 @@ async function runInventory(argv: string[]): Promise<number> {
   return inventory.complete ? 0 : 1;
 }
 
+async function runPreserve(argv: string[]): Promise<number> {
+  rejectUnknown(argv, ["--apply", "--json"]);
+  const positional = positionalArgs(argv, []);
+  if (positional.length !== 1) throw new Error("Usage: apk workspaces preserve <workspace-id> [--apply] [--json]");
+  const result = await preserveWorkspaceLifecycle({
+    rootDirectory: resolve(process.cwd()), id: positional[0], apply: argv.includes("--apply"),
+  });
+  if (argv.includes("--json")) console.log(JSON.stringify(result, null, 2));
+  else console.log([
+    `Workspace: ${result.workspaceId}`,
+    `Lifecycle files: ${result.files.length}`,
+    `Snapshot digest: ${result.digest}`,
+    ...(result.applied ? [`Saved: ${result.path}${result.reused ? " (existing identical receipt)" : ""}`] : ["No snapshot was written."]),
+    "Cleanup authorized: no",
+  ].join("\n"));
+  return 0;
+}
+
 async function runCleanup(argv: string[]): Promise<number> {
   rejectUnknown(argv, ["--apply", "--target", "--json"]);
   const positional = positionalArgs(argv, ["--target"]);
@@ -237,6 +258,7 @@ export async function runWorkspacesCommand(argv: string[]): Promise<number> {
     if (subcommand === "list" || subcommand === "status") return await runListOrStatus(subArgs);
     if (subcommand === "inventory") return await runInventory(subArgs);
     if (subcommand === "adopt") return await runAdopt(subArgs);
+    if (subcommand === "preserve") return await runPreserve(subArgs);
     if (subcommand === "cleanup") return await runCleanup(subArgs);
     console.error(`Unknown workspaces subcommand: ${subcommand}`);
     return 1;

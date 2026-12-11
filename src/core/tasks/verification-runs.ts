@@ -10,6 +10,7 @@ import {
   withLocalMutationLock,
   type ProcessLiveness,
 } from "./lock.js";
+import { inspectVerificationGuardians } from "./verification-processes.js";
 import { TASK_EVIDENCE_REPOSITORIES, readTaskEvidence, type TaskEvidenceRepository } from "./evidence.js";
 
 export const VERIFICATION_RUNS_PATH = ".agentic/verification-runs.jsonl";
@@ -54,6 +55,7 @@ export interface VerificationRunRecord {
   agent?: VerificationRunAgentIdentity;
   process: VerificationRunProcessIdentity;
   checkout?: VerificationRunCheckout;
+  linuxGuarded?: true;
   outcome?: VerificationRunOutcome;
   endTime?: string;
   reason?: string;
@@ -113,7 +115,7 @@ export interface VerificationRunRecoveryRuntime {
 
 export interface VerificationRunSettlement {
   settled: VerificationRunRecord[];
-  unsettled: { runId: string; reason: string }[];
+  unsettled: { runId: string; reason: string; linuxContainmentUnresolved?: true }[];
   diagnostics: string[];
 }
 
@@ -283,6 +285,10 @@ export function normalizeVerificationRunRecord(
   };
   const checkout = normalizeCheckout(value.checkout, `${prefix}.checkout`, issues);
   if (checkout !== undefined) record.checkout = checkout;
+  if (value.linuxGuarded !== undefined) {
+    if (event !== "started" || value.linuxGuarded !== true) issues.push(`${prefix}.linuxGuarded must be true on a started record.`);
+    else record.linuxGuarded = true;
+  }
   if (value.outcome !== undefined) record.outcome = oneOf(value.outcome, VERIFICATION_RUN_OUTCOMES, `${prefix}.outcome`, issues);
   if (value.endTime !== undefined) record.endTime = timestampValue(value.endTime, `${prefix}.endTime`, issues);
   const reason = optionalText(value.reason, `${prefix}.reason`, issues, 400);
@@ -514,7 +520,7 @@ async function settleVerificationRunRecordsUnlocked(
   );
 
   const settled: VerificationRunRecord[] = [];
-  const unsettled: { runId: string; reason: string }[] = [];
+  const unsettled: VerificationRunSettlement["unsettled"] = [];
   const diagnostics: string[] = [];
 
   try {
@@ -571,6 +577,12 @@ async function settleVerificationRunRecordsUnlocked(
         reason = `verification process PID ${record.process.pid} (start ${record.process.processStart}) is no longer running`;
       }
     }
+    const guarded = await inspectVerificationGuardians(rootDirectory, record.runId, record.linuxGuarded);
+    if (guarded) {
+      unsettled.push({ runId: record.runId, reason: guarded, linuxContainmentUnresolved: true });
+      diagnostics.push(`Verification run ${record.runId} left unsettled: ${guarded}.`);
+      continue;
+    }
     const terminalTime = now().toISOString();
     const terminal = normalizeVerificationRunRecord({
       schema: 1,
@@ -622,6 +634,7 @@ export interface StartVerificationRunInput {
   agent?: VerificationRunAgentIdentity;
   process: VerificationRunProcessIdentity;
   checkout?: VerificationRunCheckout;
+  linuxGuarded?: true;
   time?: string;
 }
 
@@ -653,6 +666,7 @@ export async function startVerificationRun(
       ...(input.agent ? { agent: input.agent } : {}),
       process: input.process,
       ...(input.checkout ? { checkout: input.checkout } : {}),
+      ...(input.linuxGuarded ? { linuxGuarded: true } : {}),
     });
     await appendVerificationRunRecordUnlocked(rootDirectory, record);
     const settlement = await settleVerificationRunRecordsUnlocked(rootDirectory, input.taskId, input.runId, {

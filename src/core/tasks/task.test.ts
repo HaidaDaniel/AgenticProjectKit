@@ -1,3 +1,4 @@
+import { historicalCompletionFormats } from "./completion-format.js";
 import { withDiagnosticSnapshot, type TaskDiagnosticSnapshot } from "./diagnostics.js";
 import { writeAnalyticsSummary } from "../analytics/index.js";
 import { summarizeStatus } from "../status/index.js";
@@ -127,6 +128,7 @@ import {
   type TaskEvidenceRecord,
   type LocalLockMetadata,
 } from "./index.js";
+import { createVerificationGuardianJournal, inspectVerificationGuardians, parseVerificationGuardianJournal, recordVerificationGuardian, VERIFICATION_PROCESS_RECEIPTS } from "./verification-processes.js";
 import { PROCESS_START, type ProcessLiveness } from "./lock.js";
 import { isGateEligibleEvidence } from "./gate.js";
 import {
@@ -7109,7 +7111,7 @@ test("verification escalates timeout and cancellation to kill SIGTERM-ignoring d
     };
     const waitForDeath = async (pid: number): Promise<boolean> => {
       for (let attempt = 0; attempt < 60; attempt += 1) {
-        if (!processIsAlive(pid)) return true;
+        if (process.platform === "linux" ? !(await linuxVerificationProcessRunning(pid)) : !processIsAlive(pid)) return true;
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
       return false;
@@ -10012,6 +10014,7 @@ test("done task gate fails closed for legacy completions without a record", asyn
     assert.equal(gate.comparisonKnown, false);
     assert.ok(gate.blockers.some((blocker) => blocker.includes("no completion record")));
     assert.ok(gate.blockers.some((blocker) => blocker.includes("legacy or unknown completion")));
+    assert.equal((await buildTaskProvenance(directory, ".tasks", gate.taskId)).completionFormat, "legacy/unknown");
   });
 });
 
@@ -18948,6 +18951,174 @@ test("task verify help text matches proven window behavior", async () => {
   });
 });
 
+async function linuxVerificationProcessRunning(pid: number): Promise<boolean> {
+  try {
+    const info = await readFile(`/proc/${pid}/stat`, "utf8");
+    return !/^\s*[ZX]\s/.test(info.slice(info.lastIndexOf(")") + 1));
+  } catch (error) {
+    if (error instanceof Error && "code" in error && (error.code === "ENOENT" || error.code === "ESRCH")) return false;
+    throw error;
+  }
+}
+
+async function waitForLinuxVerificationProcessStop(pid: number): Promise<void> {
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    if (!(await linuxVerificationProcessRunning(pid))) return;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  assert.fail(`owned Linux process ${pid} survived recovery`);
+}
+
+test("guardian cannot launch a verification command if APK dies before publishing GO", { skip: process.platform !== "linux", timeout: 30_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    const marker = join(directory, "never-launched");
+    const guardianModule = new URL("./verification-processes.js", import.meta.url).href;
+    const program = `
+      import { spawnVerificationGuardian } from ${JSON.stringify(guardianModule)};
+      const guardian = spawnVerificationGuardian("touch never-launched", process.cwd(), 100, process.env);
+      guardian.once("spawn", () => console.log(guardian.pid));
+    `;
+    const parent = spawn(process.execPath, ["--input-type=module", "-e", program], { cwd: directory, stdio: ["ignore", "pipe", "inherit"] });
+    const exit = waitForExit(parent, 20_000);
+    const pid = await new Promise<number>((resolve, reject) => {
+      parent.stdout.once("data", (bytes) => resolve(Number(String(bytes).trim())));
+      parent.once("exit", () => reject(new Error("parent never spawned the guardian")));
+    });
+    assert.ok(Number.isSafeInteger(pid) && pid > 1);
+    parent.kill("SIGKILL");
+    assert.equal((await exit).signal, "SIGKILL");
+    await waitForLinuxVerificationProcessStop(pid);
+    await assert.rejects(stat(marker), /ENOENT/);
+  });
+});
+
+test("guardian recovery never signals a reused process ID and remains repeatable", { skip: process.platform !== "linux", timeout: 30_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    const unrelated = spawn(process.execPath, ["-e", "setInterval(()=>{},1000)"], { detached: true, stdio: "ignore" });
+    const exit = waitForExit(unrelated, 20_000);
+    try {
+      await new Promise<void>((resolve, reject) => { unrelated.once("spawn", resolve); unrelated.once("error", reject); });
+      assert.ok(unrelated.pid);
+      const runId = "test-reused-guardian";
+      await createVerificationGuardianJournal(directory, runId);
+      const receipt = await recordVerificationGuardian(directory, runId, unrelated.pid);
+      assert.match(await inspectVerificationGuardians(directory, runId) ?? "", /still running/);
+      const receipts = join(directory, VERIFICATION_PROCESS_RECEIPTS);
+      const [file] = await readdir(receipts);
+      assert.ok(file);
+      // Controlled fixture: this receipt names an earlier start tick for the
+      // same numerical PID. Recovery must not signal the live test process.
+      const lines = [{ schema: 1, runId }, { ...receipt, runId, ticks: String(BigInt(receipt.ticks) + 1n) }];
+      await writeFile(join(receipts, file), lines.map((line) => JSON.stringify(line)).join("\n") + "\n");
+      assert.equal(await inspectVerificationGuardians(directory, runId), undefined);
+      assert.equal(await inspectVerificationGuardians(directory, runId), undefined);
+      assert.equal(await linuxVerificationProcessRunning(unrelated.pid), true);
+    } finally {
+      unrelated.kill("SIGKILL");
+      await exit;
+    }
+  });
+});
+
+test("guarded verification treats a lost receipt as unresolved", { skip: process.platform !== "linux" }, async () => {
+  await withTempDirectory(async (directory) => {
+    const runId = "test-expected-guardian";
+    await createVerificationGuardianJournal(directory, runId);
+    assert.equal(await inspectVerificationGuardians(directory, runId, true), undefined);
+    const receipts = join(directory, VERIFICATION_PROCESS_RECEIPTS);
+    const [file] = await readdir(receipts);
+    assert.ok(file);
+    const relativePath = `${VERIFICATION_PROCESS_RECEIPTS}/${file}`;
+    const content = await readFile(join(receipts, file), "utf8");
+    assert.deepEqual(parseVerificationGuardianJournal(relativePath, content), { runId, processes: [] });
+    assert.throws(() => parseVerificationGuardianJournal(`${relativePath}.other`, content), /matching path/);
+    assert.throws(() => parseVerificationGuardianJournal(relativePath, content + "{\n"), /Invalid JSON/);
+    await writeFile(join(receipts, file), "");
+    assert.match(await inspectVerificationGuardians(directory, runId, true) ?? "", /Incomplete/);
+    await unlink(join(receipts, file));
+    assert.match(await inspectVerificationGuardians(directory, runId, true) ?? "", /expected guarded verification receipt is missing/i);
+  });
+});
+
+test("verification returns bounded failure when its guardian is externally stopped", { skip: process.platform !== "linux", timeout: 30_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    const marker = join(directory, "CHECK_RUNNING");
+    const command = `node -e "require('fs').writeFileSync('${marker}', 'running');setInterval(()=>{},1000)"`;
+    await setupSignalVerificationRepo(directory, command);
+    const child = spawnSignalVerification(directory, ["task", "verify", "0007", "--owner", "agent-a", "--command-timeout-ms", "2500"]);
+    const exit = waitForExit(child, 10_000);
+    let output = "";
+    child.stdout?.on("data", (chunk) => { output += String(chunk); });
+    child.stderr?.on("data", (chunk) => { output += String(chunk); });
+    let guardianPid: number | undefined;
+    try {
+      assert.equal(await waitForFile(marker, 5_000), true, output);
+      const records = await readVerificationRunRecords(directory, "0007");
+      assert.equal(records[0]?.linuxGuarded, true);
+      const receipts = join(directory, VERIFICATION_PROCESS_RECEIPTS);
+      const [file] = await readdir(receipts);
+      assert.ok(file);
+      const [, line] = (await readFile(join(receipts, file), "utf8")).split("\n");
+      const identity = JSON.parse(line!);
+      assert.equal(identity.runId, records[0]?.runId);
+      assert.match(await inspectVerificationGuardians(directory, identity.runId) ?? "", /still running/);
+      guardianPid = Number(identity.pid);
+      process.kill(guardianPid, "SIGSTOP");
+      assert.equal((await exit).code, 1, output);
+      assert.match(output, /left unsettled.*unresolved Linux verification processes/);
+      assert.equal((await readVerificationRunRecords(directory, "0007")).length, 1);
+      assert.equal(await linuxVerificationProcessRunning(guardianPid), true);
+      const retry = spawnSignalVerification(directory, ["task", "verify", "0007", "--owner", "agent-a"]);
+      let retryOutput = "";
+      retry.stdout?.on("data", (chunk) => { retryOutput += String(chunk); });
+      assert.equal((await waitForExit(retry, 10_000)).code, 1);
+      assert.match(retryOutput, /New checks were not launched/);
+      process.kill(guardianPid, "SIGCONT"); // Resume only this test fixture's guardian.
+      await waitForLinuxVerificationProcessStop(guardianPid);
+      guardianPid = undefined;
+      const recovery = spawnSignalVerification(directory, ["task", "verify", "0007", "--owner", "agent-a", "--check-files-only"]);
+      assert.equal((await waitForExit(recovery, 10_000)).code, 0);
+      const recovered = await readVerificationRunRecords(directory, "0007");
+      assert.equal(recovered.find((entry) => entry.event === "terminal" && entry.runId === records[0]?.runId)?.outcome, "interrupted");
+    } finally {
+      if (guardianPid !== undefined) {
+        try { process.kill(guardianPid, "SIGCONT"); } catch { /* Fixture exited. */ }
+      }
+    }
+  });
+});
+
+test("verification detects a survivor in another group of its Linux session without signalling it", { skip: process.platform !== "linux", timeout: 30_000 }, async (t) => {
+  try { await execFileAsync("python3", ["--version"]); } catch { t.skip("python3 process-group fixture unavailable"); return; }
+  await withTempDirectory(async (directory) => {
+    await writeFile(join(directory, "subgroup.py"), [
+      "import os, pathlib, time",
+      "os.setpgid(0, 0)",
+      "pathlib.Path('CHECK_RUNNING').write_text(str(os.getpid()))",
+      "deadline = time.monotonic() + 15",
+      "while time.monotonic() < deadline and not pathlib.Path('SUBGROUP_RELEASE').exists():",
+      "    time.sleep(0.05)",
+    ].join("\n"));
+    const command = "python3 subgroup.py & while [ ! -s CHECK_RUNNING ]; do sleep 0.05; done";
+    await setupSignalVerificationRepo(directory, command);
+    const child = spawnSignalVerification(directory, ["task", "verify", "0007", "--owner", "agent-a", "--command-timeout-ms", "3000"]);
+    let output = "";
+    child.stdout?.on("data", (chunk) => { output += String(chunk); });
+    child.stderr?.on("data", (chunk) => { output += String(chunk); });
+    let subgroupPid: number | undefined;
+    try {
+      assert.equal((await waitForExit(child, 15_000)).code, 1, output);
+      subgroupPid = Number(await readFile(join(directory, "CHECK_RUNNING"), "utf8"));
+      assert.match(output, /still occupies a recorded verification session/);
+      assert.equal(await linuxVerificationProcessRunning(subgroupPid), true);
+      assert.equal((await readVerificationRunRecords(directory, "0007")).length, 1);
+    } finally {
+      await writeFile(join(directory, "SUBGROUP_RELEASE"), "");
+      if (subgroupPid) await waitForLinuxVerificationProcessStop(subgroupPid);
+    }
+  });
+});
+
 test("CLI SIGKILL leaves an unsettled verification run that the next verify settles as interrupted", { skip: process.platform === "win32", timeout: 90_000 }, async () => {
   await withTempDirectory(async (directory) => {
     const pidFile = join(directory, "CHECK_RUNNING");
@@ -18966,7 +19137,12 @@ test("CLI SIGKILL leaves an unsettled verification run that the next verify sett
     }
     child.kill("SIGKILL");
     const exit = await waitForExit(child, 15_000);
-    killQuietly(orphanPid);
+    if (process.platform === "linux") {
+      assert.ok(orphanPid);
+      await waitForLinuxVerificationProcessStop(orphanPid);
+    } else {
+      killQuietly(orphanPid);
+    }
     assert.equal(exit.signal, "SIGKILL");
     assert.equal(exit.code, null);
 
@@ -18978,6 +19154,16 @@ test("CLI SIGKILL leaves an unsettled verification run that the next verify sett
     assert.equal(unsettled[0]?.owner, "agent-a");
     assert.equal(unsettled[0]?.agent?.id, "agent-a");
     assert.equal(unsettled[0]?.outcome, undefined);
+    if (process.platform === "linux") {
+      const receipts = join(directory, VERIFICATION_PROCESS_RECEIPTS);
+      const [file] = await readdir(receipts);
+      assert.ok(file);
+      const [, receiptLine] = (await readFile(join(receipts, file), "utf8")).split("\n");
+      const receipt = JSON.parse(receiptLine!);
+      assert.equal(receipt.runId, unsettled[0]?.runId);
+      assert.match(receipt.ticks, /^\d+$/);
+      assert.equal(await inspectVerificationGuardians(directory, receipt.runId), undefined);
+    }
     await assert.rejects(readFile(join(directory, ".agentic", "evidence.jsonl")), /ENOENT/);
     const runEvents = await readRunLog(directory);
     assert.equal(runEvents.filter((event) => event.event === "verify").length, 0);
@@ -19238,4 +19424,9 @@ test("verification treats transient lock artifacts as bookkeeping instead of can
     }
     assert.equal(verification.passed, true, "transient lock artifacts must not flip the candidate subject or fail the run");
   });
+});
+
+test("historical completion format does not turn missing or incomplete evidence into proof", () => {
+  assert.equal(historicalCompletionFormats(["0001"], [], true).get("0001"), "legacy/unknown");
+  assert.equal(historicalCompletionFormats(["0001"], [], false).get("0001"), "evidence-unavailable");
 });

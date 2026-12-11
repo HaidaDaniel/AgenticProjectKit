@@ -1053,27 +1053,39 @@ test("workspace stale metadata reports recovery guidance and is removable only w
     await initGitRepo(directory);
     await writeTaskFile(directory, "0001", "doing", "owner");
     const created = await createWorkspace({ rootDirectory: directory, taskId: "0001", owner: "owner" });
-    const stale: WorkspaceRecord = {
+    const impostor: WorkspaceRecord = {
       ...created.record,
-      id: "ws-stale",
+      id: "ws-impostor",
       worktreePath: join(directory, ".apk-workspaces", "ghost"),
       worktreeId: "worktree:ghost",
       marker: "ghost",
     };
-    await writeWorkspaceRecord(directory, stale);
+    await writeWorkspaceRecord(directory, impostor);
+    const blocked = (await listWorkspaceStatuses(directory)).find(({ id }) => id === impostor.id);
+    assert.equal(blocked?.state, "missing");
+    assert.equal(blocked?.safeToCleanup, false);
+    await assert.rejects(
+      () => removeWorkspace({ rootDirectory: directory, id: impostor.id, apply: true }),
+      /branch reservation does not match/,
+    );
+    assert.ok(await pathExistsForTest(created.record.worktreePath));
 
-    const statuses = await listWorkspaceStatuses(directory);
-    const entry = statuses.find((workspace) => workspace.id === "ws-stale");
+    // A genuinely removed and unregistered worktree retains an exact
+    // reservation binding; its APK receipt can be retired, not its branch.
+    await execFileAsync("git", ["worktree", "remove", created.record.worktreePath], { cwd: directory });
+    const entry = (await listWorkspaceStatuses(directory)).find(({ id }) => id === created.record.id);
     assert.equal(entry?.state, "missing");
+    assert.equal(entry?.safeToCleanup, true);
     assert.match(entry?.nextAction ?? "", /cleanup/);
 
-    const dry = await removeWorkspace({ rootDirectory: directory, id: "ws-stale" });
+    const receipt = workspaceRecordPath(directory, created.record.id);
+    const dry = await removeWorkspace({ rootDirectory: directory, id: created.record.id });
     assert.equal(dry.removed, false);
-    assert.equal(await pathExistsForTest(workspaceRecordPath(directory, "ws-stale")), true);
+    assert.equal(await pathExistsForTest(receipt), true);
 
-    const applied = await removeWorkspace({ rootDirectory: directory, id: "ws-stale", apply: true });
+    const applied = await removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true });
     assert.equal(applied.removed, true);
-    assert.equal(await pathExistsForTest(workspaceRecordPath(directory, "ws-stale")), false);
+    assert.equal(await pathExistsForTest(receipt), false);
 
     // Malformed metadata is surfaced as ambiguous and refused.
     await writeFile(join(directory, ".agentic", "workspaces", "ws-bad.json"), "{ not json", "utf8");

@@ -1,3 +1,4 @@
+import type { HistoricalCompletionFormat } from "./completion-format.js";
 import type { TaskDiagnosticSnapshot } from "./diagnostics.js";
 import { spawn, type ChildProcess } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
@@ -42,6 +43,7 @@ import {
   VERIFICATION_RUNS_PATH,
   type VerificationRunCheckout,
 } from "./verification-runs.js";
+import { createVerificationGuardianJournal, inspectVerificationGuardians, recordVerificationGuardian, spawnVerificationGuardian } from "./verification-processes.js";
 import { inspectArchiveGitSafety } from "./archive-git-safety.js";
 import { observedExecFile, withPerfSpan } from "../perf/index.js";
 
@@ -51,6 +53,7 @@ const DEFAULT_TASK_OUTPUT_CAPTURE_BYTES = 2 * 1024 * 1024;
 const MIN_TASK_OUTPUT_CAPTURE_BYTES = 1024;
 const MAX_TASK_OUTPUT_CAPTURE_BYTES = 64 * 1024 * 1024;
 const TASK_COMMAND_DRAIN_SETTLE_MS = 250;
+const TASK_GUARDIAN_UNRESOLVED = "APK_GUARDIAN_UNRESOLVED";
 const TASK_COMMAND_DETAIL_EXCERPT_BYTES = 512;
 export const TASK_VERIFICATION_REFERENCE_MAX_LENGTH = TASK_EVIDENCE_REFERENCE_MAX_LENGTH;
 export const TASK_VERIFICATION_SUMMARY_MAX_LENGTH = TASK_EVIDENCE_SUMMARY_MAX_LENGTH;
@@ -1843,7 +1846,10 @@ export function selectNextTask(
   };
 }
 
-export function renderTasksTable(files: readonly ProjectTaskFile[]): string {
+export function renderTasksTable(
+  files: readonly ProjectTaskFile[],
+  completionFormats?: ReadonlyMap<string, HistoricalCompletionFormat>,
+): string {
   const rows = [
     "id    state     owner       lane            risk    par  title",
     ...files.map(({ task }) => [
@@ -1854,6 +1860,7 @@ export function renderTasksTable(files: readonly ProjectTaskFile[]): string {
       task.risk.padEnd(7),
       (task.parallel ? "yes" : "no").padEnd(4),
       task.title,
+      ...(completionFormats?.has(task.id) ? [`[completion=${completionFormats.get(task.id)}]`] : []),
     ].join(" ")),
   ];
 
@@ -7616,6 +7623,7 @@ interface TaskCommandExecution {
 }
 
 interface TaskCommandRunOptions {
+  runId: string;
   timeoutMs: number;
   maxOutputBytes: number;
   outputLogPath?: string;
@@ -7698,13 +7706,17 @@ async function runTaskCommand(
   }
 
   return new Promise<TaskCommandExecution>((resolve, reject) => {
-    const child = spawn(command, {
+    const env = { ...process.env, GIT_NO_REPLACE_OBJECTS: "1", GIT_NO_LAZY_FETCH: "1" };
+    const guarded = process.platform === "linux";
+    const child = guarded
+      ? spawnVerificationGuardian(command, rootDirectory, taskCommandKillGraceMs(timeoutMs), env)
+      : spawn(command, {
       cwd: rootDirectory,
       shell: true,
       windowsHide: true,
       detached: process.platform !== "win32",
       stdio: ["ignore", "pipe", "pipe"],
-      env: { ...process.env, GIT_NO_REPLACE_OBJECTS: "1", GIT_NO_LAZY_FETCH: "1" },
+      env,
     });
 
     let settled = false;
@@ -7719,6 +7731,25 @@ async function runTaskCommand(
     let exitSignal: NodeJS.Signals | null = null;
     let exitSettleTimer: NodeJS.Timeout | undefined;
     let hardKillTimer: NodeJS.Timeout | undefined;
+    let guardianResult = "";
+    let guardianAdmitted = false;
+    if (guarded) {
+      child.stdin?.on("error", () => { /* The guardian may already have exited. */ });
+      child.stdio[3]?.on("data", (chunk: Buffer) => {
+        if (guardianResult.length < 4096) guardianResult += chunk.toString("utf8").slice(0, 4096 - guardianResult.length);
+      });
+      child.once("spawn", () => {
+        void recordVerificationGuardian(rootDirectory, options.runId, child.pid!).then(() => {
+          if (!settled && !timedOut && !cancelled) {
+            guardianAdmitted = true;
+            child.stdin?.write("G");
+          }
+        }, (error: unknown) => {
+          spawnError = error;
+          child.stdin?.end();
+        });
+      });
+    }
 
     const appendLog = (chunk: Buffer) => {
       if (!logHandle) return;
@@ -7762,14 +7793,24 @@ async function runTaskCommand(
     child.stderr?.on("data", record);
 
     const terminate = (signal: NodeJS.Signals) => {
-      terminateTaskProcessTree(child, signal);
+      if (guarded) child.stdin?.end();
+      else terminateTaskProcessTree(child, signal);
     };
 
     const scheduleHardKill = () => {
       if (hardKillTimer) return;
       hardKillTimer = setTimeout(() => {
-        if (!settled) terminate("SIGKILL");
-      }, taskCommandKillGraceMs(timeoutMs));
+        if (settled) return;
+        if (!guarded) {
+          terminate("SIGKILL");
+          return;
+        }
+        child.unref();
+        spawnError = taskCommandError("Verification process containment unresolved: the Linux guardian did not exit after the control pipe closed.", {
+          code: TASK_GUARDIAN_UNRESOLVED,
+        });
+        finish(null, null);
+      }, taskCommandKillGraceMs(timeoutMs) + (guarded ? TASK_COMMAND_DRAIN_SETTLE_MS : 0));
       hardKillTimer.unref?.();
     };
 
@@ -7792,6 +7833,26 @@ async function runTaskCommand(
     const finish = (code: number | null, signal: NodeJS.Signals | null) => {
       if (settled) return;
       settled = true;
+      if (guarded && !timedOut && !cancelled && !spawnError) {
+        try {
+          if (signal !== "SIGKILL") throw new Error("guardian did not complete its group-stop protocol");
+          const result: unknown = JSON.parse(guardianResult);
+          if (isRecord(result) && typeof result.error === "string") {
+            spawnError = new Error(result.error);
+          } else if (isRecord(result) && typeof result.code === "number" && result.signal === null) {
+            code = result.code;
+            signal = null;
+          } else if (isRecord(result) && result.code === null && typeof result.signal === "string"
+            && Object.hasOwn(osConstants.signals, result.signal)) {
+            code = null;
+            signal = result.signal as NodeJS.Signals;
+          } else throw new Error("invalid shell outcome from guardian");
+        } catch (error) {
+          spawnError = taskCommandError(`Verification process containment unresolved: ${error instanceof Error ? error.message : String(error)}`, {
+            ...(guardianAdmitted ? { code: TASK_GUARDIAN_UNRESOLVED } : {}),
+          });
+        }
+      }
       if (timedOut || cancelled) {
         // The direct child may already be gone while a SIGTERM-ignoring
         // descendant remains in the process group. Escalate unconditionally
@@ -7811,17 +7872,37 @@ async function runTaskCommand(
         ...(detail ? { detail: `${detail}${logError}`.slice(0, 500) } : logError ? { detail: logError.trim().slice(0, 500) } : {}),
       };
 
+      child.stdin?.destroy();
       child.stdout?.destroy();
       child.stderr?.destroy();
+      if (guarded) child.stdio[3]?.destroy();
       void (async () => {
+        if (guarded && guardianAdmitted) {
+          // A signal to a group cannot stop a member that moved to another
+          // group inside this session. Detect, report, and leave it to the
+          // operator rather than authorizing any numeric signal.
+          let remaining: string | undefined;
+          for (let attempt = 0; attempt < 4; attempt += 1) {
+            remaining = await inspectVerificationGuardians(rootDirectory, options.runId, true);
+            if (!remaining) break;
+            if (attempt < 3) await new Promise((resolve) => setTimeout(resolve, 35));
+          }
+          if (remaining) {
+            spawnError = taskCommandError(`Verification process containment unresolved: ${remaining}`, {
+              code: TASK_GUARDIAN_UNRESOLVED,
+            });
+          }
+        }
         await logChain.catch(() => undefined);
         if (logHandle) await logHandle.close().catch(() => undefined);
         if (spawnError) {
           const fields = isRecord(spawnError) ? spawnError : {};
-          reject(taskCommandError(
-            spawnError instanceof Error ? spawnError.message : String(spawnError),
-            { ...fields, ...base },
-          ));
+          const message = spawnError instanceof Error ? spawnError.message : String(spawnError);
+          reject(taskCommandError(message, {
+            ...fields,
+            ...base,
+            ...(fields.code === TASK_GUARDIAN_UNRESOLVED ? { detail: message } : {}),
+          }));
           return;
         }
         if (timedOut) {
@@ -8188,6 +8269,11 @@ export async function verifyTask(options: TaskVerifyOptions): Promise<TaskVerify
   const runAgentIdentity = ownerAgent
     ? { id: ownerAgent.id, developer: ownerAgent.developer, platform: ownerAgent.platform, model: ownerAgent.model }
     : undefined;
+  const checks = getTaskVerification(task);
+  const linuxGuarded = process.platform === "linux" && !options.runCommand && !options.checkFilesOnly
+    && checks.some((check) => check.type === "automated" && check.environment !== "live"
+      && !!check.command && !check.apkOperation && isSelectedVerificationProfile(check, options.profile));
+  if (linuxGuarded) await createVerificationGuardianJournal(options.rootDirectory, runId);
   const settlement = await startVerificationRun(options.rootDirectory, {
     taskId: task.id,
     runId,
@@ -8195,8 +8281,17 @@ export async function verifyTask(options: TaskVerifyOptions): Promise<TaskVerify
     ...(runAgentIdentity ? { agent: runAgentIdentity } : {}),
     process: runProcess,
     checkout: runCheckout,
+    ...(linuxGuarded ? { linuxGuarded: true } : {}),
   });
   diagnostics.push(...settlement.diagnostics);
+  // Keep live concurrent runs admissible. A known dead verify with an
+  // unresolved Linux session is different: its old check can still mutate
+  // the same checkout without an owning APK process.
+  const priorContainmentUnresolved = !options.checkFilesOnly
+    && settlement.unsettled.some((entry) => entry.linuxContainmentUnresolved);
+  if (priorContainmentUnresolved) {
+    diagnostics.push("New checks were not launched: a dead verification run has unresolved Linux process containment. Rerun file-only verification after inspecting the originating host.");
+  }
   const attributionApproval = await currentTaskAttributionApproval({
     rootDirectory: options.rootDirectory,
     task,
@@ -8210,10 +8305,10 @@ export async function verifyTask(options: TaskVerifyOptions): Promise<TaskVerify
   if (attributionApproval && !attributionApproved) {
     diagnostics.push(...attributionApproval.diagnostics);
   }
-  const checks = getTaskVerification(task);
+  let containmentUnresolved = false;
   const commandsRun: TaskVerifyCommandResult[] = [];
   const checkResults: TaskVerifyCheckResult[] = [];
-  let passed = (beforeSnapshot.comparisonKnown || attributionApproved)
+  let passed = !priorContainmentUnresolved && (beforeSnapshot.comparisonKnown || attributionApproved)
     && (attributionApproved
       || (scope.outOfScopeFiles.length === 0 && scope.forbiddenTouchedFiles.length === 0));
 
@@ -8276,7 +8371,9 @@ export async function verifyTask(options: TaskVerifyOptions): Promise<TaskVerify
     let usedDefaultRunner = false;
     let reusedFromEvidenceId: string | undefined;
 
-    if (!passed) {
+    if (containmentUnresolved || priorContainmentUnresolved) {
+      reason = "verification process containment unresolved";
+    } else if (!passed) {
       reason = "file scope failed";
     } else if (options.checkFilesOnly) {
       reason = "file-only verification requested";
@@ -8312,6 +8409,7 @@ export async function verifyTask(options: TaskVerifyOptions): Promise<TaskVerify
         } else {
           usedDefaultRunner = true;
           const execution = await runTaskCommand(options.rootDirectory, check.command!, {
+            runId,
             timeoutMs: commandTimeoutMs,
             maxOutputBytes,
             ...(outputLogPath ? { outputLogPath } : {}),
@@ -8333,6 +8431,11 @@ export async function verifyTask(options: TaskVerifyOptions): Promise<TaskVerify
           }
         }
       } catch (error: unknown) {
+        if (usedDefaultRunner && isRecord(error) && error.code === TASK_GUARDIAN_UNRESOLVED) {
+          containmentUnresolved = true;
+          passed = false;
+          diagnostics.push(`Run ${runId} left unsettled so a later verify can recheck unresolved Linux verification processes.`);
+        }
         processOutcome = taskVerificationProcessOutcome(error);
         durationMs = processOutcome.durationMs;
         if (processOutcome.kind === "exit") {
@@ -8460,6 +8563,7 @@ export async function verifyTask(options: TaskVerifyOptions): Promise<TaskVerify
     }
     if (result.status === "not-run" && (
       result.reason === "file-only verification requested"
+      || result.reason === "verification process containment unresolved"
       || (result.reason?.startsWith("profile ") && result.reason.endsWith(" not selected"))
     )) {
       // A partial run must not shadow a current pass for an intentionally
@@ -8492,7 +8596,7 @@ export async function verifyTask(options: TaskVerifyOptions): Promise<TaskVerify
     evidenceWritten += 1;
   }
 
-  await appendVerificationRunRecord(options.rootDirectory, {
+  if (!containmentUnresolved) await appendVerificationRunRecord(options.rootDirectory, {
     event: "terminal",
     taskId: task.id,
     runId,

@@ -1,3 +1,4 @@
+import { historicalCompletionFormats, type HistoricalCompletionFormat } from "./completion-format.js";
 import type { TaskDiagnosticSnapshot } from "./diagnostics.js";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -156,6 +157,7 @@ export interface TaskProvenance {
   workspaces: WorkspaceStatusEntry[];
   evidence: TaskProvenanceEvidence[];
   completion?: TaskProvenanceCompletion;
+  completionFormat?: HistoricalCompletionFormat;
   diagnostics: string[];
 }
 
@@ -467,6 +469,9 @@ export async function buildTaskProvenance(
   const baselineHistory = await readTaskBaselineHistory(rootDirectory, taskId, diagnosticSnapshot);
   const evidenceRead = await readTaskEvidenceWithSources(rootDirectory, taskId, diagnosticSnapshot);
   const allRecords = evidenceRead.records;
+  const completionFormat = candidate.task.state === "done"
+    ? historicalCompletionFormats([taskId], allRecords, evidenceRead.complete).get(taskId)
+    : undefined;
   const records = allRecords.slice(-MAX_EVIDENCE_RECORDS);
   const completion = completionRecord(allRecords);
   const provenanceEvidence = evidenceWithProvenance(records, candidate.subject, completion);
@@ -595,6 +600,7 @@ export async function buildTaskProvenance(
     workerRuns,
     workspaces,
     evidence,
+    ...(completionFormat ? { completionFormat } : {}),
     ...(completion && completionFreshness ? {
       completion: {
         evidenceId: completion.id,
@@ -615,6 +621,7 @@ export function renderTaskProvenance(provenance: TaskProvenance): string {
   const lines = [
     `Task: ${provenance.taskId}`,
     `Task path: ${provenance.taskPath}`,
+    ...(provenance.completionFormat ? [`Completion format: ${provenance.completionFormat} (not a gate verdict)`] : []),
     `Current candidate: ${provenance.currentSubject.candidateId}`,
     `Current worktree: ${provenance.currentSubject.worktreeId}`,
     renderBaseline(provenance.baseline),
