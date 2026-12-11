@@ -3,7 +3,7 @@ import { lstat, mkdir, readFile, readdir, realpath, rm, stat, unlink, writeFile 
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { readAuthoritativeRunLog } from "../agents/index.js";
 import { readAgenticConfigFile } from "../config/index.js";
-import { resolveContainedAgenticPath, resolveContainedRepositoryPath } from "../config/paths.js";
+import { resolveContainedAgenticPath } from "../config/paths.js";
 import { observedExecFile } from "../perf/index.js";
 import { lifecycleGitArgs, lifecycleGitEnvironment, listLifecycleSources, rejectGitAuthorityOverrides, requireCompleteGitHistory } from "../repository/lifecycle-sources.js";
 import { captureLifecycleSource, lifecycleSnapshotDigest, PRESERVED_LIFECYCLE_PROTOCOL, publishLifecycleSnapshot, serializePreservedLifecycle } from "../repository/lifecycle-preservation.js";
@@ -659,11 +659,9 @@ async function clearPreservedUntrackedRuntime(worktreePath) {
         const relativePath = entry.slice(3);
         if (!removable.has(relativePath))
             continue;
-        const target = await resolveContainedRepositoryPath(worktreePath, relativePath, "file");
-        await unlink(target).catch((error) => {
-            if (error?.code !== "ENOENT")
-                throw error;
-        });
+        // Exact native path only; no global clean, no force flag. The bytes are
+        // already in the published receipt.
+        await git(worktreePath, ["clean", "-f", "--", relativePath]);
     }
 }
 async function releaseBranchReservation(rootDirectory, branch, owner, options = {}) {
