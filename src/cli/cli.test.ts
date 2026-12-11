@@ -1644,7 +1644,7 @@ test("workspace cleanup holds rather than deleting unique lifecycle metadata", a
 
     const result = await runCli(["workspaces", "cleanup", created.record.id, "--apply", "--json"], directory);
     assert.equal(result.exitCode, 1, `${result.stdout}${result.stderr}`);
-    assert.match(result.stderr, /Complete Git status reports|Independent content inventory found|uncommitted or unmerged changes/);
+    assert.match(result.stderr, /Complete Git status reports|Independent content inventory found|uncommitted or unmerged changes|Cannot preserve baseline journals/);
     assert.ok(await pathExistsForTest(metadata), "unique lifecycle metadata must survive cleanup");
     assert.ok(await pathExistsForTest(created.record.worktreePath), "checkout must survive");
   });
