@@ -582,12 +582,70 @@ const IN_FLIGHT_GIT_MARKERS = [
   "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "REBASE_HEAD", "BISECT_LOG", "index.lock", "sequencer",
 ] as const;
 
-/** APK runtime and coordination state removed with an exact managed worktree. */
+const APK_LIFECYCLE_FILES = new Set([
+  ".agentic/evidence.jsonl",
+  ".agentic/task-baselines.jsonl",
+  ".agentic/task-reconciliations.jsonl",
+  ".agentic/task-recoveries.jsonl",
+  ".agentic/verification-runs.jsonl",
+  ".agentic/config.json",
+  ".agentic/agents.jsonl",
+  ".agentic/runs.jsonl",
+  ".agentic/evidence.append.lock",
+  ".agentic/verification-runs.append.lock",
+  ".tasks/.apk.lock",
+]);
+const APK_LIFECYCLE_DIRECTORIES = [
+  ".agentic/agents/",
+  ".agentic/runs/",
+  ".agentic/reviews/",
+  ".agentic/sessions/",
+  ".agentic/perf/",
+  ".agentic/workspaces/",
+  ".agentic/task-locks/",
+  ".agentic/verify/",
+] as const;
+
+/**
+ * Exact APK runtime/coordination state. Deliberately not `.agentic/**`:
+ * an unknown file or a user-managed config under `.agentic` must still hold
+ * cleanup unless it is preserved or explicitly handled.
+ */
 function isApkLifecycleIgnoredPath(path: string): boolean {
   const normalized = path.replace(/\\/g, "/").replace(/\/+$/, "");
-  return normalized === ".agentic"
-    || normalized.startsWith(".agentic/")
-    || normalized === ".tasks/.apk.lock";
+  return APK_LIFECYCLE_FILES.has(normalized)
+    || APK_LIFECYCLE_DIRECTORIES.some((prefix) => normalized === prefix.slice(0, -1) || normalized.startsWith(prefix));
+}
+
+/**
+ * Git may collapse a wholly untracked `.agentic/` into one status entry. It is
+ * exempt only when every direct child is a known lifecycle file or directory;
+ * an unknown file anywhere outside a known transient directory holds cleanup.
+ */
+async function apkLifecycleDirectoryIsExact(worktreePath: string): Promise<boolean> {
+  const directory = join(worktreePath, ".agentic");
+  const entries = await readdir(directory, { withFileTypes: true }).catch((error: unknown) => {
+    if ((error as NodeJS.ErrnoException)?.code === "ENOENT") return undefined;
+    throw error;
+  });
+  if (!entries) return false;
+  for (const entry of entries) {
+    const relativePath = `.agentic/${entry.name}`;
+    if (entry.isSymbolicLink()) return false;
+    if (entry.isDirectory()) {
+      if (!APK_LIFECYCLE_DIRECTORIES.some((prefix) => `${relativePath}/` === prefix)) return false;
+      continue;
+    }
+    if (!isApkLifecycleIgnoredPath(relativePath)) return false;
+  }
+  return true;
+}
+
+async function isAllowedUntrackedLifecyclePath(worktreePath: string, path: string, agenticOnly?: boolean): Promise<boolean> {
+  const normalized = path.replace(/\\/g, "/").replace(/\/+$/, "");
+  if (isApkLifecycleIgnoredPath(normalized)) return true;
+  if (normalized === ".agentic") return agenticOnly ?? await apkLifecycleDirectoryIsExact(worktreePath);
+  return false;
 }
 
 async function inspectWorktreeContents(worktreePath: string): Promise<{ clean: boolean; reason: string }> {
@@ -618,12 +676,18 @@ async function inspectWorktreeContents(worktreePath: string): Promise<{ clean: b
   // immediately before removal; non-lifecycle ignored artifacts (node_modules,
   // build output, tmp, arbitrary files) still block, and no ignored content is
   // ever treated as safe merely because it is ignored.
-  const blocking = changes.filter((entry) => !(
-    (entry.startsWith("!! ") || entry.startsWith("?? "))
-    && isApkLifecycleIgnoredPath(entry.slice(3))
-  ));
+  const hasCollapsedAgentic = changes.some((entry) => entry.startsWith("?? ") && entry.slice(3).replace(/\/+$/, "") === ".agentic");
+  const agenticOnly = hasCollapsedAgentic ? await apkLifecycleDirectoryIsExact(worktreePath) : undefined;
+  const blocking: string[] = [];
+  for (const entry of changes) {
+    if (entry.startsWith("!! ") || entry.startsWith("?? ")) {
+      if (await isAllowedUntrackedLifecyclePath(worktreePath, entry.slice(3), agenticOnly)) continue;
+    }
+    blocking.push(entry);
+  }
   if (blocking.length > 0) {
-    return { clean: false, reason: `Complete Git status reports ${blocking.length} changed, untracked or non-lifecycle ignored path(s).` };
+    const shown = blocking.slice(0, 3).map((entry) => entry.slice(3)).join(", ");
+    return { clean: false, reason: `Complete Git status reports ${blocking.length} changed, untracked or non-lifecycle ignored path(s)${shown ? `: ${shown}` : ""}.` };
   }
 
   const problems: string[] = [];
@@ -648,11 +712,11 @@ async function inspectWorktreeContents(worktreePath: string): Promise<{ clean: b
       }
       const relative = relativeDirectory ? `${relativeDirectory}/${entry.name}` : entry.name;
       if (relative === ".git") continue;
-      // APK owns .agentic; preservation validates and captures its bounded
-      // authoritative subset under the removal fence. Its presence is not an
-      // unverified ignored artifact.
-      if (relative === ".agentic" && entry.isDirectory()) continue;
-      if (relative === ".tasks/.apk.lock" && entry.isFile()) continue;
+      // Known APK lifecycle directories are inventoried by the preservation
+      // reader, not by this generic content walk. Unknown `.agentic` files are
+      // still visited and held.
+      if (entry.isDirectory() && APK_LIFECYCLE_DIRECTORIES.some((prefix) => `${relative}/` === prefix)) continue;
+      if (isApkLifecycleIgnoredPath(relative)) continue;
       if (entry.isSymbolicLink()) {
         problems.push(`symbolic link ${relative}`);
       } else if (entry.isDirectory()) {
@@ -797,6 +861,8 @@ export async function assessWorkspaceCleanup(
     cleanupTarget?: { ref: string; tip: string };
     branchTips?: ReadonlyMap<string, string>;
     reservationContext?: ReservationContext;
+    /** Preview/apply validate preservation; inventory reports it unverified. */
+    verifyPreservation?: boolean;
   } = {},
 ): Promise<SafetyAssessment> {
   const repoRoot = options.repoRoot ?? await resolveRepositoryRoot(rootDirectory);
@@ -889,6 +955,23 @@ export async function assessWorkspaceCleanup(
   if (inflight) return cleanupHold(`The worktree has in-flight Git operation state (${inflight}).`);
   const contents = await inspectWorktreeContents(record.worktreePath);
   if (!contents.clean) return cleanupHold(contents.reason);
+
+  if (options.verifyPreservation) {
+    try {
+      await preserveWorkspaceLifecycleUnlocked({ rootDirectory: repoRoot, id: record.id }, false);
+    } catch (error: unknown) {
+      const detail = error instanceof WorkspaceSafetyError
+        ? error.message
+        : "lifecycle preservation could not prove a complete, consistent snapshot";
+      return cleanupHold(`Lifecycle preservation cannot be proven: ${detail}`);
+    }
+  } else {
+    const hasLifecycleState = await lstat(join(record.worktreePath, ".agentic")).catch(() => undefined)
+      || await lstat(join(record.worktreePath, ".tasks", ".apk.lock")).catch(() => undefined);
+    if (hasLifecycleState) {
+      return cleanupHold("Lifecycle preservation is not verified by inventory; run the cleanup preview before apply.");
+    }
+  }
 
   return {
     state: "active",
@@ -1975,12 +2058,19 @@ export async function assessWorkspaceSafety(
 
   let dirty: string[];
   try {
-    dirty = (await git(record.worktreePath, ["status", "--porcelain"]))
+    const lines = (await git(record.worktreePath, ["status", "--porcelain"]))
       .split(/\r?\n/)
-      .filter((line) => line.length > 0)
+      .filter((line) => line.length > 0);
+    const agenticOnly = lines.some((line) => line.startsWith("?? ") && line.slice(3).replace(/\/+$/, "") === ".agentic")
+      ? await apkLifecycleDirectoryIsExact(record.worktreePath)
+      : undefined;
+    dirty = [];
+    for (const line of lines) {
       // APK-owned runtime state is not user work even when the host project
       // has not adopted the generated ignore rules yet.
-      .filter((line) => !(line.startsWith("?? ") && isApkLifecycleIgnoredPath(line.slice(3))));
+      if (line.startsWith("?? ") && await isAllowedUntrackedLifecyclePath(record.worktreePath, line.slice(3), agenticOnly)) continue;
+      dirty.push(line);
+    }
   } catch {
     return { state: "ambiguous", safeToCleanup: false, reason: "Cannot read worktree Git status.", nextAction: "inspect the worktree manually" };
   }
@@ -2619,6 +2709,7 @@ async function removeWorkspaceLocked(options: RemoveWorkspaceOptions, expectedTa
     ...(options.target ? { target: options.target } : {}),
     repositoryIds: canonical.repositoryIds,
     taskRootDirectory: taskRoot,
+    verifyPreservation: true,
   };
   const assessment = await assessWorkspaceCleanup(taskRoot, record, { ...assessmentOptions, gitWorktrees });
   if (!assessment.safeToCleanup) {

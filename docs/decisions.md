@@ -2259,6 +2259,8 @@ A full repository-scoped, common-Git-backed lifecycle store with transactional m
 
 Operators must archive or intentionally retire a workspace's journals before cleanup if they want to reclaim the checkout, which is surfaced by the hold diagnostic rather than hidden. Cross-worktree reads remain bounded and read-only. Deletion outside APK, or deletion by a future migration, is a separate risk that the follow-up task must address explicitly.
 
+**Update (v0.6.6, ADR-0141):** the blanket ".agentic is a hold" rule is replaced by the bounded preservation flow. Exact APK lifecycle paths are preserved into a content-addressed receipt before native removal; only the known APK runtime paths are exempted from the generic content walk, and unknown `.agentic` content still holds. Inventory reports a workspace with lifecycle state as unverified because it does not run the preservation parser; cleanup preview/apply validate preservation and apply re-publishes under the shared task fence. This keeps list honest without an expensive per-worktree archive read.
+
 ## ADR-0110 - Lifecycle projections are bounded and must surface their bounds
 
 Status: accepted
