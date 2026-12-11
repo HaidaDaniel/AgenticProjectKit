@@ -19202,6 +19202,46 @@ test("guardian recovery never signals a reused process ID and remains repeatable
   });
 });
 
+test("verification admission waits for the shared task fence instead of publishing around it", { timeout: 30_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    await setupClaimedVerificationTask(directory, [{
+      id: "check",
+      type: "automated",
+      required: true,
+      environment: "local",
+      profile: "deterministic",
+      command: "pass",
+    }]);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    let held!: () => void;
+    const acquired = new Promise<void>((resolve) => { held = resolve; });
+    const holder = withCommonTaskLock(directory, "0007", "fixture-hold", async () => {
+      held();
+      await gate;
+    });
+    await acquired;
+    let ran = false;
+    const pending = verifyTask({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+      owner: "agent-a",
+      runCommand: async () => {
+        ran = true;
+        return 0;
+      },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    assert.equal(ran, false, "verification must not execute while the shared task fence is held");
+    release();
+    await holder;
+    const result = await pending;
+    assert.equal(ran, true);
+    assert.equal(result.passed, true, result.diagnostics.join("; "));
+  });
+});
+
 test("guardian identity from another boot or PID namespace is unresolved", { skip: process.platform !== "linux" }, async () => {
   await withTempDirectory(async (directory) => {
     const unrelated = spawn(process.execPath, ["-e", "setInterval(()=>{},1000)"], { detached: true, stdio: "ignore" });
@@ -19390,7 +19430,7 @@ test("verification leaves an unsettled run when its guardian is SIGKILLed and ne
   });
 });
 
-test("CLI SIGKILL leaves an unsettled verification run that the next verify settles as interrupted", { skip: process.platform !== "win32", timeout: 90_000 }, async () => {
+test("CLI SIGKILL leaves an unsettled verification run that the next verify settles as interrupted", { skip: process.platform === "win32", timeout: 90_000 }, async () => {
   await withTempDirectory(async (directory) => {
     const pidFile = join(directory, "CHECK_RUNNING");
     const checkCommand = `node -e "require('fs').writeFileSync('${pidFile.replace(/\\/g, "/")}',String(process.pid));setInterval(()=>{},1000)"`;

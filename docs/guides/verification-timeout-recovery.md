@@ -163,8 +163,9 @@ carries the marker.
 
 The detection is deliberately bounded, not absolute. A descendant re-executed
 with a cleared environment (`setsid env -i …`), a non-dumpable/setuid helper, an
-environment that procfs does not expose, or a process that both escapes and
-scrubs its marker is indistinguishable from an unrelated process. In that case
+environment that procfs does not expose, or a process re-executed with an
+environment from which the marker was removed is indistinguishable from an
+unrelated process. In that case
 APK can settle the run without reporting a survivor even though the process
 remains; it does not claim that the tree is orphan-free. APK never kills from a
 saved PID, so an out-of-band operator may need to inspect the host and
