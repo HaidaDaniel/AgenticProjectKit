@@ -10037,7 +10037,7 @@ test("preserved lifecycle receipts re-prove a done task after its workspace jour
       await rename(join(directory, ".agentic", name), join(workspace, ".agentic", name));
     }
     const source = {
-      repositoryId: `repository:${"a".repeat(64)}`,
+      repositoryId: `repository:${createHash("sha256").update(directory).digest("hex")}`,
       workspaceId: "ws-preserved-fixture",
       worktreeId: `worktree:${"b".repeat(64)}`,
       taskId: "0007",
@@ -10076,7 +10076,7 @@ test("a preserved receipt that conflicts with a live record fails closed instead
     await mkdir(join(workspace, ".agentic"), { recursive: true });
     await writeFile(join(workspace, ".agentic", "evidence.jsonl"), `${JSON.stringify(tampered)}\n`, "utf8");
     const source = {
-      repositoryId: `repository:${"e".repeat(64)}`,
+      repositoryId: `repository:${createHash("sha256").update(directory).digest("hex")}`,
       workspaceId: "ws-conflicting-fixture",
       worktreeId: `worktree:${"f".repeat(64)}`,
       taskId: "0007",
