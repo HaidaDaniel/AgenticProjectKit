@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import { lstat, mkdir, open, opendir, link, unlink } from "node:fs/promises";
+import { basename } from "node:path";
 import { resolveContainedAgenticPath, resolveContainedRepositoryPath } from "../config/paths.js";
 import { MAX_LIFECYCLE_FILE_BYTES } from "./lifecycle-sources.js";
 
@@ -153,6 +154,179 @@ async function syncDirectory(path: string): Promise<void> {
   if (process.platform === "win32") return;
   const fd = await open(path, constants.O_RDONLY | (constants.O_DIRECTORY ?? 0) | (constants.O_NOFOLLOW ?? 0));
   try { await fd.sync(); } finally { await fd.close(); }
+}
+
+/** Bound for immutable snapshots admitted as read-only lifecycle sources. */
+export const MAX_PRESERVED_LIFECYCLE_SNAPSHOTS = 32;
+const MAX_PRESERVED_TOTAL_BYTES = 128 * 1024 * 1024;
+const PRESERVED_FILE_PATTERNS = [
+  /^\.agentic\/(?:evidence|task-baselines|task-recoveries|task-reconciliations|agents|runs|verification-runs)\.jsonl$/,
+  /^\.agentic\/agents\/[a-z0-9][a-z0-9._-]*\.json$/i,
+  /^\.agentic\/runs\/[a-z0-9][a-z0-9._-]*\.jsonl$/i,
+  /^\.agentic\/runs\/verification-processes\/[a-f0-9]{64}\.jsonl$/,
+] as const;
+const HEX_DIGEST = /^[a-f0-9]{64}$/;
+
+export interface PreservedLifecycleSnapshotSource {
+  digest: string;
+  label: string;
+  source: LifecyclePreservationSource;
+  /** Exact original UTF-8 lifecycle bytes keyed by contained relative path. */
+  files: ReadonlyMap<string, string>;
+}
+
+function isSafePreservationText(value: unknown, pattern: RegExp, max = 200): value is string {
+  return typeof value === "string" && value.length > 0 && value.length <= max && pattern.test(value);
+}
+
+function validPreservationSource(value: unknown): value is LifecyclePreservationSource {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const source = value as Partial<LifecyclePreservationSource>;
+  return isSafePreservationText(source.repositoryId, /^repository:[a-f0-9]{64}$/)
+    && isSafePreservationText(source.workspaceId, /^[A-Za-z0-9][A-Za-z0-9._-]*$/)
+    && isSafePreservationText(source.worktreeId, /^worktree:[a-f0-9]{64}$/)
+    && isSafePreservationText(source.taskId, /^[A-Za-z0-9][A-Za-z0-9._-]*$/)
+    && isSafePreservationText(source.branch, /^[^\s~^:?*[\\\]]{1,240}$/)
+    && isSafePreservationText(source.registrationHead, /^[a-f0-9]{40,64}$/i);
+}
+
+/**
+ * Validate one content-addressed preservation receipt. Returns only bytes that
+ * match both their recorded size and SHA-256; invalid receipts are diagnosed
+ * and excluded so a damaged archive cannot silently masquerade as evidence.
+ */
+async function readPreservedLifecycleSnapshot(
+  commonDirectory: string,
+  name: string,
+  budget: { bytes: number },
+): Promise<PreservedLifecycleSnapshotSource | undefined> {
+  if (!HEX_DIGEST.test(name.replace(/\.json$/, ""))) throw new Error("Preserved lifecycle receipt has a non-canonical name.");
+  const relativePath = `${PRESERVED_LIFECYCLE_DIRECTORY}/${name}`;
+  const path = await resolveContainedRepositoryPath(commonDirectory, relativePath, "file");
+  const named = await lstat(path, { bigint: true });
+  if (!named.isFile() || named.nlink !== 1n || named.size > BigInt(MAX_ARCHIVE_BYTES)) {
+    throw new Error("Preserved lifecycle receipt is not a bounded, regular, single-link file.");
+  }
+  if (typeof process.geteuid === "function" && (named.uid !== BigInt(process.geteuid()) || (named.mode & 0o7777n) !== 0o600n)) {
+    throw new Error("Preserved lifecycle receipt is not an owner-private (0600) file owned by the invoking user.");
+  }
+  const handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+  let raw: Buffer;
+  try {
+    const opened = await handle.stat({ bigint: true });
+    if (opened.dev !== named.dev || opened.ino !== named.ino || opened.size !== named.size) {
+      throw new Error("Preserved lifecycle receipt changed while opening.");
+    }
+    raw = Buffer.alloc(Number(opened.size) + 1);
+    let offset = 0;
+    while (offset < raw.length) {
+      const { bytesRead } = await handle.read(raw, offset, raw.length - offset, offset);
+      if (!bytesRead) break;
+      offset += bytesRead;
+    }
+    if (BigInt(offset) !== named.size) throw new Error("Preserved lifecycle receipt changed while reading.");
+    raw = raw.subarray(0, offset);
+  } finally {
+    await handle.close();
+  }
+  const digest = basename(name, ".json");
+  if (sha256(raw) !== digest) throw new Error("Preserved lifecycle receipt bytes do not match their content address.");
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(raw));
+  } catch {
+    throw new Error("Preserved lifecycle receipt is not valid UTF-8 JSON.");
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("Preserved lifecycle receipt is not an object.");
+  const snapshot = parsed as Partial<LifecyclePreservationSnapshot>;
+  if (snapshot.protocol !== PRESERVED_LIFECYCLE_PROTOCOL) throw new Error("Preserved lifecycle receipt uses an unsupported protocol version.");
+  if (!validPreservationSource(snapshot.source)) throw new Error("Preserved lifecycle receipt has an invalid or missing source binding.");
+  if (!Array.isArray(snapshot.files) || snapshot.files.length > MAX_PRESERVATION_FILES) {
+    throw new Error("Preserved lifecycle receipt has an invalid file manifest.");
+  }
+  const files = new Map<string, string>();
+  let total = 0;
+  for (const entry of snapshot.files as unknown[]) {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) throw new Error("Preserved lifecycle receipt has an invalid file entry.");
+    const file = entry as Partial<PreservedLifecycleFile>;
+    if (typeof file.path !== "string" || files.has(file.path) || !PRESERVED_FILE_PATTERNS.some((pattern) => pattern.test(file.path!))) {
+      throw new Error("Preserved lifecycle receipt contains an unexpected or duplicate path.");
+    }
+    if (typeof file.content !== "string" || typeof file.bytes !== "number" || !Number.isSafeInteger(file.bytes)
+      || file.bytes < 0 || file.bytes > MAX_LIFECYCLE_FILE_BYTES || typeof file.sha256 !== "string" || !HEX_DIGEST.test(file.sha256)) {
+      throw new Error("Preserved lifecycle receipt contains an invalid file identity.");
+    }
+    const bytes = Buffer.from(file.content, "utf8");
+    if (bytes.length !== file.bytes || sha256(bytes) !== file.sha256) {
+      throw new Error("Preserved lifecycle receipt file bytes do not match their recorded identity.");
+    }
+    total += bytes.length;
+    if (total > MAX_PRESERVATION_BYTES || budget.bytes + total > MAX_PRESERVED_TOTAL_BYTES) {
+      throw new Error("Preserved lifecycle receipts exceed the total byte bound.");
+    }
+    files.set(file.path, file.content);
+  }
+  budget.bytes += total;
+  return {
+    digest,
+    label: `preserved:${digest.slice(0, 12)}`,
+    source: snapshot.source,
+    files,
+  };
+}
+
+/**
+ * Enumerate immutable preservation receipts under the Git common directory.
+ * The caller must treat `complete: false` as missing authority, never as an
+ * empty source set. Receipts are historical only: they can never authorize
+ * signal delivery or cleanup.
+ */
+export async function readPreservedLifecycleSnapshots(commonDirectory: string): Promise<{
+  snapshots: PreservedLifecycleSnapshotSource[];
+  complete: boolean;
+  diagnostics: string[];
+}> {
+  const diagnostics: string[] = [];
+  const directory = await resolveContainedRepositoryPath(commonDirectory, PRESERVED_LIFECYCLE_DIRECTORY);
+  const info = await lstat(directory, { bigint: true }).catch((error: unknown) => {
+    if (missing(error)) return undefined;
+    throw error;
+  });
+  if (!info) return { snapshots: [], complete: true, diagnostics };
+  if (!info.isDirectory()) return { snapshots: [], complete: false, diagnostics: ["Preserved lifecycle storage is not a directory."] };
+  const names: string[] = [];
+  let visited = 0;
+  for await (const entry of await opendir(directory)) {
+    if (++visited > MAX_PRESERVED_LIFECYCLE_SNAPSHOTS * 4) {
+      return { snapshots: [], complete: false, diagnostics: ["Preserved lifecycle receipt inventory exceeds its entry bound."] };
+    }
+    if (entry.name.startsWith(".")) continue;
+    if (!entry.name.endsWith(".json")) {
+      diagnostics.push("Preserved lifecycle storage contains an unexpected entry; it was not read.");
+      continue;
+    }
+    names.push(entry.name);
+  }
+  names.sort();
+  if (names.length > MAX_PRESERVED_LIFECYCLE_SNAPSHOTS) {
+    return {
+      snapshots: [],
+      complete: false,
+      diagnostics: [`Preserved lifecycle receipt count exceeds the ${MAX_PRESERVED_LIFECYCLE_SNAPSHOTS}-snapshot bound.`],
+    };
+  }
+  const snapshots: PreservedLifecycleSnapshotSource[] = [];
+  const budget = { bytes: 0 };
+  for (const name of names) {
+    try {
+      const snapshot = await readPreservedLifecycleSnapshot(commonDirectory, name, budget);
+      if (snapshot) snapshots.push(snapshot);
+    } catch (error: unknown) {
+      diagnostics.push(`Preserved lifecycle receipt ${name.slice(0, 64)} was refused: ${error instanceof Error ? error.message : String(error)}.`);
+    }
+  }
+  // A damaged receipt is a missing authority, not an ignorable file.
+  return { snapshots, complete: diagnostics.length === 0, diagnostics };
 }
 
 export async function publishLifecycleSnapshot(commonDirectory: string, bytes: Buffer): Promise<{ path: string; reused: boolean }> {
