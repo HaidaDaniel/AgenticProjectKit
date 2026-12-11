@@ -183,8 +183,12 @@ function isReservation(value: unknown): value is TaskReservation {
     && (record.workspaceId === undefined || typeof record.workspaceId === "string");
 }
 
-export async function readTaskReservation(rootDirectory: string, taskId: string): Promise<TaskReservation | undefined> {
-  const context = await resolveReservationContext(rootDirectory);
+export async function readTaskReservation(
+  rootDirectory: string,
+  taskId: string,
+  knownContext?: ReservationContext,
+): Promise<TaskReservation | undefined> {
+  const context = knownContext ?? await resolveReservationContext(rootDirectory);
   if (!context) return undefined;
   let parsed: unknown;
   try {

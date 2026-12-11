@@ -1747,7 +1747,7 @@ test("workspace list and cleanup preview share eligibility across checkout state
     const ignored = join(record.worktreePath, "tmp");
     await mkdir(ignored);
     await writeFile(join(ignored, "unique.txt"), "not safe to discard");
-    await check(false, /1 changed, untracked or ignored path/);
+    await check(false, /1 changed, untracked or (?:non-lifecycle )?ignored path/);
     await rm(ignored, { recursive: true });
     await execFileAsync("git", ["worktree", "lock", record.worktreePath], { cwd: directory });
     await check(false, /registration is locked/);

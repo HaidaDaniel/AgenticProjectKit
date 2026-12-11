@@ -5,7 +5,7 @@ import { readAuthoritativeRunLog } from "../agents/index.js";
 import { readAgenticConfigFile } from "../config/index.js";
 import { resolveContainedAgenticPath } from "../config/paths.js";
 import { observedExecFile } from "../perf/index.js";
-import { assertLifecycleSourceInventory, lifecycleGitArgs, lifecycleGitEnvironment, listLifecycleSources, rejectGitAuthorityOverrides, requireCompleteGitHistory } from "../repository/lifecycle-sources.js";
+import { lifecycleGitArgs, lifecycleGitEnvironment, listLifecycleSources, rejectGitAuthorityOverrides, requireCompleteGitHistory } from "../repository/lifecycle-sources.js";
 import { captureLifecycleSource, lifecycleSnapshotDigest, PRESERVED_LIFECYCLE_PROTOCOL, publishLifecycleSnapshot, serializePreservedLifecycle } from "../repository/lifecycle-preservation.js";
 import { readTaskRecoveries } from "../tasks/claim-recovery.js";
 import { readTaskEvidenceWithSources } from "../tasks/evidence.js";
@@ -18,7 +18,7 @@ import { withCommonTaskLock } from "../tasks/common-lock.js";
 import { claimTask } from "../tasks/workflow.js";
 import { isSafeRunId } from "../work/contract.js";
 import { resolveCanonicalRunBinding } from "../work/session.js";
-import { acquireTaskReservation, branchReservationId, checkoutIdForPath, forceReleaseTaskReservation, readTaskReservation, rebindTaskReservation, reservationCheckoutBinding, TaskReservationError } from "./reservations.js";
+import { acquireTaskReservation, branchReservationId, checkoutIdForPath, forceReleaseTaskReservation, readTaskReservation, rebindTaskReservation, reservationCheckoutBinding, resolveReservationContext, TaskReservationError } from "./reservations.js";
 export const WORKSPACE_PROTOCOL = "apk-workspace-v1";
 export const WORKSPACE_RECORDS_DIR = ".agentic/workspaces";
 export const DEFAULT_WORKSPACE_BASE = ".apk-workspaces";
@@ -419,6 +419,13 @@ async function verifyWorktreeAdministration(repoRoot, worktreeLexical, worktreeR
 const IN_FLIGHT_GIT_MARKERS = [
     "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "REBASE_HEAD", "BISECT_LOG", "index.lock", "sequencer",
 ];
+/** APK runtime and coordination state removed with an exact managed worktree. */
+function isApkLifecycleIgnoredPath(path) {
+    const normalized = path.replace(/\\/g, "/").replace(/\/+$/, "");
+    return normalized === ".agentic"
+        || normalized.startsWith(".agentic/")
+        || normalized === ".tasks/.apk.lock";
+}
 async function inspectWorktreeContents(worktreePath) {
     let tracked;
     let statusRaw;
@@ -443,8 +450,14 @@ async function inspectWorktreeContents(worktreePath) {
         return { clean: false, reason: "Cannot read complete Git status with explicit flags." };
     }
     const changes = statusRaw.split("\0").filter(Boolean);
-    if (changes.length > 0) {
-        return { clean: false, reason: `Complete Git status reports ${changes.length} changed, untracked or ignored path(s).` };
+    // APK-owned runtime state is the one ignored class that may disappear with
+    // an exact managed worktree. Preservation captures its authoritative subset
+    // immediately before removal; non-lifecycle ignored artifacts (node_modules,
+    // build output, tmp, arbitrary files) still block, and no ignored content is
+    // ever treated as safe merely because it is ignored.
+    const blocking = changes.filter((entry) => !(entry.startsWith("!! ") && isApkLifecycleIgnoredPath(entry.slice(3))));
+    if (blocking.length > 0) {
+        return { clean: false, reason: `Complete Git status reports ${blocking.length} changed, untracked or non-lifecycle ignored path(s).` };
     }
     const problems = [];
     let visited = 0;
@@ -469,6 +482,13 @@ async function inspectWorktreeContents(worktreePath) {
             }
             const relative = relativeDirectory ? `${relativeDirectory}/${entry.name}` : entry.name;
             if (relative === ".git")
+                continue;
+            // APK owns .agentic; preservation validates and captures its bounded
+            // authoritative subset under the removal fence. Its presence is not an
+            // unverified ignored artifact.
+            if (relative === ".agentic" && entry.isDirectory())
+                continue;
+            if (relative === ".tasks/.apk.lock" && entry.isFile())
                 continue;
             if (entry.isSymbolicLink()) {
                 problems.push(`symbolic link ${relative}`);
@@ -512,6 +532,17 @@ async function resolveCleanupTarget(repoRoot, requested) {
         throw new WorkspaceSafetyError(`Cleanup target ${refName} is not a local named branch with a readable commit.`);
     }
     return { ref: refName, tip };
+}
+/** One immutable branch-tip snapshot per inventory command. */
+async function listBranchTips(repoRoot) {
+    const output = await git(repoRoot, ["for-each-ref", "--format=%(refname:short)%09%(objectname)", "refs/heads"]);
+    const tips = new Map();
+    for (const line of output.split(/\r?\n/)) {
+        const [name, sha] = line.split("\t");
+        if (name && sha)
+            tips.set(name, sha.trim());
+    }
+    return tips;
 }
 async function isAncestor(repoRoot, ancestor, descendant) {
     try {
@@ -570,7 +601,7 @@ export async function assessWorkspaceCleanup(rootDirectory, record, options = {}
     if (!structural.safeToCleanup)
         return structural;
     try {
-        const branchReservation = await readTaskReservation(repoRoot, branchReservationId(record.branch));
+        const branchReservation = await readTaskReservation(repoRoot, branchReservationId(record.branch), options.reservationContext);
         if (branchReservation && (record.owner !== branchReservation.owner
             || record.branch !== branchReservation.branch || record.id !== branchReservation.workspaceId)) {
             return { ...cleanupHold("The managed branch reservation does not match the workspace record."), state: structural.state };
@@ -583,7 +614,7 @@ export async function assessWorkspaceCleanup(rootDirectory, record, options = {}
         return structural;
     let target;
     try {
-        target = await resolveCleanupTarget(repoRoot, options.target);
+        target = options.cleanupTarget ?? await resolveCleanupTarget(repoRoot, options.target);
     }
     catch (error) {
         return cleanupHold(error instanceof Error ? error.message : String(error));
@@ -596,7 +627,7 @@ export async function assessWorkspaceCleanup(rootDirectory, record, options = {}
         return cleanupHold(`Task ${record.taskId} is ${taskState ?? "unreadable"}; authoritative terminal lifecycle proof is required.`);
     }
     try {
-        const taskReservation = await readTaskReservation(repoRoot, record.taskId);
+        const taskReservation = await readTaskReservation(repoRoot, record.taskId, options.reservationContext);
         if (taskReservation)
             return cleanupHold(`Task ${record.taskId} still has a shared task reservation.`);
         const runs = await readVerificationRunRecords(record.worktreePath);
@@ -612,28 +643,36 @@ export async function assessWorkspaceCleanup(rootDirectory, record, options = {}
     const candidate = record.candidateRevision;
     if (!candidate)
         return cleanupHold("The verified candidate commit is not recorded.");
-    try {
-        await git(repoRoot, ["cat-file", "-e", `${candidate}^{commit}`]);
-    }
-    catch {
-        return cleanupHold("The recorded candidate commit is not retained in the repository.");
-    }
     let branchTip;
     try {
-        branchTip = (await git(repoRoot, ["rev-parse", "--verify", `refs/heads/${record.branch}^{commit}`])).trim();
+        branchTip = options.branchTips?.get(record.branch)
+            ?? (await git(repoRoot, ["rev-parse", "--verify", `refs/heads/${record.branch}^{commit}`])).trim();
     }
     catch {
         return cleanupHold("The managed branch ref is missing or unreadable.");
     }
+    if (!branchTip)
+        return cleanupHold("The managed branch ref is missing or unreadable.");
     const registration = findWorktreeEntry(gitWorktrees, record.worktreePath);
     if (!registration?.head || registration.head !== branchTip) {
         return cleanupHold("The managed branch tip drifted from the registered worktree HEAD.");
     }
-    if (!(await isAncestor(repoRoot, candidate, target.tip))) {
-        return cleanupHold("The recorded candidate is not reachable from the named cleanup target.");
+    // A live branch ref and matching registration already prove the branch-tip
+    // object is retained; only a distinct recorded candidate needs its own
+    // object check. This avoids two redundant Git subprocesses per clean record.
+    if (candidate !== branchTip) {
+        try {
+            await git(repoRoot, ["cat-file", "-e", `${candidate}^{commit}`]);
+        }
+        catch {
+            return cleanupHold("The recorded candidate commit is not retained in the repository.");
+        }
     }
     if (!(await isAncestor(repoRoot, branchTip, target.tip))) {
         return cleanupHold(`Managed branch tip ${branchTip.slice(0, 12)} is not reachable from ${target.ref}; unintegrated or ahead work is not settlement proof.`);
+    }
+    if (candidate !== branchTip && !(await isAncestor(repoRoot, candidate, target.tip))) {
+        return cleanupHold("The recorded candidate is not reachable from the named cleanup target.");
     }
     const gitDir = await worktreeGitDirectory(record.worktreePath);
     if (!gitDir)
@@ -1701,6 +1740,14 @@ export async function listWorkspaceStatuses(rootDirectory, options = {}) {
             nextAction: "inspect the record manually; automatic cleanup is refused",
         });
     }
+    // Inventory performs the identical classifier once per record, but reuses
+    // immutable command-local Git facts instead of repeating target and ref
+    // queries for every worktree. Apply still resolves everything fresh.
+    const [reservationContext, cleanupTarget, branchTips] = canonical ? await Promise.all([
+        resolveReservationContext(canonical.primaryRoot),
+        resolveCleanupTarget(canonical.primaryRoot).catch(() => undefined),
+        listBranchTips(canonical.primaryRoot).catch(() => undefined),
+    ]) : [undefined, undefined, undefined];
     for (const record of records) {
         const taskRoot = await resolveTaskRoot(record, canonical?.primaryRoot ?? rootDirectory, rootDirectory);
         const assessment = canonical ? await assessWorkspaceCleanup(canonical.primaryRoot, record, {
@@ -1709,6 +1756,9 @@ export async function listWorkspaceStatuses(rootDirectory, options = {}) {
             gitWorktrees,
             taskRootDirectory: taskRoot,
             ...(options.baseDirectory ? { baseDirectory: options.baseDirectory } : {}),
+            ...(reservationContext ? { reservationContext } : {}),
+            ...(cleanupTarget ? { cleanupTarget } : {}),
+            ...(branchTips ? { branchTips } : {}),
         }) : {
             state: "unknown",
             safeToCleanup: false,
@@ -2012,109 +2062,129 @@ function sanitizedPreservationFailure(label, error) {
     // bounded line number, never the original message, ID, or quoted fields.
     throw new WorkspaceSafetyError(`Cannot preserve ${label}${line ? ` (line ${line})` : ""}: ${reason}.`);
 }
-export async function preserveWorkspaceLifecycle(options) {
-    const run = async () => {
-        const canonical = await canonicalContext(options.rootDirectory);
-        const record = await readWorkspaceRecord(canonical.primaryRoot, options.id);
-        if (record.id !== options.id)
-            throw new WorkspaceSafetyError("Requested preservation source differs from its canonical workspace record.");
-        const ownership = await assessWorkspaceSafety(canonical.primaryRoot, record, {
-            repoRoot: canonical.primaryRoot, gitWorktrees: canonical.worktrees,
-            repositoryIds: canonical.repositoryIds, ownershipOnly: true,
-        });
-        const registration = findWorktreeEntry(canonical.worktrees, record.worktreePath);
-        if (!ownership.ownershipProven || !registration?.head) {
-            throw new WorkspaceSafetyError(`Refusing lifecycle preservation: ${ownership.reason}`);
-        }
-        const source = {
-            repositoryId: record.repositoryId, workspaceId: record.id,
-            worktreeId: record.worktreeId, taskId: record.taskId,
-            branch: record.branch, registrationHead: registration.head,
-        };
-        const workspace = await realpath(record.worktreePath);
-        const discovery = await listLifecycleSources(canonical.primaryRoot, true);
-        if (!discovery.complete || !discovery.sources.some((entry) => entry.root === workspace && !entry.current)) {
-            throw new WorkspaceSafetyError(`Lifecycle source inventory is incomplete or does not include the selected workspace. ${discovery.diagnostics.join(" ")}`);
-        }
-        const before = await captureLifecycleSource(workspace, source);
-        const [evidence, baselines, recoveries, reconciliations, , runs] = await Promise.all([
-            readTaskEvidenceWithSources(canonical.primaryRoot, undefined, undefined, discovery).catch((error) => sanitizedPreservationFailure("evidence journal", error)),
-            readTaskBaselineDiagnostics(canonical.primaryRoot).catch((error) => sanitizedPreservationFailure("baseline journals", error)),
-            readTaskRecoveries(canonical.primaryRoot).catch((error) => sanitizedPreservationFailure("recovery journals", error)),
-            readTaskReconciliations(canonical.primaryRoot, discovery).catch((error) => sanitizedPreservationFailure("reconciliation journals", error)),
-            readAuthoritativeRunLog(canonical.primaryRoot, discovery).catch((error) => sanitizedPreservationFailure("agent registration and run journals", error)),
-            readVerificationRunRecords(workspace).catch((error) => sanitizedPreservationFailure("selected workspace verification journal", error)),
-        ]);
-        if (!evidence.complete || !reconciliations.complete || baselines.length > 0 || recoveries.diagnostics.length > 0) {
-            throw new WorkspaceSafetyError("Cannot prove complete evidence, baseline, recovery and reconciliation inventory.");
-        }
-        const started = runs.filter((entry) => entry.event === "started");
-        const terminal = new Set(runs.filter((entry) => entry.event === "terminal").map((entry) => entry.runId));
-        if (started.some((entry) => !terminal.has(entry.runId))) {
-            throw new WorkspaceSafetyError("Selected workspace has an unsettled verification run; inspect its recovery before preserving.");
-        }
-        const receipts = new Map();
-        for (const file of before.files.filter((file) => file.path.startsWith(`${VERIFICATION_PROCESS_RECEIPTS}/`))) {
-            try {
-                const receipt = parseVerificationGuardianJournal(file.path, file.content);
-                if (receipts.has(receipt.runId))
-                    throw new Error("Duplicate guarded receipt identity.");
-                receipts.set(receipt.runId, receipt);
-            }
-            catch (error) {
-                sanitizedPreservationFailure("verification guardian receipt", error);
-            }
-        }
-        for (const entry of started) {
-            const receipt = receipts.get(entry.runId);
-            receipts.delete(entry.runId);
-            if (entry.linuxGuarded && !receipt) {
-                throw new WorkspaceSafetyError("A Linux-guarded verification run is missing its required guardian receipt.");
-            }
-            if (!receipt)
-                continue;
-            if (!entry.linuxGuarded && receipt.processes.length > 0) {
-                throw new WorkspaceSafetyError("Guardian receipt has process records but the verification run was not recorded as guarded.");
-            }
-            const blocked = await inspectVerificationGuardians(workspace, entry.runId, true);
-            if (blocked)
-                throw new WorkspaceSafetyError("Verification guardian receipts or local process state could not be safely validated; inspect recovery first.");
-        }
-        // A crash may leave the durable header just before started publication.
-        // A canonical header-only receipt proves no processes were admitted by
-        // that receipt; merely being empty or named like a receipt is not proof.
-        if ([...receipts.values()].some((receipt) => receipt.processes.length > 0)) {
-            throw new WorkspaceSafetyError("Unmatched verification guardian receipt has process records; inspect recovery first.");
-        }
-        await assertLifecycleSourceInventory(canonical.primaryRoot, discovery);
-        const serialized = serializePreservedLifecycle(before);
-        const after = serializePreservedLifecycle(await captureLifecycleSource(workspace, source));
-        if (!after.equals(serialized)) {
-            throw new WorkspaceSafetyError("Lifecycle files changed between validation and publication; retry preservation.");
-        }
-        const current = await canonicalContext(options.rootDirectory);
-        if (current.commonDir !== canonical.commonDir
-            || findWorktreeEntry(current.worktrees, workspace)?.head !== registration.head) {
-            throw new WorkspaceSafetyError("Workspace registration changed between validation and publication.");
-        }
-        const published = options.apply && before.files.length > 0
-            ? await publishLifecycleSnapshot(canonical.commonDir, serialized) : undefined;
-        return {
-            protocol: PRESERVED_LIFECYCLE_PROTOCOL,
-            workspaceId: record.id,
-            source,
-            digest: lifecycleSnapshotDigest(serialized),
-            files: before.files.map(({ path, bytes, sha256 }) => ({ path, bytes, sha256 })),
-            applied: published !== undefined,
-            cleanupAuthorized: false,
-            ...published,
-        };
+async function preserveWorkspaceLifecycleUnlocked(options, apply) {
+    const canonical = await canonicalContext(options.rootDirectory);
+    const record = await readWorkspaceRecord(canonical.primaryRoot, options.id);
+    if (record.id !== options.id)
+        throw new WorkspaceSafetyError("Requested preservation source differs from its canonical workspace record.");
+    const ownership = await assessWorkspaceSafety(canonical.primaryRoot, record, {
+        repoRoot: canonical.primaryRoot, gitWorktrees: canonical.worktrees,
+        repositoryIds: canonical.repositoryIds, ownershipOnly: true,
+    });
+    const registration = findWorktreeEntry(canonical.worktrees, record.worktreePath);
+    if (!ownership.ownershipProven || !registration?.head) {
+        throw new WorkspaceSafetyError(`Refusing lifecycle preservation: ${ownership.reason}`);
+    }
+    const source = {
+        repositoryId: record.repositoryId, workspaceId: record.id,
+        worktreeId: record.worktreeId, taskId: record.taskId,
+        branch: record.branch, registrationHead: registration.head,
     };
+    const workspace = await realpath(record.worktreePath);
+    // Preserve the selected workspace plus the current checkout. An unrelated
+    // stale/unavailable registration elsewhere in the common store cannot add
+    // a byte to this workspace's snapshot and must not block its removal; its
+    // own lifecycle remains separately discoverable or separately preserved.
+    const inventory = await listLifecycleSources(canonical.primaryRoot, true);
+    const currentSource = inventory.sources.find((entry) => entry.current);
+    const workspaceSource = inventory.sources.find((entry) => entry.root === workspace && !entry.current);
+    if (!currentSource || !workspaceSource) {
+        throw new WorkspaceSafetyError(`Lifecycle source inventory does not include the selected workspace. ${inventory.diagnostics.join(" ")}`);
+    }
+    const discovery = {
+        sources: [currentSource, workspaceSource],
+        complete: true,
+        // Diagnostics from unavailable unrelated registrations do not describe
+        // this scoped source pair; their absence is proved by the two-source
+        // scope itself, not by a global inventory claim.
+        diagnostics: [],
+        ...(inventory.inputVersions ? { inputVersions: inventory.inputVersions } : {}),
+    };
+    const before = await captureLifecycleSource(workspace, source);
+    const [evidence, baselines, recoveries, reconciliations, , runs] = await Promise.all([
+        readTaskEvidenceWithSources(canonical.primaryRoot, undefined, undefined, discovery).catch((error) => sanitizedPreservationFailure("evidence journal", error)),
+        readTaskBaselineDiagnostics(canonical.primaryRoot, undefined, discovery).catch((error) => sanitizedPreservationFailure("baseline journals", error)),
+        readTaskRecoveries(canonical.primaryRoot, discovery).catch((error) => sanitizedPreservationFailure("recovery journals", error)),
+        readTaskReconciliations(canonical.primaryRoot, discovery).catch((error) => sanitizedPreservationFailure("reconciliation journals", error)),
+        readAuthoritativeRunLog(canonical.primaryRoot, discovery).catch((error) => sanitizedPreservationFailure("agent registration and run journals", error)),
+        readVerificationRunRecords(workspace).catch((error) => sanitizedPreservationFailure("selected workspace verification journal", error)),
+    ]);
+    if (!evidence.complete || !reconciliations.complete || baselines.length > 0 || recoveries.diagnostics.length > 0) {
+        throw new WorkspaceSafetyError("Cannot prove complete evidence, baseline, recovery and reconciliation inventory.");
+    }
+    const started = runs.filter((entry) => entry.event === "started");
+    const terminal = new Set(runs.filter((entry) => entry.event === "terminal").map((entry) => entry.runId));
+    if (started.some((entry) => !terminal.has(entry.runId))) {
+        throw new WorkspaceSafetyError("Selected workspace has an unsettled verification run; inspect its recovery before preserving.");
+    }
+    const receipts = new Map();
+    for (const file of before.files.filter((file) => file.path.startsWith(`${VERIFICATION_PROCESS_RECEIPTS}/`))) {
+        try {
+            const receipt = parseVerificationGuardianJournal(file.path, file.content);
+            if (receipts.has(receipt.runId))
+                throw new Error("Duplicate guarded receipt identity.");
+            receipts.set(receipt.runId, receipt);
+        }
+        catch (error) {
+            sanitizedPreservationFailure("verification guardian receipt", error);
+        }
+    }
+    for (const entry of started) {
+        const receipt = receipts.get(entry.runId);
+        receipts.delete(entry.runId);
+        if (entry.linuxGuarded && !receipt) {
+            throw new WorkspaceSafetyError("A Linux-guarded verification run is missing its required guardian receipt.");
+        }
+        if (!receipt)
+            continue;
+        if (!entry.linuxGuarded && receipt.processes.length > 0) {
+            throw new WorkspaceSafetyError("Guardian receipt has process records but the verification run was not recorded as guarded.");
+        }
+        const blocked = await inspectVerificationGuardians(workspace, entry.runId, true);
+        if (blocked)
+            throw new WorkspaceSafetyError("Verification guardian receipts or local process state could not be safely validated; inspect recovery first.");
+    }
+    // A crash may leave the durable header just before started publication.
+    // A canonical header-only receipt proves no processes were admitted by
+    // that receipt; merely being empty or named like a receipt is not proof.
+    if ([...receipts.values()].some((receipt) => receipt.processes.length > 0)) {
+        throw new WorkspaceSafetyError("Unmatched verification guardian receipt has process records; inspect recovery first.");
+    }
+    // Re-prove that the two admitted sources are still present after the
+    // merged reads. Byte stability is proven by the second capture below.
+    const closing = await listLifecycleSources(canonical.primaryRoot);
+    if (!closing.sources.some((entry) => entry.current) || !closing.sources.some((entry) => entry.root === workspace)) {
+        throw new WorkspaceSafetyError("Lifecycle source inventory changed between validation and publication; retry preservation.");
+    }
+    const serialized = serializePreservedLifecycle(before);
+    const after = serializePreservedLifecycle(await captureLifecycleSource(workspace, source));
+    if (!after.equals(serialized)) {
+        throw new WorkspaceSafetyError("Lifecycle files changed between validation and publication; retry preservation.");
+    }
+    const current = await canonicalContext(options.rootDirectory);
+    if (current.commonDir !== canonical.commonDir
+        || findWorktreeEntry(current.worktrees, workspace)?.head !== registration.head) {
+        throw new WorkspaceSafetyError("Workspace registration changed between validation and publication.");
+    }
+    const published = apply && before.files.length > 0
+        ? await publishLifecycleSnapshot(canonical.commonDir, serialized) : undefined;
+    return {
+        protocol: PRESERVED_LIFECYCLE_PROTOCOL,
+        workspaceId: record.id,
+        source,
+        digest: lifecycleSnapshotDigest(serialized),
+        files: before.files.map(({ path, bytes, sha256 }) => ({ path, bytes, sha256 })),
+        applied: published !== undefined,
+        cleanupAuthorized: false,
+        ...published,
+    };
+}
+export async function preserveWorkspaceLifecycle(options) {
     // Dry-run remains strictly read-only. Apply coordinates with APK/Git
-    // workspace operations but is not an all-writer fence for cleanup.
+    // workspace operations and the common task lock held by cleanup.
     if (!options.apply)
-        return run();
-    return withWorkspaceLock(options.rootDirectory, options.id, "workspace preserve", run);
+        return preserveWorkspaceLifecycleUnlocked(options, false);
+    return withWorkspaceLock(options.rootDirectory, options.id, "workspace preserve", () => (preserveWorkspaceLifecycleUnlocked(options, true)));
 }
 export async function removeWorkspace(options) {
     // Preview is strictly read-only: it must not create the workspace record
@@ -2162,6 +2232,19 @@ async function removeWorkspaceLocked(options, expectedTaskId) {
         await resolveContainedAgenticPath(recordsRoot, relative(recordsRoot, stalePath).replace(/\\/g, "/"), "file");
         await rm(stalePath, { force: true });
         return { applied: true, removed: true, state: recheck.state, reason: "Retired stale APK workspace metadata; no Git administration was changed.", record };
+    }
+    // Evidence preservation is part of removal, not an optional post-step: new
+    // supported writers are fenced by the common task lock held by the caller,
+    // and the immutable receipt is published before native Git removes ignored
+    // lifecycle journals from the worktree.
+    try {
+        await preserveWorkspaceLifecycleUnlocked({ rootDirectory: options.rootDirectory, id: record.id }, true);
+    }
+    catch (error) {
+        const detail = error instanceof WorkspaceSafetyError
+            ? error.message
+            : "lifecycle preservation could not prove a complete, consistent snapshot";
+        throw new WorkspaceSafetyError(`Refusing to remove workspace ${record.id}: ${detail}`);
     }
     await resolveContainedWorkspaceBase(repoRoot);
     let nativeRemoved = false;

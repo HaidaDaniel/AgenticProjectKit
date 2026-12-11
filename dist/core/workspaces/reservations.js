@@ -147,8 +147,8 @@ function isReservation(value) {
         && (record.branch === undefined || typeof record.branch === "string")
         && (record.workspaceId === undefined || typeof record.workspaceId === "string");
 }
-export async function readTaskReservation(rootDirectory, taskId) {
-    const context = await resolveReservationContext(rootDirectory);
+export async function readTaskReservation(rootDirectory, taskId, knownContext) {
+    const context = knownContext ?? await resolveReservationContext(rootDirectory);
     if (!context)
         return undefined;
     let parsed;
