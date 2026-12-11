@@ -7,7 +7,7 @@ import test from "node:test";
 
 import { resolveContainedAgenticPath, resolveContainedDeleteBatch, resolveContainedWriteBatch } from "./paths.js";
 
-const EXPECTED_CALL_SITE_FINGERPRINT = "59dcf6fdc49bde3dc10c6b06487f5a622132f9c448871585310ec33d80c4a547";
+const EXPECTED_CALL_SITE_FINGERPRINT = "a6ffe8d157c9c2542f0c7c28fe5aa0be074e4c0652871f3585b792405ba1f445";
 
 const SITE_BOUNDARIES: Record<string, string> = {
   "src/core/agents/index.ts::migrateAgentLogs::rm": "repository-contained",
@@ -96,6 +96,12 @@ const SITE_BOUNDARIES: Record<string, string> = {
   "src/core/tasks/review.ts::cleanupPreparedWorkerReview::rm": "repository-contained",
   "src/core/tasks/review.ts::writePreparedReview::mkdir": "repository-contained",
   "src/core/tasks/review.ts::writePreparedReview::writeFile": "repository-contained",
+  "src/core/repository/lifecycle-preservation.ts::publishLifecycleSnapshot::mkdir": "external-owned",
+  "src/core/repository/lifecycle-preservation.ts::publishLifecycleSnapshot::writeFile": "external-owned",
+  "src/core/repository/lifecycle-preservation.ts::publishLifecycleSnapshot::link": "external-owned",
+  "src/core/repository/lifecycle-preservation.ts::publishLifecycleSnapshot::unlink": "external-owned",
+  "src/core/tasks/verification-processes.ts::createVerificationGuardianJournal::mkdir": "repository-contained",
+  "src/core/tasks/verification-processes.ts::createVerificationGuardianJournal::writeFile": "repository-contained",
   "src/core/tasks/verification-runs.ts::appendVerificationRunRecordUnlocked::appendFile": "repository-contained",
   "src/core/tasks/verification-runs.ts::appendVerificationRunRecordUnlocked::mkdir": "repository-contained",
   "src/core/tasks/workflow.ts::createStaleTaskLock::mkdir": "repository-contained",
@@ -165,6 +171,8 @@ const MUTATION_DECISIONS: Record<string, MutationDecision> = {
   "src/core/tasks/dogfood.ts": { category: "repository-contained", reason: "Dogfood session files are written under the contained .agentic runtime directory." },
   "src/core/tasks/evidence.ts": { category: "repository-contained", reason: "Append-only evidence store uses the contained evidence path and lock." },
   "src/core/tasks/index.ts": { category: "repository-contained", reason: "Task files use contained publication and the task mutation lock. Epoch journal replacement uses a contained, exclusively opened temporary file." },
+  "src/core/tasks/verification-processes.ts": { category: "repository-contained", reason: "Guardian receipt headers and process identities are written through the contained .agentic path guard into an owner-private per-run journal." },
+  "src/core/repository/lifecycle-preservation.ts": { category: "external-owned", reason: "Preservation receipts are published only under the canonical Git common directory through a contained, owner-private, single-link staging and read-back protocol; they are never written into a worktree or tracked path." },
   "src/core/tasks/lock.ts": { category: "repository-contained", reason: "Lock files are published under the contained task directory with exclusive linking." },
   "src/core/tasks/review.ts": { category: "repository-contained", reason: "Review sessions are written under the contained .agentic/reviews directory." },
   "src/core/tasks/verification-runs.ts": { category: "repository-contained", reason: "Verification run journal appends are resolved through the contained .agentic path guard and published under the dedicated journal append lock." },
