@@ -1,7 +1,7 @@
 # Task 0357 - Keep verification child processes recoverable and orphan-free on abnormal apk death
 
-State: todo
-Owner: none
+State: done
+Owner: opencode-v066-continuation
 Mode: maintenance
 Lane: implementation
 Type: security
