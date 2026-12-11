@@ -618,7 +618,10 @@ async function inspectWorktreeContents(worktreePath: string): Promise<{ clean: b
   // immediately before removal; non-lifecycle ignored artifacts (node_modules,
   // build output, tmp, arbitrary files) still block, and no ignored content is
   // ever treated as safe merely because it is ignored.
-  const blocking = changes.filter((entry) => !(entry.startsWith("!! ") && isApkLifecycleIgnoredPath(entry.slice(3))));
+  const blocking = changes.filter((entry) => !(
+    (entry.startsWith("!! ") || entry.startsWith("?? "))
+    && isApkLifecycleIgnoredPath(entry.slice(3))
+  ));
   if (blocking.length > 0) {
     return { clean: false, reason: `Complete Git status reports ${blocking.length} changed, untracked or non-lifecycle ignored path(s).` };
   }
@@ -1942,9 +1945,14 @@ export async function assessWorkspaceSafety(
     return { state: "active", ownershipProven: true, safeToCleanup: false, reason: "Exact APK-owned registered worktree.", nextAction: "preserve only; cleanup assessment not performed" };
   }
 
-  let dirty = "";
+  let dirty: string[];
   try {
-    dirty = (await git(record.worktreePath, ["status", "--porcelain"])).trim();
+    dirty = (await git(record.worktreePath, ["status", "--porcelain"]))
+      .split(/\r?\n/)
+      .filter((line) => line.length > 0)
+      // APK-owned runtime state is not user work even when the host project
+      // has not adopted the generated ignore rules yet.
+      .filter((line) => !(line.startsWith("?? ") && isApkLifecycleIgnoredPath(line.slice(3))));
   } catch {
     return { state: "ambiguous", safeToCleanup: false, reason: "Cannot read worktree Git status.", nextAction: "inspect the worktree manually" };
   }
