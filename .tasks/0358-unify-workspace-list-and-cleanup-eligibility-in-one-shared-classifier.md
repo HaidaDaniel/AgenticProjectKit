@@ -26,6 +26,7 @@ apk workspaces list and apk workspaces cleanup derive verdicts from one shared e
 
 - src/core/workspaces/**
 - src/cli/commands/workspaces.ts
+- src/cli/cli.test.ts
 - docs/task-system.md
 - docs/decisions.md
 - dist/**

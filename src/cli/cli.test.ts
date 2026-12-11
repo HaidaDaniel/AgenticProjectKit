@@ -1693,6 +1693,56 @@ test("workspace cleanup preview is read-only and binds the requested id to the r
     const result = await runCli(["workspaces", "cleanup", "ws-requested", "--apply"], directory);
     assert.equal(result.exitCode, 1);
     assert.match(result.stderr, /does not match the verified record/);
+    const list = await runCli(["workspaces", "list", "--json"], directory);
+    assert.equal(list.exitCode, 0, list.stderr);
+    const listed = (JSON.parse(list.stdout) as { workspaces: Array<{ id: string; safeToCleanup: boolean }> }).workspaces;
+    assert.equal(listed.some(({ id }) => id === "ws-embedded-other"), false);
+    assert.equal(listed.find(({ id }) => id === "ws-requested")?.safeToCleanup, false);
+  });
+});
+
+test("workspace list and cleanup preview share eligibility across checkout states", async () => {
+  await withTempDirectory(async (directory) => {
+    await initGitRepo(directory);
+    await writeFile(join(directory, ".gitignore"), ".apk-workspaces/\n.agentic/\ntmp/\n", "utf8");
+    await execFileAsync("git", ["add", ".gitignore"], { cwd: directory });
+    await execFileAsync("git", ["commit", "-qm", "ignore fixture data"], { cwd: directory });
+    await writeTaskFile(directory, "0001", "doing", "owner");
+    const { record } = await createWorkspace({ rootDirectory: directory, taskId: "0001", owner: "owner" });
+    const check = async (safe: boolean, reason: RegExp) => {
+      const list = await runCli(["workspaces", "list", "--json"], directory);
+      assert.equal(list.exitCode, 0, list.stderr);
+      const { workspaces } = JSON.parse(list.stdout) as {
+        workspaces: Array<{ id: string; safeToCleanup: boolean; reason: string; nextAction: string }>;
+      };
+      const entry = workspaces.find(({ id }) => id === record.id);
+      assert.ok(entry);
+      assert.equal(entry.safeToCleanup, safe);
+      assert.match(entry.reason, reason);
+      if (!safe) assert.doesNotMatch(entry.nextAction, /--apply/);
+      const preview = await runCli(["workspaces", "cleanup", record.id, "--json"], directory);
+      assert.equal(preview.exitCode, safe ? 0 : 1, `${preview.stdout}${preview.stderr}`);
+      if (safe) {
+        assert.equal((JSON.parse(preview.stdout) as { reason: string }).reason, `dry-run: ${entry.reason}`);
+      } else {
+        assert.ok(preview.stderr.includes(entry.reason), preview.stderr);
+      }
+    };
+
+    await check(false, /authoritative terminal lifecycle proof/);
+    await writeTaskFile(directory, "0001", "done", "owner");
+    await check(true, /only tracked content/);
+    const ignored = join(record.worktreePath, "tmp");
+    await mkdir(ignored);
+    await writeFile(join(ignored, "unique.txt"), "not safe to discard");
+    await check(false, /1 changed, untracked or ignored path/);
+    await rm(ignored, { recursive: true });
+    await execFileAsync("git", ["worktree", "lock", record.worktreePath], { cwd: directory });
+    await check(false, /registration is locked/);
+    await execFileAsync("git", ["worktree", "unlock", record.worktreePath], { cwd: directory });
+    await mkdir(join(record.worktreePath, ".agentic"), { recursive: true });
+    await writeFile(join(record.worktreePath, ".agentic", "verification-runs.jsonl"), "invalid\n");
+    await check(false, /Cannot establish reservation or verification state/);
   });
 });
 
