@@ -10114,6 +10114,62 @@ test("a malformed preserved receipt fails historical completion closed instead o
   });
 });
 
+test("end-to-end completed workspace survives preservation and removal with a provable historical gate", { timeout: 120_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    const git = async (cwd: string, ...args: string[]) => execFileAsync("git", args, { cwd });
+    await git(directory, "init", "--quiet");
+    await git(directory, "config", "user.email", "apk@example.test");
+    await git(directory, "config", "user.name", "APK");
+    await writeFile(join(directory, ".gitignore"), ".agentic/\n");
+    await mkdir(join(directory, ".tasks"), { recursive: true });
+    await mkdir(join(directory, "src"), { recursive: true });
+    await writeFile(join(directory, "src", "seed.ts"), "export const seed = true;\n");
+    await writeTaskFile(join(directory, ".tasks", "0007-e2e.md"), {
+      ...TASK,
+      id: "0007",
+      title: "End-to-end preserved evidence",
+      risk: "medium",
+      dependsOn: [],
+      allowedFiles: ["src/**", ".tasks/0007-*", "docs/progress.md"],
+      verificationCommands: ["pass"],
+    });
+    await git(directory, "add", "-A");
+    await git(directory, "commit", "--quiet", "-m", "initial");
+    await registerAgent(directory, { id: "owner-a", developer: "alice", platform: "generic", model: "fixture" });
+    await registerAgent(directory, { id: "reviewer-a", developer: "bob", platform: "generic", model: "fixture" });
+
+    const prepared = await prepareWorkspace({ rootDirectory: directory, taskId: "0007", owner: "owner-a", name: "e2e" });
+    const workspace = prepared.checkoutPath;
+    await writeFile(join(workspace, "src", "impl.ts"), "export const impl = true;\n", "utf8");
+    await git(workspace, "add", "-A");
+    await git(workspace, "commit", "--quiet", "-m", "implement 0007");
+    const verification = await verifyTask({
+      rootDirectory: workspace, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a",
+      runCommand: async () => 0,
+    });
+    await recordTaskReview({
+      rootDirectory: workspace, taskDirectory: ".tasks", taskId: "0007",
+      reviewer: "reviewer-a", outcome: "pass", implementationRunId: verification.runId,
+    });
+    await doneTask({ rootDirectory: workspace, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" });
+    await git(workspace, "add", "-A");
+    await git(workspace, "commit", "--quiet", "-m", "done 0007");
+    await git(directory, "merge", "--ff-only", prepared.record.branch);
+
+    const removed = await removeWorkspace({ rootDirectory: directory, id: prepared.record.id, apply: true });
+    assert.equal(removed.removed, true);
+    const receipts = (await readdir(join(directory, ".git", PRESERVED_LIFECYCLE_DIRECTORY)))
+      .filter((name) => name.endsWith(".json"));
+    assert.equal(receipts.length, 1);
+
+    const discovery = await listLifecycleSources(directory);
+    assert.equal(discovery.complete, true, discovery.diagnostics.join("; "));
+    assert.ok(discovery.sources.some((source) => source.preserved !== undefined));
+    const gate = await evaluateTaskCompletionGate({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007" });
+    assert.equal(gate.passed, true, renderTaskCompletionGate(gate));
+  });
+});
+
 test("workspace cleanup publishes preserved lifecycle before removing the worktree", async () => {
   await withTempDirectory(async (directory) => {
     const { created } = await setupCanonicalCleanupFixture(directory);
