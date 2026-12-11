@@ -1758,6 +1758,35 @@ test("workspace list and cleanup preview share eligibility across checkout state
   });
 });
 
+test("workspace inventory marks lifecycle state unverified and holds unknown .agentic content", async () => {
+  await withTempDirectory(async (directory) => {
+    await initGitRepo(directory);
+    await writeTaskFile(directory, "0001", "doing", "owner");
+    const created = await runCli(["workspaces", "create", "--task", "0001", "--owner", "owner", "--json"], directory);
+    assert.equal(created.exitCode, 0, created.stderr);
+    const record = (JSON.parse(created.stdout) as { workspace: { id: string; worktreePath: string } }).workspace;
+
+    // An exact APK-owned lifecycle directory is not user work, but inventory
+    // does not run the preservation parser and must not call it safe.
+    await mkdir(join(record.worktreePath, ".agentic", "runs"), { recursive: true });
+    await writeFile(join(record.worktreePath, ".agentic", "runs", "agent.jsonl"), "{}\n", "utf8");
+    await writeTaskFile(directory, "0001", "done", "owner");
+    const listed = await runCli(["workspaces", "list", "--json"], directory);
+    assert.equal(listed.exitCode, 0, listed.stderr);
+    const entry = (JSON.parse(listed.stdout) as { workspaces: Array<{ id: string; safeToCleanup: boolean; reason: string }> })
+      .workspaces.find((candidate) => candidate.id === record.id);
+    assert.equal(entry?.safeToCleanup, false);
+    assert.match(entry?.reason ?? "", /preservation is not verified|unverified/i);
+
+    // Unknown content under .agentic is never exempted, even in preview.
+    await writeFile(join(record.worktreePath, ".agentic", "runs", "secret.txt"), "user data\n", "utf8");
+    const preview = await runCli(["workspaces", "cleanup", record.id, "--json"], directory);
+    assert.equal(preview.exitCode, 1);
+    assert.match(preview.stderr, /non-lifecycle ignored path|preservation/i);
+    assert.ok(await pathExistsForTest(record.worktreePath));
+  });
+});
+
 test("workspace cleanup holds on in-flight Git operation state", async () => {
   await withTempDirectory(async (directory) => {
     await initGitRepo(directory);
