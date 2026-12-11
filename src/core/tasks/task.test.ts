@@ -9,6 +9,7 @@ import { createHash } from "node:crypto";
 import fsPromises, { appendFile, chmod, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, symlink, unlink, utimes, writeFile } from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
 import { assertLifecycleSourceInventory, listLifecycleSources, readLifecycleDirectoryFiles, readLifecycleTextFiles } from "../repository/lifecycle-sources.js";
+import { captureLifecycleSource, PRESERVED_LIFECYCLE_DIRECTORY, publishLifecycleSnapshot, serializePreservedLifecycle } from "../repository/lifecycle-preservation.js";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -155,7 +156,7 @@ import {
 } from "./claim-recovery.js";
 import { withCommonTaskLock } from "./common-lock.js";
 import { acquireTaskReservation, branchReservationId, forceReleaseTaskReservation, readTaskReservation, rebindTaskReservation } from "../workspaces/reservations.js";
-import { createWorkspace, listCommonGitWorktreeInventory, listWorkspaceStatuses, prepareWorkspace, readAllWorkspaceRecords, removeWorkspace, workspaceRecordPath } from "../workspaces/index.js";
+import { createWorkspace, listCommonGitWorktreeInventory, listWorkspaceStatuses, prepareWorkspace, preserveWorkspaceLifecycle, readAllWorkspaceRecords, removeWorkspace, workspaceRecordPath } from "../workspaces/index.js";
 import { adoptWorkspace } from "../workspaces/adoption.js";
 import {
   claimTask,
@@ -7162,7 +7163,11 @@ test("verification escalates timeout and cancellation to kill SIGTERM-ignoring d
       commandTimeoutMs: 5_000,
       signal: controller.signal,
     });
-    setTimeout(() => controller.abort(), 400);
+    // Wait for durable admission evidence before cancelling; a fixed delay can
+    // race the bounded receipt write on a loaded host and would prove only that
+    // pre-admission cancellation launches nothing.
+    assert.equal(await waitForFile(cancelPidFile, 10_000), true);
+    controller.abort();
     const cancelled = await pending;
     assert.equal(cancelled.commandsRun[0]?.processOutcome?.kind, "cancelled");
     const cancelPid = Number(await readFile(cancelPidFile, "utf8"));
@@ -10015,6 +10020,179 @@ test("done task gate fails closed for legacy completions without a record", asyn
     assert.ok(gate.blockers.some((blocker) => blocker.includes("no completion record")));
     assert.ok(gate.blockers.some((blocker) => blocker.includes("legacy or unknown completion")));
     assert.equal((await buildTaskProvenance(directory, ".tasks", gate.taskId)).completionFormat, "legacy/unknown");
+  });
+});
+
+test("preserved lifecycle receipts re-prove a done task after its workspace journals are removed", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupDoneTaskRepository(directory);
+    const implementSha = await completeCommittedDoneTask(directory);
+
+    // Simulate a lifecycle store that belongs to a linked workspace: move the
+    // authoritative evidence and baseline journals out of the primary checkout
+    // and publish an immutable receipt bound to that disposable workspace.
+    const workspace = join(directory, "preserved-workspace");
+    await mkdir(join(workspace, ".agentic"), { recursive: true });
+    for (const name of ["evidence.jsonl", "task-baselines.jsonl"]) {
+      await rename(join(directory, ".agentic", name), join(workspace, ".agentic", name));
+    }
+    const source = {
+      repositoryId: `repository:${"a".repeat(64)}`,
+      workspaceId: "ws-preserved-fixture",
+      worktreeId: `worktree:${"b".repeat(64)}`,
+      taskId: "0007",
+      branch: "preserved-fixture",
+      registrationHead: implementSha,
+    };
+    const snapshot = await captureLifecycleSource(workspace, source);
+    const published = await publishLifecycleSnapshot(join(directory, ".git"), serializePreservedLifecycle(snapshot));
+    assert.equal(published.reused, false);
+    await rm(workspace, { recursive: true, force: true });
+
+    const discovery = await listLifecycleSources(directory);
+    assert.equal(discovery.complete, true, discovery.diagnostics.join("; "));
+    assert.ok(discovery.sources.some((entry) => entry.preserved !== undefined), "preserved receipt must be admitted as a source");
+
+    const gate = await evaluateTaskCompletionGate({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007" });
+    assert.equal(gate.passed, true, renderTaskCompletionGate(gate));
+    assert.equal(gate.subject.headSha, implementSha);
+
+    // Repeated publication is idempotent and must not create a second receipt.
+    const again = await publishLifecycleSnapshot(join(directory, ".git"), serializePreservedLifecycle(snapshot));
+    assert.equal(again.reused, true);
+    assert.equal((await readdir(join(directory, ".git", PRESERVED_LIFECYCLE_DIRECTORY)))
+      .filter((name) => name.endsWith(".json")).length, 1);
+  });
+});
+
+test("a preserved receipt that conflicts with a live record fails closed instead of winning by age", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupDoneTaskRepository(directory);
+    await completeCommittedDoneTask(directory);
+    const sourceEvidence = (await readFile(join(directory, ".agentic", "evidence.jsonl"), "utf8"))
+      .split("\n").filter((line) => line.trim() !== "")[0]!;
+    const tampered = { ...JSON.parse(sourceEvidence), summary: "tampered preserved copy" };
+    const workspace = join(directory, "conflicting-workspace");
+    await mkdir(join(workspace, ".agentic"), { recursive: true });
+    await writeFile(join(workspace, ".agentic", "evidence.jsonl"), `${JSON.stringify(tampered)}\n`, "utf8");
+    const source = {
+      repositoryId: `repository:${"e".repeat(64)}`,
+      workspaceId: "ws-conflicting-fixture",
+      worktreeId: `worktree:${"f".repeat(64)}`,
+      taskId: "0007",
+      branch: "conflicting-fixture",
+      registrationHead: "0123456789abcdef0123456789abcdef01234567",
+    };
+    await publishLifecycleSnapshot(
+      join(directory, ".git"),
+      serializePreservedLifecycle(await captureLifecycleSource(workspace, source)),
+    );
+    await rm(workspace, { recursive: true, force: true });
+
+    await assert.rejects(
+      () => readTaskEvidenceWithSources(directory, "0007"),
+      /conflict/i,
+    );
+    await assert.rejects(
+      () => evaluateTaskCompletionGate({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007" }),
+      /conflict/i,
+    );
+  });
+});
+
+test("a malformed preserved receipt fails historical completion closed instead of being ignored", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupDoneTaskRepository(directory);
+    await completeCommittedDoneTask(directory);
+    const archiveDirectory = join(directory, ".git", PRESERVED_LIFECYCLE_DIRECTORY);
+    await mkdir(archiveDirectory, { recursive: true, mode: 0o700 });
+    await writeFile(join(archiveDirectory, `${"c".repeat(64)}.json`), "{\"protocol\":\"apk-lifecycle-preservation-v1\"}\n", { mode: 0o600 });
+
+    const discovery = await listLifecycleSources(directory);
+    assert.equal(discovery.complete, false);
+    assert.ok(discovery.diagnostics.some((line) => /preserved lifecycle receipt/i.test(line)));
+  });
+});
+
+test("workspace cleanup publishes preserved lifecycle before removing the worktree", async () => {
+  await withTempDirectory(async (directory) => {
+    const { created } = await setupCanonicalCleanupFixture(directory);
+    // Real APK workspaces ignore their runtime journals; this fixture predates
+    // the generated ignore rules, so exclude them locally instead of making
+    // the worktree dirty for cleanup.
+    await appendFile(join(directory, ".git", "info", "exclude"), ".agentic/\n", "utf8");
+    await registerAgent(created.record.worktreePath, { id: "workspace-agent", developer: "alice", platform: "generic", model: "fixture" });
+    const removed = await removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true });
+    assert.equal(removed.removed, true);
+    const receipts = (await readdir(join(directory, ".git", PRESERVED_LIFECYCLE_DIRECTORY)))
+      .filter((name) => name.endsWith(".json"));
+    assert.equal(receipts.length, 1);
+    const discovery = await listLifecycleSources(directory);
+    assert.equal(discovery.complete, true, discovery.diagnostics.join("; "));
+    assert.ok(discovery.sources.some((entry) => entry.preserved !== undefined));
+  });
+});
+
+test("workspace preservation previews, publishes exact bytes, and is idempotent", async () => {
+  await withTempDirectory(async (directory) => {
+    const { created } = await setupCanonicalCleanupFixture(directory);
+    await registerAgent(created.record.worktreePath, { id: "workspace-agent", developer: "alice", platform: "generic", model: "fixture" });
+    const archiveDirectory = join(directory, ".git", PRESERVED_LIFECYCLE_DIRECTORY);
+
+    const preview = await preserveWorkspaceLifecycle({ rootDirectory: directory, id: created.record.id });
+    assert.equal(preview.applied, false);
+    assert.ok(preview.files.length > 0);
+    await assert.rejects(readdir(archiveDirectory), /ENOENT/);
+
+    const applied = await preserveWorkspaceLifecycle({ rootDirectory: directory, id: created.record.id, apply: true });
+    assert.equal(applied.applied, true);
+    assert.equal(applied.cleanupAuthorized, false);
+    assert.ok(applied.path);
+    assert.equal(applied.path!.endsWith(`${applied.digest}.json`), true);
+    const receipt = await stat(applied.path!);
+    assert.equal(receipt.mode & 0o777, 0o600);
+    const directoryStat = await stat(archiveDirectory);
+    assert.equal(directoryStat.mode & 0o777, 0o700);
+
+    const replay = await preserveWorkspaceLifecycle({ rootDirectory: directory, id: created.record.id, apply: true });
+    assert.equal(replay.reused, true);
+    assert.equal((await readdir(archiveDirectory)).filter((name) => name.endsWith(".json")).length, 1);
+  });
+});
+
+test("workspace preservation refuses unsettled verification and hardlinked receipts", async () => {
+  await withTempDirectory(async (directory) => {
+    const { created } = await setupCanonicalCleanupFixture(directory);
+    const workspace = created.record.worktreePath;
+    await appendVerificationRunRecord(workspace, {
+      event: "started",
+      taskId: "0007",
+      runId: "verify-preserve-unsettled",
+      owner: "owner-a",
+      process: { pid: process.pid, processStart: new Date().toISOString() },
+    });
+    await assert.rejects(
+      () => preserveWorkspaceLifecycle({ rootDirectory: directory, id: created.record.id, apply: true }),
+      /unsettled verification run/,
+    );
+    const records = await readVerificationRunRecords(workspace, "0007");
+    await appendVerificationRunRecord(workspace, {
+      event: "terminal",
+      taskId: "0007",
+      runId: "verify-preserve-unsettled",
+      owner: "owner-a",
+      process: records[0]!.process,
+      outcome: "fail",
+      endTime: new Date().toISOString(),
+      reason: "fixture settled",
+    });
+    const applied = await preserveWorkspaceLifecycle({ rootDirectory: directory, id: created.record.id, apply: true });
+    assert.equal(applied.applied, true);
+    const alias = `${applied.path}.alias`;
+    await fsPromises.link(applied.path!, alias);
+    const discovery = await listLifecycleSources(directory);
+    assert.equal(discovery.complete, false);
+    assert.ok(discovery.diagnostics.some((line) => /single-link|identity|receipt/i.test(line)));
   });
 });
 
@@ -15515,6 +15693,10 @@ async function setupCanonicalCleanupFixture(directory: string): Promise<{ create
   await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" });
   const created = await createWorkspace({ rootDirectory: directory, taskId: "0007", owner: "owner-a", name: "cleanup" });
   await writeTaskFile(taskPath, { ...task, state: "done", owner: "owner-a" }, directory);
+  // A real terminal transition releases the shared reservation; cleanup now
+  // requires that terminal proof instead of treating a stale reservation as
+  // harmless coordination state.
+  await forceReleaseTaskReservation(directory, "0007", "owner-a");
   const linked = await createLinkedClaimCheckout(directory);
   return { created, linked };
 }
@@ -18975,7 +19157,7 @@ test("guardian cannot launch a verification command if APK dies before publishin
     const guardianModule = new URL("./verification-processes.js", import.meta.url).href;
     const program = `
       import { spawnVerificationGuardian } from ${JSON.stringify(guardianModule)};
-      const guardian = spawnVerificationGuardian("touch never-launched", process.cwd(), 100, process.env);
+      const guardian = spawnVerificationGuardian("touch never-launched", process.cwd(), 100, process.env, "test-pre-go-death");
       guardian.once("spawn", () => console.log(guardian.pid));
     `;
     const parent = spawn(process.execPath, ["--input-type=module", "-e", program], { cwd: directory, stdio: ["ignore", "pipe", "inherit"] });
@@ -19115,6 +19297,36 @@ test("verification detects a survivor in another group of its Linux session with
     } finally {
       await writeFile(join(directory, "SUBGROUP_RELEASE"), "");
       if (subgroupPid) await waitForLinuxVerificationProcessStop(subgroupPid);
+    }
+  });
+});
+
+test("verification detects a descendant that escaped into a new session via its inherited run marker", { skip: process.platform !== "linux", timeout: 30_000 }, async (t) => {
+  try { await execFileAsync("setsid", ["--help"]); } catch { t.skip("setsid fixture unavailable"); return; }
+  await withTempDirectory(async (directory) => {
+    await writeFile(join(directory, "daemon.py"), [
+      "import os, pathlib, time",
+      "pathlib.Path('CHECK_RUNNING').write_text(str(os.getpid()))",
+      "deadline = time.monotonic() + 15",
+      "while time.monotonic() < deadline and not pathlib.Path('DAEMON_RELEASE').exists():",
+      "    time.sleep(0.05)",
+    ].join("\n"));
+    const command = "setsid python3 daemon.py & while [ ! -s CHECK_RUNNING ]; do sleep 0.05; done";
+    await setupSignalVerificationRepo(directory, command);
+    const child = spawnSignalVerification(directory, ["task", "verify", "0007", "--owner", "agent-a", "--command-timeout-ms", "3000"]);
+    let output = "";
+    child.stdout?.on("data", (chunk) => { output += String(chunk); });
+    child.stderr?.on("data", (chunk) => { output += String(chunk); });
+    let daemonPid: number | undefined;
+    try {
+      assert.equal((await waitForExit(child, 15_000)).code, 1, output);
+      daemonPid = Number(await readFile(join(directory, "CHECK_RUNNING"), "utf8"));
+      assert.match(output, /environment marker/);
+      assert.equal(await linuxVerificationProcessRunning(daemonPid), true);
+      assert.equal((await readVerificationRunRecords(directory, "0007")).length, 1);
+    } finally {
+      await writeFile(join(directory, "DAEMON_RELEASE"), "");
+      if (daemonPid) await waitForLinuxVerificationProcessStop(daemonPid);
     }
   });
 });

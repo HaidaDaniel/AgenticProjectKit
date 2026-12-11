@@ -15,6 +15,7 @@ import { assertLifecycleCheckoutRoot, assertLifecycleSourceInventory, lifecycleG
 import { PROCESS_START, withLocalMutationLock } from "./lock.js";
 import { appendVerificationRunRecord, startVerificationRun, VERIFICATION_RUNS_LOCK_PATH, VERIFICATION_RUNS_PATH, } from "./verification-runs.js";
 import { createVerificationGuardianJournal, inspectVerificationGuardians, recordVerificationGuardian, spawnVerificationGuardian } from "./verification-processes.js";
+import { withCommonTaskLock } from "./common-lock.js";
 import { inspectArchiveGitSafety } from "./archive-git-safety.js";
 import { observedExecFile, withPerfSpan } from "../perf/index.js";
 const DEFAULT_TASK_COMMAND_TIMEOUT_MS = 10 * 60 * 1000;
@@ -3114,8 +3115,8 @@ async function readMergedTaskBaselineData(rootDirectory, diagnosticSnapshot, dis
 async function readMergedTaskBaselineRecords(rootDirectory, diagnosticSnapshot) {
     return (await readMergedTaskBaselineData(rootDirectory, diagnosticSnapshot)).records;
 }
-export async function readTaskBaselineDiagnostics(rootDirectory, diagnosticSnapshot) {
-    return (await readMergedTaskBaselineData(rootDirectory, diagnosticSnapshot)).diagnostics;
+export async function readTaskBaselineDiagnostics(rootDirectory, diagnosticSnapshot, discovery) {
+    return (await readMergedTaskBaselineData(rootDirectory, diagnosticSnapshot, discovery)).diagnostics;
 }
 function taskEpochIdentity(record, time = record.time) {
     return `epoch:${hashCandidatePart({
@@ -3313,6 +3314,19 @@ export async function readTaskBaselineLocations(rootDirectory, taskId, diagnosti
 export async function readTaskBaselineHistory(rootDirectory, taskId, diagnosticSnapshot) {
     const records = await readAllTaskBaselineRecords(rootDirectory, diagnosticSnapshot);
     return taskId === undefined ? records : records.filter((record) => record.taskId === taskId);
+}
+/**
+ * Historical re-proof may read a claim/epoch baseline from another checkout or
+ * from an immutable preserved lifecycle receipt. Each source file is still
+ * validated as its own chain; identical records deduplicate and conflicts fail
+ * closed inside the merged reader.
+ */
+export async function readMergedTaskBaselineHistory(rootDirectory, taskId, diagnosticSnapshot) {
+    const merged = await readMergedTaskBaselineData(rootDirectory, diagnosticSnapshot);
+    return {
+        ...merged,
+        records: taskId === undefined ? merged.records : merged.records.filter((record) => record.taskId === taskId),
+    };
 }
 /**
  * Append a fresh scope anchor without replacing the original claim history.
@@ -6398,7 +6412,7 @@ async function runTaskCommand(rootDirectory, command, options) {
         const env = { ...process.env, GIT_NO_REPLACE_OBJECTS: "1", GIT_NO_LAZY_FETCH: "1" };
         const guarded = process.platform === "linux";
         const child = guarded
-            ? spawnVerificationGuardian(command, rootDirectory, taskCommandKillGraceMs(timeoutMs), env)
+            ? spawnVerificationGuardian(command, rootDirectory, taskCommandKillGraceMs(timeoutMs), env, options.runId)
             : spawn(command, {
                 cwd: rootDirectory,
                 shell: true,
@@ -6930,16 +6944,22 @@ export async function verifyTask(options) {
     const linuxGuarded = process.platform === "linux" && !options.runCommand && !options.checkFilesOnly
         && checks.some((check) => check.type === "automated" && check.environment !== "live"
             && !!check.command && !check.apkOperation && isSelectedVerificationProfile(check, options.profile));
-    if (linuxGuarded)
-        await createVerificationGuardianJournal(options.rootDirectory, runId);
-    const settlement = await startVerificationRun(options.rootDirectory, {
-        taskId: task.id,
-        runId,
-        owner: task.owner,
-        ...(runAgentIdentity ? { agent: runAgentIdentity } : {}),
-        process: runProcess,
-        checkout: runCheckout,
-        ...(linuxGuarded ? { linuxGuarded: true } : {}),
+    // Admission is fenced against workspace removal: the durable started record
+    // and the guardian receipt become visible under the same task lock cleanup
+    // holds through native worktree removal. Cleanup therefore either observes
+    // an unsettled run and refuses, or completes before this block can begin.
+    const settlement = await withCommonTaskLock(options.rootDirectory, task.id, "verification-admission", async () => {
+        if (linuxGuarded)
+            await createVerificationGuardianJournal(options.rootDirectory, runId);
+        return startVerificationRun(options.rootDirectory, {
+            taskId: task.id,
+            runId,
+            owner: task.owner,
+            ...(runAgentIdentity ? { agent: runAgentIdentity } : {}),
+            process: runProcess,
+            checkout: runCheckout,
+            ...(linuxGuarded ? { linuxGuarded: true } : {}),
+        });
     });
     diagnostics.push(...settlement.diagnostics);
     // Keep live concurrent runs admissible. A known dead verify with an
@@ -7247,8 +7267,8 @@ export async function verifyTask(options) {
         });
         evidenceWritten += 1;
     }
-    if (!containmentUnresolved)
-        await appendVerificationRunRecord(options.rootDirectory, {
+    if (!containmentUnresolved) {
+        await withCommonTaskLock(options.rootDirectory, task.id, "verification-terminal", () => appendVerificationRunRecord(options.rootDirectory, {
             event: "terminal",
             taskId: task.id,
             runId,
@@ -7259,7 +7279,8 @@ export async function verifyTask(options) {
             outcome: passed ? "pass" : "fail",
             endTime: new Date().toISOString(),
             reason: `${passed ? "verify passed" : "verify failed"} (${runId})`,
-        });
+        }));
+    }
     if (options.owner) {
         await appendRunLog(options.rootDirectory, {
             event: "verify",

@@ -155,13 +155,20 @@ This applies to Linux with accessible procfs and a filesystem that supports
 the durable receipt writes. Linux PIDs in a container can remain visible as
 zombies until its init reaps them; zombies are not surviving work. A process
 group does not contain a check that deliberately changes its process group or
-session. APK can detect a process that stays in the exact recorded Linux
-session, but it does not send signals outside the guardian's own group. A guardian independently killed or stopped, host/PID namespace
-changes and inaccessible procfs can require platform/operator inspection.
-APK leaves uncertainty visible instead of attempting an unverified kill. The
-existing timeout/cancel handling remains on macOS and Windows; automatic
-cleanup after abnormal parent death is not provided there. Builtin APK
-operations are outside the guarded default shell runner.
+session. To detect a descendant that calls `setsid` or otherwise leaves the
+recorded group, the guarded shell receives an opaque
+`APK_VERIFICATION_RUN_TOKEN` environment marker; recovery scans readable
+`/proc/<pid>/environ` entries and reports a survivor that still carries the
+marker. A process that both escapes the session and deliberately scrubs its
+environment cannot be attributed to the run on Linux. In that case APK still
+fails closed as unresolved rather than claiming the tree is orphan-free, and
+never kills from a saved PID. A guardian independently killed or stopped,
+host/PID namespace changes and inaccessible procfs can likewise require
+platform/operator inspection. APK leaves uncertainty visible instead of
+attempting an unverified kill. The existing timeout/cancel handling remains on
+macOS and Windows; automatic cleanup after abnormal parent death is not
+provided there, and no platform other than Linux claims guardian containment.
+Builtin APK operations are outside the guarded default shell runner.
 
 Keep these receipts when diagnosing or preserving a checkout; they are
 local process observations, not PASS evidence or reusable signal authority.

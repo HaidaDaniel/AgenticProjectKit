@@ -361,7 +361,11 @@ export async function readTaskReconciliations(
     preserveSingleFileOrder: true,
     discovery,
   });
-  if (merged.complete) await assertLifecycleSourceInventory(rootDirectory, discovery);
+  // A caller-supplied inventory may be deliberately scoped (for example to
+  // the current checkout plus one selected workspace). It owns the proof that
+  // its scope is still present; a fresh global re-listing would reject that
+  // scoped read for an unrelated unavailable registration.
+  if (!sourceInventory && merged.complete) await assertLifecycleSourceInventory(rootDirectory, discovery);
   return { records: merged.records, complete: merged.complete, diagnostics: merged.diagnostics, sourceCount: merged.sources.length };
 }
 

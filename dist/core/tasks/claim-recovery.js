@@ -153,13 +153,14 @@ async function appendRecoveryRecord(rootDirectory, record) {
     await mkdir(dirname(auditPath), { recursive: true });
     await appendFile(auditPath, `${JSON.stringify(record)}\n`, "utf8");
 }
-export async function readTaskRecoveries(rootDirectory) {
+export async function readTaskRecoveries(rootDirectory, discovery) {
     const merged = await readMergedLifecycleJsonl({
         rootDirectory,
         relativePath: TASK_RECOVERIES_PATH,
         parse: (value, lineNumber) => isRecoveryRecord(value, lineNumber),
         key: (record) => record.id,
         order: (record) => [record.taskId, record.time],
+        ...(discovery ? { discovery } : {}),
         onConflict: "error",
         preserveSingleFileOrder: true,
     });

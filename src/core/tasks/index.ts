@@ -44,6 +44,7 @@ import {
   type VerificationRunCheckout,
 } from "./verification-runs.js";
 import { createVerificationGuardianJournal, inspectVerificationGuardians, recordVerificationGuardian, spawnVerificationGuardian } from "./verification-processes.js";
+import { withCommonTaskLock } from "./common-lock.js";
 import { inspectArchiveGitSafety } from "./archive-git-safety.js";
 import { observedExecFile, withPerfSpan } from "../perf/index.js";
 
@@ -4038,8 +4039,9 @@ async function readMergedTaskBaselineRecords(rootDirectory: string, diagnosticSn
 export async function readTaskBaselineDiagnostics(
   rootDirectory: string,
   diagnosticSnapshot?: TaskDiagnosticSnapshot,
+  discovery?: LifecycleSourceDiscovery,
 ): Promise<string[]> {
-  return (await readMergedTaskBaselineData(rootDirectory, diagnosticSnapshot)).diagnostics;
+  return (await readMergedTaskBaselineData(rootDirectory, diagnosticSnapshot, discovery)).diagnostics;
 }
 
 type TaskEpochIdentityFields = Pick<TaskClaimBaseline,
@@ -4251,6 +4253,24 @@ export async function readTaskBaselineHistory(
 ): Promise<TaskClaimBaseline[]> {
   const records = await readAllTaskBaselineRecords(rootDirectory, diagnosticSnapshot);
   return taskId === undefined ? records : records.filter((record) => record.taskId === taskId);
+}
+
+/**
+ * Historical re-proof may read a claim/epoch baseline from another checkout or
+ * from an immutable preserved lifecycle receipt. Each source file is still
+ * validated as its own chain; identical records deduplicate and conflicts fail
+ * closed inside the merged reader.
+ */
+export async function readMergedTaskBaselineHistory(
+  rootDirectory: string,
+  taskId?: string,
+  diagnosticSnapshot?: TaskDiagnosticSnapshot,
+): Promise<{ records: TaskClaimBaseline[]; complete: boolean; diagnostics: string[] }> {
+  const merged = await readMergedTaskBaselineData(rootDirectory, diagnosticSnapshot);
+  return {
+    ...merged,
+    records: taskId === undefined ? merged.records : merged.records.filter((record) => record.taskId === taskId),
+  };
 }
 
 export interface StartTaskVerificationEpochOptions {
@@ -7709,7 +7729,7 @@ async function runTaskCommand(
     const env = { ...process.env, GIT_NO_REPLACE_OBJECTS: "1", GIT_NO_LAZY_FETCH: "1" };
     const guarded = process.platform === "linux";
     const child = guarded
-      ? spawnVerificationGuardian(command, rootDirectory, taskCommandKillGraceMs(timeoutMs), env)
+      ? spawnVerificationGuardian(command, rootDirectory, taskCommandKillGraceMs(timeoutMs), env, options.runId)
       : spawn(command, {
       cwd: rootDirectory,
       shell: true,
@@ -8273,15 +8293,21 @@ export async function verifyTask(options: TaskVerifyOptions): Promise<TaskVerify
   const linuxGuarded = process.platform === "linux" && !options.runCommand && !options.checkFilesOnly
     && checks.some((check) => check.type === "automated" && check.environment !== "live"
       && !!check.command && !check.apkOperation && isSelectedVerificationProfile(check, options.profile));
-  if (linuxGuarded) await createVerificationGuardianJournal(options.rootDirectory, runId);
-  const settlement = await startVerificationRun(options.rootDirectory, {
-    taskId: task.id,
-    runId,
-    owner: task.owner,
-    ...(runAgentIdentity ? { agent: runAgentIdentity } : {}),
-    process: runProcess,
-    checkout: runCheckout,
-    ...(linuxGuarded ? { linuxGuarded: true } : {}),
+  // Admission is fenced against workspace removal: the durable started record
+  // and the guardian receipt become visible under the same task lock cleanup
+  // holds through native worktree removal. Cleanup therefore either observes
+  // an unsettled run and refuses, or completes before this block can begin.
+  const settlement = await withCommonTaskLock(options.rootDirectory, task.id, "verification-admission", async () => {
+    if (linuxGuarded) await createVerificationGuardianJournal(options.rootDirectory, runId);
+    return startVerificationRun(options.rootDirectory, {
+      taskId: task.id,
+      runId,
+      owner: task.owner,
+      ...(runAgentIdentity ? { agent: runAgentIdentity } : {}),
+      process: runProcess,
+      checkout: runCheckout,
+      ...(linuxGuarded ? { linuxGuarded: true } : {}),
+    });
   });
   diagnostics.push(...settlement.diagnostics);
   // Keep live concurrent runs admissible. A known dead verify with an
@@ -8596,18 +8622,20 @@ export async function verifyTask(options: TaskVerifyOptions): Promise<TaskVerify
     evidenceWritten += 1;
   }
 
-  if (!containmentUnresolved) await appendVerificationRunRecord(options.rootDirectory, {
-    event: "terminal",
-    taskId: task.id,
-    runId,
-    owner: task.owner,
-    ...(runAgentIdentity ? { agent: runAgentIdentity } : {}),
-    process: runProcess,
-    checkout: runCheckout,
-    outcome: passed ? "pass" : "fail",
-    endTime: new Date().toISOString(),
-    reason: `${passed ? "verify passed" : "verify failed"} (${runId})`,
-  });
+  if (!containmentUnresolved) {
+    await withCommonTaskLock(options.rootDirectory, task.id, "verification-terminal", () => appendVerificationRunRecord(options.rootDirectory, {
+      event: "terminal",
+      taskId: task.id,
+      runId,
+      owner: task.owner,
+      ...(runAgentIdentity ? { agent: runAgentIdentity } : {}),
+      process: runProcess,
+      checkout: runCheckout,
+      outcome: passed ? "pass" : "fail",
+      endTime: new Date().toISOString(),
+      reason: `${passed ? "verify passed" : "verify failed"} (${runId})`,
+    }));
+  }
 
   if (options.owner) {
     await appendRunLog(options.rootDirectory, {

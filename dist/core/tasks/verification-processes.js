@@ -7,6 +7,16 @@ import { resolveContainedAgenticPath } from "../config/paths.js";
 export const VERIFICATION_PROCESS_RECEIPTS = ".agentic/runs/verification-processes";
 const MAX_RECEIPT_BYTES = 512 * 1024;
 const MAX_PROCESS_SCAN = 32_768;
+/**
+ * Opaque environment marker inherited by the guarded shell and its descendants.
+ * It lets recovery detect a descendant that left the recorded process group or
+ * session (for example via setsid). A cooperative escape that also scrubs its
+ * environment cannot be detected on Linux; APK then fails closed as unresolved
+ * rather than claiming that no orphan exists.
+ */
+function verificationRunToken(runId) {
+    return Buffer.from(`APK_VERIFICATION_RUN_TOKEN=${createHash("sha256").update(`guardian:${runId}`).digest("hex")}\0`);
+}
 function isMissing(error) {
     return error instanceof Error && "code" in error && error.code === "ENOENT";
 }
@@ -182,8 +192,7 @@ export async function inspectVerificationGuardians(rootDirectory, runId, expecte
                 return `guardian PID ${entry.pid} is still running; waiting for control-pipe recovery`;
             groups.add(entry.pid);
         }
-        if (groups.size === 0)
-            return;
+        const token = verificationRunToken(runId);
         let scanned = 0;
         const processes = await opendir("/proc");
         for await (const process of processes) {
@@ -192,8 +201,17 @@ export async function inspectVerificationGuardians(rootDirectory, runId, expecte
             if (++scanned > MAX_PROCESS_SCAN)
                 return "guardian process-group inspection exceeded its process bound";
             const details = await linuxProcess(process.name);
-            if (details && details.state !== "Z" && details.state !== "X" && groups.has(details.session)) {
+            if (!details || details.state === "Z" || details.state === "X")
+                continue;
+            if (groups.has(details.session)) {
                 return `PID ${process.name} still occupies a recorded verification session; no signals were sent`;
+            }
+            // A descendant may move to another group or session. Its inherited
+            // environment marker still identifies it; unreadable environments are
+            // treated as "not proven" and never as authorization to signal.
+            const environment = await readFile(`/proc/${process.name}/environ`).catch(() => undefined);
+            if (environment?.includes(token)) {
+                return `PID ${process.name} still carries the recorded verification-run environment marker; no signals were sent`;
             }
         }
     }
@@ -206,7 +224,7 @@ export async function inspectVerificationGuardians(rootDirectory, runId, expecte
 const GUARDIAN_SOURCE = String.raw `
 const { spawn } = require("node:child_process");
 const { writeSync } = require("node:fs");
-const [command, originalNodeOptions, grace] = JSON.parse(process.argv[1]);
+const [command, originalNodeOptions, grace, token] = JSON.parse(process.argv[1]);
 let started = false, stopping = false, child, timer;
 const killGroup = (signal) => process.kill(-process.pid, signal);
 const stop = () => {
@@ -226,6 +244,7 @@ process.stdin.on("data", (bytes) => {
   started = true;
   const env = { ...process.env };
   if (originalNodeOptions !== null) env.NODE_OPTIONS = originalNodeOptions;
+  env.APK_VERIFICATION_RUN_TOKEN = token;
   try {
     child = spawn(command, { shell: true, stdio: ["ignore", "inherit", "inherit"], env });
   } catch (error) { result({ error: String(error) }); return; }
@@ -239,10 +258,15 @@ function result(value) {
   killGroup("SIGKILL");
 }
 `;
-export function spawnVerificationGuardian(command, cwd, graceMs, env) {
-    const { NODE_OPTIONS, ...guardianEnvironment } = env;
+export function spawnVerificationGuardian(command, cwd, graceMs, env, runId) {
+    const guardianEnvironment = { ...env };
+    const originalNodeOptions = guardianEnvironment.NODE_OPTIONS;
+    delete guardianEnvironment.NODE_OPTIONS;
+    // The marker belongs to the guarded tree only, never to the guardian itself.
+    delete guardianEnvironment.APK_VERIFICATION_RUN_TOKEN;
     return spawn(process.execPath, [
-        "--input-type=commonjs", "-e", GUARDIAN_SOURCE, "--", JSON.stringify([command, NODE_OPTIONS ?? null, graceMs]),
+        "--input-type=commonjs", "-e", GUARDIAN_SOURCE, "--",
+        JSON.stringify([command, originalNodeOptions ?? null, graceMs, createHash("sha256").update(`guardian:${runId}`).digest("hex")]),
     ], {
         cwd, detached: true, stdio: ["pipe", "pipe", "pipe", "pipe"], env: guardianEnvironment,
     });

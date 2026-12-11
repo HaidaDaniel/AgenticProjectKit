@@ -1,6 +1,6 @@
 import { relative } from "node:path";
 import { listAgents, } from "../agents/index.js";
-import { allTaskFiles, assessCompletionGitTree, assessTaskContractPin, captureTaskScope, captureTaskEvidenceSubject, currentTaskAttributionApproval, findTaskFile, getTaskVerification, loadTaskFile, normalizeRepoPath, readTaskBaseline, readTaskBaselineDiagnostics, readTaskBaselineHistory, readTaskBaselineLocations, sameEvidenceCandidate, validatePinnedCommitProvenance, verifyTaskFileScope, } from "./index.js";
+import { allTaskFiles, assessCompletionGitTree, assessTaskContractPin, captureTaskScope, captureTaskEvidenceSubject, currentTaskAttributionApproval, findTaskFile, getTaskVerification, loadTaskFile, normalizeRepoPath, readTaskBaseline, readMergedTaskBaselineHistory, readTaskBaselineDiagnostics, readTaskBaselineLocations, sameEvidenceCandidate, validatePinnedCommitProvenance, verifyTaskFileScope, } from "./index.js";
 import { compareTaskEvidenceFreshness, readTaskEvidenceWithSources, } from "./evidence.js";
 import { assessTaskHumanDecisions, assessTaskReviews, listTaskHumanDecisions, listTaskReviews, MAX_HUMAN_REVIEW_GRANT_PASSES, TASK_DECISION_RESOLVED_BLOCKER, } from "./review.js";
 import { MAX_EFFECTIVE_REVIEW_PASSES, resolveTaskPolicy, } from "./policy.js";
@@ -319,11 +319,16 @@ async function evaluateDoneTaskCompletionGate(options, task, taskPath) {
     options.diagnosticSnapshot?.assertLocation(options.rootDirectory, options.taskDirectory);
     const evidenceRead = await readTaskEvidenceWithSources(options.rootDirectory, task.id, options.diagnosticSnapshot);
     const records = evidenceRead.records;
-    const baselineHistory = await readTaskBaselineHistory(options.rootDirectory, task.id, options.diagnosticSnapshot);
+    const mergedBaselines = await readMergedTaskBaselineHistory(options.rootDirectory, task.id, options.diagnosticSnapshot);
+    const baselineHistory = mergedBaselines.records;
     const diagnostics = [
         ...evidenceRead.diagnostics,
+        ...mergedBaselines.diagnostics,
         ...(await readTaskBaselineDiagnostics(options.rootDirectory, options.diagnosticSnapshot)),
     ];
+    if (!evidenceRead.complete || !mergedBaselines.complete) {
+        return historicalBlockedResult(task, records.find((record) => record.type === "completion")?.subject ?? unknownSubject(task, undefined), [`Historical completion for task ${task.id} cannot be proven because lifecycle source discovery is incomplete. ${diagnostics.join(" ")}`.trim()], diagnostics);
+    }
     if (evidenceRead.sourceCount > 1) {
         diagnostics.push(`Lifecycle metadata was read from ${evidenceRead.sourceCount} linked Git worktrees; task identity remained bound to its canonical worktree, baseline, and candidate.`);
     }

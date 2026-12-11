@@ -18,7 +18,7 @@ import {
 } from "../workspaces/reservations.js";
 import { resolveCommonTaskLockPath, withCommonTaskLock, type TaskCoordinationOptions } from "./common-lock.js";
 import { listWorkerSessions } from "../work/session.js";
-import { readMergedLifecycleJsonl } from "../repository/lifecycle-sources.js";
+import { readMergedLifecycleJsonl, type LifecycleSourceDiscovery } from "../repository/lifecycle-sources.js";
 import { resolveContainedAgenticPath } from "../config/paths.js";
 import { readTaskEvidenceWithSources } from "./evidence.js";
 // 0364: gate.ts only ever loads this module lazily, so this static import
@@ -262,6 +262,7 @@ async function appendRecoveryRecord(rootDirectory: string, record: TaskRecoveryR
 
 export async function readTaskRecoveries(
   rootDirectory: string,
+  discovery?: LifecycleSourceDiscovery,
 ): Promise<{ records: TaskRecoveryRecord[]; diagnostics: string[] }> {
   const merged = await readMergedLifecycleJsonl({
     rootDirectory,
@@ -269,6 +270,7 @@ export async function readTaskRecoveries(
     parse: (value, lineNumber) => isRecoveryRecord(value, lineNumber),
     key: (record) => record.id,
     order: (record) => [record.taskId, record.time],
+    ...(discovery ? { discovery } : {}),
     onConflict: "error",
     preserveSingleFileOrder: true,
   });
