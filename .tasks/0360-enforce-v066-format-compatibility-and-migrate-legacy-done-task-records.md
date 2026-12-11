@@ -1,7 +1,7 @@
 # Task 0360 - Enforce v0.6.6 format compatibility and migrate legacy done-task records
 
-State: todo
-Owner: none
+State: done
+Owner: opencode-v066-continuation
 Mode: maintenance
 Lane: implementation
 Type: migration
