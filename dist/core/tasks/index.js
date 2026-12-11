@@ -6948,6 +6948,7 @@ export async function verifyTask(options) {
     // and the guardian receipt become visible under the same task lock cleanup
     // holds through native worktree removal. Cleanup therefore either observes
     // an unsettled run and refuses, or completes before this block can begin.
+    const verificationLock = { timeoutMs: 60_000 };
     const settlement = await withCommonTaskLock(options.rootDirectory, task.id, "verification-admission", async () => {
         if (linuxGuarded)
             await createVerificationGuardianJournal(options.rootDirectory, runId);
@@ -6960,7 +6961,7 @@ export async function verifyTask(options) {
             checkout: runCheckout,
             ...(linuxGuarded ? { linuxGuarded: true } : {}),
         });
-    });
+    }, verificationLock);
     diagnostics.push(...settlement.diagnostics);
     // Keep live concurrent runs admissible. A known dead verify with an
     // unresolved Linux session is different: its old check can still mutate
@@ -7279,7 +7280,7 @@ export async function verifyTask(options) {
             outcome: passed ? "pass" : "fail",
             endTime: new Date().toISOString(),
             reason: `${passed ? "verify passed" : "verify failed"} (${runId})`,
-        }));
+        }), verificationLock);
     }
     if (options.owner) {
         await appendRunLog(options.rootDirectory, {

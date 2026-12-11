@@ -10,9 +10,12 @@ const MAX_PROCESS_SCAN = 32_768;
 /**
  * Opaque environment marker inherited by the guarded shell and its descendants.
  * It lets recovery detect a descendant that left the recorded process group or
- * session (for example via setsid). A cooperative escape that also scrubs its
- * environment cannot be detected on Linux; APK then fails closed as unresolved
- * rather than claiming that no orphan exists.
+ * session (for example via setsid) while retaining the inherited environment.
+ * A descendant re-executed with a cleared environment (`env -i`) or whose
+ * environment is unreadable is indistinguishable from an unrelated process.
+ * APK therefore makes no absolute orphan-free claim: that case can settle
+ * while the process survives, and only out-of-band operator inspection covers
+ * it. The marker is never signal authority.
  */
 function verificationRunToken(runId) {
     return Buffer.from(`APK_VERIFICATION_RUN_TOKEN=${createHash("sha256").update(`guardian:${runId}`).digest("hex")}\0`);
@@ -207,8 +210,10 @@ export async function inspectVerificationGuardians(rootDirectory, runId, expecte
                 return `PID ${process.name} still occupies a recorded verification session; no signals were sent`;
             }
             // A descendant may move to another group or session. Its inherited
-            // environment marker still identifies it; unreadable environments are
-            // treated as "not proven" and never as authorization to signal.
+            // environment marker still identifies it when the environment remains
+            // readable. A cleared (`env -i`) or unreadable environment has the same
+            // observable shape as "no descendant"; APK reports no survivor in that
+            // case and never uses the marker as signal authority.
             const environment = await readFile(`/proc/${process.name}/environ`).catch(() => undefined);
             if (environment?.includes(token)) {
                 return `PID ${process.name} still carries the recorded verification-run environment marker; no signals were sent`;

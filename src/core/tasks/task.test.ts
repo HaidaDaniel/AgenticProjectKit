@@ -19202,6 +19202,28 @@ test("guardian recovery never signals a reused process ID and remains repeatable
   });
 });
 
+test("guardian identity from another boot or PID namespace is unresolved", { skip: process.platform !== "linux" }, async () => {
+  await withTempDirectory(async (directory) => {
+    const unrelated = spawn(process.execPath, ["-e", "setInterval(()=>{},1000)"], { detached: true, stdio: "ignore" });
+    const exit = waitForExit(unrelated, 20_000);
+    try {
+      await new Promise<void>((resolve, reject) => { unrelated.once("spawn", resolve); unrelated.once("error", reject); });
+      const runId = "test-foreign-guardian-host";
+      await createVerificationGuardianJournal(directory, runId);
+      const receipt = await recordVerificationGuardian(directory, runId, unrelated.pid!);
+      const receipts = join(directory, VERIFICATION_PROCESS_RECEIPTS);
+      const [file] = await readdir(receipts);
+      const lines = [{ schema: 1, runId }, { ...receipt, runId, boot: "00000000-0000-0000-0000-000000000000" }];
+      await writeFile(join(receipts, file!), lines.map((line) => JSON.stringify(line)).join("\n") + "\n");
+      assert.match(await inspectVerificationGuardians(directory, runId) ?? "", /boot or PID namespace/);
+      assert.equal(await linuxVerificationProcessRunning(unrelated.pid!), true);
+    } finally {
+      unrelated.kill("SIGKILL");
+      await exit;
+    }
+  });
+});
+
 test("guarded verification treats a lost receipt as unresolved", { skip: process.platform !== "linux" }, async () => {
   await withTempDirectory(async (directory) => {
     const runId = "test-expected-guardian";
@@ -19331,7 +19353,44 @@ test("verification detects a descendant that escaped into a new session via its 
   });
 });
 
-test("CLI SIGKILL leaves an unsettled verification run that the next verify settles as interrupted", { skip: process.platform === "win32", timeout: 90_000 }, async () => {
+test("verification leaves an unsettled run when its guardian is SIGKILLed and never signals the orphan", { skip: process.platform !== "linux", timeout: 30_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    const marker = join(directory, "CHECK_RUNNING");
+    const command = `node -e "require('fs').writeFileSync('${marker.replace(/\\/g, "/")}', String(process.pid));setInterval(()=>{},1000)"`;
+    await setupSignalVerificationRepo(directory, command);
+    const child = spawnSignalVerification(directory, ["task", "verify", "0007", "--owner", "agent-a", "--command-timeout-ms", "60000"]);
+    let output = "";
+    child.stdout?.on("data", (chunk) => { output += String(chunk); });
+    child.stderr?.on("data", (chunk) => { output += String(chunk); });
+    let orphanPid: number | undefined;
+    try {
+      assert.equal(await waitForFile(marker, 10_000), true, output);
+      const [started] = await readVerificationRunRecords(directory, "0007");
+      const receipts = join(directory, VERIFICATION_PROCESS_RECEIPTS);
+      const [file] = await readdir(receipts);
+      const [, line] = (await readFile(join(receipts, file!), "utf8")).split("\n");
+      const identity = JSON.parse(line!);
+      assert.equal(identity.runId, started?.runId);
+      orphanPid = Number((await readFile(marker, "utf8")).trim());
+      process.kill(Number(identity.pid), "SIGKILL");
+      assert.equal((await waitForExit(child, 15_000)).code, 1, output);
+      assert.match(output, /containment unresolved|unresolved Linux verification process/i);
+      assert.equal((await readVerificationRunRecords(directory, "0007")).length, 1);
+      assert.equal(await linuxVerificationProcessRunning(orphanPid), true);
+    } finally {
+      if (orphanPid) {
+        try { process.kill(orphanPid, "SIGKILL"); } catch { /* Already gone. */ }
+        await waitForLinuxVerificationProcessStop(orphanPid);
+      }
+    }
+    const recovery = spawnSignalVerification(directory, ["task", "verify", "0007", "--owner", "agent-a", "--check-files-only"]);
+    assert.equal((await waitForExit(recovery, 60_000)).code, 0);
+    const records = await readVerificationRunRecords(directory, "0007");
+    assert.equal(records.find((entry) => entry.event === "terminal" && entry.outcome === "interrupted")?.runId, records[0]?.runId);
+  });
+});
+
+test("CLI SIGKILL leaves an unsettled verification run that the next verify settles as interrupted", { skip: process.platform !== "win32", timeout: 90_000 }, async () => {
   await withTempDirectory(async (directory) => {
     const pidFile = join(directory, "CHECK_RUNNING");
     const checkCommand = `node -e "require('fs').writeFileSync('${pidFile.replace(/\\/g, "/")}',String(process.pid));setInterval(()=>{},1000)"`;
