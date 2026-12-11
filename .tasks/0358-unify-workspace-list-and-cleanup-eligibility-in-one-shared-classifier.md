@@ -1,7 +1,7 @@
 # Task 0358 - Unify workspace list and cleanup eligibility in one shared classifier
 
-State: todo
-Owner: none
+State: done
+Owner: opencode-v066-continuation
 Mode: maintenance
 Lane: workspace-governance
 Type: bugfix
