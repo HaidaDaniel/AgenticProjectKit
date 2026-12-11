@@ -4,7 +4,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve } from "node:pat
 
 import { readAuthoritativeRunLog } from "../agents/index.js";
 import { readAgenticConfigFile } from "../config/index.js";
-import { resolveContainedAgenticPath } from "../config/paths.js";
+import { resolveContainedAgenticPath, resolveContainedRepositoryPath } from "../config/paths.js";
 import { observedExecFile } from "../perf/index.js";
 import { lifecycleGitArgs, lifecycleGitEnvironment, listLifecycleSources, rejectGitAuthorityOverrides, requireCompleteGitHistory } from "../repository/lifecycle-sources.js";
 import { captureLifecycleSource, lifecycleSnapshotDigest, PRESERVED_LIFECYCLE_PROTOCOL, publishLifecycleSnapshot, serializePreservedLifecycle } from "../repository/lifecycle-preservation.js";
@@ -723,6 +723,34 @@ async function resolveCleanupTaskState(rootDirectory: string, taskId: string): P
     return task.state;
   } catch {
     return undefined;
+  }
+}
+
+/**
+ * Native Git refuses to remove a worktree containing untracked files. After
+ * the exact lifecycle bytes have been archived, only the known APK runtime
+ * files that are not covered by the host's ignore rules are deleted so the
+ * exact native removal can proceed without a force flag. Anything else still
+ * refuses cleanup.
+ */
+async function clearPreservedUntrackedRuntime(worktreePath: string): Promise<void> {
+  const removable = new Set([
+    ".agentic/verification-runs.jsonl",
+    ".agentic/verification-runs.append.lock",
+    ".agentic/evidence.append.lock",
+    ".tasks/.apk.lock",
+  ]);
+  const raw = await git(worktreePath, [
+    "status", "--porcelain=v1", "--untracked-files=all", "--ignored=matching", "-z",
+  ]);
+  for (const entry of raw.split("\0").filter(Boolean)) {
+    if (!entry.startsWith("?? ")) continue;
+    const relativePath = entry.slice(3);
+    if (!removable.has(relativePath)) continue;
+    const target = await resolveContainedRepositoryPath(worktreePath, relativePath, "file");
+    await unlink(target).catch((error: unknown) => {
+      if ((error as NodeJS.ErrnoException)?.code !== "ENOENT") throw error;
+    });
   }
 }
 
@@ -2624,6 +2652,7 @@ async function removeWorkspaceLocked(options: RemoveWorkspaceOptions, expectedTa
       : "lifecycle preservation could not prove a complete, consistent snapshot";
     throw new WorkspaceSafetyError(`Refusing to remove workspace ${record.id}: ${detail}`);
   }
+  await clearPreservedUntrackedRuntime(record.worktreePath);
 
   await resolveContainedWorkspaceBase(repoRoot);
   let nativeRemoved = false;
