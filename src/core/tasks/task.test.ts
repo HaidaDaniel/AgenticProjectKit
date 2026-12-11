@@ -19567,6 +19567,10 @@ test("CLI SIGKILL leaves an unsettled verification run that the next verify sett
       const receipt = JSON.parse(receiptLine!);
       assert.equal(receipt.runId, unsettled[0]?.runId);
       assert.match(receipt.ticks, /^\d+$/);
+      // The guardian can outlive the killed APK by the bounded drain/stop
+      // interval; wait for its own process identity to clear before asserting
+      // that recovery reports no survivor.
+      await waitForLinuxVerificationProcessStop(receipt.pid);
       assert.equal(await inspectVerificationGuardians(directory, receipt.runId), undefined);
     }
     await assert.rejects(readFile(join(directory, ".agentic", "evidence.jsonl")), /ENOENT/);
