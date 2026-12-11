@@ -588,7 +588,6 @@ const APK_LIFECYCLE_FILES = new Set([
   ".agentic/task-reconciliations.jsonl",
   ".agentic/task-recoveries.jsonl",
   ".agentic/verification-runs.jsonl",
-  ".agentic/config.json",
   ".agentic/agents.jsonl",
   ".agentic/runs.jsonl",
   ".agentic/evidence.append.lock",
@@ -598,10 +597,12 @@ const APK_LIFECYCLE_FILES = new Set([
 const APK_LIFECYCLE_DIRECTORIES = [
   ".agentic/agents/",
   ".agentic/runs/",
+  // Transient coordination/observation state: removed with its checkout, but
+  // never treated as completion evidence. Review evidence lives in the
+  // evidence journal; review/session files are not Gate proof.
   ".agentic/reviews/",
   ".agentic/sessions/",
   ".agentic/perf/",
-  ".agentic/workspaces/",
   ".agentic/task-locks/",
   ".agentic/verify/",
 ] as const;
@@ -712,9 +713,9 @@ async function inspectWorktreeContents(worktreePath: string): Promise<{ clean: b
       }
       const relative = relativeDirectory ? `${relativeDirectory}/${entry.name}` : entry.name;
       if (relative === ".git") continue;
-      // Known APK lifecycle directories are inventoried by the preservation
-      // reader, not by this generic content walk. Unknown `.agentic` files are
-      // still visited and held.
+      // Known APK lifecycle directories are either preserved (agents/runs) or
+      // transient coordination/observation state. Unknown `.agentic` files and
+      // unknown nested workspaces are still visited and held.
       if (entry.isDirectory() && APK_LIFECYCLE_DIRECTORIES.some((prefix) => `${relative}/` === prefix)) continue;
       if (isApkLifecycleIgnoredPath(relative)) continue;
       if (entry.isSymbolicLink()) {
@@ -797,9 +798,9 @@ async function resolveCleanupTaskState(rootDirectory: string, taskId: string): P
  * exact native removal can proceed without a force flag. Anything else still
  * refuses cleanup.
  */
-async function clearPreservedUntrackedRuntime(worktreePath: string): Promise<void> {
+async function clearPreservedUntrackedRuntime(worktreePath: string, preservedFiles: readonly string[]): Promise<void> {
   const removable = new Set([
-    ".agentic/verification-runs.jsonl",
+    ...preservedFiles,
     ".agentic/verification-runs.append.lock",
     ".agentic/evidence.append.lock",
     ".tasks/.apk.lock",
@@ -2734,15 +2735,17 @@ async function removeWorkspaceLocked(options: RemoveWorkspaceOptions, expectedTa
   // supported writers are fenced by the common task lock held by the caller,
   // and the immutable receipt is published before native Git removes ignored
   // lifecycle journals from the worktree.
+  let preservedPaths: string[] = [];
   try {
-    await preserveWorkspaceLifecycleUnlocked({ rootDirectory: options.rootDirectory, id: record.id }, true);
+    const preservation = await preserveWorkspaceLifecycleUnlocked({ rootDirectory: options.rootDirectory, id: record.id }, true);
+    preservedPaths = preservation.files.map((file) => file.path);
   } catch (error: unknown) {
     const detail = error instanceof WorkspaceSafetyError
       ? error.message
       : "lifecycle preservation could not prove a complete, consistent snapshot";
     throw new WorkspaceSafetyError(`Refusing to remove workspace ${record.id}: ${detail}`);
   }
-  await clearPreservedUntrackedRuntime(record.worktreePath);
+  await clearPreservedUntrackedRuntime(record.worktreePath, preservedPaths);
 
   await resolveContainedWorkspaceBase(repoRoot);
   let nativeRemoved = false;

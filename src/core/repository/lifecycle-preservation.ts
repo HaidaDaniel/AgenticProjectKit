@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import { lstat, mkdir, open, opendir, link, unlink } from "node:fs/promises";
-import { basename } from "node:path";
+import { basename, dirname } from "node:path";
 import { resolveContainedAgenticPath, resolveContainedRepositoryPath } from "../config/paths.js";
 import { MAX_LIFECYCLE_FILE_BYTES } from "./lifecycle-sources.js";
 
@@ -195,10 +195,23 @@ function validPreservationSource(value: unknown): value is LifecyclePreservation
  * match both their recorded size and SHA-256; invalid receipts are diagnosed
  * and excluded so a damaged archive cannot silently masquerade as evidence.
  */
+/**
+ * Normal layouts store the common directory as `<primary>/.git`, so the
+ * path-derived repository identity used by workspace records can be checked.
+ * An archive copied from another repository path is refused rather than
+ * admitted as local authority.
+ */
+function repositoryIdentityForCommonDirectory(commonDirectory: string): string | undefined {
+  if (basename(commonDirectory) !== ".git") return undefined;
+  const root = dirname(commonDirectory);
+  return `repository:${sha256(process.platform === "win32" ? root.toLowerCase() : root)}`;
+}
+
 async function readPreservedLifecycleSnapshot(
   commonDirectory: string,
   name: string,
   budget: { bytes: number },
+  expectedRepositoryId?: string,
 ): Promise<PreservedLifecycleSnapshotSource | undefined> {
   if (!HEX_DIGEST.test(name.replace(/\.json$/, ""))) throw new Error("Preserved lifecycle receipt has a non-canonical name.");
   const relativePath = `${PRESERVED_LIFECYCLE_DIRECTORY}/${name}`;
@@ -241,6 +254,9 @@ async function readPreservedLifecycleSnapshot(
   const snapshot = parsed as Partial<LifecyclePreservationSnapshot>;
   if (snapshot.protocol !== PRESERVED_LIFECYCLE_PROTOCOL) throw new Error("Preserved lifecycle receipt uses an unsupported protocol version.");
   if (!validPreservationSource(snapshot.source)) throw new Error("Preserved lifecycle receipt has an invalid or missing source binding.");
+  if (expectedRepositoryId !== undefined && snapshot.source.repositoryId !== expectedRepositoryId) {
+    throw new Error("Preserved lifecycle receipt belongs to another repository identity.");
+  }
   if (!Array.isArray(snapshot.files) || snapshot.files.length > MAX_PRESERVATION_FILES) {
     throw new Error("Preserved lifecycle receipt has an invalid file manifest.");
   }
@@ -317,9 +333,10 @@ export async function readPreservedLifecycleSnapshots(commonDirectory: string): 
   }
   const snapshots: PreservedLifecycleSnapshotSource[] = [];
   const budget = { bytes: 0 };
+  const expectedRepositoryId = repositoryIdentityForCommonDirectory(commonDirectory);
   for (const name of names) {
     try {
-      const snapshot = await readPreservedLifecycleSnapshot(commonDirectory, name, budget);
+      const snapshot = await readPreservedLifecycleSnapshot(commonDirectory, name, budget, expectedRepositoryId);
       if (snapshot) snapshots.push(snapshot);
     } catch (error: unknown) {
       diagnostics.push(`Preserved lifecycle receipt ${name.slice(0, 64)} was refused: ${error instanceof Error ? error.message : String(error)}.`);
