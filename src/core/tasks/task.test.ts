@@ -10252,6 +10252,44 @@ test("workspace preservation refuses unsettled verification and hardlinked recei
   });
 });
 
+test("a legacy done dependency does not block a dependent task's own gate", async () => {
+  await withTempDirectory(async (directory) => {
+    const git = async (...args: string[]) => {
+      await execFileAsync("git", args, { cwd: directory });
+    };
+    await git("init", "--quiet");
+    await git("config", "user.email", "codex@example.test");
+    await git("config", "user.name", "Codex");
+    await mkdir(join(directory, ".tasks"), { recursive: true });
+    await mkdir(join(directory, "src"), { recursive: true });
+    await writeTaskFile(join(directory, ".tasks", "0001-legacy-done.md"), {
+      ...TASK, id: "0001", title: "Legacy done", state: "done", owner: "codex-owner",
+      dependsOn: [], allowedFiles: ["src/**"], verificationCommands: ["pass"],
+    });
+    await writeTaskFile(join(directory, ".tasks", "0002-dependent.md"), {
+      ...TASK, id: "0002", title: "Dependent", state: "todo", owner: "none",
+      dependsOn: ["0001"], allowedFiles: ["src/**"], verificationCommands: ["pass"],
+    });
+    await git("add", ".");
+    await git("commit", "--quiet", "-m", "initial");
+    await registerAgent(directory, { id: "codex-owner", developer: "alice", platform: "codex", model: "gpt-5" });
+    await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0002", owner: "codex-owner" });
+    await writeFile(join(directory, "src", "dependent.ts"), "export const dependent = true;\n", "utf8");
+    await git("add", "src/dependent.ts");
+    await git("commit", "--quiet", "-m", "implement 0002");
+    const verification = await verifyTask({
+      rootDirectory: directory, taskDirectory: ".tasks", taskId: "0002", owner: "codex-owner",
+      runCommand: async () => 0,
+    });
+    assert.equal(verification.passed, true);
+    const gate = await evaluateTaskCompletionGate({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0002" });
+    assert.equal(gate.passed, true, renderTaskCompletionGate(gate));
+    const legacy = await evaluateTaskCompletionGate({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0001" });
+    assert.equal(legacy.passed, false);
+    assert.ok(legacy.blockers.some((blocker) => blocker.includes("no completion record")));
+  });
+});
+
 test("done task gate fails closed for duplicated completion records", async () => {
   await withTempDirectory(async (directory) => {
     await setupDoneTaskRepository(directory);
