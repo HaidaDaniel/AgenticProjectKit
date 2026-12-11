@@ -1,7 +1,7 @@
 # Task 0359 - Preserve workspace lifecycle evidence into the primary store before cleanup removes it
 
-State: todo
-Owner: none
+State: done
+Owner: opencode-v066-continuation
 Mode: maintenance
 Lane: workspace-governance
 Type: feature
