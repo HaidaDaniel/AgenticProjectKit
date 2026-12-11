@@ -7,6 +7,7 @@ import { resolveContainedAgenticPath } from "../config/paths.js";
 import { observedExecFile } from "../perf/index.js";
 import { lifecycleGitArgs, lifecycleGitEnvironment, rejectGitAuthorityOverrides, requireCompleteGitHistory } from "../repository/lifecycle-sources.js";
 import { findTaskFile, loadTaskFile, readTaskBaseline, type TaskState } from "../tasks/index.js";
+import { readVerificationRunRecords } from "../tasks/verification-runs.js";
 import { withLocalMutationLock } from "../tasks/lock.js";
 import { withCommonTaskLock, type TaskCoordinationOptions } from "../tasks/common-lock.js";
 import { claimTask } from "../tasks/workflow.js";
@@ -398,6 +399,9 @@ export async function readWorkspaceRecord(rootDirectory: string, id: string): Pr
   ) {
     throw new WorkspaceSafetyError(`Workspace record ${id} is malformed.`);
   }
+  if (raw.id !== id) {
+    throw new WorkspaceSafetyError(`Requested workspace id ${id} does not match the verified record.`);
+  }
   return raw as unknown as WorkspaceRecord;
 }
 
@@ -687,10 +691,11 @@ async function releaseBranchReservation(
   rootDirectory: string,
   branch: string,
   owner: string,
-  options: { strict?: boolean } = {},
+  options: { strict?: boolean; workspaceId?: string } = {},
 ): Promise<void> {
   try {
-    await forceReleaseTaskReservation(rootDirectory, branchReservationId(branch), owner);
+    await forceReleaseTaskReservation(rootDirectory, branchReservationId(branch), owner,
+      options.workspaceId ? { branch, workspaceId: options.workspaceId } : undefined);
   } catch (error: unknown) {
     if (options.strict) {
       throw new WorkspaceSafetyError(
@@ -713,21 +718,32 @@ function cleanupHold(reason: string): SafetyAssessment {
 export async function assessWorkspaceCleanup(
   rootDirectory: string,
   record: WorkspaceRecord,
-  options: { repoRoot?: string; requestedId?: string; target?: string; gitWorktrees?: readonly GitWorktreeEntry[]; repositoryIds?: readonly string[]; taskRootDirectory?: string } = {},
+  options: { repoRoot?: string; requestedId?: string; target?: string; gitWorktrees?: readonly GitWorktreeEntry[]; baseDirectory?: string; repositoryIds?: readonly string[]; taskRootDirectory?: string } = {},
 ): Promise<SafetyAssessment> {
   const repoRoot = options.repoRoot ?? await resolveRepositoryRoot(rootDirectory);
   const taskRoot = options.taskRootDirectory ?? rootDirectory;
-  const structural = await assessWorkspaceSafety(taskRoot, record, {
-    repoRoot,
-    ...(options.gitWorktrees ? { gitWorktrees: options.gitWorktrees } : {}),
-    ...(options.repositoryIds ? { repositoryIds: options.repositoryIds } : {}),
-    taskRootDirectory: taskRoot,
-  });
-  if (!structural.safeToCleanup || structural.state !== "active") return structural;
   if (options.requestedId && options.requestedId !== record.id) {
     return cleanupHold("Requested workspace id does not match the verified record.");
   }
-
+  const gitWorktrees = options.gitWorktrees ?? await listGitWorktrees(repoRoot);
+  const structural = await assessWorkspaceSafety(taskRoot, record, {
+    repoRoot,
+    gitWorktrees,
+    ...(options.baseDirectory ? { baseDirectory: options.baseDirectory } : {}),
+    ...(options.repositoryIds ? { repositoryIds: options.repositoryIds } : {}),
+    taskRootDirectory: taskRoot,
+  });
+  if (!structural.safeToCleanup) return structural;
+  try {
+    const branchReservation = await readTaskReservation(repoRoot, branchReservationId(record.branch));
+    if (branchReservation && (record.owner !== branchReservation.owner
+      || record.branch !== branchReservation.branch || record.id !== branchReservation.workspaceId)) {
+      return cleanupHold("The managed branch reservation does not match the workspace record.");
+    }
+  } catch (error: unknown) {
+    return cleanupHold(`Cannot establish branch reservation ownership: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  if (structural.state !== "active") return structural;
   let target: { ref: string; tip: string };
   try {
     target = await resolveCleanupTarget(repoRoot, options.target);
@@ -741,6 +757,19 @@ export async function assessWorkspaceCleanup(
   const taskState = await resolveCleanupTaskState(taskRoot, record.taskId);
   if (taskState !== "done" && taskState !== "canceled") {
     return cleanupHold(`Task ${record.taskId} is ${taskState ?? "unreadable"}; authoritative terminal lifecycle proof is required.`);
+  }
+
+  try {
+    const taskReservation = await readTaskReservation(repoRoot, record.taskId);
+    if (taskReservation) return cleanupHold(`Task ${record.taskId} still has a shared task reservation.`);
+    const runs = await readVerificationRunRecords(record.worktreePath);
+    const terminalIds = new Set(runs.filter((run) => run.event === "terminal").map((run) => run.runId));
+    const unsettled = runs.filter((run) => run.event === "started" && !terminalIds.has(run.runId));
+    if (unsettled.length > 0) {
+      return cleanupHold(`The worktree has ${unsettled.length} unsettled verification run(s); resolve verification before cleanup.`);
+    }
+  } catch (error: unknown) {
+    return cleanupHold(`Cannot establish reservation or verification state: ${error instanceof Error ? error.message : String(error)}`);
   }
 
   const candidate = record.candidateRevision;
@@ -757,9 +786,7 @@ export async function assessWorkspaceCleanup(
   } catch {
     return cleanupHold("The managed branch ref is missing or unreadable.");
   }
-  const registration = options.gitWorktrees
-    ? findWorktreeEntry(options.gitWorktrees, record.worktreePath)
-    : findWorktreeEntry(await listGitWorktrees(repoRoot), record.worktreePath);
+  const registration = findWorktreeEntry(gitWorktrees, record.worktreePath);
   if (!registration?.head || registration.head !== branchTip) {
     return cleanupHold("The managed branch tip drifted from the registered worktree HEAD.");
   }
@@ -1820,6 +1847,9 @@ export async function assessWorkspaceSafety(
   if (!registration) {
     return { state: "foreign", safeToCleanup: false, reason: "Path exists but is not a registered Git worktree of this repository.", nextAction: "do not delete; inspect the path manually" };
   }
+  if (registration.locked) {
+    return cleanupHold("The native Git worktree registration is locked.");
+  }
   if (registration.detached) {
     return { state: "ambiguous", safeToCleanup: false, reason: "Registered worktree is detached; branch ownership cannot be proven.", nextAction: "do not delete; inspect the worktree manually" };
   }
@@ -1986,12 +2016,18 @@ export async function listWorkspaceStatuses(
   }
   for (const record of records) {
     const taskRoot = await resolveTaskRoot(record, canonical?.primaryRoot ?? rootDirectory, rootDirectory);
-    const assessment = await assessWorkspaceSafety(canonical?.primaryRoot ?? rootDirectory, record, {
+    const assessment = canonical ? await assessWorkspaceCleanup(canonical.primaryRoot, record, {
+      requestedId: record.id,
       ...(canonical ? { repoRoot: canonical.primaryRoot, repositoryIds: canonical.repositoryIds } : {}),
       gitWorktrees,
       taskRootDirectory: taskRoot,
       ...(options.baseDirectory ? { baseDirectory: options.baseDirectory } : {}),
-    });
+    }) : {
+      state: "unknown",
+      safeToCleanup: false,
+      reason: "Cannot establish the canonical Git worktree layout.",
+      nextAction: "inspect the Git layout; automatic cleanup is refused",
+    } satisfies SafetyAssessment;
     entries.push({
       id: record.id,
       taskId: record.taskId,
@@ -2312,56 +2348,31 @@ export async function removeWorkspace(options: RemoveWorkspaceOptions): Promise<
   // Preview is strictly read-only: it must not create the workspace record
   // directory, acquire a mutation lock, or touch Git administration.
   if (!options.apply) return removeWorkspaceLocked(options);
-  return withWorkspaceLock(options.rootDirectory, options.id, "workspace cleanup", () => removeWorkspaceLocked(options));
+  return withWorkspaceLock(options.rootDirectory, options.id, "workspace cleanup", async () => {
+    const canonical = await canonicalContext(options.rootDirectory);
+    const record = await readWorkspaceRecord(canonical.primaryRoot, options.id);
+    return withCommonTaskLock(canonical.primaryRoot, record.taskId, "workspace cleanup", () => removeWorkspaceLocked(options, record.taskId));
+  });
 }
 
-async function removeWorkspaceLocked(options: RemoveWorkspaceOptions): Promise<RemoveWorkspaceResult> {
+async function removeWorkspaceLocked(options: RemoveWorkspaceOptions, expectedTaskId?: string): Promise<RemoveWorkspaceResult> {
   const canonical = await canonicalContext(options.rootDirectory);
   const recordsRoot = canonical.primaryRoot;
   const record = await readWorkspaceRecord(recordsRoot, options.id);
-  if (record.id !== options.id) {
-    throw new WorkspaceSafetyError(`Requested workspace id ${options.id} does not match the verified record.`);
+  if (expectedTaskId !== undefined && record.taskId !== expectedTaskId) {
+    throw new WorkspaceSafetyError(`Task binding changed while locking workspace ${record.id}; retry preview before cleanup.`);
   }
   const repoRoot = canonical.primaryRoot;
   const gitWorktrees = canonical.worktrees;
   const taskRoot = await resolveTaskRoot(record, canonical.primaryRoot, options.rootDirectory);
-  const structural = await assessWorkspaceSafety(taskRoot, record, {
-    repoRoot,
-    gitWorktrees,
-    repositoryIds: canonical.repositoryIds,
-    taskRootDirectory: taskRoot,
-  });
-
-  if (structural.state === "missing" && structural.safeToCleanup) {
-    if (!canonical.repositoryIds.includes(record.repositoryId)) {
-      throw new WorkspaceSafetyError(`Refusing to retire workspace ${record.id}: repository identity mismatch.`);
-    }
-    if (!options.apply) {
-      return { applied: false, removed: false, state: structural.state, reason: `dry-run: ${structural.reason}`, record };
-    }
-    const recheck = await assessWorkspaceSafety(taskRoot, record, {
-      repoRoot,
-      repositoryIds: canonical.repositoryIds,
-      taskRootDirectory: taskRoot,
-    });
-    if (recheck.state !== "missing" || !recheck.safeToCleanup) {
-      throw new WorkspaceSafetyError(`Refusing to retire workspace ${record.id} after final recheck: ${recheck.reason}`);
-    }
-    if (record.owner) await releaseBranchReservation(recordsRoot, record.branch, record.owner, { strict: true });
-    const stalePath = workspaceRecordPath(recordsRoot, record.id);
-    await resolveContainedAgenticPath(recordsRoot, relative(recordsRoot, stalePath).replace(/\\/g, "/"), "file");
-    await rm(stalePath, { force: true });
-    return { applied: true, removed: true, state: structural.state, reason: "Retired stale APK workspace metadata; no Git administration was changed.", record };
-  }
-
-  const assessment = await assessWorkspaceCleanup(taskRoot, record, {
+  const assessmentOptions = {
     repoRoot,
     requestedId: options.id,
     ...(options.target ? { target: options.target } : {}),
-    gitWorktrees,
     repositoryIds: canonical.repositoryIds,
     taskRootDirectory: taskRoot,
-  });
+  };
+  const assessment = await assessWorkspaceCleanup(taskRoot, record, { ...assessmentOptions, gitWorktrees });
   if (!assessment.safeToCleanup) {
     throw new WorkspaceSafetyError(`Refusing to remove workspace ${record.id}: ${assessment.reason}`);
   }
@@ -2369,15 +2380,16 @@ async function removeWorkspaceLocked(options: RemoveWorkspaceOptions): Promise<R
     return { applied: false, removed: false, state: assessment.state, reason: `dry-run: ${assessment.reason}`, record };
   }
 
-  const recheck = await assessWorkspaceCleanup(taskRoot, record, {
-    repoRoot,
-    requestedId: options.id,
-    ...(options.target ? { target: options.target } : {}),
-    repositoryIds: canonical.repositoryIds,
-    taskRootDirectory: taskRoot,
-  });
-  if (!recheck.safeToCleanup) {
+  const recheck = await assessWorkspaceCleanup(taskRoot, record, assessmentOptions);
+  if (!recheck.safeToCleanup || recheck.state !== assessment.state) {
     throw new WorkspaceSafetyError(`Refusing to remove workspace ${record.id} after final recheck: ${recheck.reason}`);
+  }
+  if (recheck.state === "missing") {
+    if (record.owner) await releaseBranchReservation(recordsRoot, record.branch, record.owner, { strict: true, workspaceId: record.id });
+    const stalePath = workspaceRecordPath(recordsRoot, record.id);
+    await resolveContainedAgenticPath(recordsRoot, relative(recordsRoot, stalePath).replace(/\\/g, "/"), "file");
+    await rm(stalePath, { force: true });
+    return { applied: true, removed: true, state: recheck.state, reason: "Retired stale APK workspace metadata; no Git administration was changed.", record };
   }
 
   await resolveContainedWorkspaceBase(repoRoot);
@@ -2392,7 +2404,7 @@ async function removeWorkspaceLocked(options: RemoveWorkspaceOptions): Promise<R
     throw new WorkspaceSafetyError(`Refusing to remove workspace ${record.id}: exact native worktree removal failed before any APK metadata change: ${detail}`);
   }
   try {
-    if (record.owner) await releaseBranchReservation(recordsRoot, record.branch, record.owner, { strict: true });
+    if (record.owner) await releaseBranchReservation(recordsRoot, record.branch, record.owner, { strict: true, workspaceId: record.id });
     const cleanupPath = workspaceRecordPath(recordsRoot, record.id);
     await resolveContainedAgenticPath(recordsRoot, relative(recordsRoot, cleanupPath).replace(/\\/g, "/"), "file");
     await rm(cleanupPath, { force: true });
