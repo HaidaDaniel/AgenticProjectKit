@@ -3992,13 +3992,14 @@ async function readMergedTaskBaselineData(
   rootDirectory: string,
   diagnosticSnapshot?: TaskDiagnosticSnapshot,
   discovery?: LifecycleSourceDiscovery,
-): Promise<{ records: TaskClaimBaseline[]; complete: boolean; diagnostics: string[] }> {
-  const load = async (): Promise<{ records: TaskClaimBaseline[]; complete: boolean; diagnostics: string[] }> => {
+): Promise<{ records: TaskClaimBaseline[]; chains: TaskClaimBaseline[][]; complete: boolean; diagnostics: string[] }> {
+  const load = async (): Promise<{ records: TaskClaimBaseline[]; chains: TaskClaimBaseline[][]; complete: boolean; diagnostics: string[] }> => {
     // Each checkout owns an independent baseline chain. Validate every source
     // file as its own chain, then merge identical records and reject only a
     // true same-id conflict. Validating the merged array as one chain falsely
     // rejected legitimate multi-worktree claim/epoch histories.
     const files = await readLifecycleTextFiles(rootDirectory, TASK_BASELINES_PATH, diagnosticSnapshot, discovery);
+    const chains: TaskClaimBaseline[][] = [];
     const byId = new Map<string, { record: TaskClaimBaseline; source: string }>();
     for (const file of files.files) {
       let records: TaskClaimBaseline[];
@@ -4010,6 +4011,7 @@ async function readMergedTaskBaselineData(
         }
         throw error;
       }
+      chains.push(records);
       for (const record of records) {
         const existing = byId.get(record.baselineId);
         if (!existing) {
@@ -4025,7 +4027,7 @@ async function readMergedTaskBaselineData(
     const records = [...byId.values()]
       .map((entry) => entry.record)
       .sort((left, right) => left.time.localeCompare(right.time) || left.baselineId.localeCompare(right.baselineId));
-    return { records, complete: files.complete, diagnostics: files.diagnostics };
+    return { records, chains, complete: files.complete, diagnostics: files.diagnostics };
   };
   return diagnosticSnapshot && !discovery
     ? diagnosticSnapshot.memo(rootDirectory, "merged-baseline-data", load)
@@ -4265,11 +4267,12 @@ export async function readMergedTaskBaselineHistory(
   rootDirectory: string,
   taskId?: string,
   diagnosticSnapshot?: TaskDiagnosticSnapshot,
-): Promise<{ records: TaskClaimBaseline[]; complete: boolean; diagnostics: string[] }> {
+): Promise<{ records: TaskClaimBaseline[]; chains: TaskClaimBaseline[][]; complete: boolean; diagnostics: string[] }> {
   const merged = await readMergedTaskBaselineData(rootDirectory, diagnosticSnapshot);
   return {
     ...merged,
     records: taskId === undefined ? merged.records : merged.records.filter((record) => record.taskId === taskId),
+    chains: taskId === undefined ? merged.chains : merged.chains.map((chain) => chain.filter((record) => record.taskId === taskId)),
   };
 }
 
@@ -5786,6 +5789,155 @@ function snapshotDirtyDifference(
     return before.taskFile;
   }
   return undefined;
+}
+
+/** Re-prove ownership from one source-local append-only trail rooted at the
+ * attribution anchor. Distinct source snapshots may contain shorter prefixes.
+ */
+export async function proveTaskCompletionOwner(options: {
+  rootDirectory: string;
+  taskId: string;
+  taskFile: string;
+  baselineId: string;
+  owner: string;
+  headSha?: string;
+  time: string;
+  chains: readonly TaskClaimBaseline[][];
+  pinnedDigest?: string;
+}): Promise<string> {
+  const { taskId, baselineId, owner, time, rootDirectory } = options;
+  const refuse = (reason: string): never => {
+    throw new Error(`Task ${taskId} completion ownership cannot be proven: ${reason}.`);
+  };
+  const trails = options.chains.map((chain) => {
+    const anchor = chain.findIndex((record) => record.baselineId === baselineId);
+    const firstClaim = chain.findIndex((record) => (record.phase ?? "claim") === "claim");
+    if (anchor < 0) return [];
+    const end = chain.findIndex((record, index) => index >= anchor && record.time > time);
+    return chain.slice(firstClaim < 0 ? anchor : firstClaim, end < 0 ? undefined : end);
+  }).filter((trail) => trail.length > 0);
+  const trail = trails.reduce<TaskClaimBaseline[]>((longest, next) => (
+    next.length > longest.length ? next : longest
+  ), []);
+  const ids = trail.map((record) => record.baselineId);
+  const anchor = trail[0];
+  if (!anchor || !ids.includes(baselineId) || new Set(ids).size !== ids.length
+    || trails.some((other) => other.some((record, index) => record.baselineId !== ids[index]))) {
+    return refuse("ownership history is missing or ambiguous");
+  }
+  const digest = hashCandidatePart(trail);
+  if (options.pinnedDigest && options.pinnedDigest !== digest) {
+    return refuse("ownership history disagrees with the completion snapshot");
+  }
+  if (trail.some((record, index) => (
+    record.taskFile !== options.taskFile || record.repository !== anchor.repository
+    || record.time < (trail[index - 1]?.time ?? anchor.time)
+  ))) {
+    return refuse("ownership history does not follow the bound attribution epoch");
+  }
+
+  // A later epoch is an attribution decision, not a way to mint ownership.
+  const latestEpoch = latestTaskEpoch(trail);
+  if ((latestEpoch ?? anchor).baselineId !== baselineId) {
+    return refuse("the bound baseline is not the authoritative attribution anchor");
+  }
+
+  let current = anchor;
+  let handoffs: TaskClaimBaseline[] = [];
+  const transfers: Array<{ from: TaskClaimBaseline; handoffs: TaskClaimBaseline[]; to: TaskClaimBaseline }> = [];
+  for (const record of trail.slice(1)) {
+    if (record.phase === "epoch") {
+      if (handoffs.length > 0 || record.owner !== current.owner) {
+        return refuse("an epoch does not establish a change of owner");
+      }
+      continue;
+    }
+    if (record.phase === "release" || record.phase === "block") {
+      if (handoffs.length === 0 ? record.owner !== current.owner
+        : handoffs.length !== 1 || handoffs[0].phase !== "block" || record.phase !== "release") {
+        return refuse("the relinquishment does not match the active owner");
+      }
+      handoffs.push(record);
+      continue;
+    }
+    if (handoffs.length === 0) {
+      if (record.owner !== current.owner || record.headSha !== current.headSha) {
+        return refuse("a claim changed owner or Git anchor without a release or block");
+      }
+    } else {
+      if (handoffs.some((handoff) => snapshotDirtyDifference(handoff, record) !== undefined)) {
+        return refuse("working-tree or contract fingerprints changed across a handoff");
+      }
+      transfers.push({ from: current, handoffs, to: record });
+    }
+    current = record;
+    handoffs = [];
+  }
+  if (handoffs.length > 0 || current.owner !== owner) {
+    return refuse(`the final active claim does not name ${owner}`);
+  }
+  if (transfers.length === 0) return digest;
+
+  // Validate the observed order against the pinned candidate, even when
+  // reading historical records from an archived source instead of live HEAD.
+  let priorHead = anchor.headSha;
+  for (const { headSha } of trail.slice(1)) {
+    if (options.headSha && (!priorHead || !headSha
+      || !await gitCommitIsAncestor(rootDirectory, priorHead, headSha))) {
+      return refuse("handoff commits are outside the candidate history");
+    }
+    priorHead = headSha;
+  }
+  if (options.headSha && (!priorHead || !await gitCommitIsAncestor(rootDirectory, priorHead, options.headSha))) {
+    return refuse("the final claim is outside the candidate history");
+  }
+
+  const { readTaskRecoveries } = await import("./claim-recovery.js");
+  const recoveries = await readTaskRecoveries(rootDirectory);
+  if (!recoveries.complete) return refuse("recovery history is incomplete");
+  const records = recoveries.records.filter((record) => record.taskId === taskId && record.time <= time);
+  let runLog: Awaited<ReturnType<typeof readAuthoritativeRunLog>> | undefined;
+  for (const [index, { from, handoffs: releases, to }] of transfers.entries()) {
+    const releaseIds = new Set(releases.map((record) => record.baselineId));
+    const intents = records.filter((record) => record.status === "intent"
+      && record.time >= from.time && record.time <= to.time
+      && (record.fromOwner === from.owner || record.previousState === "blocked"));
+    const linked = records.filter((record) => record.status === "committed"
+      && (record.claimedBaselineId === to.baselineId
+        || (record.releasedBaselineId !== undefined && releaseIds.has(record.releasedBaselineId))));
+    if (linked.some((record) => !intents.some((intent) => intent.transactionId === record.transactionId))) {
+      return refuse("a recovery settlement has no matching intent");
+    }
+    for (const intent of intents) {
+      const settlements = records.filter((record) => record.transactionId === intent.transactionId
+        && record.status !== "intent");
+      const settled = settlements[0];
+      if (settlements.length !== 1 || settled.status !== "committed"
+        || settled.fromOwner !== intent.fromOwner || settled.toOwner !== intent.toOwner
+        || settled.actor !== intent.actor || settled.reason !== intent.reason
+        || !settled.releasedBaselineId || !releaseIds.has(settled.releasedBaselineId)
+        || (intent.toOwner !== null && (intent.toOwner !== to.owner
+          || settled.claimedBaselineId !== to.baselineId || settled.time < to.time))) {
+        return refuse("a recovery transfer is unsettled or does not bind the observed handoff");
+      }
+    }
+    // Missing recovery records must not turn an operator transfer into an
+    // ordinary release/claim. The normal workflow emits both transition events.
+    if (from.owner !== to.owner && !linked.some((record) => record.claimedBaselineId === to.baselineId)) {
+      runLog ??= await readAuthoritativeRunLog(rootDirectory);
+      const taskEvents = runLog.filter((event) => event.task === taskId && event.outcome === "ok");
+      const claimUpperBound = transfers[index + 1]?.handoffs[0]?.time ?? time;
+      const claimLogged = taskEvents.some((event) => event.event === "claim" && event.agent === to.owner
+        && event.time >= to.time && event.time <= claimUpperBound);
+      const release = releases[0];
+      const releaseLogged = taskEvents.some((event) => event.event === release.phase && event.agent === from.owner
+        && event.time >= release.time && event.time <= to.time);
+      if (!claimLogged || (!releaseLogged && linked.length === 0)) {
+        return refuse("an ordinary owner change is missing its release and claim audit events");
+      }
+    }
+  }
+  return digest;
 }
 
 async function materialContractChangeInInterval(

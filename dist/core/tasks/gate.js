@@ -1,6 +1,6 @@
 import { relative } from "node:path";
 import { listAgents, } from "../agents/index.js";
-import { allTaskFiles, assessCompletionGitTree, assessTaskContractPin, captureTaskScope, captureTaskEvidenceSubject, currentTaskAttributionApproval, findTaskFile, getTaskVerification, loadTaskFile, normalizeRepoPath, readTaskBaseline, readMergedTaskBaselineHistory, readTaskBaselineDiagnostics, readTaskBaselineLocations, sameEvidenceCandidate, validatePinnedCommitProvenance, verifyTaskFileScope, } from "./index.js";
+import { allTaskFiles, assessCompletionGitTree, assessTaskContractPin, captureTaskScope, captureTaskEvidenceSubject, currentTaskAttributionApproval, findTaskFile, getTaskVerification, loadTaskFile, normalizeRepoPath, proveTaskCompletionOwner, readTaskBaseline, readMergedTaskBaselineHistory, readTaskBaselineDiagnostics, readTaskBaselineLocations, sameEvidenceCandidate, validatePinnedCommitProvenance, verifyTaskFileScope, } from "./index.js";
 import { compareTaskEvidenceFreshness, readTaskEvidenceWithSources, } from "./evidence.js";
 import { assessTaskHumanDecisions, assessTaskReviews, listTaskHumanDecisions, listTaskReviews, MAX_HUMAN_REVIEW_GRANT_PASSES, TASK_DECISION_RESOLVED_BLOCKER, } from "./review.js";
 import { MAX_EFFECTIVE_REVIEW_PASSES, resolveTaskPolicy, } from "./policy.js";
@@ -423,8 +423,21 @@ async function evaluateDoneTaskCompletionGate(options, task, taskPath) {
     if (task.owner !== completion.agent) {
         return historicalBlockedResult(task, subject, [`Task ${task.id} is done, but its completion record was recorded by agent ${completion.agent} while the task file is owned by ${task.owner}; completion history is inconsistent and fails closed.`], diagnostics);
     }
-    if (baseline.owner !== completion.agent) {
-        return historicalBlockedResult(task, subject, [`The completion record for task ${task.id} was recorded by agent ${completion.agent}, but bound baseline ${baseline.baselineId} belongs to ${baseline.owner}; completion history is inconsistent and fails closed.`], diagnostics);
+    try {
+        await proveTaskCompletionOwner({
+            rootDirectory: options.rootDirectory,
+            taskId: task.id,
+            taskFile: taskRelativePath,
+            baselineId: baseline.baselineId,
+            owner: completion.agent,
+            headSha,
+            time: completion.time,
+            chains: mergedBaselines.chains,
+            ...(completionSnapshot.ownershipTrailDigest ? { pinnedDigest: completionSnapshot.ownershipTrailDigest } : {}),
+        });
+    }
+    catch (error) {
+        return historicalBlockedResult(task, subject, [error instanceof Error ? error.message : String(error)], diagnostics);
     }
     const historicalBlockers = [];
     const evidenceSet = completion.evidenceSet ?? [];

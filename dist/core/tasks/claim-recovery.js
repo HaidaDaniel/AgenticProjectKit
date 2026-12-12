@@ -164,7 +164,7 @@ export async function readTaskRecoveries(rootDirectory, discovery) {
         onConflict: "error",
         preserveSingleFileOrder: true,
     });
-    return { records: merged.records, diagnostics: merged.diagnostics };
+    return { records: merged.records, diagnostics: merged.diagnostics, complete: merged.complete };
 }
 async function inspectRecoveryLock(rootDirectory, taskId) {
     const path = await resolveCommonTaskLockPath(rootDirectory, taskId);

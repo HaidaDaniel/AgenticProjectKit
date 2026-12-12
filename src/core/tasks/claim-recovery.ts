@@ -263,7 +263,7 @@ async function appendRecoveryRecord(rootDirectory: string, record: TaskRecoveryR
 export async function readTaskRecoveries(
   rootDirectory: string,
   discovery?: LifecycleSourceDiscovery,
-): Promise<{ records: TaskRecoveryRecord[]; diagnostics: string[] }> {
+): Promise<{ records: TaskRecoveryRecord[]; diagnostics: string[]; complete: boolean }> {
   const merged = await readMergedLifecycleJsonl({
     rootDirectory,
     relativePath: TASK_RECOVERIES_PATH,
@@ -274,7 +274,7 @@ export async function readTaskRecoveries(
     onConflict: "error",
     preserveSingleFileOrder: true,
   });
-  return { records: merged.records, diagnostics: merged.diagnostics };
+  return { records: merged.records, diagnostics: merged.diagnostics, complete: merged.complete };
 }
 
 async function inspectRecoveryLock(rootDirectory: string, taskId: string): Promise<{ path: string; present: boolean }> {

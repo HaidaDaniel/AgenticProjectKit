@@ -154,7 +154,7 @@ function parseCompletionTimeSnapshot(value, prefix, issues) {
         issues.push(`${label} must be an object when provided.`);
         return undefined;
     }
-    const allowed = new Set(["agentIds", "dependencyIds", "decisionIds", "reconciliationId", "reviewUsage"]);
+    const allowed = new Set(["agentIds", "dependencyIds", "decisionIds", "reconciliationId", "reviewUsage", "ownershipTrailDigest"]);
     for (const key of Object.keys(value)) {
         if (!allowed.has(key)) {
             issues.push(`${label}.${key} is not a supported completion-time snapshot field.`);
@@ -204,7 +204,12 @@ function parseCompletionTimeSnapshot(value, prefix, issues) {
         || reconciliationId === undefined || reviewUsage === undefined) {
         return undefined;
     }
-    return { agentIds, dependencyIds, decisionIds, reconciliationId, reviewUsage };
+    const ownershipTrailDigest = optionalText(value.ownershipTrailDigest, `${label}.ownershipTrailDigest`, issues, 64);
+    if (ownershipTrailDigest !== undefined && !/^[a-f0-9]{64}$/.test(ownershipTrailDigest)) {
+        issues.push(`${label}.ownershipTrailDigest must be a SHA-256 digest.`);
+    }
+    return { agentIds, dependencyIds, decisionIds, reconciliationId, reviewUsage,
+        ...(ownershipTrailDigest ? { ownershipTrailDigest } : {}) };
 }
 function oneOf(value, allowed, label, issues) {
     if (allowed.includes(value)) {

@@ -107,6 +107,8 @@ export interface TaskCompletionTimeSnapshot {
   decisionIds: string[];
   /** Latest reconciliation record id at completion time; null when none existed. */
   reconciliationId: string | null;
+  /** Digest of the source-local baseline trail proving the completing owner. */
+  ownershipTrailDigest?: string;
   /** Review/frontier resource consumption counted at completion time. */
   reviewUsage: TaskCompletionTimeSnapshotReviewUsage;
 }
@@ -393,7 +395,7 @@ function parseCompletionTimeSnapshot(
     issues.push(`${label} must be an object when provided.`);
     return undefined;
   }
-  const allowed = new Set(["agentIds", "dependencyIds", "decisionIds", "reconciliationId", "reviewUsage"]);
+  const allowed = new Set(["agentIds", "dependencyIds", "decisionIds", "reconciliationId", "reviewUsage", "ownershipTrailDigest"]);
   for (const key of Object.keys(value)) {
     if (!allowed.has(key)) {
       issues.push(`${label}.${key} is not a supported completion-time snapshot field.`);
@@ -443,7 +445,12 @@ function parseCompletionTimeSnapshot(
     || reconciliationId === undefined || reviewUsage === undefined) {
     return undefined;
   }
-  return { agentIds, dependencyIds, decisionIds, reconciliationId, reviewUsage };
+  const ownershipTrailDigest = optionalText(value.ownershipTrailDigest, `${label}.ownershipTrailDigest`, issues, 64);
+  if (ownershipTrailDigest !== undefined && !/^[a-f0-9]{64}$/.test(ownershipTrailDigest)) {
+    issues.push(`${label}.ownershipTrailDigest must be a SHA-256 digest.`);
+  }
+  return { agentIds, dependencyIds, decisionIds, reconciliationId, reviewUsage,
+    ...(ownershipTrailDigest ? { ownershipTrailDigest } : {}) };
 }
 
 function oneOf<T extends string>(

@@ -2913,3 +2913,18 @@ Ordinary cleanup publishes the same receipt immediately before exact native remo
 Admission is bounded to 32 preserved sources in total. That is a practical fail-closed limit, not a consolidation strategy: beyond it, historical Gate discovery is incomplete until an operator archives or removes old receipts. A future index/consolidation design must preserve content addressing and provenance.
 
 Compatibility boundary: receipts are additive and ignored by earlier APK versions at read time, but an earlier APK version can remove a workspace without publishing or fencing, and therefore cannot be mixed with v0.6.6 cleanup on the same repository. The protocol name is versioned and an unknown protocol is refused. Private receipts are owner-only local state, are not committed, and do not travel with a push; a fresh clone cannot prove history from another machine's receipts.
+
+## ADR-0142 - Separate completion ownership from the attribution baseline
+
+The first claim or current epoch remains the Git attribution anchor. A
+completion can belong to a later owner when one validated source-local
+journal traces relinquishment and claim to that owner. Recovery transfers
+must also match the settled operator recovery transaction. Ordinary owner
+changes require matching release and claim events from the run journal. An epoch carries
+attribution and cannot itself authorize a new owner.
+
+Publication and historical replay use the same ownership proof. New
+completion snapshots pin a digest of the observed baseline trail. A legacy completion
+can re-prove using pre-completion records and its retained evidence without
+an additional completion or any rewrite. Divergent trails, unsupported
+transfers, pending recovery, and incomplete authority refuse completion.

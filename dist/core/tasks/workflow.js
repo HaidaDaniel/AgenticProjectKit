@@ -7,7 +7,7 @@ import { appendTaskEvidence, readTaskEvidence } from "./evidence.js";
 import { captureTaskCompletionCandidate, evaluateTaskCompletionGate, TaskCompletionGateError, } from "./gate.js";
 import { listTaskHumanDecisions } from "./review.js";
 import { readTaskReconciliation } from "./reconciliation.js";
-import { allTaskFiles, findTaskFile, ensureTaskBaseline, loadTaskFile, recordTaskHandoff, startTaskVerificationEpoch, taskContractHash, taskContractSnapshot, withTaskMutationLock, writeTaskFile, } from "./index.js";
+import { allTaskFiles, findTaskFile, ensureTaskBaseline, loadTaskFile, normalizeRepoPath, proveTaskCompletionOwner, readMergedTaskBaselineHistory, recordTaskHandoff, startTaskVerificationEpoch, taskContractHash, taskContractSnapshot, withTaskMutationLock, writeTaskFile, } from "./index.js";
 import { resolveContainedRepositoryPath } from "../config/paths.js";
 import { requireLifecycleCheckoutRoot } from "../repository/lifecycle-sources.js";
 async function withTaskLock(rootDirectory, taskDirectory, command, taskId, run) {
@@ -538,6 +538,27 @@ export async function doneTask(options) {
         if (existing !== undefined && !reusable) {
             throw new Error(`Task ${task.id} already has a completion record that is not a gate-eligible pass; completion cannot append a second record. Inspect the evidence journal before retrying.`);
         }
+        const ownershipHistory = candidateAfterEvaluation.baseline
+            ? await readMergedTaskBaselineHistory(options.rootDirectory, task.id)
+            : undefined;
+        if (ownershipHistory && !ownershipHistory.complete) {
+            throw new Error(`Task ${task.id} completion ownership cannot be proven: lifecycle sources are incomplete.`);
+        }
+        const ownershipTime = existing?.time ?? new Date().toISOString();
+        const ownershipTrailDigest = ownershipHistory
+            ? await proveTaskCompletionOwner({
+                rootDirectory: options.rootDirectory,
+                taskId: task.id,
+                taskFile: normalizeRepoPath(relative(options.rootDirectory, taskPath)),
+                baselineId: gate.subject.baselineId,
+                owner: agent.id,
+                time: ownershipTime,
+                chains: ownershipHistory.chains,
+                ...(gate.subject.headSha ? { headSha: gate.subject.headSha } : {}),
+                ...(existing?.completionTimeSnapshot?.ownershipTrailDigest
+                    ? { pinnedDigest: existing.completionTimeSnapshot.ownershipTrailDigest } : {}),
+            })
+            : undefined;
         let completionRunId;
         if (reusable && existing) {
             if (existing.agent !== agent.id) {
@@ -591,6 +612,7 @@ export async function doneTask(options) {
                 runId: completionRunId,
                 agent: agent.id,
                 type: "completion",
+                time: ownershipTime,
                 result: "pass",
                 gateEligible: true,
                 subject: gate.subject,
@@ -601,6 +623,7 @@ export async function doneTask(options) {
                     dependencyIds: [...task.dependsOn],
                     decisionIds: pinnedDecisionIds,
                     reconciliationId: reconciliationAtDone.record?.id ?? null,
+                    ...(ownershipTrailDigest ? { ownershipTrailDigest } : {}),
                     reviewUsage: {
                         passesUsed: gate.resourceUsageAtEval.passesUsed,
                         frontierPasses: gate.resourceUsageAtEval.frontierPasses,

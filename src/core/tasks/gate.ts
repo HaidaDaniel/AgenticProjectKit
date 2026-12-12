@@ -18,6 +18,7 @@ import {
   getTaskVerification,
   loadTaskFile,
   normalizeRepoPath,
+  proveTaskCompletionOwner,
   readTaskBaseline,
   readMergedTaskBaselineHistory,
   readTaskBaselineDiagnostics,
@@ -715,13 +716,20 @@ async function evaluateDoneTaskCompletionGate(
       diagnostics,
     );
   }
-  if (baseline.owner !== completion.agent) {
-    return historicalBlockedResult(
-      task,
-      subject,
-      [`The completion record for task ${task.id} was recorded by agent ${completion.agent}, but bound baseline ${baseline.baselineId} belongs to ${baseline.owner}; completion history is inconsistent and fails closed.`],
-      diagnostics,
-    );
+  try {
+    await proveTaskCompletionOwner({
+      rootDirectory: options.rootDirectory,
+      taskId: task.id,
+      taskFile: taskRelativePath,
+      baselineId: baseline.baselineId,
+      owner: completion.agent,
+      headSha,
+      time: completion.time,
+      chains: mergedBaselines.chains,
+      ...(completionSnapshot.ownershipTrailDigest ? { pinnedDigest: completionSnapshot.ownershipTrailDigest } : {}),
+    });
+  } catch (error) {
+    return historicalBlockedResult(task, subject, [error instanceof Error ? error.message : String(error)], diagnostics);
   }
 
   const historicalBlockers: string[] = [];

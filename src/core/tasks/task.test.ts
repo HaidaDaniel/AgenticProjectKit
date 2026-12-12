@@ -19839,3 +19839,118 @@ test("historical completion format does not turn missing or incomplete evidence 
   assert.equal(historicalCompletionFormats(["0001"], [], true).get("0001"), "legacy/unknown");
   assert.equal(historicalCompletionFormats(["0001"], [], false).get("0001"), "evidence-unavailable");
 });
+
+for (const scenario of ["direct", "release", "multiple", "recovery", "epoch", "unproven", "pending", "missing-recovery", "preserved"] as const) {
+  test(`F08 completion ownership: ${scenario}`, async () => {
+    await withTempDirectory(async (directory) => {
+      await setupDoneTaskRepository(directory);
+      const original = "codex-owner";
+      const successor = "successor";
+      const last = "last-owner";
+      for (const id of [successor, last]) {
+        await registerAgent(directory, { id, platform: "generic", model: "fixture" });
+      }
+      const taskId = "0007";
+      let root = directory;
+      let workspace: Awaited<ReturnType<typeof prepareWorkspace>> | undefined;
+      if (scenario === "preserved") {
+        await writeFile(join(root, ".gitignore"), ".agentic/\n.apk-workspaces/\n");
+        await execFileAsync("git", ["add", ".gitignore"], { cwd: root });
+        await execFileAsync("git", ["commit", "-qm", "ignore fixture runtime"], { cwd: root });
+        workspace = await prepareWorkspace({ rootDirectory: directory, taskId, owner: original, name: "f08" });
+        root = workspace.checkoutPath;
+      }
+      const options = { rootDirectory: root, taskDirectory: ".tasks", taskId };
+      const git = async (...args: string[]) => execFileAsync("git", args, { cwd: root });
+      if (!workspace) await claimTask({ ...options, owner: original });
+      const initial = await readTaskBaseline(root, taskId);
+      assert.equal(initial?.owner, original);
+      await mkdir(join(root, "src"), { recursive: true });
+      await writeFile(join(root, "src", "early.ts"), "export const fromA = true;\n");
+      await git("add", "src/early.ts");
+      await git("commit", "-qm", "contribution from A");
+
+      let owner = original;
+      if (scenario === "recovery" || scenario === "pending" || scenario === "missing-recovery" || scenario === "preserved") {
+        await recoverTaskClaim({ ...options, actor: "fixture-operator", reason: "Authorized transfer", fromOwner: original, toOwner: successor });
+        owner = successor;
+        if (scenario === "pending") {
+          const journal = join(root, TASK_RECOVERIES_PATH);
+          const events = (await readFile(journal, "utf8")).trim().split("\n");
+          assert.match(events.at(-1) ?? "", /"status":"committed"/);
+          await writeFile(journal, `${events.slice(0, -1).join("\n")}\n`);
+        } else if (scenario === "missing-recovery") {
+          await unlink(join(root, TASK_RECOVERIES_PATH));
+        }
+      } else if (scenario === "unproven") {
+        // Simulate a local state/reservation disagreement with no handoff history.
+        await forceReleaseTaskReservation(root, taskId, original);
+        await acquireTaskReservation(root, taskId, successor);
+        const path = join(root, ".tasks/0007-gated-done-task.md");
+        const { task } = await loadTaskFile(path);
+        await writeTaskFile(path, { ...task, owner: successor }, root);
+        owner = successor;
+      } else if (scenario !== "direct") {
+        await releaseTask({ ...options, owner: original });
+        await claimTask({ ...options, owner: successor });
+        owner = successor;
+        if (scenario === "multiple") {
+          await blockTask({ ...options, owner });
+          await releaseTask({ ...options, owner });
+          await claimTask({ ...options, owner: last });
+          owner = last;
+        }
+        if (scenario === "epoch") await startTaskEpoch({ ...options, owner, reason: "Renew verification epoch" });
+      }
+
+      await writeFile(join(root, "src", "late.ts"), "export const fromFinalOwner = true;\n");
+      await git("add", "src/late.ts");
+      await git("commit", "-qm", "contribution from final owner");
+      const verification = await verifyTask({ ...options, owner, runCommand: async () => 0 });
+      assert.equal(verification.passed, true);
+      await recordTaskReview({ ...options, reviewer: "codex-reviewer", outcome: "pass", implementationRunId: verification.runId });
+      const live = await evaluateTaskCompletionGate(options);
+      assert.equal(live.passed, true, renderTaskCompletionGate(live));
+      if (scenario !== "epoch") assert.equal(live.subject.baselineId, initial?.baselineId);
+      assert.deepEqual(live.changedFiles, ["src/early.ts", "src/late.ts"]);
+
+      if (scenario === "unproven" || scenario === "pending" || scenario === "missing-recovery") {
+        await assert.rejects(doneTask({ ...options, owner }), /completion ownership cannot be proven/);
+        assert.equal((await readTaskEvidence(root, taskId)).filter((record) => record.type === "completion").length, 0);
+        assert.notEqual((await loadTaskFile(join(root, ".tasks/0007-gated-done-task.md"))).task.state, "done");
+        return;
+      }
+      await doneTask({ ...options, owner });
+      const completions = (await readTaskEvidence(root, taskId)).filter((record) => record.type === "completion");
+      assert.equal(completions.length, 1);
+      assert.equal(completions[0].subject.baselineId, live.subject.baselineId);
+      assert.deepEqual(completions[0].evidenceSet, live.evidenceIds);
+
+      if (workspace) {
+        await git("add", ".tasks/0007-gated-done-task.md");
+        await git("commit", "-qm", "complete transferred task");
+        await execFileAsync("git", ["merge", "--ff-only", workspace.record.branch], { cwd: directory });
+        await preserveWorkspaceLifecycle({ rootDirectory: directory, id: workspace.record.id, apply: true });
+        const removed = await removeWorkspace({ rootDirectory: directory, id: workspace.record.id, apply: true });
+        assert.equal(removed.removed, true, removed.reason);
+      }
+      const historical = await evaluateTaskCompletionGate({ ...options, rootDirectory: workspace ? directory : root });
+      assert.equal(historical.passed, true, renderTaskCompletionGate(historical));
+      assert.deepEqual(historical.evidenceIds, live.evidenceIds);
+      if (scenario === "recovery") {
+        // Simulate an older APK completion with no ownership pin. Keep the
+        // candidate, evidence set, and completion identity intact.
+        const path = join(root, ".agentic/evidence.jsonl");
+        const journal = await readFile(path, "utf8");
+        const records = journal.trim().split("\n").map((line) => JSON.parse(line));
+        const completion = records.find((record) => record.id === completions[0].id);
+        delete completion.completionTimeSnapshot.ownershipTrailDigest;
+        await writeFile(path, `${records.map((record) => JSON.stringify(record)).join("\n")}\n`);
+        const legacy = await evaluateTaskCompletionGate(options);
+        assert.equal(legacy.passed, true, renderTaskCompletionGate(legacy));
+        assert.deepEqual(legacy.subject, historical.subject);
+        assert.deepEqual(legacy.evidenceIds, historical.evidenceIds);
+      }
+    });
+  });
+}
