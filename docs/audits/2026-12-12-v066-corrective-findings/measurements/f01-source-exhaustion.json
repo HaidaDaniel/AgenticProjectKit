@@ -1,0 +1,34 @@
+[
+  {
+    "receipts": 30,
+    "sources": 31,
+    "complete": true,
+    "elapsedMs": 16,
+    "diagnostics": []
+  },
+  {
+    "receipts": 31,
+    "sources": 32,
+    "complete": true,
+    "elapsedMs": 13,
+    "diagnostics": []
+  },
+  {
+    "receipts": 32,
+    "sources": 32,
+    "complete": false,
+    "elapsedMs": 15,
+    "diagnostics": [
+      "Lifecycle source discovery stopped at the 32-source bound; preserved receipts were not all admitted."
+    ]
+  },
+  {
+    "receipts": 33,
+    "sources": 1,
+    "complete": false,
+    "elapsedMs": 3,
+    "diagnostics": [
+      "Preserved lifecycle receipt count exceeds the 32-snapshot bound."
+    ]
+  }
+]

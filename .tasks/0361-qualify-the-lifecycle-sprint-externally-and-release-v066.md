@@ -8,7 +8,7 @@ Type: release
 Scope: release,documentation
 Risk: high
 Parallel: false
-Depends on: 0354,0355,0356,0357,0358,0359,0360,0362,0363,0364,0365,0366,0367,0368,0369,0370
+Depends on: 0354,0355,0356,0357,0358,0359,0360,0362,0363,0364,0365,0366,0367,0368,0369,0370,0371,0372,0373,0374
 Tags: lifecycle-sprint,release
 
 ## Goal
@@ -99,3 +99,4 @@ Qualify the integrated v0.6.6 candidate externally, then release: canonical qual
 - Treat pre-tag evidence as the gate for tag creation and post-tag evidence as a separate record; never fabricate future facts inside an immutable commit.
 - Eligibility covers the integrated result of the whole sprint including corrective tasks 0362-0367 (all release-blocking per the 2026-12-08 corrective audit); qualification replays reproductions A-F plus the corrective failing-signal reproducers against the integrated candidate; rewired 2026-12-08.
 - Select runnable host-repository checks with --verification-json; template shell commands are examples. Prefer focused feedback and a non-overlapping final set; do not repeat a suite through test, coverage, quality, and release aggregates. Report checks must execute the relevant tests and produce the declared artifact in one host command. Preserve required domain evidence.
+- Release hold 2026-12-12: do not publish until Research A-D complete and the operator accepts the architecture decisions. Corrective findings F01-F07 are preserved in `docs/audits/2026-12-12-v066-corrective-findings/README.md` and `.tasks/backlog/f01...f07`. F01, F02, F03 and F06 are potential release blockers until Research D classifies them. Confirmed mandatory fixes must be added as formal dependencies before publication; this task must not treat backlog presence as sufficient evidence.

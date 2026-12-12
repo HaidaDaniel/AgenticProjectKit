@@ -1,0 +1,52 @@
+[
+  {
+    "receipts": 0,
+    "sources": 1,
+    "complete": true,
+    "records": 0,
+    "evidenceBytes": 3473487,
+    "elapsedMs": 8,
+    "rssDeltaMb": 0,
+    "rssMb": 95
+  },
+  {
+    "receipts": 8,
+    "sources": 9,
+    "complete": true,
+    "records": 4350,
+    "evidenceBytes": 3473487,
+    "elapsedMs": 969,
+    "rssDeltaMb": 229,
+    "rssMb": 436
+  },
+  {
+    "receipts": 16,
+    "sources": 17,
+    "complete": true,
+    "records": 4350,
+    "evidenceBytes": 3473487,
+    "elapsedMs": 1545,
+    "rssDeltaMb": 105,
+    "rssMb": 547
+  },
+  {
+    "receipts": 24,
+    "sources": 25,
+    "complete": true,
+    "records": 4350,
+    "evidenceBytes": 3473487,
+    "elapsedMs": 2003,
+    "rssDeltaMb": 102,
+    "rssMb": 656
+  },
+  {
+    "receipts": 31,
+    "sources": 32,
+    "complete": true,
+    "records": 4350,
+    "evidenceBytes": 3473487,
+    "elapsedMs": 2372,
+    "rssDeltaMb": 93,
+    "rssMb": 749
+  }
+]
