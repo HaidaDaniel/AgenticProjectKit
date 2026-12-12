@@ -943,3 +943,21 @@ preserve the repository-local journals and Git worktree state. Use tagged
 `v0.6.5` and the candidate in a disposable copy first. Do not mix old and new
 mutating clients; seeing an additive record with an older reader does not qualify
 old writes, rollback, or new recovery/cleanup formats.
+
+### Lifecycle writer compatibility and interrupted workspace cleanup
+
+Use one APK writer version per Git common directory, including all linked
+worktrees. Mutators that understand the lifecycle writer marker refuse an
+unknown protocol. Released v0.6.3–v0.6.5 binaries ignore the marker. Stop any
+older APK writer processes and replace their binaries before using this
+protocol. The marker does not exclude external Git commands, editors, or
+marker-blind binaries.
+
+If cleanup reports a pending removal, keep the original workspace record
+and preservation receipt and rerun `apk workspaces cleanup <id> --apply`
+from the primary checkout. APK rechecks the bound workspace and source
+authority. If the original checkout is still present, cleanup proceeds
+against that generation. If the directory and registration are both gone,
+APK settles the remaining metadata without issuing another native remove.
+An ambiguous native effect or changed identity requires inspection. Do not
+clear the intent or prune registrations to bypass that refusal.

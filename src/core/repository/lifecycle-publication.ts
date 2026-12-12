@@ -7,6 +7,8 @@ import { resolveContainedRepositoryPath } from "../config/paths.js";
 import { withLocalMutationLock } from "../tasks/lock.js";
 import { resolveReservationContext } from "../workspaces/reservations.js";
 
+import { readLifecycleRemovalIntent, requireLifecycleWriterProtocol } from "./lifecycle-removal.js";
+
 type Admission = {
   root: string;
   dev: bigint;
@@ -58,6 +60,7 @@ export async function withLifecyclePublication<T>(
   rootDirectory: string,
   command: string,
   publish: () => Promise<T>,
+  resumableRemoval?: string,
 ): Promise<T> {
   const root = resolve(rootDirectory);
   const held = currentPublication.getStore();
@@ -80,6 +83,11 @@ export async function withLifecyclePublication<T>(
       retryMs: 10,
     }, async () => {
       await assertAdmission(admission);
+      await requireLifecycleWriterProtocol(admission.context!.commonDir);
+      const pending = await readLifecycleRemovalIntent(admission.context!.commonDir);
+      if (pending && pending.workspaceId !== resumableRemoval) {
+        throw new Error(`Lifecycle publication is sealed by pending removal intent ${pending.workspaceId}; retry that workspace cleanup first.`);
+      }
       const publication = { root, active: true };
       try {
         return await currentPublication.run(publication, publish);

@@ -8475,18 +8475,20 @@ async function verifyAdmittedTask(options: TaskVerifyOptions): Promise<TaskVerif
   // holds through native worktree removal. Cleanup therefore either observes
   // an unsettled run and refuses, or completes before this block can begin.
   const verificationLock = { timeoutMs: 60_000 } as const;
-  const settlement = await withCommonTaskLock(options.rootDirectory, task.id, "verification-admission", async () => {
-    if (linuxGuarded) await createVerificationGuardianJournal(options.rootDirectory, runId);
-    return startVerificationRun(options.rootDirectory, {
-      taskId: task.id,
-      runId,
-      owner: task.owner,
-      ...(runAgentIdentity ? { agent: runAgentIdentity } : {}),
-      process: runProcess,
-      checkout: runCheckout,
-      ...(linuxGuarded ? { linuxGuarded: true } : {}),
-    });
-  }, verificationLock);
+  const settlement = await withCommonTaskLock(options.rootDirectory, task.id, "verification-admission", () => (
+    withLifecyclePublication(options.rootDirectory, "verification-admission", async () => {
+      if (linuxGuarded) await createVerificationGuardianJournal(options.rootDirectory, runId);
+      return startVerificationRun(options.rootDirectory, {
+        taskId: task.id,
+        runId,
+        owner: task.owner,
+        ...(runAgentIdentity ? { agent: runAgentIdentity } : {}),
+        process: runProcess,
+        checkout: runCheckout,
+        ...(linuxGuarded ? { linuxGuarded: true } : {}),
+      });
+    })
+  ), verificationLock);
   diagnostics.push(...settlement.diagnostics);
   // Keep live concurrent runs admissible. A known dead verify with an
   // unresolved Linux session is different: its old check can still mutate

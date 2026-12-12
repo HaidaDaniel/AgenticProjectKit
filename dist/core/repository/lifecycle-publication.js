@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import { resolveContainedRepositoryPath } from "../config/paths.js";
 import { withLocalMutationLock } from "../tasks/lock.js";
 import { resolveReservationContext } from "../workspaces/reservations.js";
+import { readLifecycleRemovalIntent, requireLifecycleWriterProtocol } from "./lifecycle-removal.js";
 const currentAdmission = new AsyncLocalStorage();
 const currentPublication = new AsyncLocalStorage();
 /** Pin the checkout generation without holding a mutation lock. */
@@ -44,7 +45,7 @@ async function assertAdmission(admission) {
     }
 }
 /** Serialize a short publication against workspace removal. */
-export async function withLifecyclePublication(rootDirectory, command, publish) {
+export async function withLifecyclePublication(rootDirectory, command, publish, resumableRemoval) {
     const root = resolve(rootDirectory);
     const held = currentPublication.getStore();
     if (held?.active) {
@@ -67,6 +68,11 @@ export async function withLifecyclePublication(rootDirectory, command, publish) 
             retryMs: 10,
         }, async () => {
             await assertAdmission(admission);
+            await requireLifecycleWriterProtocol(admission.context.commonDir);
+            const pending = await readLifecycleRemovalIntent(admission.context.commonDir);
+            if (pending && pending.workspaceId !== resumableRemoval) {
+                throw new Error(`Lifecycle publication is sealed by pending removal intent ${pending.workspaceId}; retry that workspace cleanup first.`);
+            }
             const publication = { root, active: true };
             try {
                 return await currentPublication.run(publication, publish);

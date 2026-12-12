@@ -34,3 +34,46 @@ This checkpoint still requires a durable removal intent with safe resume and rol
 Verification and worker issuance pin their original checkout through deferred work. Publication rechecks the original filesystem identity and Git common directory under the short writer guard. The guard is released before checks or other deferred work. A disposable comparison moved the original directory aside, initialized a new Git checkout at the same path, and verified that the old admission could not publish. Build, typecheck, and all 30 lifecycle-worktree tests passed using Node 22.22.1 and pnpm 10.28.1.
 
 Exact tagged CLI artifacts `aee63e91a1decd57598e376bfd94ba4fb7f21b55` (v0.6.3), `f52d3d63afef8f54eaafe8b488e6ad298a30861a` (v0.6.4), and `6b38ac307ddd8f067558b1d0700720c4be3c5604` (v0.6.5) each claimed, verified, and completed the ordinary disposable task. Their own Gate passed. Current Gate explicitly refused each old completion because its completion-time policy snapshot is absent. Research D checkpoint `467ad44` gave the same refusal on the v0.6.5 fixture. This is a pre-existing proof-format boundary. The run did not test mixed concurrent writers or the new-version preflight, which remain open for F06.
+
+## Interruption and mixed-version checkpoint
+
+The cleanup intent binds the canonical record, native generation, registered
+HEAD, and original receipt. It is published durably before destructive work.
+A marker-aware writer refuses while the common intent is pending. Once Git
+has removed both native witnesses, fresh complete-source validation precedes
+reservation and metadata retirement on both the ordinary and resumed paths.
+
+A disposable process-barrier fixture killed APK immediately after intent
+publication, after recording that native removal was about to start, or after
+the native effect and before settlement. The first and last cases resumed and
+re-proved the original completion. A second cleanup did no work and reported
+the missing record. The middle case preserved the checkout and refused
+another native call because the former Git child might outlive its parent.
+This is a release-blocking recovery gap. A native execution witness must
+resolve the live/dead child and original effect before an automatic retry or
+rollback can be safe. The fixture is in
+`tmp/apk/0378-intent-crash.py` with its adjacent preload hook in the working
+checkout. It uses only disposable repositories.
+
+On an unknown writer marker, the current CLI refused registration before
+publishing a shard. Exact v0.6.3, v0.6.4, and v0.6.5 artifacts each admitted
+registration through that same marker in the disposable test. This verifies
+the operational single-writer-version boundary and the need to retire
+marker-blind writers before upgrade. It does not establish exhaustive
+publication coverage for current writer families.
+
+## Legacy history and upgrade impact
+
+For each exact v0.6.3–v0.6.5 artifact, the disposable history contained a
+completed task lacking the policy snapshot and a separately claimed active
+task. The upgraded CLI reported status and attention, verified and completed
+the active task, claimed and completed a fresh task, and passed Gate on a new
+task declaring the legacy completion as a dependency. The old completion
+itself continued to fail direct Historical Gate and preview recovery did not
+recover it. In separate disposable managed checkouts, old binaries verified
+and completed work, and the upgraded CLI preserved and cleaned up the
+integrated worktree. The old completion still refused Historical Gate after
+preservation. These exact tested workflows support classifying the missing
+snapshot as a direct proof limitation, with no change required to original
+evidence. Real downstream histories and more complex recovery layouts still
+require integrated read-only qualification.

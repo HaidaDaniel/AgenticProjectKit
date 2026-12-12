@@ -7119,7 +7119,7 @@ async function verifyAdmittedTask(options) {
     // holds through native worktree removal. Cleanup therefore either observes
     // an unsettled run and refuses, or completes before this block can begin.
     const verificationLock = { timeoutMs: 60_000 };
-    const settlement = await withCommonTaskLock(options.rootDirectory, task.id, "verification-admission", async () => {
+    const settlement = await withCommonTaskLock(options.rootDirectory, task.id, "verification-admission", () => (withLifecyclePublication(options.rootDirectory, "verification-admission", async () => {
         if (linuxGuarded)
             await createVerificationGuardianJournal(options.rootDirectory, runId);
         return startVerificationRun(options.rootDirectory, {
@@ -7131,7 +7131,7 @@ async function verifyAdmittedTask(options) {
             checkout: runCheckout,
             ...(linuxGuarded ? { linuxGuarded: true } : {}),
         });
-    }, verificationLock);
+    })), verificationLock);
     diagnostics.push(...settlement.diagnostics);
     // Keep live concurrent runs admissible. A known dead verify with an
     // unresolved Linux session is different: its old check can still mutate
