@@ -10,6 +10,8 @@ import fsPromises, { appendFile, chmod, mkdir, mkdtemp, readFile, readdir, renam
 import { syncBuiltinESMExports } from "node:module";
 import { assertLifecycleSourceInventory, listLifecycleSources, readLifecycleDirectoryFiles, readLifecycleTextFiles } from "../repository/lifecycle-sources.js";
 import { captureLifecycleSource, PRESERVED_LIFECYCLE_DIRECTORY, publishLifecycleSnapshot, serializePreservedLifecycle } from "../repository/lifecycle-preservation.js";
+import { publishLifecycleRemovalIntent, readLifecycleRemovalIntent } from "../repository/lifecycle-removal.js";
+import { withLifecyclePublication } from "../repository/lifecycle-publication.js";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -123,6 +125,7 @@ import {
   renderDogfoodResult,
   startDogfoodSession,
   writeTaskFile,
+  proveTaskCompletionOwner,
   type TaskClaimBaseline,
   type ProjectTaskFile,
   type ProjectTask,
@@ -10566,7 +10569,10 @@ test("done task persists a completion-time policy snapshot", async () => {
     await completeCommittedDoneTask(directory);
 
     const completion = await completionRecord(directory, "0007");
-    assert.deepEqual(completion.completionTimeSnapshot, {
+    // 0375 pins the ownership trail in the completion-time snapshot.
+    const { ownershipTrailDigest, ...policySnapshot } = completion.completionTimeSnapshot ?? {};
+    assert.match(ownershipTrailDigest ?? "", /^[a-f0-9]{64}$/);
+    assert.deepEqual(policySnapshot, {
       agentIds: ["codex-owner", "codex-reviewer"],
       dependencyIds: [],
       decisionIds: [],
@@ -10581,6 +10587,52 @@ test("done task persists a completion-time policy snapshot", async () => {
     });
     assert.equal(gate.passed, true, renderTaskCompletionGate(gate));
     assert.deepEqual(gate.resourceUsageAtEval, { passesUsed: 1, frontierPasses: 0, frontierRuns: 0 });
+  });
+});
+
+test("F08 historical Gate refuses a completion whose pinned ownership trail no longer matches", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupDoneTaskRepository(directory);
+    await completeCommittedDoneTask(directory);
+    const before = await evaluateTaskCompletionGate({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007" });
+    assert.equal(before.passed, true, renderTaskCompletionGate(before));
+    const pinned = (await completionRecord(directory, "0007")).completionTimeSnapshot?.ownershipTrailDigest;
+    assert.match(pinned ?? "", /^[a-f0-9]{64}$/);
+    const journal = join(directory, TASK_EVIDENCE_PATH);
+    const original = await readFile(journal, "utf8");
+    assert.equal(original.split(pinned!).length, 2, "the pinned digest occurs exactly once");
+    await writeFile(journal, original.replace(pinned!, "0".repeat(64)));
+    const after = await evaluateTaskCompletionGate({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007" });
+    assert.equal(after.passed, false);
+    assert.match(renderTaskCompletionGate(after), /completion ownership cannot be proven: ownership history disagrees with the completion snapshot/);
+  });
+});
+
+function ownershipRecord(baselineId: string, phase: "claim" | "epoch", time: string): TaskClaimBaseline {
+  return {
+    baselineId, taskId: "0042", taskFile: ".tasks/0042-proof.md", owner: "proof-owner", phase,
+    time, repository: "git", headSha: "a".repeat(40), ...(phase === "epoch" ? { epochId: `epoch:${baselineId}` } : {}),
+  } as unknown as TaskClaimBaseline;
+}
+
+test("F08 ownership proof refuses a wrong pinned digest and disagreeing chains", async () => {
+  await withTempDirectory(async (directory) => {
+    await execFileAsync("git", ["init", "--quiet"], { cwd: directory });
+    const claim = ownershipRecord("baseline:claim", "claim", "2026-01-01T00:00:01.000Z");
+    const epochA = ownershipRecord("baseline:epoch-a", "epoch", "2026-01-01T00:00:02.000Z");
+    const epochB = ownershipRecord("baseline:epoch-b", "epoch", "2026-01-01T00:00:02.000Z");
+    const bound = ownershipRecord("baseline:bound", "epoch", "2026-01-01T00:00:03.000Z");
+    const prove = (chains: TaskClaimBaseline[][], pinnedDigest?: string) => proveTaskCompletionOwner({
+      rootDirectory: directory, taskId: "0042", taskFile: ".tasks/0042-proof.md", baselineId: "baseline:bound",
+      owner: "proof-owner", time: "2026-01-01T00:00:04.000Z", chains, ...(pinnedDigest ? { pinnedDigest } : {}),
+    });
+    // Controls: each chain alone, and identical copies, are provable.
+    const digest = await prove([[claim, epochA, bound]]);
+    assert.match(digest, /^[a-f0-9]{64}$/);
+    assert.match(await prove([[claim, epochB, bound]]), /^[a-f0-9]{64}$/);
+    assert.equal(await prove([[claim, epochA, bound], [claim, epochA, bound]], digest), digest);
+    await assert.rejects(prove([[claim, epochA, bound]], "f".repeat(64)), /ownership history disagrees with the completion snapshot/);
+    await assert.rejects(prove([[claim, epochA, bound], [claim, epochB, bound]]), /ownership history is missing or ambiguous/);
   });
 });
 
@@ -16350,6 +16402,102 @@ test("full cleanup from a linked checkout retires the canonical record", { timeo
     const removed = await removeWorkspace({ rootDirectory: linked, id: created.record.id, apply: true });
     assert.equal(removed.removed, true);
     assert.equal((await readAllWorkspaceRecords(directory)).records.length, 0);
+  });
+});
+
+async function gitCommonDirectory(directory: string): Promise<string> {
+  const { stdout } = await execFileAsync("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd: directory });
+  return stdout.trim();
+}
+
+async function trackedDirectory(checkout: string): Promise<string> {
+  const { stdout } = await execFileAsync("git", ["ls-files"], { cwd: checkout });
+  const nested = stdout.split("\n").find((path) => path.includes("/"));
+  assert.ok(nested, "fixture checkout needs a tracked subdirectory");
+  return join(checkout, dirname(nested));
+}
+
+test("C1 a failed native removal fences only its checkout and resumes from proof", { timeout: 60_000, skip: process.platform !== "linux" || process.getuid?.() === 0 }, async () => {
+  await withTempDirectory(async (directory) => {
+    const { created } = await setupCanonicalCleanupFixture(directory);
+    const workspace = created.record.worktreePath;
+    const locked = await trackedDirectory(workspace);
+    await chmod(locked, 0o555);
+    try {
+      await assert.rejects(removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true }), /native worktree removal returned an error.*Only this checkout stays fenced/s);
+      const common = await gitCommonDirectory(directory);
+      const intent = await readLifecycleRemovalIntent(common);
+      assert.equal(intent?.phase, "preserved");
+      assert.equal(intent?.nativeStarted, true);
+      // Unrelated writers keep publishing; readers use the receipt, not the residue.
+      await registerAgent(directory, { id: "bystander", platform: "generic", model: "fixture" });
+      const discovery = await listLifecycleSources(directory, true);
+      assert.equal(discovery.complete, true, discovery.diagnostics.join("; "));
+      assert.equal(discovery.sources.some((source) => source.root === intent?.worktreePath), false);
+      const status = await summarizeStatus(directory);
+      assert.equal(status.pendingRemoval?.state, "native-interrupted");
+      assert.match(status.pendingRemoval?.next ?? "", new RegExp(`cleanup ${created.record.id} --apply`));
+      await assert.rejects(removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true, rollback: true }), /Rollback requires the original checkout/);
+      // Still failing cause: actionable, still scoped, intent retained.
+      await assert.rejects(removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true }), /could not be deleted \(EACCES\)/);
+      assert.ok(await readLifecycleRemovalIntent(common));
+    } finally {
+      await chmod(locked, 0o755).catch(() => undefined);
+    }
+    // Residue that is neither tracked content nor receipt bytes is never deleted.
+    await writeFile(join(workspace, "operator-notes.txt"), "keep me\n");
+    await assert.rejects(removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true }), /neither tracked content .* nor preserved lifecycle bytes \(operator-notes\.txt\)/);
+    assert.equal(await readFile(join(workspace, "operator-notes.txt"), "utf8"), "keep me\n");
+    await rm(join(workspace, "operator-notes.txt"));
+    const resumed = await removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true });
+    assert.equal(resumed.removed, true);
+    assert.equal(await readLifecycleRemovalIntent(await gitCommonDirectory(directory)), undefined);
+    assert.equal((await readAllWorkspaceRecords(directory)).records.length, 0);
+    assert.equal((await summarizeStatus(directory)).pendingRemoval, undefined);
+    await assert.rejects(removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true }), /Workspace record not found/);
+  });
+});
+
+test("C1 a sealed checkout refuses its own writers while other checkouts publish, until rollback", { timeout: 30_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    const { created, linked } = await setupCanonicalCleanupFixture(directory);
+    const workspace = created.record.worktreePath;
+    const common = await gitCommonDirectory(directory);
+    const { stdout: head } = await execFileAsync("git", ["rev-parse", "HEAD"], { cwd: workspace });
+    const info = await stat(workspace, { bigint: true });
+    const record = (await readAllWorkspaceRecords(directory)).records.find((entry) => entry.id === created.record.id)!;
+    await publishLifecycleRemovalIntent(common, {
+      version: 1, workspaceId: record.id, worktreePath: await fsPromises.realpath(workspace),
+      binding: createHash("sha256").update(JSON.stringify(record)).digest("hex"),
+      generation: `${info.dev}:${info.ino}`, head: head.trim(), phase: "sealed", receipt: null, nativeStarted: false,
+    });
+    await assert.rejects(withLifecyclePublication(workspace, "fixture writer", async () => assert.fail("sealed checkout published")), /lifecycle writes here are fenced/);
+    await withLifecyclePublication(linked, "fixture writer", async () => undefined);
+    await registerAgent(directory, { id: "bystander", platform: "generic", model: "fixture" });
+    const preview = await removeWorkspace({ rootDirectory: directory, id: record.id });
+    assert.match(preview.reason, /pending removal \(sealed\)/);
+    const rolledBack = await removeWorkspace({ rootDirectory: directory, id: record.id, apply: true, rollback: true });
+    assert.equal(rolledBack.removed, false);
+    assert.equal(await readLifecycleRemovalIntent(common), undefined);
+    await withLifecyclePublication(workspace, "fixture writer", async () => undefined);
+  });
+});
+
+test("C1 resume refuses a different directory at the sealed workspace path", { timeout: 30_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    const { created } = await setupCanonicalCleanupFixture(directory);
+    const workspace = created.record.worktreePath;
+    const common = await gitCommonDirectory(directory);
+    const { stdout: head } = await execFileAsync("git", ["rev-parse", "HEAD"], { cwd: workspace });
+    const record = (await readAllWorkspaceRecords(directory)).records.find((entry) => entry.id === created.record.id)!;
+    await publishLifecycleRemovalIntent(common, {
+      version: 1, workspaceId: record.id, worktreePath: await fsPromises.realpath(workspace),
+      binding: createHash("sha256").update(JSON.stringify(record)).digest("hex"),
+      generation: "1:1", head: head.trim(), phase: "preserved", receipt: null, nativeStarted: false,
+    });
+    await assert.rejects(removeWorkspace({ rootDirectory: directory, id: record.id, apply: true }), /A different directory now occupies/);
+    assert.ok(await readLifecycleRemovalIntent(common));
+    assert.ok(await stat(workspace));
   });
 });
 

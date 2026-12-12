@@ -358,7 +358,7 @@ export const PUBLIC_COMMANDS: readonly PublicCommand[] = [
       { usage: "workspaces status [--json]", description: "inspect one or all managed workspace states." },
       { usage: "workspaces inventory [--json] [--paths]", description: "read-only view of native Git common-store worktree registrations and proved APK ownership." },
       { usage: "workspaces adopt <workspace-id> --task <task-id> --owner <agent-id> --actor <operator-id> [--authorization <sha256>] [--apply] [--json]", description: "preview or register exact in-base ownership only with independently verifiable operator proof." },
-      { usage: "workspaces cleanup <workspace-id> [--apply] [--target <local-branch>] [--json]", description: "read-only preview by default; apply removes only an integrated, settled APK-owned worktree." },
+      { usage: "workspaces cleanup <workspace-id> [--apply [--rollback]] [--target <local-branch>] [--json]", description: "read-only preview by default; apply removes only an integrated, settled APK-owned worktree, or resumes a pending removal; --rollback abandons a pending removal while the original checkout is intact." },
     ],
   },
 ];

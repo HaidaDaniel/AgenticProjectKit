@@ -7,7 +7,7 @@ import test from "node:test";
 
 import { resolveContainedAgenticPath, resolveContainedDeleteBatch, resolveContainedWriteBatch } from "./paths.js";
 
-const EXPECTED_CALL_SITE_FINGERPRINT = "a6ffe8d157c9c2542f0c7c28fe5aa0be074e4c0652871f3585b792405ba1f445";
+const EXPECTED_CALL_SITE_FINGERPRINT = "a504a2d25fd30e56ecddcadbcbd5004451d2cbe1d92e73162b4a6bc4d6aacd3a";
 
 const SITE_BOUNDARIES: Record<string, string> = {
   "src/core/agents/index.ts::migrateAgentLogs::rm": "repository-contained",
@@ -100,6 +100,10 @@ const SITE_BOUNDARIES: Record<string, string> = {
   "src/core/repository/lifecycle-preservation.ts::publishLifecycleSnapshot::writeFile": "external-owned",
   "src/core/repository/lifecycle-preservation.ts::publishLifecycleSnapshot::link": "external-owned",
   "src/core/repository/lifecycle-preservation.ts::publishLifecycleSnapshot::unlink": "external-owned",
+  "src/core/repository/lifecycle-removal.ts::publishPrivateFile::rename": "external-owned",
+  "src/core/repository/lifecycle-removal.ts::publishPrivateFile::unlink": "external-owned",
+  "src/core/repository/lifecycle-removal.ts::publishPrivateFile::writeFile": "external-owned",
+  "src/core/repository/lifecycle-removal.ts::settleLifecycleRemovalIntent::unlink": "external-owned",
   "src/core/tasks/verification-processes.ts::createVerificationGuardianJournal::mkdir": "repository-contained",
   "src/core/tasks/verification-processes.ts::createVerificationGuardianJournal::writeFile": "repository-contained",
   "src/core/tasks/verification-runs.ts::appendVerificationRunRecordUnlocked::appendFile": "repository-contained",
@@ -119,7 +123,9 @@ const SITE_BOUNDARIES: Record<string, string> = {
   "src/core/workspaces/index.ts::finalizePreparedWorkspace::writeFile": "external-owned",
   "src/core/workspaces/index.ts::createWorkspaceLocked::mkdir": "external-owned",
   "src/core/workspaces/index.ts::createWorkspaceLocked::writeFile": "external-owned",
-  "src/core/workspaces/index.ts::removeWorkspaceLocked::rm": "external-owned",
+  "src/core/workspaces/index.ts::resumePendingRemoval::rm": "external-owned",
+  "src/core/workspaces/index.ts::retireWorkspaceRecord::rm": "repository-contained",
+  "src/core/workspaces/index.ts::retireWorktreeAdministration::rm": "external-owned",
   "src/core/tasks/claim-recovery.ts::appendRecoveryRecord::mkdir": "repository-contained",
   "src/core/tasks/claim-recovery.ts::appendRecoveryRecord::appendFile": "repository-contained",
   "src/core/tasks/reconciliation.ts::acquireReconciliationLock::mkdir": "repository-contained",
@@ -172,6 +178,7 @@ const MUTATION_DECISIONS: Record<string, MutationDecision> = {
   "src/core/tasks/evidence.ts": { category: "repository-contained", reason: "Append-only evidence store uses the contained evidence path and lock." },
   "src/core/tasks/index.ts": { category: "repository-contained", reason: "Task files use contained publication and the task mutation lock. Epoch journal replacement uses a contained, exclusively opened temporary file." },
   "src/core/tasks/verification-processes.ts": { category: "repository-contained", reason: "Guardian receipt headers and process identities are written through the contained .agentic path guard into an owner-private per-run journal." },
+  "src/core/repository/lifecycle-removal.ts": { category: "external-owned", reason: "The removal intent and writer-protocol marker are published only under the canonical Git common directory through contained, owner-private, exclusively created staging files renamed into place and fsynced; settlement unlinks only that exact intent." },
   "src/core/repository/lifecycle-preservation.ts": { category: "external-owned", reason: "Preservation receipts are published only under the canonical Git common directory through a contained, owner-private, single-link staging and read-back protocol; they are never written into a worktree or tracked path." },
   "src/core/tasks/lock.ts": { category: "repository-contained", reason: "Lock files are published under the contained task directory with exclusive linking." },
   "src/core/tasks/review.ts": { category: "repository-contained", reason: "Review sessions are written under the contained .agentic/reviews directory." },
@@ -179,7 +186,7 @@ const MUTATION_DECISIONS: Record<string, MutationDecision> = {
   "src/core/tasks/workflow.ts": { category: "repository-contained", reason: "Stale-lock markers are written under the contained task directory." },
   "src/core/work/index.ts": { category: "repository-contained", reason: "Worker packages are staged in a temporary directory and published into the contained session directory." },
   "src/core/work/session.ts": { category: "repository-contained", reason: "Work session locks live under the contained .agentic runtime directory." },
-  "src/core/workspaces/index.ts": { category: "external-owned", reason: "Git worktrees are created outside the repository only with ownership marker, path containment and clean-state proof before destructive cleanup." },
+  "src/core/workspaces/index.ts": { category: "external-owned", reason: "Git worktrees are created outside the repository only with ownership marker, path containment and clean-state proof before destructive cleanup. Resuming an interrupted removal deletes only a contained checkout whose original directory generation, seal, receipt and quiescent native attempt are proven and whose every residual entry is tracked content at the sealed head or receipt-identical lifecycle bytes, then retires exactly the one unlocked Git administration entry pointing at it." },
   "src/core/tasks/claim-recovery.ts": { category: "repository-contained", reason: "Recovery audit records are written under the contained .agentic runtime directory; shared coordination locks are published by the common-lock helper." },
   "src/core/tasks/reconciliation.ts": { category: "repository-contained", reason: "Reconciliation audit records are written under the contained .agentic runtime directory and reconciliation locks use a validated task id in the shared Git common directory or the contained fallback." },
   "src/core/workspaces/adoption.ts": { category: "external-owned", reason: "Adoption writes only to the Git administration directory of an operator-proven managed worktree plus the contained .agentic record store; rollback removes only the just-written marker." },

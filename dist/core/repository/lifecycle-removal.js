@@ -81,6 +81,25 @@ export async function settleLifecycleRemovalIntent(common) {
     await syncCommon(common);
 }
 const writerProtocol = "apk-lifecycle-writer-v1\n";
+/** Read-only marker check for status: undefined when absent or current. */
+export async function inspectLifecycleWriterProtocol(common) {
+    try {
+        const path = await resolveContainedRepositoryPath(common, "apk-lifecycle-writer", "file");
+        const info = await lstat(path).catch((error) => {
+            if (error.code === "ENOENT")
+                return undefined;
+            throw error;
+        });
+        if (!info)
+            return undefined;
+        if (info.isFile() && info.nlink === 1 && info.size === Buffer.byteLength(writerProtocol) && await readFile(path, "utf8") === writerProtocol)
+            return undefined;
+        return `Lifecycle writer protocol marker is not ${writerProtocol.trim()}, so lifecycle writes are refused. Use the APK version selected for this repository and keep the marker.`;
+    }
+    catch (error) {
+        return `Lifecycle writer protocol marker is unreadable (${error instanceof Error ? error.message : String(error)}).`;
+    }
+}
 /** Marker-aware mutators must agree on the protocol before publishing. */
 export async function requireLifecycleWriterProtocol(common) {
     const path = await resolveContainedRepositoryPath(common, "apk-lifecycle-writer", "file");
@@ -91,7 +110,7 @@ export async function requireLifecycleWriterProtocol(common) {
     });
     if (info && (!info.isFile() || info.nlink !== 1 || info.size !== Buffer.byteLength(writerProtocol)
         || await readFile(path, "utf8") !== writerProtocol)) {
-        throw new Error("Unsupported lifecycle writer protocol; use the repository's selected APK version.");
+        throw new Error(`Unsupported lifecycle writer protocol marker ${path} (${info.isFile() ? `${info.size} bytes` : "not a regular file"}); it was written by a different APK version. Use the APK version selected for this repository; do not delete the marker, because it fences writers that predate it.`);
     }
     if (!info)
         await publishPrivateFile(common, "apk-lifecycle-writer", writerProtocol);

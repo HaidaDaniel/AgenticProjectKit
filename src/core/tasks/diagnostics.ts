@@ -412,7 +412,7 @@ export class TaskDiagnosticSnapshot {
     const state = await this.gitState();
     for (const inventory of this.lifecycleInventories) {
       await assertLifecycleSourceInventory(this.rootDirectory, inventory, true).catch(() => {
-        throw new DiagnosticSnapshotError("lifecycle ownership journals changed during capture");
+        throw new DiagnosticSnapshotError("inputs changed during capture (lifecycle ownership journals)");
       });
     }
     for (const { identity, read } of this.gitlinks.values()) {

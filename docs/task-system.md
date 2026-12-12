@@ -953,42 +953,78 @@ older APK writer processes and replace their binaries before using this
 protocol. The marker does not exclude external Git commands, editors, or
 marker-blind binaries.
 
-If cleanup reports a pending removal, keep the original workspace record
-and preservation receipt and rerun `apk workspaces cleanup <id> --apply`
-from the primary checkout. APK rechecks the bound workspace and source
-authority. If the original checkout is still present, cleanup proceeds
-against that generation. If the directory and registration are both gone,
-APK settles the remaining metadata without issuing another native remove.
-An ambiguous native effect or changed identity requires inspection. Do not
-clear the intent or prune registrations to bypass that refusal.
+Cleanup seals only the workspace it removes. It publishes one durable intent
+in the Git common directory (`apk-lifecycle-removal.json`) while holding that
+checkout's task lock and, for that instant only, the repository-wide
+publication guard. From then on supported writers inside that checkout are
+refused; writers in every other checkout continue. Cleanups run one at a time.
+`apk status`, `apk attention` and `apk workspaces list` report a pending
+removal with its state and the exact next command.
 
-On Linux, cleanup reuses the verification process guardian. It records
-the guardian's PID, Linux start ticks, boot ID, PID namespace, and an
-attempt token in the common-dir intent before allowing Git to start.
-Recovery inspects the recorded session and token without sending signals
-to recorded PIDs. It proceeds according to these observable states:
+The intent moves through two phases. In `sealed`, the checkout's live
+journals stay authoritative and nothing has been preserved yet. In
+`preserved`, the verified receipt in the common directory replaces the
+checkout's live journals for every reader, so Gate, verification attribution
+and completion elsewhere stay consistent while native Git deletes files. The
+intent file is a witnessed discovery input: a phase change during a read
+invalidates that read.
+
+Native removal reuses the verification process guardian. On Linux, cleanup
+records the guardian's PID, start ticks, boot ID, PID namespace and an attempt
+token before Git starts. The guardian lives exactly as long as the cleanup
+process: interrupting cleanup ends the removal, and a running removal is never
+cut short by a wall-clock deadline, so large or slow checkouts complete.
+
+Rerun `apk workspaces cleanup <id> --apply` from the primary checkout to
+resume. It never trusts residual file equality on its own:
 
 | State | Recovery |
 | --- | --- |
-| No native attempt admitted | Recheck the original directory generation, registration, source authority and receipt, then resume. |
-| Guardian or supervised descendant still present | Keep the intent and reservation. Retry after the guardian finishes. |
-| Guarded attempt quiescent and both original witnesses intact | Rerun all cleanup eligibility checks before starting a new attempt. |
-| Guarded attempt quiescent and both native witnesses absent | Revalidate original receipts and global source authority, then settle without running Git again. |
-| Partial effect or changed checkout binding | Keep the fence, receipt and reservation. Inspect the native worktree inventory and exact path with the operator. |
-| Missing guardian identity, unknown boot or PID namespace, or unavailable inspection | Keep the fence. Retry from the original supported inspection context when available. Otherwise escalated native-state reconciliation is required. |
+| `sealed` | Re-run the cleanup eligibility checks against the frozen checkout, then preserve and continue; or `--rollback`. |
+| `preserved`, native removal not started | Require the original directory generation and registration, then continue; or `--rollback` if the live lifecycle bytes still equal the receipt. |
+| `native-running` (guardian or supervised descendant present) | Keep the fence. Retry after it finishes. |
+| `native-interrupted` (attempt proven quiescent) | Require the original seal binding, the verified receipt, the original directory generation (a different directory at the path is refused) and a registration that, if present, still names the sealed head. Every residual entry must be tracked content at the sealed head (byte-identical blob or symlink target), byte-identical receipt content, the checkout's Git pointer, or an APK lock file. Any other entry is listed and refused; move or delete it deliberately. Then APK deletes the verified residue, retires exactly the one unlocked Git administration entry that points at the checkout, re-proves complete source authority and settles. |
+| `native-unverifiable` (missing identity, other boot or PID namespace, inspection failure) | Keep the fence. Retry from the host that started the removal. |
 
-After settlement the live workspace record is retired. Repeating cleanup
-reports the missing record and has no native side effects. The Linux
-supervision guarantee covers Git and descendants observable in the recorded
-session or through the inherited token. It cannot establish absence of
-detached, token-cleared descendants or activity outside the supervised
-environment. An interrupted native operation on another platform has no
-automatic proof-based retry.
+If residue deletion itself fails (for example a read-only directory), the
+fence stays scoped to that checkout and the error names the cause. Fix it and
+resume; repeated resumes are idempotent. After settlement the workspace
+record is retired and repeating cleanup reports the missing record.
 
-An operator may run `apk workspaces cleanup <id> --apply --rollback` when
-the original checkout and registration are intact, no guarded attempt can
-still be running, and the live lifecycle bytes exactly match the original
-receipt. This clears the intent and keeps the original reservation, checkout,
-and receipt. If cleanup already changed the live bytes or left a partial
-native effect, rollback refuses. Keep the receipt and use the native-state
-inspection path above rather than editing evidence.
+`apk workspaces cleanup <id> --apply --rollback` abandons a `sealed` or
+`preserved` removal while the original checkout and registration are intact
+and, for `preserved`, the live lifecycle bytes still equal the receipt. Once
+native removal has changed the checkout, rollback refuses; resume instead. On
+platforms without the Linux guardian, an interrupted native removal cannot be
+proven quiescent and stays fenced for that checkout only. Never delete the
+intent or prune registrations by hand to bypass a refusal.
+
+### Live worktree bound
+
+Lifecycle commands read every live linked worktree, bounded at 32 sources
+(the primary included) plus the per-file and total byte budgets. `apk status`
+warns from 28 live worktrees; `apk workspaces prepare` refuses a workspace
+that would exceed 32. If a repository exceeds the bound anyway (for example
+through `git worktree add`), Gate, verification and completion fail closed
+until it is reduced, but `apk workspaces list`, `preserve` and `cleanup`
+run under a recovery bound of 128 sources with the same byte budgets and
+complete coverage, so the supported reduction path always remains. Remove
+non-APK worktrees with `git worktree remove`.
+
+### Repository relocation, backup and restore
+
+Lifecycle identity is bound to the repository path: the repository identity
+is derived from the absolute Git common directory. After a move or copy,
+claims, reservations, verification attribution and historical Gate for the
+existing history refuse in the new location, and `apk status` reports the
+path the workspace records were created for. Moving the repository back to
+that path restores access unchanged. APK does not migrate identity, and a
+copy at another path starts a separate lifecycle history.
+
+Back up and restore a repository as a whole, at the same absolute path, with
+no APK writer running: the primary checkout, every linked worktree and the Git
+common directory, which holds the preservation receipts, reservations, the
+writer marker and any removal intent. Restoring only part of that set, or to
+another path, is outside the supported boundary. Upgrade with the same rule
+as above: stop writers, keep one writer version per common directory, and
+keep the writer marker.

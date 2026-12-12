@@ -1,15 +1,36 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import { lstat, open, opendir, realpath } from "node:fs/promises";
 import { devNull } from "node:os";
-import { dirname, isAbsolute, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { observedExecFile } from "../perf/index.js";
 import { resolveContainedAgenticPath } from "../config/paths.js";
 import { readPreservedLifecycleSnapshots } from "./lifecycle-preservation.js";
-import { classifyLifecycleRemoval, LIFECYCLE_REMOVAL_INTENT, readLifecycleRemovalIntent } from "./lifecycle-removal.js";
+import { classifyLifecycleRemoval, inspectLifecycleWriterProtocol, LIFECYCLE_REMOVAL_INTENT, readLifecycleRemovalIntent } from "./lifecycle-removal.js";
 import { MAX_LIFECYCLE_FILE_BYTES, MAX_LIFECYCLE_TOTAL_BYTES, MAX_PRESERVED_PAYLOAD_BYTES } from "./lifecycle-limits.js";
 export { MAX_LIFECYCLE_FILE_BYTES, MAX_LIFECYCLE_TOTAL_BYTES } from "./lifecycle-limits.js";
+/** Normal operating bound for live lifecycle sources (unchanged since v0.6.5). */
 export const MAX_LIFECYCLE_WORKTREES = 32;
+/**
+ * Hard bound for operations that reduce the worktree count (cleanup and
+ * preservation). Exceeding the operating bound must not forbid its own
+ * remedy; coverage stays complete and the byte budgets still apply.
+ */
+export const MAX_LIFECYCLE_RECOVERY_WORKTREES = 128;
+const recoveryBudget = new AsyncLocalStorage();
+/** Run a count-reducing operation under the recovery source bound. */
+export function withLifecycleRecoveryBudget(run) {
+    return recoveryBudget.run(true, run);
+}
+function liveSourceBound() {
+    return recoveryBudget.getStore() ? MAX_LIFECYCLE_RECOVERY_WORKTREES : MAX_LIFECYCLE_WORKTREES;
+}
+function sourceBoundDiagnostic(bound) {
+    return bound === MAX_LIFECYCLE_WORKTREES
+        ? `Lifecycle metadata discovery stopped at the ${bound}-worktree bound. Reduce linked worktrees: apk workspaces cleanup <id> --apply remains available up to ${MAX_LIFECYCLE_RECOVERY_WORKTREES} worktrees; remove non-APK worktrees with git worktree remove.`
+        : `Lifecycle metadata discovery stopped at the ${bound}-worktree recovery bound; remove non-APK worktrees with git worktree remove before APK cleanup.`;
+}
 const MAX_LIFECYCLE_DIRECTORY_ENTRIES = 8192;
 /** Read the checkout selected by APK, without inheriting a caller's alternate Git view. */
 export function lifecycleGitEnvironment(probeNativeHistory = false, useCallerIndex = true) {
@@ -224,6 +245,7 @@ async function discoverLifecycleSources(rootDirectory, observeInputs, validatedA
         currentReal = localRoot;
     }
     const seen = new Set([currentReal]);
+    const bound = liveSourceBound();
     for (const fields of registrations.entries) {
         const worktreeField = fields.find((field) => field.startsWith("worktree "));
         if (!worktreeField) {
@@ -237,7 +259,8 @@ async function discoverLifecycleSources(rootDirectory, observeInputs, validatedA
             diagnostics.push(`Skipped a Git worktree registration with a non-absolute path (${sourceLabel(declaredPath)}).`);
             continue;
         }
-        if (superseded && resolve(declaredPath) === superseded.worktreePath)
+        if (superseded && (resolve(declaredPath) === superseded.worktreePath
+            || join(await realpath(dirname(declaredPath)).catch(() => dirname(declaredPath)), basename(declaredPath)) === superseded.worktreePath))
             continue;
         let real;
         try {
@@ -281,24 +304,42 @@ async function discoverLifecycleSources(rootDirectory, observeInputs, validatedA
                 continue;
             }
             seen.add(real);
-            if (sources.length >= MAX_LIFECYCLE_WORKTREES) {
+            if (sources.length >= bound) {
                 complete = false;
-                diagnostics.push(`Lifecycle metadata discovery stopped at the ${MAX_LIFECYCLE_WORKTREES}-worktree bound.`);
+                diagnostics.push(sourceBoundDiagnostic(bound));
                 break;
             }
             sources.push({ root: real, label: sourceLabel(real), current: false });
             continue;
         }
         seen.add(real);
-        if (sources.length >= MAX_LIFECYCLE_WORKTREES) {
+        if (sources.length >= bound) {
             complete = false;
-            diagnostics.push(`Lifecycle metadata discovery stopped at the ${MAX_LIFECYCLE_WORKTREES}-worktree bound.`);
+            diagnostics.push(sourceBoundDiagnostic(bound));
             break;
         }
         sources.push({ root: real, label: sourceLabel(real), current: false });
     }
     sources.push(...preserved.sources);
     return { sources, complete, diagnostics, inputVersions, commonDirectory };
+}
+/** Warn before the operating bound so admission refuses only as a last resort. */
+export const LIFECYCLE_WORKTREE_WARNING = MAX_LIFECYCLE_WORKTREES - 4;
+/** Count live (non-bare, non-prunable) Git registrations, including the primary. */
+export async function countLiveWorktreeRegistrations(rootDirectory) {
+    const registrations = await readWorktreeRegistrations(resolve(rootDirectory));
+    if (!registrations.complete)
+        return undefined;
+    return registrations.entries.filter((fields) => !fields.some((field) => field === "bare" || field.startsWith("prunable"))).length;
+}
+/** Read-only writer-protocol check for status diagnostics. */
+export async function readLifecycleWriterProtocolWarning(rootDirectory) {
+    try {
+        return await inspectLifecycleWriterProtocol(await gitLifecycleCommonDirectory(rootDirectory));
+    }
+    catch {
+        return undefined;
+    }
 }
 /** Read-only projection of a pending removal for status and attention. */
 export async function readPendingLifecycleRemoval(rootDirectory) {

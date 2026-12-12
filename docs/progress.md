@@ -1,6 +1,6 @@
 # Progress
 
-Task 0378 is in progress. The [publication checkpoint](audits/v066-0378-publication-qualification.md) records the first protected registration race and third-source conflict cases, plus remaining writer, recovery, and compatibility requirements.
+Task 0378 is in progress under the operator-approved corrective amendment after the independent audit of `ada152b`. Removal now seals only its target checkout, preserved receipts replace a removed checkout's live journals for readers, interrupted native removals resume from proof, the repository-wide publication guard covers only individual writes, and cleanup stays available past the 32-worktree operating bound. See the [publication qualification](audits/v066-0378-publication-qualification.md).
 
 Task 0377 is done. It separates live and archived source budgets and shares validated archive inputs during read-only commands. See the [coverage and measurement report](audits/v066-0377-authority-qualification.md).
 

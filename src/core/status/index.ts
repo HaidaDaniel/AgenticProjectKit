@@ -1,4 +1,4 @@
-import { readPendingLifecycleRemoval, type PendingLifecycleRemovalView } from "../repository/lifecycle-sources.js";
+import { countLiveWorktreeRegistrations, LIFECYCLE_WORKTREE_WARNING, MAX_LIFECYCLE_WORKTREES, readLifecycleWriterProtocolWarning, readPendingLifecycleRemoval, type PendingLifecycleRemovalView } from "../repository/lifecycle-sources.js";
 import { withDiagnosticSnapshot, type TaskDiagnosticSnapshot } from "../tasks/diagnostics.js";
 import { constants } from "node:fs";
 import { open, opendir } from "node:fs/promises";
@@ -20,7 +20,7 @@ import {
 } from "../tasks/index.js";
 import { TASK_EVIDENCE_LOCK_PATH } from "../tasks/evidence.js";
 import { inspectLocalMutationLock, renderLocalLockInspection } from "../tasks/lock.js";
-import { listCommonGitWorktreeInventory, listWorkspaceStatuses } from "../workspaces/index.js";
+import { detectRepositoryRelocation, listCommonGitWorktreeInventory, listWorkspaceStatuses } from "../workspaces/index.js";
 
 const MAX_ACTIVE_TASKS = 32;
 const MAX_STATUS_BLOCKERS = 8;
@@ -504,9 +504,19 @@ async function summarizeCapturedStatus(rootDirectory: string, diagnosticSnapshot
   const activeTaskStatuses: ActiveTaskStatus[] = [];
   let coverage: StatusSummary["coverage"];
   const pendingRemoval = await readPendingLifecycleRemoval(rootDirectory);
+  const liveWorktrees = await countLiveWorktreeRegistrations(rootDirectory).catch(() => undefined);
+  const writerProtocol = await readLifecycleWriterProtocolWarning(rootDirectory);
+  const relocation = await detectRepositoryRelocation(rootDirectory).catch(() => undefined);
 
   if (!configExists) {
     warnings.push("config missing; using defaults");
+  }
+  if (writerProtocol) warnings.push(writerProtocol);
+  if (relocation) warnings.push(relocation);
+  if (liveWorktrees !== undefined && liveWorktrees >= LIFECYCLE_WORKTREE_WARNING) {
+    warnings.push(liveWorktrees > MAX_LIFECYCLE_WORKTREES
+      ? `${liveWorktrees} live worktrees exceed the ${MAX_LIFECYCLE_WORKTREES}-worktree lifecycle bound; lifecycle commands fail closed until cleanup (apk workspaces cleanup <id> --apply still works).`
+      : `${liveWorktrees} of ${MAX_LIFECYCLE_WORKTREES} live worktrees used; new workspaces are refused at the bound, clean up integrated workspaces.`);
   }
 
   try {

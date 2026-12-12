@@ -4,6 +4,7 @@ import { open, realpath, stat } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { resolveContainedRepositoryPath } from "../config/paths.js";
+import { withPerfSpan } from "../perf/index.js";
 import { withLocalMutationLock } from "../tasks/lock.js";
 import { resolveReservationContext } from "../workspaces/reservations.js";
 
@@ -109,7 +110,8 @@ export async function withLifecyclePublication<T>(
       return publish();
     }
     const path = await resolveContainedRepositoryPath(admission.context.commonDir, "apk-lifecycle-publication.lock", "file");
-    return withLocalMutationLock({
+    // Opt-in perf spans: the outer span is wait plus hold, the inner one hold.
+    return withPerfSpan("apk-internal", "lifecycle-publication", () => withLocalMutationLock({
       path,
       kind: "lifecycle-publication",
       command,
@@ -120,10 +122,10 @@ export async function withLifecyclePublication<T>(
       await assertRemovalScope(admission, resumableRemoval);
       const publication = { root, active: true };
       try {
-        return await currentPublication.run(publication, publish);
+        return await withPerfSpan("apk-internal", "lifecycle-publication-hold", () => currentPublication.run(publication, publish));
       } finally {
         publication.active = false;
       }
-    });
+    }));
   });
 }

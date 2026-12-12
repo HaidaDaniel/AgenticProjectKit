@@ -7,7 +7,7 @@ import { readAgenticConfigFile } from "../config/index.js";
 import { resolveContainedAgenticPath, resolveContainedRepositoryPath } from "../config/paths.js";
 import { observedExecFile } from "../perf/index.js";
 import { withLifecycleAdmission, withLifecyclePublication } from "../repository/lifecycle-publication.js";
-import { assertLifecycleSourceInventory, lifecycleGitArgs, lifecycleGitEnvironment, listLifecycleSources, rejectGitAuthorityOverrides, requireCompleteGitHistory } from "../repository/lifecycle-sources.js";
+import { assertLifecycleSourceInventory, lifecycleGitArgs, lifecycleGitEnvironment, listLifecycleSources, MAX_LIFECYCLE_WORKTREES, rejectGitAuthorityOverrides, requireCompleteGitHistory, withLifecycleRecoveryBudget } from "../repository/lifecycle-sources.js";
 import { captureLifecycleSource, lifecycleSnapshotDigest, PRESERVED_LIFECYCLE_PROTOCOL, publishLifecycleSnapshot, readPreservedLifecycleSnapshots, serializePreservedLifecycle } from "../repository/lifecycle-preservation.js";
 import { classifyLifecycleRemoval, publishLifecycleRemovalIntent, readLifecycleRemovalIntent, runGuardedNativeRemoval, settleLifecycleRemovalIntent, type LifecycleRemovalIntent } from "../repository/lifecycle-removal.js";
 import { readTaskRecoveries } from "../tasks/claim-recovery.js";
@@ -1250,6 +1250,12 @@ async function createWorkspaceLocked(
   const recordsRoot = canonical.primaryRoot;
   const config = await readAgenticConfigFile(options.rootDirectory);
   const taskDirectory = config.taskDirectory;
+  // Admission happens before the operating bound is exceeded: a new worktree
+  // that would leave lifecycle coverage incomplete is refused up front.
+  const live = canonical.worktrees.filter((entry) => !entry.bare && !entry.prunable).length;
+  if (live + 1 > MAX_LIFECYCLE_WORKTREES) {
+    throw new WorkspaceSafetyError(`Refusing a new workspace: the repository already has ${live} live worktrees and lifecycle coverage is bounded at ${MAX_LIFECYCLE_WORKTREES}. Clean up integrated workspaces first (apk workspaces list, then apk workspaces cleanup <id> --apply).`);
+  }
 
   const taskPath = await findTaskFile(options.rootDirectory, options.taskId, taskDirectory);
   const { task } = await loadTaskFile(taskPath);
@@ -2160,9 +2166,38 @@ export async function assessWorkspaceRun(
   return { state: "active", reason: `bound task is ${taskState}` };
 }
 
+/**
+ * F05 relocation diagnostic: workspace records carry the path-bound repository
+ * identity and the absolute checkout path they were created for.
+ */
+export async function detectRepositoryRelocation(rootDirectory: string): Promise<string | undefined> {
+  let canonical: CanonicalWorkspaceContext;
+  try {
+    canonical = await canonicalContext(rootDirectory);
+  } catch {
+    return undefined;
+  }
+  const { records } = await readAllWorkspaceRecords(canonical.primaryRoot).catch(() => ({ records: [] as WorkspaceRecord[] }));
+  const foreign = records.find((record) => !canonical.repositoryIds.includes(record.repositoryId));
+  if (!foreign) return undefined;
+  const marker = `/${DEFAULT_WORKSPACE_BASE}/`;
+  const normalized = foreign.worktreePath.replace(/\\/g, "/");
+  const original = normalized.includes(marker) ? normalized.slice(0, normalized.indexOf(marker)) : undefined;
+  return `Repository identity changed: workspace ${foreign.id} was recorded for ${original ?? "another repository path"}, but this checkout is ${canonical.primaryRoot}. APK lifecycle identity is path-bound (F05), so claims, reservations, verification attribution and historical Gate for that history refuse here. Move the repository back${original ? ` to ${original}` : ""} to continue it; see docs/task-system.md, Repository relocation.`;
+}
+
 export async function listWorkspaceStatuses(
   rootDirectory: string,
   options: { baseDirectory?: string } = {},
+): Promise<WorkspaceStatusEntry[]> {
+  // Listing shows which workspaces cleanup can remove, so it uses the same
+  // recovery source bound as cleanup itself.
+  return withLifecycleRecoveryBudget(() => listWorkspaceStatusesBudgeted(rootDirectory, options));
+}
+
+async function listWorkspaceStatusesBudgeted(
+  rootDirectory: string,
+  options: { baseDirectory?: string },
 ): Promise<WorkspaceStatusEntry[]> {
   let canonical;
   try {
@@ -2699,6 +2734,10 @@ async function preserveWorkspaceLifecycleUnlocked(options: PreserveWorkspaceLife
 export async function preserveWorkspaceLifecycle(options: PreserveWorkspaceLifecycleOptions) {
   // Dry-run remains strictly read-only. Apply coordinates with APK/Git
   // workspace operations and the common task lock held by cleanup.
+  return withLifecycleRecoveryBudget(() => preserveWorkspaceLifecycleBudgeted(options));
+}
+
+async function preserveWorkspaceLifecycleBudgeted(options: PreserveWorkspaceLifecycleOptions) {
   if (!options.apply) return preserveWorkspaceLifecycleUnlocked(options, false);
   return withWorkspaceLock(options.rootDirectory, options.id, "workspace preserve", () => (
     withLifecyclePublication(options.rootDirectory, "workspace preserve", () => preserveWorkspaceLifecycleUnlocked(options, true))
@@ -2709,6 +2748,10 @@ export async function removeWorkspace(options: RemoveWorkspaceOptions): Promise<
   // Preview is strictly read-only: it must not create the workspace record
   // directory, acquire a mutation lock, or touch Git administration.
   if (options.rollback && !options.apply) throw new WorkspaceSafetyError("Cleanup rollback requires --apply.");
+  return withLifecycleRecoveryBudget(() => removeWorkspaceBudgeted(options));
+}
+
+async function removeWorkspaceBudgeted(options: RemoveWorkspaceOptions): Promise<RemoveWorkspaceResult> {
   if (!options.apply) return removeWorkspaceLocked(options);
   // Cleanups serialize on the workspace lock and on the task's common lock.
   // The repository-wide publication guard is taken only for the instant the
@@ -2928,17 +2971,29 @@ async function continueRemoval(context: RemovalContext, sealed: LifecycleRemoval
   let intent = sealed;
   let preservedPaths: string[];
   if (intent.phase === "sealed") {
-    try {
-      const preservation = await preserveWorkspaceLifecycleUnlocked({ rootDirectory: canonical.primaryRoot, id: record.id }, true);
-      preservedPaths = preservation.files.map((file) => file.path);
-      intent = { ...intent, phase: "preserved", receipt: preservation.applied ? preservation.digest : null };
-      await publishLifecycleRemovalIntent(canonical.commonDir, intent);
-    } catch (error: unknown) {
-      const detail = error instanceof WorkspaceSafetyError
-        ? error.message
-        : "lifecycle preservation could not prove a complete, consistent snapshot";
-      throw new WorkspaceSafetyError(`Refusing to remove workspace ${record.id}: ${detail}. The checkout stays sealed; resume with apk workspaces cleanup ${record.id} --apply or keep it with --rollback.`);
+    let preservation: Awaited<ReturnType<typeof preserveWorkspaceLifecycleUnlocked>> | undefined;
+    let failure: unknown;
+    // The target is frozen, but other checkouts keep publishing; a witnessed
+    // read that observed their appends is repeated (bounded), never trusted.
+    for (let attempt = 0; attempt < PRESERVATION_ATTEMPTS && !preservation; attempt += 1) {
+      try {
+        preservation = await preserveWorkspaceLifecycleUnlocked({ rootDirectory: canonical.primaryRoot, id: record.id }, true);
+      } catch (error: unknown) {
+        failure = error;
+        if (!(error instanceof WorkspaceSafetyError) || !CONCURRENT_PRESERVATION_CHANGE.test(error.message)) break;
+      }
     }
+    if (!preservation) {
+      // Nothing native happened in phase sealed: undo only the seal.
+      await settleLifecycleRemovalIntent(canonical.commonDir);
+      const detail = failure instanceof WorkspaceSafetyError
+        ? failure.message
+        : "lifecycle preservation could not prove a complete, consistent snapshot";
+      throw new WorkspaceSafetyError(`Refusing to remove workspace ${record.id}: ${detail} The seal was released and the workspace is unchanged; retry cleanup.`);
+    }
+    preservedPaths = preservation.files.map((file) => file.path);
+    intent = { ...intent, phase: "preserved", receipt: preservation.applied ? preservation.digest : null };
+    await publishLifecycleRemovalIntent(canonical.commonDir, intent);
   } else {
     preservedPaths = [...(await receiptFiles(context, intent)).keys()];
   }
@@ -2994,6 +3049,9 @@ async function settleRemoval(context: RemovalContext, intent: LifecycleRemovalIn
     record,
   };
 }
+
+const PRESERVATION_ATTEMPTS = 3;
+const CONCURRENT_PRESERVATION_CHANGE = /changed between validation and publication|inventory changed|inputs changed during/i;
 
 const RESIDUE_LOCK_FILES = new Set([".agentic/verification-runs.append.lock", ".agentic/evidence.append.lock", ".tasks/.apk.lock"]);
 const MAX_RESIDUE_ENTRIES = 1_000_000;

@@ -11,6 +11,7 @@ import { listAgents, readRunLog, registerAgent } from "../agents/index.js";
 import { withLifecycleAdmission, withLifecyclePublication } from "../repository/lifecycle-publication.js";
 import {
   listLifecycleSources,
+  withLifecycleRecoveryBudget,
   readLifecycleDirectoryFiles,
   readLifecycleTextFiles,
   readMergedLifecycleJsonl,
@@ -909,6 +910,12 @@ test("lifecycle sources: discovery stops at the linked worktree bound and report
     assert.equal(discovery.complete, false);
     assert.equal(discovery.sources.length, 32);
     assert.ok(discovery.diagnostics.some((diagnostic) => /32-worktree bound/.test(diagnostic)), discovery.diagnostics.join("; "));
+    assert.ok(discovery.diagnostics.some((diagnostic) => /apk workspaces cleanup <id> --apply remains available/.test(diagnostic)));
+    // Count-reducing operations keep complete coverage past the operating bound.
+    const recovery = await withLifecycleRecoveryBudget(() => listLifecycleSources(directory));
+    assert.equal(recovery.complete, true, recovery.diagnostics.join("; "));
+    assert.equal(recovery.sources.length, 33);
+    assert.equal((await listLifecycleSources(directory)).complete, false, "the budget is scoped to its operation");
   });
 });
 
@@ -951,7 +958,7 @@ test("v0.6.6 qualification preserves separate archive memberships and detects a 
       assert.equal(first.complete, true);
       await appendFile(paths[0], "corruption");
       return first;
-    }), /lifecycle ownership journals changed/);
+    }), /inputs changed during capture \(lifecycle ownership journals\)/);
 
     const damaged = await listLifecycleSources(directory);
     assert.equal(damaged.complete, false);
