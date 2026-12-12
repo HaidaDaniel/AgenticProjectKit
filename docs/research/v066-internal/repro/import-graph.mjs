@@ -1,3 +1,7 @@
+// Durable reproducer for the 0371 import graph. Run from the repository root.
+// It resolves relative file imports (including dynamic import literals) but not
+// directory-index imports or type-only named re-export declarations; current
+// source does not exercise those cases. Output is the value/type/combined SCC set.
 import ts from "typescript";
 import { readFile, readdir } from "node:fs/promises";
 import { dirname, join, relative, resolve } from "node:path";

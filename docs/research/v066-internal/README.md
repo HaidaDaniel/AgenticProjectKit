@@ -10,7 +10,7 @@ production code was changed.**
 APK is functionally strong and unusually well tested for its stage, but its
 internal architecture has accumulated a large coupled lifecycle core:
 
-1. **Structural coupling.** Static imports form a 34-file combined cluster (26-file value-only runtime cycle) across
+1. **Structural coupling.** Relative imports (including 14 dynamic imports) form a 34-file combined cluster (26-file value-only runtime cycle) across
    tasks, config, agents, work and workspaces, plus a preservation/source cycle.
    `src/core/tasks/index.ts` is a 9,001-line facade with 125 exports and 37 static importers (28 value).
 2. **Repeated lifecycle work.** A single `status` performs 267 Git subprocesses

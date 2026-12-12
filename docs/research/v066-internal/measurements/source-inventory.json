@@ -146,7 +146,6 @@
   ],
   "valueEdges": 361,
   "typeOnlyEdges": 40,
-  "uniqueStaticPairs": 397,
   "dynamicImports": 14,
   "valueCycles": [
     {
@@ -189,5 +188,7 @@
     }
   ],
   "overlapPairs": 4,
-  "typeOnlyOnlyPairs": 36
+  "typeOnlyOnlyPairs": 36,
+  "uniquePairs": 397,
+  "staticOnlyPairs": 387
 }
