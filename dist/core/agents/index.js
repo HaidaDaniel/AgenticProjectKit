@@ -3,6 +3,7 @@ import { dirname, join, relative } from "node:path";
 import { resolveContainedAgenticPath } from "../config/paths.js";
 import { observedExecFile } from "../perf/index.js";
 import { assertLifecycleSourceInventory, listLifecycleSources, readLifecycleDirectoryFiles, readLifecycleTextFiles } from "../repository/lifecycle-sources.js";
+import { withLifecyclePublication } from "../repository/lifecycle-publication.js";
 export const AGENTS_PATH = ".agentic/agents.jsonl";
 export const RUNS_PATH = ".agentic/runs.jsonl";
 export const AGENTS_DIRECTORY = ".agentic/agents";
@@ -243,27 +244,29 @@ export async function registerAgent(rootDirectory, input) {
     if (input.model.trim().length === 0) {
         throw new Error("Model must not be empty.");
     }
-    const shardedExisting = await readShardedAgents(rootDirectory);
-    const legacyExisting = (await readLegacyAgents(rootDirectory))
-        .filter((agent) => !shardedExisting.some((candidate) => candidate.id === agent.id));
-    if ([...shardedExisting, ...legacyExisting].some((agent) => agent.id === input.id)) {
-        throw new Error(`Agent already registered: ${input.id}`);
-    }
-    const agent = {
-        id: input.id,
-        developer: await detectDeveloperId(rootDirectory, input.developer),
-        platform: input.platform,
-        model: input.model.trim(),
-        label: input.label?.trim() || input.id,
-        created: input.created ?? new Date().toISOString(),
-    };
-    await writeAgentShard(rootDirectory, agent, false);
-    await appendRunLog(rootDirectory, {
-        event: "register",
-        agent,
-        outcome: "ok",
+    return withLifecyclePublication(rootDirectory, "agent register", async () => {
+        const shardedExisting = await readShardedAgents(rootDirectory);
+        const legacyExisting = (await readLegacyAgents(rootDirectory))
+            .filter((agent) => !shardedExisting.some((candidate) => candidate.id === agent.id));
+        if ([...shardedExisting, ...legacyExisting].some((agent) => agent.id === input.id)) {
+            throw new Error(`Agent already registered: ${input.id}`);
+        }
+        const agent = {
+            id: input.id,
+            developer: await detectDeveloperId(rootDirectory, input.developer),
+            platform: input.platform,
+            model: input.model.trim(),
+            label: input.label?.trim() || input.id,
+            created: input.created ?? new Date().toISOString(),
+        };
+        await writeAgentShard(rootDirectory, agent, false);
+        await appendRunLog(rootDirectory, {
+            event: "register",
+            agent,
+            outcome: "ok",
+        });
+        return agent;
     });
-    return agent;
 }
 async function readShardedRunLog(rootDirectory, agentsById) {
     const directory = join(rootDirectory, RUNS_DIRECTORY);

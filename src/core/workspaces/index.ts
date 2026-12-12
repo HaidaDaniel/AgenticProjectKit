@@ -6,7 +6,8 @@ import { readAuthoritativeRunLog } from "../agents/index.js";
 import { readAgenticConfigFile } from "../config/index.js";
 import { resolveContainedAgenticPath } from "../config/paths.js";
 import { observedExecFile } from "../perf/index.js";
-import { lifecycleGitArgs, lifecycleGitEnvironment, listLifecycleSources, rejectGitAuthorityOverrides, requireCompleteGitHistory } from "../repository/lifecycle-sources.js";
+import { withLifecyclePublication } from "../repository/lifecycle-publication.js";
+import { assertLifecycleSourceInventory, lifecycleGitArgs, lifecycleGitEnvironment, listLifecycleSources, rejectGitAuthorityOverrides, requireCompleteGitHistory } from "../repository/lifecycle-sources.js";
 import { captureLifecycleSource, lifecycleSnapshotDigest, PRESERVED_LIFECYCLE_PROTOCOL, publishLifecycleSnapshot, serializePreservedLifecycle } from "../repository/lifecycle-preservation.js";
 import { readTaskRecoveries } from "../tasks/claim-recovery.js";
 import { readTaskEvidenceWithSources } from "../tasks/evidence.js";
@@ -2578,25 +2579,13 @@ async function preserveWorkspaceLifecycleUnlocked(options: PreserveWorkspaceLife
       branch: record.branch, registrationHead: registration.head,
     };
     const workspace = await realpath(record.worktreePath);
-    // Preserve the selected workspace plus the current checkout. An unrelated
-    // stale/unavailable registration elsewhere in the common store cannot add
-    // a byte to this workspace's snapshot and must not block its removal; its
-    // own lifecycle remains separately discoverable or separately preserved.
-    const inventory = await listLifecycleSources(canonical.primaryRoot, true);
-    const currentSource = inventory.sources.find((entry) => entry.current);
-    const workspaceSource = inventory.sources.find((entry) => entry.root === workspace && !entry.current);
-    if (!currentSource || !workspaceSource) {
-      throw new WorkspaceSafetyError(`Lifecycle source inventory does not include the selected workspace. ${inventory.diagnostics.join(" ")}`);
+    // Receipt bytes belong to the selected checkout, but preservation
+    // eligibility uses the same source set as historical Gate. A conflict in
+    // any registered checkout or retained receipt can invalidate the proof.
+    const discovery = await listLifecycleSources(canonical.primaryRoot, true);
+    if (!discovery.complete || !discovery.sources.some((entry) => entry.root === workspace && !entry.current)) {
+      throw new WorkspaceSafetyError("Cannot prove complete lifecycle source coverage for workspace preservation.");
     }
-    const discovery = {
-      sources: [currentSource, workspaceSource],
-      complete: true,
-      // Diagnostics from unavailable unrelated registrations do not describe
-      // this scoped source pair; their absence is proved by the two-source
-      // scope itself, not by a global inventory claim.
-      diagnostics: [] as string[],
-      ...(inventory.inputVersions ? { inputVersions: inventory.inputVersions } : {}),
-    };
     const before = await captureLifecycleSource(workspace, source);
     const [evidence, baselines, recoveries, reconciliations, , runs] = await Promise.all([
       readTaskEvidenceWithSources(canonical.primaryRoot, undefined, undefined, discovery).catch((error: unknown) => sanitizedPreservationFailure("evidence journal", error)),
@@ -2606,7 +2595,7 @@ async function preserveWorkspaceLifecycleUnlocked(options: PreserveWorkspaceLife
       readAuthoritativeRunLog(canonical.primaryRoot, discovery).catch((error: unknown) => sanitizedPreservationFailure("agent registration and run journals", error)),
       readVerificationRunRecords(workspace).catch((error: unknown) => sanitizedPreservationFailure("selected workspace verification journal", error)),
     ]);
-    if (!evidence.complete || !reconciliations.complete || baselines.length > 0 || recoveries.diagnostics.length > 0) {
+    if (!evidence.complete || !reconciliations.complete || !recoveries.complete || baselines.length > 0 || recoveries.diagnostics.length > 0) {
       throw new WorkspaceSafetyError("Cannot prove complete evidence, baseline, recovery and reconciliation inventory.");
     }
     const started = runs.filter((entry) => entry.event === "started");
@@ -2643,10 +2632,11 @@ async function preserveWorkspaceLifecycleUnlocked(options: PreserveWorkspaceLife
     if ([...receipts.values()].some((receipt) => receipt.processes.length > 0)) {
       throw new WorkspaceSafetyError("Unmatched verification guardian receipt has process records; inspect recovery first.");
     }
-    // Re-prove that the two admitted sources are still present after the
-    // merged reads. Byte stability is proven by the second capture below.
-    const closing = await listLifecycleSources(canonical.primaryRoot);
-    if (!closing.sources.some((entry) => entry.current) || !closing.sources.some((entry) => entry.root === workspace)) {
+    // Recheck the complete observed inventory before publishing. The
+    // separate selected-workspace capture below also checks exact receipt bytes.
+    try {
+      await assertLifecycleSourceInventory(canonical.primaryRoot, discovery);
+    } catch {
       throw new WorkspaceSafetyError("Lifecycle source inventory changed between validation and publication; retry preservation.");
     }
     const serialized = serializePreservedLifecycle(before);
@@ -2678,7 +2668,7 @@ export async function preserveWorkspaceLifecycle(options: PreserveWorkspaceLifec
   // workspace operations and the common task lock held by cleanup.
   if (!options.apply) return preserveWorkspaceLifecycleUnlocked(options, false);
   return withWorkspaceLock(options.rootDirectory, options.id, "workspace preserve", () => (
-    preserveWorkspaceLifecycleUnlocked(options, true)
+    withLifecyclePublication(options.rootDirectory, "workspace preserve", () => preserveWorkspaceLifecycleUnlocked(options, true))
   ));
 }
 
@@ -2689,7 +2679,9 @@ export async function removeWorkspace(options: RemoveWorkspaceOptions): Promise<
   return withWorkspaceLock(options.rootDirectory, options.id, "workspace cleanup", async () => {
     const canonical = await canonicalContext(options.rootDirectory);
     const record = await readWorkspaceRecord(canonical.primaryRoot, options.id);
-    return withCommonTaskLock(canonical.primaryRoot, record.taskId, "workspace cleanup", () => removeWorkspaceLocked(options, record.taskId));
+    return withCommonTaskLock(canonical.primaryRoot, record.taskId, "workspace cleanup", () => (
+      withLifecyclePublication(canonical.primaryRoot, "workspace cleanup", () => removeWorkspaceLocked(options, record.taskId))
+    ));
   });
 }
 
