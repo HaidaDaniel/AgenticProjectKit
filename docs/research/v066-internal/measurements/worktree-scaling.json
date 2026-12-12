@@ -1,0 +1,11 @@
+{
+  "environment": {"node": "24.22.3", "tasks": 211, "fixture": "disposable Git repository with copied task contracts and N detached worktrees"},
+  "cases": [
+    {"worktrees": 0, "medianSeconds": 1.04, "rssMb": 109},
+    {"worktrees": 8, "medianSeconds": 3.89, "rssMb": 122},
+    {"worktrees": 16, "medianSeconds": 7.06, "rssMb": 152},
+    {"worktrees": 31, "medianSeconds": 11.55, "rssMb": 157}
+  ],
+  "method": "warm run ignored; three timed status --json runs; medians; no managed workspace records",
+  "limitation": "Detached empty worktrees stress lifecycle-source discovery and Git worktree enumeration, not workspace cleanup records."
+}

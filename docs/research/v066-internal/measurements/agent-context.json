@@ -1,0 +1,17 @@
+{
+  "documents": {
+    "AGENTS.md": {"lines": 85, "bytes": 5033},
+    "docs/task-system.md": {"lines": 931, "bytes": 50837},
+    "docs/architecture.md": {"lines": 180, "bytes": 8123},
+    "docs/decisions.md": {"lines": 2915, "bytes": 190348}
+  },
+  "taskContracts": {"activeAndArchivedFiles": 215, "averageLines": 114, "averageContextFiles": 9.8, "maxLines": 211},
+  "prompt0371": {"opencodeBytes": 3560, "lines": 74, "claudeBytes": 3558, "codexBytes": 3557},
+  "context0371": {"files": 16, "bytes": 552438, "estimatedTokensAt4BytesPerToken": 138110},
+  "cliHelp": {"rootBytes": 9135, "taskBytes": 2770, "workspacesBytes": 1836},
+  "limitations": [
+    "Token estimates are byte/4 approximations, not tokenizer counts.",
+    "The 0371 context total includes the full decisions journal and the audit/brief/backlog inputs; it is a worst-case research task, not every implementation task.",
+    "Prompt generation lists context files but does not embed all bytes."
+  ]
+}

@@ -1,0 +1,75 @@
+{
+  "sourceFiles": 126,
+  "testFiles": 25,
+  "sourceLines": 46927,
+  "testLines": 38958,
+  "importEdges": 387,
+  "cycles": [
+    {
+      "files": 2,
+      "members": ["src/core/repository/lifecycle-preservation.ts", "src/core/repository/lifecycle-sources.ts"]
+    },
+    {
+      "files": 29,
+      "members": [
+        "src/core/agents/index.ts",
+        "src/core/config/compatibility.ts",
+        "src/core/config/defaults.ts",
+        "src/core/config/file.ts",
+        "src/core/config/index.ts",
+        "src/core/config/schema.ts",
+        "src/core/config/types.ts",
+        "src/core/docs/context.ts",
+        "src/core/execution/index.ts",
+        "src/core/resources/index.ts",
+        "src/core/scanners/index.ts",
+        "src/core/tasks/claim-recovery.ts",
+        "src/core/tasks/completion-format.ts",
+        "src/core/tasks/diagnostics.ts",
+        "src/core/tasks/dogfood.ts",
+        "src/core/tasks/evidence.ts",
+        "src/core/tasks/gate.ts",
+        "src/core/tasks/index.ts",
+        "src/core/tasks/package-contract.ts",
+        "src/core/tasks/policy.ts",
+        "src/core/tasks/provenance.ts",
+        "src/core/tasks/reconciliation.ts",
+        "src/core/tasks/review.ts",
+        "src/core/tasks/verification-runs.ts",
+        "src/core/tasks/workflow.ts",
+        "src/core/work/contract.ts",
+        "src/core/work/session.ts",
+        "src/core/workspaces/index.ts"
+      ]
+    }
+  ],
+  "topFanIn": [
+    ["src/core/tasks/index.ts", 37],
+    ["src/core/config/index.ts", 33],
+    ["src/core/config/paths.ts", 29],
+    ["src/core/tasks/evidence.ts", 16],
+    ["src/core/perf/index.ts", 15],
+    ["src/core/agents/index.ts", 14],
+    ["src/core/repository/lifecycle-sources.ts", 12]
+  ],
+  "largeModules": [
+    {"path": "src/core/tasks/index.ts", "lines": 9002, "exports": 125, "localFunctions": 141},
+    {"path": "src/core/tasks/gate.ts", "lines": 1430, "exports": 14, "localFunctions": 14},
+    {"path": "src/core/tasks/workflow.ts", "lines": 875, "exports": 10, "localFunctions": 12},
+    {"path": "src/core/workspaces/index.ts", "lines": 2821, "exports": 63, "localFunctions": 43},
+    {"path": "src/core/tasks/task.test.ts", "lines": 19842, "tests": 542},
+    {"path": "src/cli/cli.test.ts", "lines": 6069, "tests": 173},
+    {"path": "src/cli/commands/task.ts", "lines": 1592, "exports": 2, "localFunctions": 29},
+    {"path": "src/core/tasks/review.ts", "lines": 997, "exports": 30},
+    {"path": "src/core/tasks/claim-recovery.ts", "lines": 1228, "exports": 18}
+  ],
+  "readerDiscovery": {
+    "listLifecycleSourcesCallSites": 12,
+    "readMergedLifecycleJsonlCallSites": 3,
+    "evidenceOrBaselineReaderCallSites": 37
+  },
+  "limitations": [
+    "Import cycles were computed from static relative imports in non-test TypeScript; dynamic imports and type-only edges are not separated.",
+    "Line and export counts are inventory, not a quality score."
+  ]
+}

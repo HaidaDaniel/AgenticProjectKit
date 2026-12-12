@@ -1,0 +1,29 @@
+{
+  "suite": {
+    "testFiles": 25,
+    "tests": 1275,
+    "sourceTestLines": 38958,
+    "largestFiles": [
+      {"path": "src/core/tasks/task.test.ts", "lines": 19842, "withTempDirectoryMentions": 501, "setupHelpers": 15},
+      {"path": "src/cli/cli.test.ts", "lines": 6069, "withTempDirectoryMentions": 162},
+      {"path": "src/cli/command.test.ts", "lines": 2778, "withTempDirectoryMentions": 66},
+      {"path": "src/core/templates/renderer.test.ts", "lines": 1065},
+      {"path": "src/core/tasks/lifecycle-worktree.test.ts", "lines": 904, "withTempDirectoryMentions": 26}
+    ]
+  },
+  "canonicalReleaseCheck": {
+    "node": "22.22.1",
+    "pnpm": "10.28.1",
+    "result": "pass",
+    "tests": 1275,
+    "coverage": {"lines": 91.45, "branches": 82.68, "functions": 98.26, "statements": 91.45},
+    "durationMs": 506987
+  },
+  "node24CoverageOom": {
+    "observed": true,
+    "heapLimitMb": [4096, 6144],
+    "result": "V8 OOM during c8 coverage",
+    "workaround": "pinned Node 22.22.1 passed without lowering thresholds",
+    "classification": "toolchain/host limitation requiring investigation, not a test-quality failure"
+  }
+}
