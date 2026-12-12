@@ -24,6 +24,7 @@
 - [Agent harness](agent-harness.md) · [Durable execution](durable-execution.md) · [Lifecycle storage](lifecycle-storage.md)
 - [Координация](multi-agent-coordination.md) · [Контекст](context-engineering.md) · [Проверка и ревью](verification-and-review.md) · [Developer experience](developer-experience.md)
 - [Матрица применимости](applicability-matrix.md) · [Приоритеты и границы продукта](recommended-directions.md) · [Отклонённые варианты](rejected-approaches.md) · [Handoff Research C/D](research-d-handoff.md)
+- [Owner acceptance by 0372](owner-acceptance.md)
 
 [Матрица](applicability-matrix.md) содержит варианты, стоимость и критерии; [handoff](research-d-handoff.md) содержит 14 направлений и отдельные вопросы к 0373. Наиболее сильная опора: спецификации и код для механики публикации, внутренние наблюдения F01/F05/F07 для масштаба проблемы. Слабее: причинность F02/F03 в реальной эксплуатации и перенос результатов внешних LLM-бенчмарков.
 
