@@ -19840,7 +19840,7 @@ test("historical completion format does not turn missing or incomplete evidence 
   assert.equal(historicalCompletionFormats(["0001"], [], false).get("0001"), "evidence-unavailable");
 });
 
-for (const scenario of ["direct", "release", "blocked-todo", "multiple", "recovery", "epoch", "unproven", "pending", "pre-mutation-intent", "abandoned-intent", "missing-recovery", "unrelated-recovery", "preserved"] as const) {
+for (const scenario of ["direct", "release", "blocked-todo", "multiple", "recovery", "epoch", "unproven", "pending", "pre-mutation-intent", "abandoned-intent", "missing-recovery", "unrelated-recovery", "malformed-recovery", "preserved"] as const) {
   test(`F08 completion ownership: ${scenario}`, async () => {
     await withTempDirectory(async (directory) => {
       await setupDoneTaskRepository(directory);
@@ -19907,6 +19907,24 @@ for (const scenario of ["direct", "release", "blocked-todo", "multiple", "recove
         const { task } = await loadTaskFile(path);
         await writeTaskFile(path, { ...task, owner: successor }, root);
         owner = successor;
+      } else if (scenario === "malformed-recovery") {
+        await blockTask({ ...options, owner: original });
+        await releaseTask({ ...options, owner: original });
+        await claimTask({ ...options, owner: successor });
+        owner = successor;
+        const history = await readTaskBaselineHistory(root, taskId);
+        const blocked = history.find((entry) => entry.phase === "block")!;
+        const claim = history.at(-1)!;
+        const transactionId = "recovery-tx:malformed-fixture";
+        const intent = {
+          protocol: "apk-task-recovery-v1", id: `${transactionId}:intent`,
+          transactionId, status: "intent", taskId, actor: "fixture-operator",
+          reason: "Fixture with invalid release reference", fromOwner: original, toOwner: successor,
+          previousState: "doing", nextState: "doing", time: blocked.time,
+        };
+        const settlement = { ...intent, id: `${transactionId}:committed`, status: "committed",
+          releasedBaselineId: blocked.baselineId, claimedBaselineId: claim.baselineId, time: claim.time };
+        await writeFile(join(root, TASK_RECOVERIES_PATH), `${JSON.stringify(intent)}\n${JSON.stringify(settlement)}\n`);
       } else if (scenario !== "direct" && scenario !== "pre-mutation-intent") {
         await releaseTask({ ...options, owner: original });
         if (scenario === "blocked-todo") {
@@ -19952,7 +19970,7 @@ for (const scenario of ["direct", "release", "blocked-todo", "multiple", "recove
       if (scenario !== "epoch") assert.equal(live.subject.baselineId, initial?.baselineId);
       assert.deepEqual(live.changedFiles, ["src/early.ts", "src/late.ts"]);
 
-      if (scenario === "unproven" || scenario === "pending" || scenario === "missing-recovery" || scenario === "pre-mutation-intent" || scenario === "unrelated-recovery") {
+      if (scenario === "unproven" || scenario === "pending" || scenario === "missing-recovery" || scenario === "pre-mutation-intent" || scenario === "unrelated-recovery" || scenario === "malformed-recovery") {
         await assert.rejects(doneTask({ ...options, owner }), /completion ownership cannot be proven/);
         assert.equal((await readTaskEvidence(root, taskId)).filter((record) => record.type === "completion").length, 0);
         assert.notEqual((await loadTaskFile(join(root, ".tasks/0007-gated-done-task.md"))).task.state, "done");

@@ -4799,7 +4799,8 @@ export async function proveTaskCompletionOwner(options) {
         const settled = settlements[0];
         if (settlements.length !== 1 || settled.time < intent.time
             || settled.fromOwner !== intent.fromOwner || settled.toOwner !== intent.toOwner
-            || settled.actor !== intent.actor) {
+            || settled.actor !== intent.actor
+            || settled.previousState !== intent.previousState || settled.nextState !== intent.nextState) {
             return refuse("an operator recovery intent is unsettled or ambiguous");
         }
         if (settled.status === "abandoned")
@@ -4833,7 +4834,8 @@ export async function proveTaskCompletionOwner(options) {
             const intentTime = settledIntents.get(settled.id);
             const release = releases.find((entry) => entry.baselineId === settled.releasedBaselineId);
             if (!intentTime || intentTime > to.time
-                || (release ? intentTime > release.time || settled.time < release.time
+                || settled.nextState !== (settled.toOwner === null ? "todo" : "doing")
+                || (release ? release.phase !== "release" || intentTime > release.time || settled.time < release.time
                     || (settled.previousState !== "blocked" && settled.fromOwner !== release.owner)
                     : settled.releasedBaselineId !== undefined || settled.previousState !== "todo")
                 || (settled.toOwner === null ? settled.claimedBaselineId !== undefined
