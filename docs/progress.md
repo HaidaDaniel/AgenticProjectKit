@@ -1,6 +1,6 @@
 # Progress
 
-Task 0377 separates live and archived source budgets and shares validated archive inputs during read-only commands. See the [coverage and measurement report](audits/v066-0377-authority-qualification.md).
+Task 0377 is done. It separates live and archived source budgets and shares validated archive inputs during read-only commands. See the [coverage and measurement report](audits/v066-0377-authority-qualification.md).
 
 Task 0379 is done and corrects F09 by flattening line breaks in the worker goal summary while retaining the full goal in task metadata and the generated prompt.
 

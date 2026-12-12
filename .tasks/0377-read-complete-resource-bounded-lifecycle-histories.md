@@ -1,7 +1,7 @@
 # Task 0377 - Read complete resource-bounded lifecycle histories
 
-State: todo
-Owner: none
+State: done
+Owner: codex-v066-authority
 Mode: maintenance
 Lane: bugfix
 Type: bugfix
