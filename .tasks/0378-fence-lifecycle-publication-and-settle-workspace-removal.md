@@ -1,7 +1,7 @@
 # Task 0378 - Fence lifecycle publication and settle workspace removal
 
 State: doing
-Owner: codex-v066-publication
+Owner: claude-v066-independent-audit
 Mode: maintenance
 Lane: bugfix
 Type: bugfix
@@ -13,7 +13,7 @@ Tags: v066-corrective,lifecycle
 
 ## Goal
 
-Fix F02, F03 and F06; address D06/D07/D10/D14/D19/R6 with unified checkout admission, exact conflict authority and durable recovery. Keep the F05 path-bound compatibility scope.
+Fix F02, F03 and F06; address D06/D07/D10/D14/D19/R6 with unified checkout admission, exact conflict authority and durable recovery. Keep the F05 path-bound compatibility scope. Corrective scope from the independent audit of ada152b (A01-A05, A07-A09, A12, A13): a handled removal failure in one workspace must not seal unrelated lifecycle writers indefinitely; partial native effects need a supported proof-bound recovery; shared publication critical sections cover only publication; the canonical suite is green; Historical Gate ownership proof is mutation-sensitive; relocation, live-source exhaustion and unknown writer markers are diagnosable with a supported recovery path.
 
 ## Context files
 
@@ -36,8 +36,14 @@ Fix F02, F03 and F06; address D06/D07/D10/D14/D19/R6 with unified checkout admis
 - src/core/workspaces/**
 - src/cli/commands/workspaces.ts
 - src/cli/cli.test.ts
+- src/cli/command.test.ts
+- src/cli/command-registry.ts
+- src/core/status/**
+- src/core/config/mutation-boundary.test.ts
 - dist/**
 - docs/task-system.md
+- docs/cli-commands.md
+- docs/product/maturity-and-compatibility.md
 - docs/progress.md
 - docs/audits/v066-0378-publication-qualification.md
 
@@ -60,6 +66,12 @@ Fix F02, F03 and F06; address D06/D07/D10/D14/D19/R6 with unified checkout admis
 - Removal resolves exact Git effect and uses complete conflict proof; private exact-byte receipts and independent histories still re-prove original completion from primary.
 - Report p50/p95/max guard wait on disposable 8-live/100-archive workload with and without pending cleanup; verify no guard spans a test, network call or review, unrelated work progresses where isolation is proved and timeout gives safe refusal.
 - Test exact v0.6.3–v0.6.5 isolated artifacts and label fixture limitations. Qualify new preflight and explicit one-version policy; older marker-blind binaries are outside the writer guarantee.
+- A handled removal failure in one workspace leaves supported writers outside the pending removal's sources able to publish; F02 and F03 guarantees still hold: no acknowledged write is lost and conflicting or incomplete sources are refused.
+- Partial native removal effects have a supported recovery that requires the original receipt, original generation and registration evidence, guardian quiescence and fresh complete source authority; residual tracked-file equality alone never authorizes deletion; unproven states stay fenced and repeated recovery is idempotent.
+- A supervised native removal is not terminated by a fixed wall-clock deadline; status and attention report every unresolved removal intent with its classification and exact next command.
+- No shared publication guard spans Gate evaluation, Git history analysis, preservation hashing, lock waits for other domains or native Git; report p50/p95/max guard wait and hold plus claim/verify/done latency against v0.6.5 and 467ad44 on comparable fixtures.
+- Exceeding the live-source bound never forbids the supported operations needed to reduce the worktree count; admission warns before the bound, and relocated repositories and unknown writer markers produce explicit diagnostics with documented recovery.
+- Canonical test:source and test:docs pass; tests detect removal of the Historical Gate ownership proof, the pinned ownership-trail digest check and the chain-ambiguity refusal.
 
 ## Correctness assumptions
 
@@ -88,10 +100,9 @@ Fix F02, F03 and F06; address D06/D07/D10/D14/D19/R6 with unified checkout admis
 
 ## Verification
 
-- `{"id":"lifecycle-tests","type":"automated","required":true,"environment":"local","profile":"report","command":"node --import tsx --test src/core/tasks/lifecycle-worktree.test.ts"}`
-- `{"id":"ownership-replay","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"node --import tsx --test --test-name-pattern=F08 src/core/tasks/task.test.ts"}`
+- `{"id":"canonical-quality","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"pnpm quality:ci"}`
 - `{"id":"build-current","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"rm -rf dist && pnpm build && test -z \"$(git status --porcelain --untracked-files=all --ignored=matching -- dist)\""}`
-- `{"id":"docs","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"pnpm test:docs"}`
+- `{"id":"multiprocess-regressions","type":"manual","required":true,"environment":"live","profile":"report","instruction":"Run the disposable seal, partial-removal, slow-removal, contention, cleanup race and live-source bound fixtures against the exact built candidate CLI and record outcomes with build digest.","evidence":"docs/audits/v066-0378-publication-qualification.md"}`
 - `{"id":"qualification-report","type":"manual","required":true,"environment":"live","profile":"report","instruction":"Inspect exact-candidate fixtures, checked disposition, migration and performance evidence against the task acceptance criteria. Record live observation after final automated verification.","evidence":"docs/audits/v066-0378-publication-qualification.md"}`
 
 ## Documentation updates
@@ -102,3 +113,4 @@ Fix F02, F03 and F06; address D06/D07/D10/D14/D19/R6 with unified checkout admis
 
 - Separate registered reviewer must inspect the exact committed diff, evidence and negative cases; record current PASS before Gate and done.
 - Formal release dependency pending separate operator approval of the 0361 amendment digest. Release hold and exact-SHA hosted Quality CI are unchanged.
+- Corrective input: independent audit package /home/nodecall/projects/audits/2026-12-12-apk-v066-independent-audit (outside the repository; immutable).
