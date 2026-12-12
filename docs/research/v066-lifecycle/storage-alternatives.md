@@ -30,8 +30,8 @@ cannot prove completeness/conflicts or loses provenance.
   task-scoped reads improve most.
 - Storage: index overhead; rebuildable.
 - Risk: medium; index/source consistency and rebuild testing.
-- Evidence: the phased offset index first lookup is 14.84 ms at 100 unique
-  sources versus 34.76 ms for JSONL scans. Full offset rebuild is 46.41 ms.
+- Evidence: the phased offset index first lookup is 13.79 ms at 100 unique
+  sources versus 31.33 ms for JSONL scans. Full offset rebuild is 41.78 ms.
 
 ## C. Consolidated immutable segments
 
@@ -78,8 +78,8 @@ cannot prove completeness/conflicts or loses provenance.
 - Performance: best combination for addressable lookup and bounded reads.
 - Risk: two authority models only if the index is allowed to decide PASS/removal.
   Keep the rule explicit: **index never authorizes**.
-- Evidence: the phased SQLite sidecar first lookup is 15.39 ms at 100 unique
-  sources and full rebuild is 185.88 ms. The JSON offset implementation is
+- Evidence: the phased SQLite sidecar first lookup is 15.26 ms at 100 unique
+  sources and full rebuild is 101.34 ms. The JSON offset implementation is
   cheaper to rebuild in these fixtures. F03 motivates independent coverage
   validation in either implementation.
 

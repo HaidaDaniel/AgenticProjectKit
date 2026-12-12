@@ -57,9 +57,10 @@ if (!engine) {
       const index = {};
       rawSources().forEach((bytes, source) => {
         let offset = 0;
+        let row = 0;
         for (const line of bytes.trimEnd().split('\n')) {
           const length = Buffer.byteLength(line);
-          (index[JSON.parse(line).task] ??= []).push([source, offset, length]);
+          (index[JSON.parse(line).task] ??= []).push([source, row++, offset, length]);
           offset += length + 1;
         }
       });
@@ -107,28 +108,30 @@ if (!engine) {
         db.close();
         const files = new Map();
         return rows.map(({source,row,payload}) => {
-          if (payload !== null) return JSON.parse(payload);
+          if (payload !== null) return { source, row, record: JSON.parse(payload) };
           if (!files.has(source)) files.set(source,readFileSync(path('source-'+source),'utf8').split('\n'));
-          return JSON.parse(files.get(source)[row]);
+          return { source, row, record: JSON.parse(files.get(source)[row]) };
         });
       }
       if (engine === 'offset-index') {
         const index = JSON.parse(readFileSync(path('index.json'),'utf8'));
         const files = new Map();
-        return (index[7] ?? []).map(([source,offset,length]) => {
+        return (index[7] ?? []).map(([source,row,offset,length]) => {
           if (!files.has(source)) files.set(source,readFileSync(path('source-'+source)));
-          return JSON.parse(files.get(source).subarray(offset,offset+length));
+          return { source, row, record: JSON.parse(files.get(source).subarray(offset,offset+length)) };
         });
       }
       const bytes = engine === 'segments'
         ? JSON.parse(readFileSync(path('manifest.json'),'utf8')).map(id => readFileSync(path('segments/'+id),'utf8'))
         : rawSources();
-      return bytes.flatMap(source => source.trimEnd().split('\n').map(line => JSON.parse(line)).filter(record => record.task === 7));
+      return scan(bytes);
     };
-    const expected = inputs.flatMap(bytes => bytes.trimEnd().split('\n').map(line => JSON.parse(line)).filter(record => record.task === 7));
-    const byId = (a, b) => a.id - b.id;
-    expected.sort(byId);
-    const compare = actual => assert.deepEqual(actual.sort(byId), expected);
+    const scan = sources => sources.flatMap((bytes, source) => bytes.trimEnd().split('\n')
+      .map((line, row) => ({ source, row, record: JSON.parse(line) }))
+      .filter(({ record }) => record.task === 7));
+    const expected = scan(inputs);
+    const byLocation = (a, b) => a.source - b.source || a.row - b.row;
+    const compare = actual => assert.deepEqual(actual.sort(byLocation), expected);
     compare(phase('firstReadMs',lookup));
     compare(phase('repeatReadMs',lookup));
     if (engine === 'hybrid' || engine === 'offset-index') {

@@ -75,7 +75,8 @@ The phased comparison runs each engine/case/repetition in a fresh process.
 Nine samples each use 200 synthetic records per source at 0/8/31/32/33/100
 sources and repeat the 100-source workload with identical payloads. The
 scoped workload is four records per source (one of 50 tasks).
-It verifies the same sorted results, including duplicate source contributions,
+It verifies the task projection by source and row, including identical
+records contributed by separate sources,
 after both queries and after deleting and rebuilding the sidecar. Times cover
 logical initial writes including sidecar builds, first read after same-process
 writes, second read and full index rebuild where applicable. OS cache is warm

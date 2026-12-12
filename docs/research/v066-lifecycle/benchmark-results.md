@@ -35,9 +35,9 @@ scoped lookup timed or evidence-chain parity established.
 | 5,000 | 38 | 16 | 34 | 73 |
 | 10,000 | 62 | 32 | 70 | 127 |
 
-The current reader is roughly linear in bytes; the index halves the parse work
-by reusing a single parsed snapshot. SQLite insertion is the slowest part in
-this naive prototype.
+The production reader grows roughly with bytes in this series. The prototype
+index parses each line once and uses a simpler merge. The elapsed-time gap
+includes production validation costs. Command-local reuse was not timed.
 
 ## Storage footprint
 
@@ -117,26 +117,26 @@ Median of nine isolated processes per cell on Linux 6.8.0-155-generic, Node v24.
 
 | Sources / distribution | Engine | Batch write ms | First lookup ms | Repeat lookup ms | Sidecar rebuild ms | Apparent bytes | Peak RSS MiB |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 8 / unique | jsonl | 1.81 | 2.94 | 2.20 | — | 1,075,370 | 59.3 |
-| 8 / unique | offset-index | 6.42 | 1.48 | 1.16 | 3.87 | 1,098,366 | 62.8 |
-| 8 / unique | segments | 3.38 | 3.62 | 2.40 | — | 1,075,907 | 59.7 |
-| 8 / unique | sqlite | 32.05 | 0.55 | 0.38 | — | 1,363,968 | 60.1 |
-| 8 / unique | hybrid | 29.93 | 1.62 | 1.32 | 25.97 | 1,157,290 | 64.9 |
-| 31 / unique | jsonl | 5.87 | 9.41 | 10.19 | — | 4,170,250 | 72.7 |
-| 31 / unique | offset-index | 20.52 | 3.95 | 3.53 | 12.38 | 4,262,582 | 90.1 |
-| 31 / unique | segments | 10.38 | 9.59 | 10.38 | — | 4,172,328 | 72.9 |
-| 31 / unique | sqlite | 67.33 | 0.97 | 0.73 | — | 5,255,168 | 73.1 |
-| 31 / unique | hybrid | 52.51 | 4.10 | 3.84 | 39.56 | 4,436,490 | 87.4 |
-| 100 / unique | jsonl | 23.85 | 34.76 | 33.61 | — | 13,464,890 | 135.8 |
-| 100 / unique | offset-index | 70.08 | 14.84 | 12.92 | 46.41 | 13,766,430 | 172.0 |
-| 100 / unique | segments | 46.30 | 32.56 | 32.50 | — | 13,471,591 | 136.0 |
-| 100 / unique | sqlite | 944.78 | 2.29 | 2.28 | — | 16,891,904 | 111.5 |
-| 100 / unique | hybrid | 228.57 | 15.39 | 16.93 | 185.88 | 14,267,706 | 151.8 |
-| 100 / duplicate | jsonl | 33.40 | 36.70 | 35.36 | — | 13,425,000 | 135.3 |
-| 100 / duplicate | offset-index | 75.19 | 14.49 | 15.49 | 49.13 | 13,726,441 | 171.6 |
-| 100 / duplicate | segments | 23.06 | 35.47 | 34.09 | — | 140,951 | 136.2 |
-| 100 / duplicate | sqlite | 988.31 | 2.44 | 2.09 | — | 16,891,904 | 111.5 |
-| 100 / duplicate | hybrid | 221.14 | 17.07 | 18.47 | 176.07 | 14,215,528 | 152.2 |
+| 8 / unique | jsonl | 1.95 | 2.71 | 2.20 | — | 1,075,370 | 59.7 |
+| 8 / unique | offset-index | 5.83 | 1.59 | 1.13 | 3.32 | 1,103,886 | 63.2 |
+| 8 / unique | segments | 3.04 | 2.72 | 2.14 | — | 1,075,907 | 60.0 |
+| 8 / unique | sqlite | 28.51 | 0.61 | 0.33 | — | 1,363,968 | 59.9 |
+| 8 / unique | hybrid | 27.27 | 1.45 | 1.19 | 24.59 | 1,157,290 | 64.2 |
+| 31 / unique | jsonl | 5.68 | 9.11 | 9.51 | — | 4,170,250 | 77.7 |
+| 31 / unique | offset-index | 21.40 | 4.11 | 3.80 | 11.73 | 4,283,972 | 90.2 |
+| 31 / unique | segments | 9.21 | 9.40 | 7.75 | — | 4,172,328 | 78.1 |
+| 31 / unique | sqlite | 61.96 | 1.06 | 0.71 | — | 5,255,168 | 73.7 |
+| 31 / unique | hybrid | 49.53 | 4.12 | 3.63 | 40.30 | 4,436,490 | 87.2 |
+| 100 / unique | jsonl | 21.56 | 31.33 | 30.53 | — | 13,464,890 | 137.2 |
+| 100 / unique | offset-index | 64.19 | 13.79 | 12.96 | 41.78 | 13,835,430 | 172.0 |
+| 100 / unique | segments | 33.59 | 31.06 | 30.44 | — | 13,471,591 | 138.0 |
+| 100 / unique | sqlite | 687.25 | 2.24 | 2.01 | — | 16,891,904 | 111.9 |
+| 100 / unique | hybrid | 181.53 | 15.26 | 13.52 | 101.34 | 14,267,706 | 166.6 |
+| 100 / duplicate | jsonl | 21.00 | 31.44 | 30.40 | — | 13,425,000 | 137.3 |
+| 100 / duplicate | offset-index | 63.99 | 13.38 | 12.74 | 41.72 | 13,795,441 | 171.9 |
+| 100 / duplicate | segments | 19.67 | 30.80 | 30.32 | — | 140,951 | 137.5 |
+| 100 / duplicate | sqlite | 1050.68 | 2.30 | 2.00 | — | 16,891,904 | 112.2 |
+| 100 / duplicate | hybrid | 190.67 | 15.29 | 13.17 | 164.91 | 14,215,528 | 166.5 |
 
 The full series includes the 0/32/33-source controls. The JSONL row scans
 payloads for this projection, while the offset index and hybrid first select

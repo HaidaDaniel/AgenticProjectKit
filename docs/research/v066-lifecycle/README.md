@@ -27,8 +27,8 @@ checkout-scoped admission.**
 
 Start with command-local snapshots and batched discovery. At 100 sources the
 JSON offset index and SQLite sidecar cut the synthetic first lookup from
-34.76 ms to 14.84 and 15.39 ms respectively. The JSON offset index also rebuilt
-faster in this prototype (46.41 ms versus 185.88 ms). This supports trialing the
+31.33 ms to 13.79 and 15.26 ms respectively. The JSON offset index also rebuilt
+faster in this prototype (41.78 ms versus 101.34 ms). This supports trialing the
 simpler backend first. Complete CLI wins and the persistent backend depend
 on proof-inclusive measurement, packaging and portability.
 
