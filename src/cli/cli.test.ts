@@ -1669,7 +1669,7 @@ test("workspace cleanup holds on an unintegrated branch tip and preserves the ch
   });
 });
 
-test("workspace cleanup does not prune unrelated Git registrations", async () => {
+test("workspace cleanup refuses an unavailable source without pruning either Git registration", async () => {
   await withTempDirectory(async (directory) => {
     await initGitRepo(directory);
     await writeTaskFile(directory, "0001", "doing", "owner");
@@ -1682,10 +1682,15 @@ test("workspace cleanup does not prune unrelated Git registrations", async () =>
 
     const created = await createWorkspace({ rootDirectory: directory, taskId: "0001", owner: "owner" });
     await writeTaskFile(directory, "0001", "done", "owner");
+    const inventoryBefore = await execFileAsync("git", ["worktree", "list", "--porcelain", "-z"], { cwd: directory });
+    const pointerBefore = await readFile(join(admin, "gitdir"));
     const result = await runCli(["workspaces", "cleanup", created.record.id, "--apply", "--json"], directory);
-    assert.equal(result.exitCode, 0, `${result.stdout}${result.stderr}`);
-    assert.match(result.stdout, /"removed": true/);
-    assert.ok(await pathExistsForTest(admin), "unrelated stale admin directory must survive byte-for-byte");
+    assert.equal(result.exitCode, 1, `${result.stdout}${result.stderr}`);
+    assert.match(result.stderr, /complete lifecycle source coverage/i);
+    assert.ok(await pathExistsForTest(created.record.worktreePath), "target worktree must survive");
+    const inventoryAfter = await execFileAsync("git", ["worktree", "list", "--porcelain", "-z"], { cwd: directory });
+    assert.equal(inventoryAfter.stdout, inventoryBefore.stdout, "both native registrations must survive");
+    assert.deepEqual(await readFile(join(admin, "gitdir")), pointerBefore, "stale admin pointer must survive byte-for-byte");
   });
 });
 

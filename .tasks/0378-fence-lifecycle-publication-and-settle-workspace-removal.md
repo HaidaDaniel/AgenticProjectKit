@@ -1,7 +1,7 @@
 # Task 0378 - Fence lifecycle publication and settle workspace removal
 
-State: todo
-Owner: none
+State: doing
+Owner: codex-v066-publication
 Mode: maintenance
 Lane: bugfix
 Type: bugfix
@@ -35,6 +35,7 @@ Fix F02, F03 and F06; address D06/D07/D10/D14/D19/R6 with unified checkout admis
 - src/core/work/**
 - src/core/workspaces/**
 - src/cli/commands/workspaces.ts
+- src/cli/cli.test.ts
 - dist/**
 - docs/task-system.md
 - docs/progress.md
