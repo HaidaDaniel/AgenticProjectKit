@@ -1,7 +1,7 @@
 # Task 0374 - Produce architecture decisions and refactoring roadmap for lifecycle integrity
 
-State: todo
-Owner: none
+State: done
+Owner: codex-roadmap-0374
 Mode: discovery
 Lane: architecture
 Type: audit
