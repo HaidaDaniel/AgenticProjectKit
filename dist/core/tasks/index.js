@@ -1,4 +1,4 @@
-import { withLifecycleAdmission, withLifecyclePublication } from "../repository/lifecycle-publication.js";
+import { withLifecycleAdmission, withLifecycleCheckoutAdmission, withLifecyclePublication } from "../repository/lifecycle-publication.js";
 import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
@@ -1592,7 +1592,10 @@ export function buildTaskFileName(id, title) {
     return `${id}-${slugify(title)}.md`;
 }
 export async function withTaskMutationLock(rootDirectory, taskDirectory, command, taskId, run, lockOptions = {}) {
-    return withLifecyclePublication(rootDirectory, command, async () => {
+    // The checkout-local task lock is the operation boundary. Workspace removal
+    // seals a checkout under this same lock, so the repository-wide publication
+    // guard is taken only by the short journal writes inside `run`.
+    return withLifecycleAdmission(rootDirectory, async () => {
         await assertTaskStorageContained(rootDirectory, taskDirectory);
         const lockPath = join(rootDirectory, taskDirectory, ".apk.lock");
         return withLocalMutationLock({
@@ -1601,7 +1604,7 @@ export async function withTaskMutationLock(rootDirectory, taskDirectory, command
             command,
             taskId,
             ...lockOptions,
-        }, run);
+        }, () => withLifecycleCheckoutAdmission(rootDirectory, run));
     });
 }
 /** Create a task while the caller already holds the task mutation lock. */
@@ -5029,7 +5032,24 @@ async function proveMirroredEpochAmendment(rootDirectory, baseline, approvals, m
     }
     return undefined;
 }
+const LINEAGE_READ_ATTEMPTS = 3;
+const CONCURRENT_JOURNAL_CHANGE = /^Lifecycle journal (inputs changed during (the ownership read|discovery)|source inventory changed or is incomplete)\.$/;
+/**
+ * The ownership read is read-only and witnessed: an attempt that observes a
+ * concurrent journal append is discarded and repeated (bounded). A returned
+ * result is always one whose own inputs stayed unchanged for its whole read,
+ * exactly as for a single attempt; persistent churn still fails closed.
+ */
 async function resolveTaskBaselineLineage(rootDirectory, authoritative, taskRecords, diagnosticSnapshot, historical) {
+    let result = await resolveTaskBaselineLineageOnce(rootDirectory, authoritative, taskRecords, diagnosticSnapshot, historical);
+    // Command snapshots own their retry policy; only direct mutator reads retry.
+    for (let attempt = 1; !diagnosticSnapshot && attempt < LINEAGE_READ_ATTEMPTS
+        && result.lineageStatus === "unresolved" && CONCURRENT_JOURNAL_CHANGE.test(result.lineageDiagnostic ?? ""); attempt += 1) {
+        result = await resolveTaskBaselineLineageOnce(rootDirectory, authoritative, taskRecords, diagnosticSnapshot, historical);
+    }
+    return result;
+}
+async function resolveTaskBaselineLineageOnce(rootDirectory, authoritative, taskRecords, diagnosticSnapshot, historical) {
     if (authoritative.repository !== "git" || !authoritative.headSha) {
         return {
             lineageStatus: "unresolved",

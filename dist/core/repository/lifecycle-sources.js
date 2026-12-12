@@ -6,6 +6,7 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 import { observedExecFile } from "../perf/index.js";
 import { resolveContainedAgenticPath } from "../config/paths.js";
 import { readPreservedLifecycleSnapshots } from "./lifecycle-preservation.js";
+import { classifyLifecycleRemoval, LIFECYCLE_REMOVAL_INTENT, readLifecycleRemovalIntent } from "./lifecycle-removal.js";
 import { MAX_LIFECYCLE_FILE_BYTES, MAX_LIFECYCLE_TOTAL_BYTES, MAX_PRESERVED_PAYLOAD_BYTES } from "./lifecycle-limits.js";
 export { MAX_LIFECYCLE_FILE_BYTES, MAX_LIFECYCLE_TOTAL_BYTES } from "./lifecycle-limits.js";
 export const MAX_LIFECYCLE_WORKTREES = 32;
@@ -195,6 +196,26 @@ async function discoverLifecycleSources(rootDirectory, observeInputs, validatedA
         ? { sources: validatedArchives.sources.filter((source) => source.preserved), complete: true }
         : await preservedLifecycleSources(commonDirectory, diagnostics, inputVersions);
     let complete = registrations.complete && preserved.complete;
+    // A preserved removal intent makes its verified receipt the only authority
+    // for the target checkout: its live journals may be mid-deletion.
+    let superseded;
+    try {
+        await observeLifecycleInput({ inputVersions }, join(commonDirectory, LIFECYCLE_REMOVAL_INTENT));
+        const pending = await readLifecycleRemovalIntent(commonDirectory);
+        if (pending?.phase === "preserved") {
+            superseded = pending;
+            if (pending.receipt && !preserved.sources.some((source) => source.preserved?.digest === pending.receipt)) {
+                complete = false;
+                diagnostics.push(`Pending removal of ${pending.workspaceId} names a receipt that is not in the verified archive.`);
+            }
+        }
+    }
+    catch (error) {
+        if (error instanceof Error && error.message === "Lifecycle journal inputs changed during discovery.")
+            throw error;
+        complete = false;
+        diagnostics.push("Pending workspace removal intent is unreadable; lifecycle source coverage cannot be proven.");
+    }
     let currentReal;
     try {
         currentReal = await realpath(localRoot);
@@ -216,6 +237,8 @@ async function discoverLifecycleSources(rootDirectory, observeInputs, validatedA
             diagnostics.push(`Skipped a Git worktree registration with a non-absolute path (${sourceLabel(declaredPath)}).`);
             continue;
         }
+        if (superseded && resolve(declaredPath) === superseded.worktreePath)
+            continue;
         let real;
         try {
             real = await realpath(declaredPath);
@@ -225,7 +248,7 @@ async function discoverLifecycleSources(rootDirectory, observeInputs, validatedA
             diagnostics.push(`Skipped an unavailable Git worktree registration (${sourceLabel(declaredPath)}).`);
             continue;
         }
-        if (seen.has(real))
+        if (seen.has(real) || real === superseded?.worktreePath)
             continue;
         try {
             if (fields.some((field) => field === "bare" || field.startsWith("prunable")))
@@ -276,6 +299,31 @@ async function discoverLifecycleSources(rootDirectory, observeInputs, validatedA
     }
     sources.push(...preserved.sources);
     return { sources, complete, diagnostics, inputVersions, commonDirectory };
+}
+/** Read-only projection of a pending removal for status and attention. */
+export async function readPendingLifecycleRemoval(rootDirectory) {
+    let common;
+    try {
+        common = await gitLifecycleCommonDirectory(rootDirectory);
+    }
+    catch {
+        return undefined;
+    }
+    try {
+        const intent = await readLifecycleRemovalIntent(common);
+        if (!intent)
+            return undefined;
+        const { state, detail, next } = await classifyLifecycleRemoval(intent);
+        return { workspaceId: intent.workspaceId, state, detail, next };
+    }
+    catch (error) {
+        return {
+            workspaceId: "unknown",
+            state: "unreadable",
+            detail: error instanceof Error ? error.message : String(error),
+            next: `inspect ${LIFECYCLE_REMOVAL_INTENT} in the Git common directory; it was not written by this APK version`,
+        };
+    }
 }
 async function gitLifecycleCommonDirectory(rootDirectory) {
     const { stdout } = await observedExecFile("git", lifecycleGitArgs(["rev-parse", "--git-common-dir"]), {

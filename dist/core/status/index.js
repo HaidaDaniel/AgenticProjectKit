@@ -1,3 +1,4 @@
+import { readPendingLifecycleRemoval } from "../repository/lifecycle-sources.js";
 import { withDiagnosticSnapshot } from "../tasks/diagnostics.js";
 import { constants } from "node:fs";
 import { open, opendir } from "node:fs/promises";
@@ -365,6 +366,7 @@ async function summarizeCapturedStatus(rootDirectory, diagnosticSnapshot) {
     let nextTask;
     const activeTaskStatuses = [];
     let coverage;
+    const pendingRemoval = await readPendingLifecycleRemoval(rootDirectory);
     if (!configExists) {
         warnings.push("config missing; using defaults");
     }
@@ -465,6 +467,7 @@ async function summarizeCapturedStatus(rootDirectory, diagnosticSnapshot) {
         },
         latestRun: runs.at(-1),
         activeTasks: activeTaskStatuses,
+        ...(pendingRemoval ? { pendingRemoval } : {}),
         coverage,
         warnings,
     };
@@ -501,6 +504,9 @@ function renderActiveTaskDetail(task) {
         ...(task.diagnostics.length > 0 ? ["  Diagnostics:", ...task.diagnostics.map((diagnostic) => `    - ${diagnostic}`)] : []),
     ];
 }
+export function renderPendingRemoval(removal) {
+    return `Pending workspace removal: ${removal.workspaceId} [${removal.state}] ${removal.detail}; only that checkout is fenced. next=${removal.next}`;
+}
 export function renderStatus(summary, options = {}) {
     const tasks = TASK_STATES
         .map((state) => `${state}:${summary.taskCounts[state]}`)
@@ -518,6 +524,7 @@ export function renderStatus(summary, options = {}) {
                 ? summary.activeTasks.flatMap((task) => renderActiveTaskDetail(task))
                 : summary.activeTasks.map(renderActiveTaskCompact))
             : ["- none"]),
+        ...(summary.pendingRemoval ? [renderPendingRemoval(summary.pendingRemoval)] : []),
         `Warnings: ${summary.warnings.length === 0 ? "none" : summary.warnings.join("; ")}`,
         "",
     ].join("\n");

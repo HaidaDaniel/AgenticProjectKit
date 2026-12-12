@@ -1,3 +1,4 @@
+import { readPendingLifecycleRemoval, type PendingLifecycleRemovalView } from "../repository/lifecycle-sources.js";
 import { withDiagnosticSnapshot, type TaskDiagnosticSnapshot } from "../tasks/diagnostics.js";
 import { constants } from "node:fs";
 import { open, opendir } from "node:fs/promises";
@@ -121,6 +122,8 @@ export interface StatusSummary {
   };
   latestRun?: RunLogEvent;
   activeTasks: ActiveTaskStatus[];
+  /** Unresolved workspace removal (one at a time per repository). */
+  pendingRemoval?: PendingLifecycleRemovalView;
   warnings: string[];
   coverage?: {
     selected: number;
@@ -500,6 +503,7 @@ async function summarizeCapturedStatus(rootDirectory: string, diagnosticSnapshot
   let nextTask: StatusSummary["nextTask"];
   const activeTaskStatuses: ActiveTaskStatus[] = [];
   let coverage: StatusSummary["coverage"];
+  const pendingRemoval = await readPendingLifecycleRemoval(rootDirectory);
 
   if (!configExists) {
     warnings.push("config missing; using defaults");
@@ -605,6 +609,7 @@ async function summarizeCapturedStatus(rootDirectory: string, diagnosticSnapshot
     },
     latestRun: runs.at(-1),
     activeTasks: activeTaskStatuses,
+    ...(pendingRemoval ? { pendingRemoval } : {}),
     coverage,
     warnings,
   };
@@ -646,6 +651,10 @@ function renderActiveTaskDetail(task: ActiveTaskStatus): string[] {
   ];
 }
 
+export function renderPendingRemoval(removal: PendingLifecycleRemovalView): string {
+  return `Pending workspace removal: ${removal.workspaceId} [${removal.state}] ${removal.detail}; only that checkout is fenced. next=${removal.next}`;
+}
+
 export function renderStatus(summary: StatusSummary, options: { detail?: boolean } = {}): string {
   const tasks = TASK_STATES
     .map((state) => `${state}:${summary.taskCounts[state]}`)
@@ -664,6 +673,7 @@ export function renderStatus(summary: StatusSummary, options: { detail?: boolean
         ? summary.activeTasks.flatMap((task) => renderActiveTaskDetail(task))
         : summary.activeTasks.map(renderActiveTaskCompact))
       : ["- none"]),
+    ...(summary.pendingRemoval ? [renderPendingRemoval(summary.pendingRemoval)] : []),
     `Warnings: ${summary.warnings.length === 0 ? "none" : summary.warnings.join("; ")}`,
     "",
   ].join("\n");

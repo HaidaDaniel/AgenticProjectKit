@@ -1,8 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { lstat, open, readFile, rename, unlink } from "node:fs/promises";
+import { isAbsolute } from "node:path";
 import { captureGuardianIdentity, inspectGuardianIdentities, spawnVerificationGuardian } from "../tasks/verification-processes.js";
 import { resolveContainedRepositoryPath } from "../config/paths.js";
 const pendingName = "apk-lifecycle-removal.json";
+export const LIFECYCLE_REMOVAL_INTENT = pendingName;
 export async function readLifecycleRemovalIntent(common) {
     const path = await resolveContainedRepositoryPath(common, pendingName, "file");
     const info = await lstat(path).catch((error) => {
@@ -21,6 +23,9 @@ export async function readLifecycleRemovalIntent(common) {
         || typeof value.binding !== "string" || !/^[a-f0-9]{64}$/.test(value.binding)
         || typeof value.generation !== "string" || !/^\d+:\d+$/.test(value.generation)
         || typeof value.head !== "string" || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(value.head)
+        || typeof value.worktreePath !== "string" || !isAbsolute(value.worktreePath) || value.worktreePath.length > 4096 || value.worktreePath.includes("\0")
+        || (value.phase !== "sealed" && value.phase !== "preserved")
+        || (value.phase === "sealed" && (value.receipt !== null || value.nativeStarted))
         || (value.receipt !== null && (typeof value.receipt !== "string" || !/^[a-f0-9]{64}$/.test(value.receipt)))) {
         throw new Error("Lifecycle removal intent has unknown identity or format.");
     }
@@ -98,7 +103,33 @@ export async function inspectNativeRemoval(intent) {
         return "native removal has no verifiable guardian identity";
     return inspectGuardianIdentities(intent.nativeAttempt.id, [intent.nativeAttempt.identity]);
 }
-/** Reuse the 0357 GO handshake, with an argv command and common-dir receipt. */
+/** Read-only classification shared by cleanup, status and attention. */
+export async function classifyLifecycleRemoval(intent) {
+    const resume = `apk workspaces cleanup ${intent.workspaceId} --apply`;
+    if (!intent.nativeStarted) {
+        return {
+            intent, state: intent.phase,
+            detail: intent.phase === "sealed"
+                ? "writers in the target checkout are fenced; no lifecycle bytes were preserved yet"
+                : "lifecycle bytes are preserved; native Git removal has not started",
+            next: `${resume} (resume) or ${resume} --rollback`,
+        };
+    }
+    const uncertainty = await inspectNativeRemoval(intent);
+    if (!uncertainty) {
+        return { intent, state: "native-interrupted", detail: "the supervised native removal is no longer running", next: `${resume} (verifies residue, then completes)` };
+    }
+    if (/still (running|occupies|carries)/.test(uncertainty)) {
+        return { intent, state: "native-running", detail: uncertainty, next: "wait for the running removal to finish, then inspect again" };
+    }
+    return { intent, state: "native-unverifiable", detail: uncertainty, next: `retry ${resume} on the host that started it; the intent stays fenced until the native attempt is proven quiescent` };
+}
+/**
+ * Reuse the 0357 GO handshake, with an argv command and common-dir receipt.
+ * The guardian's lifetime is bound to this process through its control pipe:
+ * an interrupted APK process ends the removal, and a running one is never cut
+ * short by a wall-clock deadline (large or slow checkouts are legitimate).
+ */
 export async function runGuardedNativeRemoval(common, intent, root, args, env) {
     const id = randomUUID();
     const guardian = spawnVerificationGuardian(["git", ...args], root, 1000, env, id);
@@ -114,7 +145,6 @@ export async function runGuardedNativeRemoval(common, intent, root, args, env) {
     });
     // A spawn failure can arrive before intent publication finishes.
     void closed.catch(() => undefined);
-    let deadline;
     try {
         await new Promise((resolve, reject) => {
             guardian.once("spawn", resolve);
@@ -124,7 +154,6 @@ export async function runGuardedNativeRemoval(common, intent, root, args, env) {
         const admitted = { ...intent, nativeStarted: true, nativeAttempt: { id, identity } };
         await publishLifecycleRemovalIntent(common, admitted);
         guardian.stdin?.write("G");
-        deadline = setTimeout(() => guardian.stdin?.end(), 30_000);
         await closed;
         const unsettled = await inspectNativeRemoval(admitted);
         if (unsettled)
@@ -134,8 +163,6 @@ export async function runGuardedNativeRemoval(common, intent, root, args, env) {
             throw new Error(diagnostic.trim() || "Guarded Git removal did not report success.");
     }
     finally {
-        if (deadline)
-            clearTimeout(deadline);
         guardian.stdin?.end();
     }
 }
