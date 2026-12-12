@@ -20,6 +20,7 @@ parser.add_argument("--expect", required=True, choices=("checkpoint", "protected
 parser.add_argument("--hook", type=Path, default=RESEARCH / "pause-publication.cjs")
 args = parser.parse_args()
 refuse_git_redirects(parser)
+build_digest = artifact_digest(APK)
 
 with TemporaryDirectory(prefix="apk-v066-publication-") as directory:
     scratch = Path(directory)
@@ -48,7 +49,8 @@ with TemporaryDirectory(prefix="apk-v066-publication-") as directory:
             writer_entered = scratch / "writer-entered"
             writer_hook = scratch / "writer-entered.cjs"
             writer_hook.write_text(
-                'require("node:fs").writeFileSync(process.env.APK_FIXTURE_WRITER_ENTERED, process.cwd());'
+                'const fs = require("node:fs"); const path = process.env.APK_FIXTURE_WRITER_ENTERED; '
+                'fs.writeFileSync(path + ".tmp", process.cwd(), {flag:"wx"}); fs.renameSync(path + ".tmp", path);'
             )
             writer_env = dict(os.environ, APK_FIXTURE_WRITER_ENTERED=str(writer_entered))
             writer = subprocess.Popen([NODE, "--require", str(writer_hook), str(APK), *REGISTER, "--id", agent],
@@ -134,4 +136,4 @@ with TemporaryDirectory(prefix="apk-v066-publication-") as directory:
             assert removed and result.returncode == 0, report
         else:
             assert not removed and result.returncode != 0, (report, result.stdout, result.stderr)
-    print(json.dumps({"buildDigest": artifact_digest(APK), **report}, indent=2))
+    print(json.dumps({"buildDigest": build_digest, **report}, indent=2))

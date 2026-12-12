@@ -21,10 +21,21 @@ def historical_proof(result):
 
 
 def artifact_digest(entrypoint):
+    entrypoint = entrypoint.resolve(strict=True)
     root = entrypoint.parent.parent
+    if (entrypoint.name, entrypoint.parent.name, root.name) != ("index.js", "cli", "dist"):
+        raise ValueError("use the APK dist/cli/index.js entrypoint of a dedicated build")
+    if not (root / "core/tasks/workflow.js").is_file():
+        raise ValueError("APK build tree is missing core/tasks/workflow.js")
     digest = sha256()
+    total = 0
     for path in sorted(root.rglob("*")):
+        if path.is_symlink():
+            raise ValueError("APK build identity requires a symlink-free dist tree")
         if path.is_file():
+            total += path.stat().st_size
+            if total > 64 * 1024 * 1024:
+                raise ValueError("APK build tree exceeds the fixture identity byte bound")
             digest.update(path.relative_to(root).as_posix().encode() + b"\0")
             digest.update(sha256(path.read_bytes()).digest())
     return digest.hexdigest()

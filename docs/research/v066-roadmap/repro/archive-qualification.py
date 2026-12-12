@@ -33,6 +33,11 @@ if args.expect_candidate and candidate is None:
 if not APK.is_file():
     parser.error("build the checkpoint CLI or set APK_CLI")
 
+build_digests = {"checkpoint": artifact_digest(APK)}
+if candidate:
+    build_digests["candidate"] = artifact_digest(candidate)
+
+
 def digest(content):
     if isinstance(content, str):
         content = content.encode()
@@ -98,8 +103,7 @@ with tempfile.TemporaryDirectory(prefix="apk-v066-qualification-") as scratch:
     paths = sorted(archives.glob("*.json"))
     report = {"node": subprocess.check_output([NODE, "--version"], text=True).strip(),
               "git": subprocess.check_output(["git", "--version"], text=True).strip(),
-              "buildDigests": {"checkpoint": artifact_digest(APK),
-                               **({"candidate": artifact_digest(candidate)} if candidate else {})},
+              "buildDigests": build_digests,
               "archivedProof": original_proof, "primaryHead": head, "receipts": len(paths), "live": args.live,
               "archiveBytes": sum(path.stat().st_size for path in paths),
               "paddingRecords": records_written, "samples": []}
