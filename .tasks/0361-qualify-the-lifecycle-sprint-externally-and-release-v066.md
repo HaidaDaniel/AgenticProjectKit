@@ -1,14 +1,14 @@
 # Task 0361 - Qualify the lifecycle sprint externally and release v0.6.6
 
-State: todo
-Owner: none
+State: doing
+Owner: codex-v066-release-preview
 Mode: production
 Lane: release
 Type: release
 Scope: release,documentation
 Risk: high
 Parallel: false
-Depends on: 0354,0355,0356,0357,0358,0359,0360,0362,0363,0364,0365,0366,0367,0368,0369,0370,0371,0372,0373,0374
+Depends on: 0354,0355,0356,0357,0358,0359,0360,0362,0363,0364,0365,0366,0367,0368,0369,0370,0371,0372,0373,0374,0375,0376,0377,0378,0379
 Tags: lifecycle-sprint,release
 
 ## Goal
@@ -20,6 +20,7 @@ Qualify the integrated v0.6.6 candidate externally, then release: canonical qual
 - AGENTS.md
 - docs/releases
 - docs/decisions.md
+- docs/research/v066-roadmap/operator-acceptance.md
 - docs/product/maturity-and-compatibility.md
 - docs/audits/2026-12-07-lifecycle-integrity/README.md
 
@@ -52,6 +53,10 @@ Qualify the integrated v0.6.6 candidate externally, then release: canonical qual
 - all gates green on the exact candidate SHA
 - reproductions A-F demonstrate fixed behavior on the candidate
 - no v0.6.2-v0.6.5 guarantee regressions
+- Complete bounded historical Gate at 31/32/33 archive boundaries and at least 100 archives plus eight live worktrees within the accepted byte envelope; report controlled 256- and 1,000-source stress results, coverage, RSS, latency, Git calls and parse amplification.
+- Supported writer and cleanup barrier fixtures prove lossless acknowledgment, stale-generation and conflicting-source refusal, pending-intent fencing after process interruption, exact native outcome observation and idempotent recovery.
+- Qualify supported single-version mutation and the documented path-bound POSIX/local-filesystem scope; record exact old-tool probes and explicit unavailable or refused outcomes.
+- Re-prove original F08 multi-hop and recovery completion evidence from preserved independent sources, and verify F09 short and long multiline worker package issuance.
 - independent review PASS recorded
 - v0.6.6 tagged and published per the release process
 
