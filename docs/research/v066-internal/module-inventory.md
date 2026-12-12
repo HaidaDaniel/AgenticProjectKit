@@ -38,7 +38,7 @@ Decomposition seams:
 - archive planning.
 
 Cost/risk: high because it is imported by 37 static files (28 value importers) and participates in the
-28-file combined cycle (11-file value cycle). Extract pure functions first; keep a compatibility facade.
+34-file combined cycle (26-file value cycle). Extract pure functions first; keep a compatibility facade.
 
 ## `src/core/tasks/gate.ts` — 1,429 lines, 14 exports
 
@@ -137,7 +137,7 @@ writer used by every workflow.
 
 Duplication: run-log append occurs at many transition sites; no common
 transition event emitter. It imports task diagnostics and the task facade,
-contributing to the 28-file combined cycle (11-file value cycle).
+contributing to the 34-file combined cycle (26-file value cycle).
 
 Seam: split registration storage from run-log event emission; expose a narrow
 event writer.

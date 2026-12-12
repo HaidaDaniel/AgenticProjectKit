@@ -5,7 +5,7 @@
 | Lock | Scope | Main users | Purpose |
 | --- | --- | --- | --- |
 | workspace mutation | workspace/common | create, prepare, adopt, cleanup, preserve | serialize topology and destructive workspace work |
-| shared task coordination | Git common store per task | claim, epoch, done, recovery, verification admission/terminal, cleanup, handoff | fence ownership and the v0.6.6 writer/removal boundary |
+| shared task coordination | Git common store per task | claim, epoch, done, recovery, verification admission/terminal, cleanup, handoff, prepare, adoption | fence ownership and the v0.6.6 writer/removal boundary |
 | checkout-local task mutation | checkout | transitions, task-file writes | serialize one checkout's task mutation |
 | evidence append | checkout | all evidence writers | whole-file append atomicity |
 | verification-runs append | checkout | run start/terminal/settlement | run-journal atomicity and terminal fence |

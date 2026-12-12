@@ -17,7 +17,7 @@ Line counts are not used as severity evidence. Where a finding spans categories,
 
 | ID | Classification | Severity | Short title | Release relevance |
 | --- | --- | --- | --- | --- |
-| D01 | Architecture debt | High | 28-file combined cyclic lifecycle/config/agent/workspace cluster (11-file value-only runtime cycle) | Research D |
+| D01 | Architecture debt | High | 34-file combined cyclic lifecycle/config/agent/workspace cluster (26-file value-only runtime cycle) | Research D |
 | D02 | Architecture debt | High | `tasks/index.ts` is a facade + parser + baseline + Git + verification god module | Research D |
 | D03 | Performance defect | High | Repeated lifecycle discovery and parsing within one command | Research C/D |
 | D04 | Performance defect | High | 267–449 Git subprocesses per status/attention | Research C/D |
@@ -47,7 +47,7 @@ Line counts are not used as severity evidence. Where a finding spans categories,
 - **Root cause:** `tasks/index.ts` is both a facade/barrel and an implementation
   module; config compatibility imports it; agents/workspaces import lifecycle
   readers and the facade.
-- **Evidence:** 387 unique static pairs (350 value + 40 type-only); a 28-file combined SCC (11-file value-only runtime SCC) plus a 2-file
+- **Evidence:** 397 unique pairs (361 value incl. 14 dynamic + 40 type-only, 4 overlapping); a 34-file combined SCC (26-file value-only runtime SCC) plus a 2-file
   preservation/source SCC. Fan-in: `tasks/index.ts` 37 static (28 value), `config/index.ts` 33,
   `config/paths.ts` 29.
 - **Impact:** changes ripple across domains; hard to reason about dependency
@@ -232,7 +232,7 @@ Line counts are not used as severity evidence. Where a finding spans categories,
 ## D13 — Context size and task-contract overhead
 
 - **Source:** `AGENTS.md` 85 lines / 6.8 KB; `docs/task-system.md` 931 lines / 158 KB;
-  `docs/decisions.md` 2,915 lines / 294 KB; 215 task contracts averaging 114 lines and
+  `docs/decisions.md` 2,915 lines / 294 KB; 215 active task contracts (+159 archived) averaging 114 lines and
   ~9.8 context files; 0371 context = 16 files, 552,438 bytes (~138k estimated
   tokens).
 - **Evidence:** `measurements/agent-context.json`.

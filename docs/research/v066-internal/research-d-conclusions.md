@@ -5,7 +5,7 @@ what is proven from what needs B/C.
 
 ## What is proven
 
-1. APK's lifecycle domain is structurally coupled: a 28-file combined cluster (11-file value-only runtime cycle) and
+1. APK's lifecycle domain is structurally coupled: a 34-file combined cluster (26-file value-only runtime cycle) and
    a 2-file preservation/source cycle; `tasks/index.ts` is a 9k-line facade with
    125 exports and 37 static importers (28 value).
 2. Status/attention repeatedly perform Git and lifecycle discovery: 267 Git

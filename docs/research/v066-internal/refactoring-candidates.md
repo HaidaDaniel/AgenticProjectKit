@@ -79,7 +79,7 @@ semantics.
 
 **Complexity/risk:** high; do it in small commits with parity tests.
 
-## R4 — Break the combined import cycle (11-file value cycle)
+## R4 — Break the combined import cycle (26-file value cycle)
 
 **Simplifies:** dependency direction and change impact.
 

@@ -3,7 +3,7 @@
   "testFiles": 25,
   "sourceLines": 46927,
   "testLines": 38958,
-  "importEdges": 387,
+  "importEdges": 397,
   "cycles": [
     {
       "files": 2,
@@ -13,9 +13,10 @@
       ]
     },
     {
-      "files": 28,
+      "files": 34,
       "members": [
         "src/core/agents/index.ts",
+        "src/core/audit/lint.ts",
         "src/core/config/compatibility.ts",
         "src/core/config/defaults.ts",
         "src/core/config/file.ts",
@@ -23,9 +24,14 @@
         "src/core/config/schema.ts",
         "src/core/config/types.ts",
         "src/core/docs/context.ts",
+        "src/core/doctor/index.ts",
         "src/core/execution/index.ts",
+        "src/core/init/index.ts",
         "src/core/resources/index.ts",
         "src/core/scanners/index.ts",
+        "src/core/status/index.ts",
+        "src/core/sync/index.ts",
+        "src/core/tasks/apk-verification.ts",
         "src/core/tasks/claim-recovery.ts",
         "src/core/tasks/completion-format.ts",
         "src/core/tasks/diagnostics.ts",
@@ -134,30 +140,54 @@
     "note": "Evidence/baseline reader call counts depend on which helper boundary is counted; use the enumerated source paths rather than a single global number."
   },
   "limitations": [
-    "Import cycles use TypeScript AST imports: 350 value edges + 40 type-only edges; 387 unique static pairs; dynamic imports were not present in non-test source.",
+    "Import graph uses TypeScript AST relative imports including 14 dynamic imports: 361 value pairs + 40 type-only pairs with 4 overlapping pairs = 397 unique pairs.",
     "Line and export counts are inventory, not a quality score.",
-    "Value-only SCC is 11 files; the 28-file combined SCC includes type-only edges."
+    "Value-only SCC is 26 files plus the 2-file preservation/source SCC; combined SCC is 34 files plus the 2-file SCC."
   ],
-  "valueEdges": 350,
+  "valueEdges": 361,
   "typeOnlyEdges": 40,
-  "uniqueStaticPairs": 387,
-  "dynamicImports": 0,
+  "uniqueStaticPairs": 397,
+  "dynamicImports": 14,
   "valueCycles": [
     {
-      "files": 11,
+      "files": 2,
       "members": [
+        "src/core/repository/lifecycle-preservation.ts",
+        "src/core/repository/lifecycle-sources.ts"
+      ]
+    },
+    {
+      "files": 26,
+      "members": [
+        "src/core/audit/lint.ts",
         "src/core/config/compatibility.ts",
+        "src/core/config/file.ts",
         "src/core/config/index.ts",
+        "src/core/config/schema.ts",
+        "src/core/docs/context.ts",
+        "src/core/doctor/index.ts",
+        "src/core/execution/index.ts",
+        "src/core/init/index.ts",
+        "src/core/scanners/index.ts",
+        "src/core/status/index.ts",
+        "src/core/sync/index.ts",
+        "src/core/tasks/apk-verification.ts",
         "src/core/tasks/claim-recovery.ts",
+        "src/core/tasks/diagnostics.ts",
         "src/core/tasks/dogfood.ts",
+        "src/core/tasks/evidence.ts",
         "src/core/tasks/gate.ts",
         "src/core/tasks/index.ts",
+        "src/core/tasks/policy.ts",
         "src/core/tasks/provenance.ts",
         "src/core/tasks/reconciliation.ts",
         "src/core/tasks/review.ts",
+        "src/core/tasks/verification-runs.ts",
         "src/core/tasks/workflow.ts",
         "src/core/workspaces/index.ts"
       ]
     }
-  ]
+  ],
+  "overlapPairs": 4,
+  "typeOnlyOnlyPairs": 36
 }

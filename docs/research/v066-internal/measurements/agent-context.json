@@ -18,7 +18,8 @@
     }
   },
   "taskContracts": {
-    "activeAndArchivedFiles": 215,
+    "activeTopLevelTaskFiles": 215,
+    "archivedTaskFiles": 159,
     "averageLines": 114,
     "averageContextFiles": 9.8,
     "maxLines": 211

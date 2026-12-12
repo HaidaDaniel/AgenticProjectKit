@@ -10,7 +10,7 @@ production code was changed.**
 APK is functionally strong and unusually well tested for its stage, but its
 internal architecture has accumulated a large coupled lifecycle core:
 
-1. **Structural coupling.** Static imports form a 28-file combined cluster (11-file value-only runtime cycle) across
+1. **Structural coupling.** Static imports form a 34-file combined cluster (26-file value-only runtime cycle) across
    tasks, config, agents, work and workspaces, plus a preservation/source cycle.
    `src/core/tasks/index.ts` is a 9,001-line facade with 125 exports and 37 static importers (28 value).
 2. **Repeated lifecycle work.** A single `status` performs 267 Git subprocesses
@@ -53,13 +53,15 @@ Research C's decision.
 - [Conclusions for Research D](research-d-conclusions.md)
 - [Do not refactor list](do-not-refactor.md)
 - Measurements: `measurements/*.json`
+- Reproducer: `repro/import-graph.mjs`
 
 ## Method and evidence rules
 
 - Source inspection at the checkpoint; exact paths are cited in each report.
-- Import graph from TypeScript AST relative imports: 350 value edges + 40
-  type-only edges = 387 unique static pairs; no dynamic imports in non-test
-  source. Value-only and combined SCCs are reported separately.
+- Import graph from TypeScript AST relative imports: 361 value edges
+  (including 14 dynamic imports) + 40 type-only edges, 4 overlapping pairs =
+  397 unique pairs. Value-only (26-file) and combined (34-file) SCCs are
+  reported separately.
 - Performance measured on Linux 6.8, Node 24.22.3, pnpm 10.28.1; canonical
   release check on pinned Node 22.22.1.
 - Downstream repositories were read-only copies; no real repository, claim,
@@ -74,7 +76,7 @@ Research C's decision.
 
 | Finding | Evidence | Consequence |
 | --- | --- | --- |
-| Cyclic lifecycle core | 28-file combined SCC (11-file value cycle); 37 static importers (28 value) of `tasks/index.ts` | change risk, context cost |
+| Cyclic lifecycle core | 34-file combined SCC (26-file value cycle); 37 static importers (28 value) of `tasks/index.ts` | change risk, context cost |
 | Repeated Git/lifecycle discovery | 267/449 Git subprocesses; 1→11.6 s worktree scaling | status/attention latency, host load |
 | Preserved-history parsing | 8→2,372 ms; 95→749 MB RSS | F01/F07 release risk |
 | F01 source cap | 31 complete / 32 incomplete / 33 discard | historical proof unavailable |

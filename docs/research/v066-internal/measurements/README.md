@@ -36,8 +36,8 @@ grep -c '\.agentic' /tmp/open.trace
 ## Worktree scaling
 
 Disposable Git repository with copied task contracts, 211 task files, 0/8/16/31
-detached worktrees; three timed `status --json` runs per count. Fixture
-construction and timing are recorded in `worktree-scaling.json`.
+detached worktrees; three timed `status --json` runs per count. Fixture construction steps are recorded in `worktree-scaling.json`; the
+import graph script is committed at `repro/import-graph.mjs`.
 
 ## Verify overhead
 
@@ -46,10 +46,11 @@ three `task verify` runs.
 
 ## Source inventory
 
-TypeScript AST script over non-test `src/**/*.ts` relative imports. Value and
-type-only imports are separated; dynamic imports were absent in non-test source.
-Unique static `(from,to)` pairs = 387 (350 value + 40 type-only, with overlap
-deduplicated).
+The committed `repro/import-graph.mjs` script uses the TypeScript AST over
+non-test `src/**/*.ts` relative imports. Value, type-only and dynamic imports
+are separated; dynamic imports are included in the value graph.
+Unique `(from,to)` pairs = 397: 361 value (including 14 dynamic imports) +
+40 type-only, with 4 pairs carrying both (36 type-only-only).
 
 ## Agent context
 

@@ -37,18 +37,18 @@ CLI commands
     -> filesystem, Git, process and JSONL primitives
 ```
 
-The actual import graph is not acyclic. Static relative imports produce 387
-unique `(from,to)` pairs (350 value + 40 type-only, overlap deduplicated) and
-two combined strongly connected components; the value-only graph still has an
-11-file cycle:
+The actual import graph is not acyclic. Relative imports (including 14 dynamic
+imports) produce 397 unique `(from,to)` pairs: 361 value + 40 type-only, with 4
+pairs carrying both. The value-only graph has a 26-file cycle plus the 2-file
+preservation/source cycle:
 
 1. `lifecycle-preservation.ts` <-> `lifecycle-sources.ts` (2 files).
-2. A 28-file combined lifecycle/config/task/workspace cluster (11-file value-only runtime cycle) containing
+2. A 34-file combined lifecycle/config/task/workspace cluster (26-file value-only runtime cycle) containing
    `tasks/index.ts`, `gate.ts`, `workflow.ts`, `review.ts`, `claim-recovery.ts`,
    `workspaces/index.ts`, `agents/index.ts`, config modules, `work/session.ts`
    and others.
 
-The 28-file combined cluster is driven substantially by barrel imports:
+The 34-file combined cluster is driven substantially by barrel imports:
 
 - `src/core/tasks/index.ts` is imported by 37 static source files (28 value importers) and re-exports
   `workflow`, task types and helpers.
