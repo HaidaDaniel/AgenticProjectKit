@@ -1,0 +1,14 @@
+{
+  "fixture": "disposable managed workspace; supported apk agent register while supported cleanup was paused after preservation receipt publication",
+  "registeredObserved": 10,
+  "removed": true,
+  "preservedRegisteredIds": 0,
+  "lostRegisteredIds": 10,
+  "interpretation": "The workspace was removed and none of the acknowledged agent registration files were present in the published receipt. This reproduces a supported-writer/removal race on a disposable fixture; it is not a production incident.",
+  "verifiedCompletionRepeat": {
+    "registeredObserved": 10,
+    "removed": true,
+    "preservedRegisteredIds": [],
+    "exit": 0
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "fixture": "primary + selected workspace with identical evidence-conflict record; third live worktree with a different record for the same id",
+  "removed": true,
+  "conflictAfterRemoval": {
+    "detected": true,
+    "error": "Lifecycle metadata conflict for evidence-conflict between worktree:current and worktree:df24e1a0f41c; refusing ambiguous shared state."
+  },
+  "interpretation": "Preservation scoped to primary+selected passed and removal succeeded; the global reader then found the third-source conflict. No historical evidence was destroyed, but the selected workspace was already gone.",
+  "verifiedCompletionRepeat": {
+    "removed": true,
+    "exit": 0,
+    "cleanup": "{\n  \"protocol\": \"apk-workspace-state-v1\",\n  \"applied\": true,\n  \"removed\": true,\n  \"state\": \"active\",\n  \"reason\": \"Removed exact APK-owned workspace after integration and lifecycle proof; branch apk/workspace/ws-mxkc3kry-2ceb549d and all unrelated registrations were preserved.\",\n  \"workspace\": {\n    \"protocol\": \"apk-workspace-v1\",\n    \"id\": \"ws-mxkc3kry-2ceb549d\",\n    \"taskId\": \"0001\",\n    \"owner\": \"owner\",\n    \"branch\": \"apk/workspace/ws-mxkc3kry-2ceb549d\",\n    \"worktreePath\": \"/tmp/apk-cleanup-regression-gxxc70xc/repo/.apk-workspaces/prepare-0001\",\n    \"worktreeId\": \"worktree:a088eeea55c3a6cf5b274689cf912ad659a8171eeaf4fcdfd917b1c6c92eadd7\",\n    \"repositoryId\": \"repository:1056f5e15d1632db5a96d8ab4a1a3bea324275ee5c8159bc312fbce47b8047b3\",\n    \"baselineHeadSha\": \"dab38df7798d694b5b6062bfc9b788047300fb26\",\n    \"candidateRevision\": \"dab38df7798d694b5b6062bfc9b788047300fb26\",\n    \"marker\": \"8587b3d52d9ecb0ff75b62a0831fbbe9\",\n    \"createdAt\": \"2026-12-12T11:31:13.140Z\"\n  }\n}\n\n",
+    "gate": "Lifecycle metadata conflict for evidence-1797075074114-23y11m between worktree:current and worktree:8b5ff4caf81e; refusing ambiguous shared state.\n"
+  }
+}

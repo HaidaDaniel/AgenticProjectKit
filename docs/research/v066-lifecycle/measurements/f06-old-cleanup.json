@@ -1,0 +1,50 @@
+{
+  "fixture": "disposable managed workspace with ignored .agentic lifecycle state",
+  "versions": [
+    {
+      "version": "0.6.5",
+      "removed": false,
+      "receipts": 0,
+      "reason": "Complete Git status reports 1 changed, untracked or ignored path(s)."
+    },
+    {
+      "version": "0.6.4",
+      "removed": false,
+      "receipts": 0,
+      "reason": "Complete Git status reports 1 changed, untracked or ignored path(s)."
+    },
+    {
+      "version": "0.6.3",
+      "removed": false,
+      "receipts": 0,
+      "reason": "Complete Git status reports 1 changed, untracked or ignored path(s)."
+    }
+  ],
+  "interpretation": "Old cleanup refused this ignored-content fixture; no loss was observed. This does not prove old binaries are safe for other writers or paths: they have no v0.6.6 admission fence or preservation protocol.",
+  "verifiedCompletionRepeats": [
+    {
+      "version": "agentic-project-kit 0.6.3",
+      "removed": false,
+      "exit": 1,
+      "stdout": "",
+      "stderr": "Refusing to remove workspace ws-mxkc43wl-6e45f475: Complete Git status reports 4 changed, untracked or ignored path(s).\n",
+      "tagHead": "aee63e91a1decd57598e376bfd94ba4fb7f21b55"
+    },
+    {
+      "version": "agentic-project-kit 0.6.4",
+      "removed": false,
+      "exit": 1,
+      "stdout": "",
+      "stderr": "Refusing to remove workspace ws-mxkc45ra-fab51bb6: Complete Git status reports 4 changed, untracked or ignored path(s).\n",
+      "tagHead": "f52d3d63afef8f54eaafe8b488e6ad298a30861a"
+    },
+    {
+      "version": "agentic-project-kit 0.6.5",
+      "removed": false,
+      "exit": 1,
+      "stdout": "",
+      "stderr": "Refusing to remove workspace ws-mxkc47sc-a041cb87: Complete Git status reports 4 changed, untracked or ignored path(s).\n",
+      "tagHead": "6b38ac307ddd8f067558b1d0700720c4be3c5604"
+    }
+  ]
+}

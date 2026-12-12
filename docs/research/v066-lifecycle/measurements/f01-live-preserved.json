@@ -1,0 +1,9 @@
+{
+  "liveWorktrees": 8,
+  "receipts": 24,
+  "sources": 32,
+  "complete": false,
+  "diagnostics": [
+    "Lifecycle source discovery stopped at the 32-source bound; preserved receipts were not all admitted."
+  ]
+}
