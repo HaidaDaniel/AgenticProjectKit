@@ -1,7 +1,7 @@
 # Task 0379 - Normalize multiline goals in worker packages
 
-State: todo
-Owner: none
+State: done
+Owner: codex-v066-f09
 Mode: maintenance
 Lane: bugfix
 Type: bugfix

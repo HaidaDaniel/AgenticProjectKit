@@ -1,6 +1,6 @@
 # Progress
 
-Task 0379 addresses F09 by flattening line breaks in the worker goal summary while retaining the full goal in task metadata and the generated prompt.
+Task 0379 is done and corrects F09 by flattening line breaks in the worker goal summary while retaining the full goal in task metadata and the generated prompt.
 
 Task 0376 is done under the accepted v0.6.6 roadmap. Its disposable archive and publication fixtures establish checkpoint outcomes for the authority and writer coordination contracts.
 
