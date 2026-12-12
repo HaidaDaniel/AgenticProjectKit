@@ -8,6 +8,7 @@ import test from "node:test";
 import { promisify } from "node:util";
 
 import { listAgents, readRunLog, registerAgent } from "../agents/index.js";
+import { withLifecyclePublication } from "../repository/lifecycle-publication.js";
 import {
   listLifecycleSources,
   readLifecycleDirectoryFiles,
@@ -984,4 +985,26 @@ test("archive authority is incomplete when the current linked checkout has an un
     assert.equal(direct.complete, false);
     assert.ok(direct.diagnostics.some((message) => message.includes("unexpected entry")));
   });
+});
+
+test("lifecycle publication nests for one checkout and leaves an independent repository free", { timeout: 10_000 }, async () => {
+  await withTempDirectory(async (first) => withTempDirectory(async (second) => {
+    await Promise.all([setupRepository(first), setupRepository(second)]);
+    let signalAdmission!: () => void;
+    let releasePublication!: () => void;
+    const admitted = new Promise<void>((resolve) => { signalAdmission = resolve; });
+    const release = new Promise<void>((resolve) => { releasePublication = resolve; });
+    const held = withLifecyclePublication(first, "fixture publication", async () => {
+      await withLifecyclePublication(first, "nested fixture publication", async () => signalAdmission());
+      await release;
+    });
+    try {
+      await Promise.race([held, admitted]);
+      await registerAgent(second, { id: "independent", developer: "alice", platform: "generic", model: "fixture" });
+      assert.ok((await listAgents(second)).some((agent) => agent.id === "independent"));
+    } finally {
+      releasePublication();
+      await held;
+    }
+  }));
 });

@@ -360,21 +360,23 @@ export async function readAuthoritativeRunLog(rootDirectory, knownSources) {
     return [...events.values()].sort((left, right) => left.time.localeCompare(right.time) || stableEventJson(left).localeCompare(stableEventJson(right)));
 }
 async function writeRunEvent(rootDirectory, event, dedupe) {
-    const path = runShardPath(rootDirectory, event);
-    const line = stableEventJson(event);
-    await resolveContainedAgenticPath(rootDirectory, relative(rootDirectory, path).replace(/\\/g, "/"), "file");
-    await mkdir(dirname(path), { recursive: true });
-    if (dedupe) {
-        const existing = new Set((await readJsonlFile(path)).map((entry) => stableEventJson(entry)));
-        if (existing.has(line)) {
-            return "skipped";
+    return withLifecyclePublication(rootDirectory, "run log append", async () => {
+        const path = runShardPath(rootDirectory, event);
+        const line = stableEventJson(event);
+        await resolveContainedAgenticPath(rootDirectory, relative(rootDirectory, path).replace(/\\/g, "/"), "file");
+        await mkdir(dirname(path), { recursive: true });
+        if (dedupe) {
+            const existing = new Set((await readJsonlFile(path)).map((entry) => stableEventJson(entry)));
+            if (existing.has(line)) {
+                return "skipped";
+            }
         }
-    }
-    await writeFile(path, `${line}\n`, {
-        encoding: "utf8",
-        flag: "a",
+        await writeFile(path, `${line}\n`, {
+            encoding: "utf8",
+            flag: "a",
+        });
+        return "written";
     });
-    return "written";
 }
 export async function appendRunLog(rootDirectory, input) {
     const event = {

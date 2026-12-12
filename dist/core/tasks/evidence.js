@@ -1,6 +1,7 @@
 import { appendFile, mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { resolveContainedAgenticPath } from "../config/paths.js";
+import { withLifecyclePublication } from "../repository/lifecycle-publication.js";
 import { readMergedLifecycleJsonl } from "../repository/lifecycle-sources.js";
 import { withLocalMutationLock } from "./lock.js";
 import { TASK_APK_OPERATIONS } from "./apk-verification.js";
@@ -389,14 +390,16 @@ function generatedEvidenceId() {
     return `evidence-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 async function withEvidenceAppendLock(rootDirectory, run) {
-    await resolveContainedAgenticPath(rootDirectory, TASK_EVIDENCE_LOCK_PATH, "file");
-    const lockPath = join(rootDirectory, TASK_EVIDENCE_LOCK_PATH);
-    return withLocalMutationLock({
-        path: lockPath,
-        kind: "evidence-append",
-        command: "task evidence append",
-        timeoutMs: 10_000,
-    }, run);
+    return withLifecyclePublication(rootDirectory, "task evidence append", async () => {
+        await resolveContainedAgenticPath(rootDirectory, TASK_EVIDENCE_LOCK_PATH, "file");
+        const lockPath = join(rootDirectory, TASK_EVIDENCE_LOCK_PATH);
+        return withLocalMutationLock({
+            path: lockPath,
+            kind: "evidence-append",
+            command: "task evidence append",
+            timeoutMs: 10_000,
+        }, run);
+    });
 }
 export async function appendTaskEvidence(rootDirectory, input, uniqueness) {
     const time = input.time ?? new Date().toISOString();

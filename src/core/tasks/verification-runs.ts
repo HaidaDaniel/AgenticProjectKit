@@ -1,6 +1,7 @@
 import { constants } from "node:fs";
 import { appendFile, lstat, mkdir, open } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { withLifecyclePublication } from "../repository/lifecycle-publication.js";
 import { resolveContainedAgenticPath } from "../config/paths.js";
 import {
   PROCESS_START,
@@ -414,6 +415,22 @@ async function appendVerificationRunRecordUnlocked(
   await appendFile(path, `${JSON.stringify(record)}\n`, "utf8");
 }
 
+function withVerificationRunPublication<T>(
+  rootDirectory: string,
+  command: string,
+  publish: () => Promise<T>,
+): Promise<T> {
+  return withLifecyclePublication(rootDirectory, command, async () => {
+    await resolveContainedAgenticPath(rootDirectory, VERIFICATION_RUNS_LOCK_PATH, "file");
+    return withLocalMutationLock({
+      path: join(rootDirectory, VERIFICATION_RUNS_LOCK_PATH),
+      kind: "verification-runs-append",
+      command,
+      timeoutMs: 10_000,
+    }, publish);
+  });
+}
+
 export async function appendVerificationRunRecord(
   rootDirectory: string,
   input: AppendVerificationRunInput,
@@ -423,14 +440,7 @@ export async function appendVerificationRunRecord(
     ...input,
     time: input.time ?? new Date().toISOString(),
   });
-  await resolveContainedAgenticPath(rootDirectory, VERIFICATION_RUNS_LOCK_PATH, "file");
-  const lockPath = join(rootDirectory, VERIFICATION_RUNS_LOCK_PATH);
-  await withLocalMutationLock({
-    path: lockPath,
-    kind: "verification-runs-append",
-    command: "task verify journal append",
-    timeoutMs: 10_000,
-  }, async () => {
+  await withVerificationRunPublication(rootDirectory, "task verify journal append", async () => {
     if (record.event === "terminal") {
       const existing = await readVerificationRunRecords(rootDirectory, record.taskId);
       const prior = existing.find((entry) => entry.event === "terminal" && entry.runId === record.runId);
@@ -613,14 +623,7 @@ export async function settleInterruptedVerificationRuns(
   recoveryRunId: string,
   runtime: VerificationRunRecoveryRuntime = {},
 ): Promise<VerificationRunSettlement> {
-  await resolveContainedAgenticPath(rootDirectory, VERIFICATION_RUNS_LOCK_PATH, "file");
-  const lockPath = join(rootDirectory, VERIFICATION_RUNS_LOCK_PATH);
-  return withLocalMutationLock({
-    path: lockPath,
-    kind: "verification-runs-append",
-    command: "task verify journal settle",
-    timeoutMs: 10_000,
-  }, async () => settleVerificationRunRecordsUnlocked(rootDirectory, taskId, recoveryRunId, {
+  return withVerificationRunPublication(rootDirectory, "task verify journal settle", async () => settleVerificationRunRecordsUnlocked(rootDirectory, taskId, recoveryRunId, {
     now: runtime.now ?? (() => new Date()),
     livenessOf: runtime.processLiveness ?? defaultProcessLiveness,
     identityOf: runtime.processStartIdentity ?? defaultProcessStartIdentity,
@@ -647,14 +650,7 @@ export async function startVerificationRun(
   input: StartVerificationRunInput,
   runtime: VerificationRunRecoveryRuntime = {},
 ): Promise<VerificationRunStart> {
-  await resolveContainedAgenticPath(rootDirectory, VERIFICATION_RUNS_LOCK_PATH, "file");
-  const lockPath = join(rootDirectory, VERIFICATION_RUNS_LOCK_PATH);
-  return withLocalMutationLock({
-    path: lockPath,
-    kind: "verification-runs-append",
-    command: "task verify journal start",
-    timeoutMs: 10_000,
-  }, async () => {
+  return withVerificationRunPublication(rootDirectory, "task verify journal start", async () => {
     await readVerificationRunRecords(rootDirectory, input.taskId);
     const record = normalizeVerificationRunRecord({
       schema: 1,

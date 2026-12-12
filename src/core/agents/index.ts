@@ -489,30 +489,32 @@ async function writeRunEvent(
   event: RunLogEvent,
   dedupe: boolean,
 ): Promise<"written" | "skipped"> {
-  const path = runShardPath(rootDirectory, event);
-  const line = stableEventJson(event);
+  return withLifecyclePublication(rootDirectory, "run log append", async () => {
+    const path = runShardPath(rootDirectory, event);
+    const line = stableEventJson(event);
 
-  await resolveContainedAgenticPath(
-    rootDirectory,
-    relative(rootDirectory, path).replace(/\\/g, "/"),
-    "file",
-  );
-  await mkdir(dirname(path), { recursive: true });
-
-  if (dedupe) {
-    const existing = new Set(
-      (await readJsonlFile<RunLogEvent>(path)).map((entry) => stableEventJson(entry)),
+    await resolveContainedAgenticPath(
+      rootDirectory,
+      relative(rootDirectory, path).replace(/\\/g, "/"),
+      "file",
     );
-    if (existing.has(line)) {
-      return "skipped";
-    }
-  }
+    await mkdir(dirname(path), { recursive: true });
 
-  await writeFile(path, `${line}\n`, {
-    encoding: "utf8",
-    flag: "a",
+    if (dedupe) {
+      const existing = new Set(
+        (await readJsonlFile<RunLogEvent>(path)).map((entry) => stableEventJson(entry)),
+      );
+      if (existing.has(line)) {
+        return "skipped";
+      }
+    }
+
+    await writeFile(path, `${line}\n`, {
+      encoding: "utf8",
+      flag: "a",
+    });
+    return "written";
   });
-  return "written";
 }
 
 export async function appendRunLog(
