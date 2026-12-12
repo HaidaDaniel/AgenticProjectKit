@@ -1,6 +1,7 @@
+import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdtemp, mkdir, readFile, rm, unlink, writeFile } from "node:fs/promises";
-import { execFile, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -24,23 +25,28 @@ try {
     result.jsonlPartial = { failedClosed: true, error: String(error).slice(0, 100) };
   }
 
-  // 2. SQLite: committed survives SIGKILL, uncommitted does not.
-  const dbPath = join(base, "crash.sqlite");
-  const child = (mode) => {
+  // Commit one transaction and terminate the same writer during the next.
+  result.sqliteCrash = {};
+  for (const journal of ["delete", "wal"]) {
+    const dbPath = join(base, `crash-${journal}.sqlite`);
     const script = `
-      const {DatabaseSync}=require("node:sqlite");
-      const db=new DatabaseSync(process.argv[1]);
-      db.exec("create table if not exists t(x text)");
-      if (process.argv[2] === "commit") { db.prepare("insert into t values (?)").run("committed"); }
-      else { db.exec("begin"); db.prepare("insert into t values (?)").run("uncommitted"); process.kill(process.pid,"SIGKILL"); }
+      const assert = require("node:assert/strict");
+      const { DatabaseSync } = require("node:sqlite");
+      const db = new DatabaseSync(process.argv[1]);
+      const journal = process.argv[2];
+      assert.equal(db.prepare("pragma journal_mode = " + journal).get().journal_mode, journal);
+      db.exec("create table t(x text); begin; insert into t values ('committed'); commit;");
+      db.exec("begin; insert into t values ('uncommitted');");
+      process.kill(process.pid, "SIGKILL");
     `;
-    spawnSync(process.execPath, ["-e", script, dbPath, mode], { stdio: "ignore" });
-  };
-  child("commit");
-  child("uncommitted");
-  const db = new DatabaseSync(dbPath);
-  result.sqliteCrash = { rows: db.prepare("select x from t order by x").all().map((row) => row.x) };
-  db.close();
+    const child = spawnSync(process.execPath, ["-e", script, dbPath, journal], { encoding: "utf8" });
+    assert.equal(child.signal, "SIGKILL", child.stderr);
+    const db = new DatabaseSync(dbPath);
+    const rows = db.prepare("select x from t order by x").all().map((row) => row.x);
+    db.close();
+    assert.deepEqual(rows, ["committed"]);
+    result.sqliteCrash[journal] = { signal: child.signal, rows };
+  }
 
   // 3. Segment staged without manifest is not authority.
   const segment = Buffer.from(`${JSON.stringify([{ id: "seg-one", taskId: "0001" }])}\n`);
@@ -48,7 +54,11 @@ try {
   await writeFile(join(base, `segment-${digest}.json`), segment);
   const manifestPath = join(base, "manifest.json");
   const load = async () => {
-    try { return JSON.parse(await readFile(manifestPath, "utf8")); } catch { return []; }
+    try { return JSON.parse(await readFile(manifestPath, "utf8")); }
+    catch (error) {
+      if (error.code === "ENOENT") return [];
+      throw error;
+    }
   };
   result.segmentBeforeManifest = { records: (await load()).length };
   await writeFile(manifestPath, `${JSON.stringify([{ id: "seg-one", segment: digest }])}\n`);
@@ -56,17 +66,34 @@ try {
 
   // 4. Rebuildable SQLite index: delete and rebuild from source.
   const index = join(base, "index.sqlite");
-  const build = () => {
+  const build = async () => {
     const d = new DatabaseSync(index);
     d.exec("create table if not exists t(id text primary key)");
-    d.prepare("insert or ignore into t values (?)").run("seg-one");
+    for (const { segment: digest, id } of await load()) {
+      const bytes = await readFile(join(base, `segment-${digest}.json`));
+      assert.equal(createHash("sha256").update(bytes).digest("hex"), digest);
+      for (const record of JSON.parse(bytes)) {
+        assert.equal(record.id, id);
+        d.prepare("insert into t values (?)").run(record.id);
+      }
+    }
     d.close();
   };
-  build();
-  const before = new DatabaseSync(index).prepare("select count(*) as n from t").get().n;
+  const readIds = () => {
+    const cached = new DatabaseSync(index);
+    try { return cached.prepare("select id from t order by id").all().map(row => row.id); }
+    finally { cached.close(); }
+  };
+  await build();
+  const before = readIds();
   await unlink(index);
-  build();
-  const after = new DatabaseSync(index).prepare("select count(*) as n from t").get().n;
+  await build();
+  const after = readIds();
+  assert.deepEqual(before, ["seg-one"]);
+  assert.deepEqual(after, before);
+  assert.equal(result.jsonlPartial.failedClosed, true);
+  assert.equal(result.segmentBeforeManifest.records, 0);
+  assert.equal(result.segmentAfterManifest.records, 1);
   result.indexRebuild = { before, after };
   console.log(JSON.stringify(result, null, 2));
 } finally {

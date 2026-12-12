@@ -15,23 +15,23 @@ cannot prove completeness/conflicts or loses provenance.
   command still scans selected sources.
 - Storage: unchanged.
 - Risk: low; cannot alone solve addressable lookup/large-history growth.
-- Evidence: Research A; prototype index path shows 36→7 ms for 8 sources and
-  79→27 ms for 31 when reusing parsed data.
+- Evidence: Research A finds repeated discovery and reads. The earlier prototype
+  times a simpler merge kernel and does not directly measure snapshot reuse.
 
 ## B. Source-preserving indexed JSONL
 
 - Source of truth: existing immutable JSONL/receipts.
-- Derived: rebuildable index (JSON manifest or SQLite) mapping task/evidence/
-  source/conflict keys to file offsets/segments and a generation.
+- Derived: JSONL-specific mapping from task and record keys to file offsets
+  and a source generation. Archive and live discovery still follow the current
+  source model. This is the smallest persistent index option.
 - Correctness: index is derived; missing/stale/corrupt index forces rebuild or
   fail-closed, never PASS. Source chains remain independently validated.
 - Performance: addressable lookup avoids full scan; duplicate-heavy and
   task-scoped reads improve most.
 - Storage: index overhead; rebuildable.
 - Risk: medium; index/source consistency and rebuild testing.
-- Evidence: prototype command-local index 7/27/78 ms for 8/31/100 unique
-  sources; SQLite derived index 35/105/261 ms (naive insertion, not optimized
-  for unique-heavy loads).
+- Evidence: the phased offset index first lookup is 14.84 ms at 100 unique
+  sources versus 34.76 ms for JSONL scans. Full offset rebuild is 46.41 ms.
 
 ## C. Consolidated immutable segments
 
@@ -63,19 +63,25 @@ cannot prove completeness/conflicts or loses provenance.
   index for unique data (35/105/261 ms at 8/31/100 sources); it was competitive
   for duplicate-heavy data (72 ms at 31 sources vs 100 ms JSONL).
 - Risk: high for full authority; medium for derived index.
-- Evidence: prototype + crash test (committed row survives SIGKILL, uncommitted
-  row absent); SQLite 3.55.0 docs/source reviewed in Research B.
+- Evidence: phased authority build and lookup, phased derived hybrid,
+  and crash test (committed row survives SIGKILL, uncommitted row absent).
+  Research B covers SQLite operational semantics separately.
 
 ## E. Hybrid
 
-- Immutable authoritative journals/segments + rebuildable transactional index
-  + checkout admission + command-local snapshots.
+- Authoritative journals and receipts behind a source catalog, with an
+  independent rebuildable index and command-local validated snapshots.
+  Apply checkout admission to all options. This option separates proof
+  validation from any physical layout or index backend.
 - Correctness: one source of truth (immutable bytes); index is derived and
   rebuildable; generation/conflict proof; native effects use durable intent.
 - Performance: best combination for addressable lookup and bounded reads.
 - Risk: two authority models only if the index is allowed to decide PASS/removal.
   Keep the rule explicit: **index never authorizes**.
-- Evidence: prototype results and F03 conflict model.
+- Evidence: the phased SQLite sidecar first lookup is 15.39 ms at 100 unique
+  sources and full rebuild is 185.88 ms. The JSON offset implementation is
+  cheaper to rebuild in these fixtures. F03 motivates independent coverage
+  validation in either implementation.
 
 ## F. Other approaches
 
@@ -100,10 +106,10 @@ For any hybrid:
 
 ## Comparison summary
 
-| Criterion | A JSONL+snapshot | B indexed JSONL | C segments | D SQLite derived | E hybrid |
+| Criterion | A JSONL+snapshot | B indexed JSONL | C segments | D SQLite authority | E hybrid |
 | --- | --- | --- | --- | --- | --- |
 | Correctness | high | high if derived | high with manifest | medium/high | high |
-| Provenance | unchanged | unchanged | needs lineage | derived only | unchanged |
+| Provenance | unchanged | unchanged | needs lineage | import bytes and memberships | unchanged |
 | Completeness | bounded scan | index+generation | manifest | index+generation | index+generation |
 | Read performance | improved | high | high lookup, parse payload | high indexed | high |
 | Write performance | unchanged | index write | segment+manifest | transaction | segment/index |

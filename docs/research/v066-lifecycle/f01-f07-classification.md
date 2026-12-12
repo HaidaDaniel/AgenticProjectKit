@@ -77,8 +77,8 @@ removed the workspace, then the global reader failed closed with a same-ID
 conflict (`measurements/f03-three-source-conflict.json`).
 
 **Root cause:** preservation validates a scoped source pair; the global reader
-later merges other worktrees/receipts. A conflict can be discovered only after
-the only selected copy is gone.
+merges other worktrees and receipts. A repeat Gate detected the same conflict
+before and after cleanup. Cleanup bypasses that existing global refusal.
 
 **Minimal safe solution:** validate the candidate receipt against a global
 conflict index/generation over all available sources and prior receipts before
@@ -88,8 +88,8 @@ unverified and fail closed for removal and diagnose the unavailable source.
 **Long-term:** generation-bound source catalog with conflict keys and
 completeness proof; source-local chain validation remains separate.
 
-**Residual if deferred:** removal can make historical proof unavailable; the
-data may still exist in another source, but authority is ambiguous.
+**Residual if deferred:** cleanup can remove the selected checkout even though
+historical proof already fails closed on the globally visible conflict.
 
 ## F04 — Receipt accumulation and retention
 

@@ -60,12 +60,19 @@ with TemporaryDirectory(prefix="apk-cleanup-regression-") as temp:
         (root / ".agentic/evidence.jsonl").write_text(json.dumps(record) + "\n")
         record["summary"] = "third source conflict"
         (third / ".agentic/evidence.jsonl").write_text(json.dumps(record) + "\n")
+        before = cli(root, "task", "gate", "0001", check=False)
         result = cli(root, *cleanup, check=False)
-        gate = cli(root, "task", "gate", "0001", check=False)
-        diagnostic = gate.stdout + gate.stderr
+        after = cli(root, "task", "gate", "0001", check=False)
+        before_diagnostic = before.stdout + before.stderr
+        after_diagnostic = after.stdout + after.stderr
         report = {"removed": not checkout.exists(), "exit": result.returncode,
-                  "cleanup": result.stdout, "gate": diagnostic}
-        assert report["removed"] and "conflict" in diagnostic.lower(), report
+                  "cleanup": json.loads(result.stdout),
+                  "gateBefore": {"exit": before.returncode, "diagnostic": before_diagnostic},
+                  "gateAfter": {"exit": after.returncode, "diagnostic": after_diagnostic}}
+        assert report["removed"] and result.returncode == 0, report
+        assert before.returncode == after.returncode == 1, report
+        assert "Lifecycle metadata conflict" in before_diagnostic, report
+        assert before_diagnostic == after_diagnostic, report
     else:
         artifact = Path(old[0]).resolve(strict=True)
         result = cli(root, *cleanup, artifact=artifact, check=False)

@@ -22,8 +22,9 @@ latency. `unique` is the deduplicated record count.
 | 31 | 200 | 100 | 52 | 81 | 72 |
 | 100 | 200 | 279 | 168 | 232 | 168 |
 
-Duplicate-heavy workloads are where an index/SQLite pays off most: the same
-bytes are parsed repeatedly by the current merged reader.
+In the duplicate-heavy cases SQLite keeps one row per evidence ID and discards
+repeat memberships. This is an identity-deduplication comparison, with no
+scoped lookup timed or evidence-chain parity established.
 
 ## Growing unique data
 
@@ -48,9 +49,10 @@ this naive prototype.
 | 100 duplicate / 200 unique | 136,272 | 176,128 |
 | 10,000 unique | 6,916,750 | 8,458,240 |
 
-Segments deduplicate identical chunks; SQLite stores one row per unique ID plus
-index/table overhead. Both are larger than the raw JSONL bytes in these small
-fixtures; the benefit is lookup/dedup, not raw size.
+Segments deduplicate identical chunks. SQLite stores one row per unique ID plus
+index/table overhead. At 100 duplicate sources both footprints are far smaller
+than the replicated input. These sizes should be read alongside the phased
+comparison below, which retains every source membership and measures lookups.
 
 ## Conflict detection
 
@@ -75,9 +77,9 @@ All detect the conflict. A reader that returns one variant is invalid.
 
 ## Interpretation
 
-1. Repeated full-source parsing is the dominant avoidable cost in the reader.
-2. A command-local parsed snapshot is the lowest-risk improvement and does not
-   change storage.
+1. Repeated full-source parsing is an avoidable cost in the reader.
+2. A command-local parsed snapshot can reuse parsed records across consumers.
+   The prototype table measures a single merge/build and does not time reuse.
 3. An index is necessary for addressable lookup and bounded source selection,
    especially with duplicate-heavy history.
 4. SQLite is not automatically faster; it needs a tuned schema/insert strategy

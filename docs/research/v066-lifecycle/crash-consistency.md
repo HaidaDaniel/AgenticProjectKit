@@ -13,11 +13,10 @@ repair the journal implicitly; this is the correct authority behavior.
 
 ### SQLite transaction
 
-A child process inserted a committed row, began a transaction, inserted an
-uncommitted row, then SIGKILLed itself. Reopening the database returned only the
-committed row. The uncommitted row was absent. This confirms SQLite WAL/journal
-recovery for this process-crash case; it does **not** prove power-loss or network
-FS behavior.
+A child process committed a row, started a second transaction, inserted a
+second row, and sent itself SIGKILL. The parent checked the exit signal and
+reopened the database. Only the committed row was visible, in both explicit
+rollback-journal and WAL modes.
 
 ### Segment staged without manifest
 
@@ -28,9 +27,11 @@ extend authority.
 
 ### Index rebuild
 
-Deleting the derived SQLite index and rebuilding from the same source produced
-the same record count. An index can be treated as derived if rebuild is complete
-and validated; a missing/corrupt index must not become PASS.
+Deleting and rebuilding the experimental index from the manifest and
+digest-checked segment produced the same record ID. The phased workload
+separately checks rebuild and lookup for multiple sources. A production
+index still needs proof of complete coverage and must fail closed when it
+cannot be established.
 
 ## Required mutation protocol for a hybrid
 
@@ -58,8 +59,8 @@ and validated; a missing/corrupt index must not become PASS.
 
 ## Boundaries
 
-- Process SIGKILL durability is demonstrated for SQLite and JSONL fail-closed
-  behavior.
+- SQLite survived a process SIGKILL in the tested modes. The JSONL fixture
+  directly wrote a truncated tail and measured reader refusal.
 - OS crash/power loss, fsync semantics, NFS/SMB, and Windows file semantics are
   **not** proven by these experiments.
 - Native Git/worktree effects are outside any DB transaction; a database alone

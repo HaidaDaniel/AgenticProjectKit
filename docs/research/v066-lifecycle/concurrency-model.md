@@ -44,7 +44,7 @@ already hold the lock finish before cleanup starts. Long tests do not hold it.
 **Lock order:**
 
 ```
-workspace mutation lock
+workspace mutation lock (repository-wide)
   -> checkout admission lock
     -> per-task common lock
       -> checkout-local task/evidence/run/baseline lock

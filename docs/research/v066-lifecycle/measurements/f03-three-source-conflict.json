@@ -9,7 +9,34 @@
   "verifiedCompletionRepeat": {
     "removed": true,
     "exit": 0,
-    "cleanup": "{\n  \"protocol\": \"apk-workspace-state-v1\",\n  \"applied\": true,\n  \"removed\": true,\n  \"state\": \"active\",\n  \"reason\": \"Removed exact APK-owned workspace after integration and lifecycle proof; branch apk/workspace/ws-mxkc3kry-2ceb549d and all unrelated registrations were preserved.\",\n  \"workspace\": {\n    \"protocol\": \"apk-workspace-v1\",\n    \"id\": \"ws-mxkc3kry-2ceb549d\",\n    \"taskId\": \"0001\",\n    \"owner\": \"owner\",\n    \"branch\": \"apk/workspace/ws-mxkc3kry-2ceb549d\",\n    \"worktreePath\": \"/tmp/apk-cleanup-regression-gxxc70xc/repo/.apk-workspaces/prepare-0001\",\n    \"worktreeId\": \"worktree:a088eeea55c3a6cf5b274689cf912ad659a8171eeaf4fcdfd917b1c6c92eadd7\",\n    \"repositoryId\": \"repository:1056f5e15d1632db5a96d8ab4a1a3bea324275ee5c8159bc312fbce47b8047b3\",\n    \"baselineHeadSha\": \"dab38df7798d694b5b6062bfc9b788047300fb26\",\n    \"candidateRevision\": \"dab38df7798d694b5b6062bfc9b788047300fb26\",\n    \"marker\": \"8587b3d52d9ecb0ff75b62a0831fbbe9\",\n    \"createdAt\": \"2026-12-12T11:31:13.140Z\"\n  }\n}\n\n",
-    "gate": "Lifecycle metadata conflict for evidence-1797075074114-23y11m between worktree:current and worktree:8b5ff4caf81e; refusing ambiguous shared state.\n"
+    "cleanup": {
+      "protocol": "apk-workspace-state-v1",
+      "applied": true,
+      "removed": true,
+      "state": "active",
+      "reason": "Removed exact APK-owned workspace after integration and lifecycle proof; branch apk/workspace/ws-mxkcabnv-14f0f9ef and all unrelated registrations were preserved.",
+      "workspace": {
+        "protocol": "apk-workspace-v1",
+        "id": "ws-mxkcabnv-14f0f9ef",
+        "taskId": "0001",
+        "owner": "owner",
+        "branch": "apk/workspace/ws-mxkcabnv-14f0f9ef",
+        "worktreePath": "/tmp/apk-cleanup-regression-4xpyrtoy/repo/.apk-workspaces/prepare-0001",
+        "worktreeId": "worktree:58fb0e8717189e320a66eb744ab8b560455435ed7d82731b8f2c78a79a0b9d45",
+        "repositoryId": "repository:eb13a1b62ac1bcbbd4781dea9aa717eb1f9311ef967d1212c4ab77757bcb5350",
+        "baselineHeadSha": "dee430ff39cb14e42145266ea0f51d88afd35d78",
+        "candidateRevision": "dee430ff39cb14e42145266ea0f51d88afd35d78",
+        "marker": "c482ec8a2f7e2207147177ab35669788",
+        "createdAt": "2026-12-12T11:36:27.835Z"
+      }
+    },
+    "gateBefore": {
+      "exit": 1,
+      "diagnostic": "Lifecycle metadata conflict for evidence-1797075388367-kpfbto between worktree:current and worktree:007a54fba4d5; refusing ambiguous shared state.\n"
+    },
+    "gateAfter": {
+      "exit": 1,
+      "diagnostic": "Lifecycle metadata conflict for evidence-1797075388367-kpfbto between worktree:current and worktree:007a54fba4d5; refusing ambiguous shared state.\n"
+    }
   }
 }

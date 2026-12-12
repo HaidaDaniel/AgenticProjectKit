@@ -4,9 +4,18 @@
     "error": "TaskEvidenceFormatError: Invalid task evidence:\n- Evidence line 2 must be valid JSON (Expected ',' o"
   },
   "sqliteCrash": {
-    "rows": [
-      "committed"
-    ]
+    "delete": {
+      "signal": "SIGKILL",
+      "rows": [
+        "committed"
+      ]
+    },
+    "wal": {
+      "signal": "SIGKILL",
+      "rows": [
+        "committed"
+      ]
+    }
   },
   "segmentBeforeManifest": {
     "records": 0
@@ -15,7 +24,11 @@
     "records": 1
   },
   "indexRebuild": {
-    "before": 1,
-    "after": 1
+    "before": [
+      "seg-one"
+    ],
+    "after": [
+      "seg-one"
+    ]
   }
 }

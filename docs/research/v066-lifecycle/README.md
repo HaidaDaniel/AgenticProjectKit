@@ -65,14 +65,14 @@ Linux. Times are one warm build/read operation, not full CLI latency. Raw:
 
 Interpretation:
 
-- Parsing/merging every source dominates; an index removes most repeated work.
-- SQLite is not automatically faster: naive insertion and file I/O can lose to
-  an in-memory index. It becomes attractive for duplicate-heavy data and
-  indexed lookup, not as a blanket replacement.
+- Full-source parsing adds work that scoped lookup can avoid.
+- The earlier SQLite prototype collapses duplicate identities and times a
+  full merge/build. The phased comparison retains every membership and
+  measures query and rebuild costs separately.
 - Segments reduce storage through deduplication but still parse their payload;
   a manifest/index is required for addressable lookup.
-- A faster reader that skips validation is not an improvement. All prototypes
-  return the same unique IDs and detect the same conflict in the fixture.
+- The earlier prototypes return the same unique counts and detect the same
+  injected conflict. They do not implement all of APK’s proof checks.
 
 ## Deliverables
 

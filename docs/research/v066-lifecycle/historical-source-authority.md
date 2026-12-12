@@ -20,9 +20,10 @@ Preservation scoped to primary+selected passed; cleanup removed the workspace;
 the global reader then failed closed with a same-ID conflict
 (`measurements/f03-three-source-conflict.json`).
 
-The selected workspace was the only copy of its source-local snapshot. The
-conflict was discoverable only after removal. This is an authority-ordering
-bug, not merely a malformed record.
+The same global Gate diagnostic occurs before and after cleanup. Cleanup
+bypasses an existing conflict because it validates a narrower authority set.
+The repeat fixture uses a real recorded completion and records both Gate
+results and the successful cleanup.
 
 ## Required separation
 
