@@ -225,15 +225,15 @@ export function parseWorkerStatus(value) {
 /** The package carries a bounded summary; the task file and prompt remain
  * authoritative and retain the complete goal. External parser limits stay strict. */
 function workerGoalSummary(goal) {
-    if (goal.length <= WORKER_TEXT_LIMIT)
-        return goal;
+    const singleLine = goal.replace(/\r\n?|\n/g, " ");
+    if (singleLine.length <= WORKER_TEXT_LIMIT)
+        return singleLine;
     const suffix = "… [full goal: task contract]";
     let prefix = "";
-    for (const character of goal) {
-        const next = character === "\n" || character === "\r" ? " " : character;
-        if (prefix.length + next.length > WORKER_TEXT_LIMIT - suffix.length)
+    for (const character of singleLine) {
+        if (prefix.length + character.length > WORKER_TEXT_LIMIT - suffix.length)
             break;
-        prefix += next;
+        prefix += character;
     }
     return `${prefix.trimEnd()}${suffix}`;
 }

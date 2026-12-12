@@ -3291,6 +3291,35 @@ test("CLI work can write a session prompt", async () => {
   });
 });
 
+test("F09 CLI work issues bounded worker summaries for multiline task goals", async () => {
+  const suffix = "… [full goal: task contract]";
+  const nearBoundary = "x".repeat(320 - suffix.length - 1);
+  const cases = [
+    { goal: "Keep a one-line goal.", summary: "Keep a one-line goal." },
+    { goal: "Preserve the original work.\nVerify the result.", summary: "Preserve the original work. Verify the result." },
+    { goal: "Preserve the original work.\r\nVerify the result.", summary: "Preserve the original work. Verify the result." },
+    { goal: `${nearBoundary}😀\n${"follow-up ".repeat(10)}end`, summary: nearBoundary + suffix },
+  ];
+  for (const { goal, summary } of cases) {
+    await withTempDirectory(async (directory) => {
+      await mkdir(join(directory, ".tasks"), { recursive: true });
+      const taskPath = join(directory, ".tasks", "0001-task.md");
+      await writeFile(taskPath, buildTaskMarkdown("0001", "Worker goal", "todo").replace("A task.", goal));
+      const registration = await runCli(["agent", "register", "--id", "codex-a", "--platform", "codex", "--model", "gpt"], directory);
+      assert.equal(registration.exitCode, 0, registration.stderr);
+
+      const result = await runCli(["work", "0001", "--owner", "codex-a", "--target", "codex", "--write-session", "--json"], directory);
+      assert.equal(result.exitCode, 0, result.stderr);
+      const issued = JSON.parse(result.stdout);
+      assert.equal(issued.workerPackage.task.goal, summary);
+      assert.deepEqual(JSON.parse(await readFile(join(directory, issued.session.package), "utf8")), issued.workerPackage);
+      const canonicalGoal = parseTaskMarkdown(await readFile(taskPath, "utf8")).goal;
+      assert.equal(canonicalGoal, goal.replace(/\r\n/g, "\n"));
+      assert.ok((await readFile(join(directory, issued.session.prompt), "utf8")).includes(canonicalGoal));
+    });
+  }
+});
+
 test("CLI work persists the exact issued worker package and metadata", async () => {
   await withTempDirectory(async (directory) => {
     const git = async (...args: string[]) => {
