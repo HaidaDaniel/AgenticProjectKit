@@ -13,7 +13,7 @@ import { readTaskEvidenceWithSources } from "../tasks/evidence.js";
 import { readTaskReconciliations } from "../tasks/reconciliation.js";
 import { inspectVerificationGuardians, parseVerificationGuardianJournal, VERIFICATION_PROCESS_RECEIPTS } from "../tasks/verification-processes.js";
 import { findTaskFile, loadTaskFile, readTaskBaseline, readTaskBaselineDiagnostics } from "../tasks/index.js";
-import { readVerificationRunRecords } from "../tasks/verification-runs.js";
+import { readPreservationVerificationRuns, readVerificationRunRecords } from "../tasks/verification-runs.js";
 import { withLocalMutationLock } from "../tasks/lock.js";
 import { withCommonTaskLock } from "../tasks/common-lock.js";
 import { claimTask } from "../tasks/workflow.js";
@@ -2228,7 +2228,7 @@ async function preserveWorkspaceLifecycleUnlocked(options, apply) {
         readTaskRecoveries(canonical.primaryRoot, discovery).catch((error) => sanitizedPreservationFailure("recovery journals", error)),
         readTaskReconciliations(canonical.primaryRoot, discovery).catch((error) => sanitizedPreservationFailure("reconciliation journals", error)),
         readAuthoritativeRunLog(canonical.primaryRoot, discovery).catch((error) => sanitizedPreservationFailure("agent registration and run journals", error)),
-        readVerificationRunRecords(workspace).catch((error) => sanitizedPreservationFailure("selected workspace verification journal", error)),
+        readPreservationVerificationRuns(canonical.primaryRoot, workspace, discovery).catch((error) => sanitizedPreservationFailure("verification run journals", error)),
     ]);
     if (!evidence.complete || !reconciliations.complete || !recoveries.complete || baselines.length > 0 || recoveries.diagnostics.length > 0) {
         throw new WorkspaceSafetyError("Cannot prove complete evidence, baseline, recovery and reconciliation inventory.");
@@ -2374,16 +2374,26 @@ async function removeWorkspaceLocked(options, expectedTaskId) {
     }
     await clearPreservedUntrackedRuntime(record.worktreePath, preservedPaths);
     await resolveContainedWorkspaceBase(repoRoot);
-    let nativeRemoved = false;
     try {
         await git(repoRoot, ["worktree", "remove", record.worktreePath]);
-        nativeRemoved = true;
     }
     catch (error) {
         const detail = error && typeof error === "object" && "stderr" in error
             ? String(error.stderr ?? "").trim()
             : error instanceof Error ? error.message : String(error);
-        throw new WorkspaceSafetyError(`Refusing to remove workspace ${record.id}: exact native worktree removal failed before any APK metadata change: ${detail}`);
+        throw new WorkspaceSafetyError(`Refusing to remove workspace ${record.id}: native worktree removal returned an error; retained the preservation receipt and workspace record for inspection: ${detail}`);
+    }
+    // A successful child exit is insufficient evidence of the native effect.
+    // Preserve the APK record and reservation if either native witness survives.
+    const afterRemoval = await canonicalContext(recordsRoot);
+    const localEntry = await lstat(record.worktreePath).catch((error) => {
+        if (error.code === "ENOENT")
+            return undefined;
+        throw error;
+    });
+    if (afterRemoval.commonDir !== canonical.commonDir || localEntry
+        || findWorktreeEntry(afterRemoval.worktrees, record.worktreePath)) {
+        throw new WorkspaceSafetyError(`Workspace ${record.id} removal could not prove both native witnesses absent; retained the preservation receipt and workspace record.`);
     }
     try {
         if (record.owner)
@@ -2397,7 +2407,7 @@ async function removeWorkspaceLocked(options, expectedTaskId) {
     }
     return {
         applied: true,
-        removed: nativeRemoved,
+        removed: true,
         state: recheck.state,
         reason: `Removed exact APK-owned workspace after integration and lifecycle proof; branch ${record.branch} and all unrelated registrations were preserved.`,
         record,

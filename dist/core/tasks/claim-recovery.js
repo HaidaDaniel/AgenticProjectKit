@@ -1,3 +1,4 @@
+import { withLifecyclePublication } from "../repository/lifecycle-publication.js";
 import { createHash } from "node:crypto";
 import { appendFile, lstat, mkdir } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
@@ -148,10 +149,12 @@ function recoveryRecordId(transactionId, status) {
     return `${transactionId}:${status}`;
 }
 async function appendRecoveryRecord(rootDirectory, record) {
-    const auditPath = join(rootDirectory, TASK_RECOVERIES_PATH);
-    await resolveContainedAgenticPath(rootDirectory, TASK_RECOVERIES_PATH, "file");
-    await mkdir(dirname(auditPath), { recursive: true });
-    await appendFile(auditPath, `${JSON.stringify(record)}\n`, "utf8");
+    return withLifecyclePublication(rootDirectory, "task recovery journal append", async () => {
+        const auditPath = join(rootDirectory, TASK_RECOVERIES_PATH);
+        await resolveContainedAgenticPath(rootDirectory, TASK_RECOVERIES_PATH, "file");
+        await mkdir(dirname(auditPath), { recursive: true });
+        await appendFile(auditPath, `${JSON.stringify(record)}\n`, "utf8");
+    });
 }
 export async function readTaskRecoveries(rootDirectory, discovery, snapshot) {
     if (!discovery && snapshot) {

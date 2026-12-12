@@ -1,3 +1,4 @@
+import { withLifecyclePublication } from "../repository/lifecycle-publication.js";
 import type { HistoricalCompletionFormat } from "./completion-format.js";
 import type { TaskDiagnosticSnapshot } from "./diagnostics.js";
 import { spawn, type ChildProcess } from "node:child_process";
@@ -2347,15 +2348,17 @@ export async function withTaskMutationLock<T>(
   run: () => Promise<T>,
   lockOptions: { timeoutMs?: number; retryMs?: number } = {},
 ): Promise<T> {
-  await assertTaskStorageContained(rootDirectory, taskDirectory);
-  const lockPath = join(rootDirectory, taskDirectory, ".apk.lock");
-  return withLocalMutationLock({
-    path: lockPath,
-    kind: "task-mutation",
-    command,
-    taskId,
-    ...lockOptions,
-  }, run);
+  return withLifecyclePublication(rootDirectory, command, async () => {
+    await assertTaskStorageContained(rootDirectory, taskDirectory);
+    const lockPath = join(rootDirectory, taskDirectory, ".apk.lock");
+    return withLocalMutationLock({
+      path: lockPath,
+      kind: "task-mutation",
+      command,
+      taskId,
+      ...lockOptions,
+    }, run);
+  });
 }
 
 /** Create a task while the caller already holds the task mutation lock. */

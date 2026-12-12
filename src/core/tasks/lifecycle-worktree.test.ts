@@ -37,6 +37,7 @@ import {
 } from "./index.js";
 import { claimTask, doneTask, releaseTask, startTaskEpoch } from "./workflow.js";
 import { withDiagnosticSnapshot } from "./diagnostics.js";
+import { readPreservationVerificationRuns, VERIFICATION_RUNS_PATH } from "./verification-runs.js";
 import {
   PRESERVED_LIFECYCLE_PROTOCOL,
   publishLifecycleSnapshot,
@@ -1007,4 +1008,29 @@ test("lifecycle publication nests for one checkout and leaves an independent rep
       await held;
     }
   }));
+});
+
+test("preservation reads exact verification identities across registered sources", async () => {
+  await withTempDirectory(async (root) => {
+    await setupRepository(root);
+    const linked = `${root}-linked`;
+    await execFileAsync("git", ["worktree", "add", "--quiet", "--detach", linked, "HEAD"], { cwd: root });
+    await mkdir(join(linked, ".agentic"), { recursive: true });
+    const record = {
+      schema: 1,
+      event: "started",
+      time: "2026-12-12T12:00:00.000Z",
+      taskId: "0007",
+      runId: "same-run",
+      owner: "agent-a",
+      process: { pid: 100, processStart: "2026-12-12T11:59:00.000Z" },
+    };
+    const encode = (value: object) => `${JSON.stringify(value)}\n`;
+    await writeFile(join(root, VERIFICATION_RUNS_PATH), encode(record));
+    await writeFile(join(linked, VERIFICATION_RUNS_PATH), encode(record));
+    const read = async () => readPreservationVerificationRuns(root, linked, await listLifecycleSources(root, true));
+    assert.deepEqual(await read(), [record]);
+    await writeFile(join(linked, VERIFICATION_RUNS_PATH), encode({ ...record, owner: "agent-b" }));
+    await assert.rejects(read, /conflicting verification run identities/i);
+  });
 });

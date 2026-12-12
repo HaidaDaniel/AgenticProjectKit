@@ -1,3 +1,4 @@
+import { withLifecyclePublication } from "../repository/lifecycle-publication.js";
 import type { TaskDiagnosticSnapshot } from "./diagnostics.js";
 import { appendRunLog, requireAgent } from "../agents/index.js";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
@@ -161,17 +162,19 @@ async function writePreparedReview(
   rootDirectory: string,
   preparation: StoredTaskReviewPreparation,
 ): Promise<void> {
-  const path = reviewSessionPath(rootDirectory, preparation.taskId, preparation.reviewRunId);
-  await resolveContainedAgenticPath(rootDirectory, relative(rootDirectory, path).replace(/\\/g, "/"), "file");
-  await mkdir(join(rootDirectory, TASK_REVIEW_SESSIONS_PATH, preparation.taskId), { recursive: true });
-  try {
-    await writeFile(path, `${JSON.stringify(preparation)}\n`, { encoding: "utf8", flag: "wx" });
-  } catch (error: unknown) {
-    if (error && typeof error === "object" && "code" in error && error.code === "EEXIST") {
-      throw new Error(`Review run already exists: ${preparation.reviewRunId}.`);
+  return withLifecyclePublication(rootDirectory, "review preparation publication", async () => {
+    const path = reviewSessionPath(rootDirectory, preparation.taskId, preparation.reviewRunId);
+    await resolveContainedAgenticPath(rootDirectory, relative(rootDirectory, path).replace(/\\/g, "/"), "file");
+    await mkdir(join(rootDirectory, TASK_REVIEW_SESSIONS_PATH, preparation.taskId), { recursive: true });
+    try {
+      await writeFile(path, `${JSON.stringify(preparation)}\n`, { encoding: "utf8", flag: "wx" });
+    } catch (error: unknown) {
+      if (error && typeof error === "object" && "code" in error && error.code === "EEXIST") {
+        throw new Error(`Review run already exists: ${preparation.reviewRunId}.`);
+      }
+      throw error;
     }
-    throw error;
-  }
+  });
 }
 
 async function readPreparedReview(

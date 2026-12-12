@@ -20,3 +20,11 @@ Remaining coverage includes the other supported writer families, stable admissio
 ## Writer-journal follow-up
 
 Run-log append and migration, task evidence append, and verification-run publication now share the same short publication guard while retaining their existing local append checks. Registration reuses its admission for its nested log append. A test holds a guard open while a separate disposable Git repository successfully registers an agent. Typecheck and all 28 lifecycle-worktree tests passed. Both original process-barrier oracles passed on built CLI digest `a7316c4de564193ad8ac40a401ba6da3791f355fe184510101e68749b67712e6`. The process-barrier writer oracle still exercises registration specifically. The other writer families and durable settlement remain open.
+
+## Approved CLI fixture and native proof checkpoint
+
+APK reproduced the exact operator-approved preview and applied epoch `71805f8dc1725515b2eb3e9075727c586d0e58cd898e8c95924266893b7f8268`. Only the CLI test file entered the allowlist. The updated fixture asserts refusal, unchanged native inventory, unchanged stale admin pointer, and survival of the requested worktree. Ten focused CLI tests passed, including the existing positive preview scenarios.
+
+The publication guard also covers task mutations, recovery journal appends, prepared-review creation, and issued worker session and activation writes. Preservation checks verification-run identity across registered and retained sources, permitting identical copies and refusing divergent identities. Successful Git exit now requires absence of both the checkout path and the native registration before retirement. On Node 22.22.1 and pnpm 10.28.1, build and all 29 lifecycle-worktree tests passed. The earlier source-bound checkpoint also passed 18 focused preservation and F08 tests.
+
+This checkpoint still requires a durable removal intent with safe resume and rollback, generation admission at deferred command boundaries, a complete writer-family process matrix, and exact released-artifact F06 qualification before formal review.

@@ -1,3 +1,4 @@
+import { withLifecyclePublication } from "../repository/lifecycle-publication.js";
 import { createHash } from "node:crypto";
 import { mkdir, readFile, readdir, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join, relative } from "node:path";
@@ -73,100 +74,104 @@ function pathExists(path) {
     });
 }
 async function persistIssuedWorkerRun(options) {
-    validateWorkerRunId(options.runId);
-    const directory = issuedSessionDirectory(options.rootDirectory, options.taskId, options.runId);
-    const parent = join(options.rootDirectory, WORK_SESSION_DIRECTORY, options.taskId);
-    await resolveContainedAgenticPath(options.rootDirectory, relative(options.rootDirectory, parent).replace(/\\/g, "/"), "directory");
-    await mkdir(parent, { recursive: true });
-    if (await pathExists(directory)) {
-        throw new Error(`Worker run collision: issued run ${options.runId} already exists; existing session is immutable.`);
-    }
-    const temporaryDirectory = join(parent, `.${options.runId}.tmp-${Math.random().toString(36).slice(2, 8)}`);
-    let temporaryCreated = false;
-    try {
-        await mkdir(temporaryDirectory);
-        temporaryCreated = true;
-        const packagePath = join(temporaryDirectory, "package.json");
-        const metadataPath = join(temporaryDirectory, "metadata.json");
-        const packageContent = `${serializeWorkerPackage(options.workerPackage)}\n`;
-        const metadata = {
-            protocol: WORKER_PROTOCOL,
-            taskId: options.taskId,
-            runId: options.runId,
-            owner: options.owner,
-            target: options.target,
-            ...(options.workerPackage.provenance.resourceId ? { resourceId: options.workerPackage.provenance.resourceId } : {}),
-            role: options.workerPackage.role,
-            issuedAt: options.issuedAt,
-            ...(options.workerPackage.provenance.baselineId ? { baselineId: options.workerPackage.provenance.baselineId } : {}),
-            ...(options.workerPackage.provenance.candidateId ? { candidateId: options.workerPackage.provenance.candidateId } : {}),
-            ...(options.workerPackage.provenance.worktreeId ? { worktreeId: options.workerPackage.provenance.worktreeId } : {}),
-            comparisonKnown: options.comparisonKnown,
-            worktreeLocationId: options.worktreeLocationId,
-            packageHash: packageHash(options.workerPackage),
-            issuedSubject: provenanceForSubject({
-                taskId: options.taskId,
-                repository: options.workerPackage.provenance.repository ?? "none",
-                ...(options.workerPackage.provenance.headSha ? { headSha: options.workerPackage.provenance.headSha } : {}),
-                baselineId: options.workerPackage.provenance.baselineId ?? "unknown",
-                candidateId: options.workerPackage.provenance.candidateId ?? "unknown",
-                worktreeId: options.workerPackage.provenance.worktreeId ?? "unknown",
-            }, options.workerPackage.provenance.resourceId),
-        };
-        await writeFile(packagePath, packageContent, { encoding: "utf8", flag: "wx" });
-        await writeFile(metadataPath, `${JSON.stringify(metadata)}\n`, { encoding: "utf8", flag: "wx" });
-        let promptPath;
-        if (options.writePrompt !== undefined) {
-            promptPath = join(temporaryDirectory, "prompt.md");
-            await writeFile(promptPath, options.writePrompt, { encoding: "utf8", flag: "wx" });
+    return withLifecyclePublication(options.rootDirectory, "worker session publication", async () => {
+        validateWorkerRunId(options.runId);
+        const directory = issuedSessionDirectory(options.rootDirectory, options.taskId, options.runId);
+        const parent = join(options.rootDirectory, WORK_SESSION_DIRECTORY, options.taskId);
+        await resolveContainedAgenticPath(options.rootDirectory, relative(options.rootDirectory, parent).replace(/\\/g, "/"), "directory");
+        await mkdir(parent, { recursive: true });
+        if (await pathExists(directory)) {
+            throw new Error(`Worker run collision: issued run ${options.runId} already exists; existing session is immutable.`);
         }
+        const temporaryDirectory = join(parent, `.${options.runId}.tmp-${Math.random().toString(36).slice(2, 8)}`);
+        let temporaryCreated = false;
         try {
-            await rename(temporaryDirectory, directory);
-            temporaryCreated = false;
+            await mkdir(temporaryDirectory);
+            temporaryCreated = true;
+            const packagePath = join(temporaryDirectory, "package.json");
+            const metadataPath = join(temporaryDirectory, "metadata.json");
+            const packageContent = `${serializeWorkerPackage(options.workerPackage)}\n`;
+            const metadata = {
+                protocol: WORKER_PROTOCOL,
+                taskId: options.taskId,
+                runId: options.runId,
+                owner: options.owner,
+                target: options.target,
+                ...(options.workerPackage.provenance.resourceId ? { resourceId: options.workerPackage.provenance.resourceId } : {}),
+                role: options.workerPackage.role,
+                issuedAt: options.issuedAt,
+                ...(options.workerPackage.provenance.baselineId ? { baselineId: options.workerPackage.provenance.baselineId } : {}),
+                ...(options.workerPackage.provenance.candidateId ? { candidateId: options.workerPackage.provenance.candidateId } : {}),
+                ...(options.workerPackage.provenance.worktreeId ? { worktreeId: options.workerPackage.provenance.worktreeId } : {}),
+                comparisonKnown: options.comparisonKnown,
+                worktreeLocationId: options.worktreeLocationId,
+                packageHash: packageHash(options.workerPackage),
+                issuedSubject: provenanceForSubject({
+                    taskId: options.taskId,
+                    repository: options.workerPackage.provenance.repository ?? "none",
+                    ...(options.workerPackage.provenance.headSha ? { headSha: options.workerPackage.provenance.headSha } : {}),
+                    baselineId: options.workerPackage.provenance.baselineId ?? "unknown",
+                    candidateId: options.workerPackage.provenance.candidateId ?? "unknown",
+                    worktreeId: options.workerPackage.provenance.worktreeId ?? "unknown",
+                }, options.workerPackage.provenance.resourceId),
+            };
+            await writeFile(packagePath, packageContent, { encoding: "utf8", flag: "wx" });
+            await writeFile(metadataPath, `${JSON.stringify(metadata)}\n`, { encoding: "utf8", flag: "wx" });
+            let promptPath;
+            if (options.writePrompt !== undefined) {
+                promptPath = join(temporaryDirectory, "prompt.md");
+                await writeFile(promptPath, options.writePrompt, { encoding: "utf8", flag: "wx" });
+            }
+            try {
+                await rename(temporaryDirectory, directory);
+                temporaryCreated = false;
+            }
+            catch (error) {
+                if (await pathExists(directory)) {
+                    throw new Error(`Worker run collision: issued run ${options.runId} already exists; existing session is immutable.`);
+                }
+                throw error;
+            }
+            const finalPackagePath = join(directory, "package.json");
+            const finalMetadataPath = join(directory, "metadata.json");
+            const finalPromptPath = options.writePrompt === undefined ? undefined : join(directory, "prompt.md");
+            return {
+                packagePath: relative(options.rootDirectory, finalPackagePath).replace(/\\/g, "/"),
+                metadataPath: relative(options.rootDirectory, finalMetadataPath).replace(/\\/g, "/"),
+                ...(finalPromptPath ? { promptPath: relative(options.rootDirectory, finalPromptPath).replace(/\\/g, "/") } : {}),
+            };
         }
         catch (error) {
-            if (await pathExists(directory)) {
-                throw new Error(`Worker run collision: issued run ${options.runId} already exists; existing session is immutable.`);
+            if (temporaryCreated) {
+                await rm(temporaryDirectory, { recursive: true, force: true });
             }
             throw error;
         }
-        const finalPackagePath = join(directory, "package.json");
-        const finalMetadataPath = join(directory, "metadata.json");
-        const finalPromptPath = options.writePrompt === undefined ? undefined : join(directory, "prompt.md");
-        return {
-            packagePath: relative(options.rootDirectory, finalPackagePath).replace(/\\/g, "/"),
-            metadataPath: relative(options.rootDirectory, finalMetadataPath).replace(/\\/g, "/"),
-            ...(finalPromptPath ? { promptPath: relative(options.rootDirectory, finalPromptPath).replace(/\\/g, "/") } : {}),
-        };
-    }
-    catch (error) {
-        if (temporaryCreated) {
-            await rm(temporaryDirectory, { recursive: true, force: true });
-        }
-        throw error;
-    }
+    });
 }
 async function activateIssuedWorkerRun(options) {
-    validateWorkerRunId(options.runId);
-    const path = issuedActivationPath(options.rootDirectory, options.taskId, options.runId);
-    await resolveContainedAgenticPath(options.rootDirectory, relative(options.rootDirectory, path).replace(/\\/g, "/"), "file");
-    const activation = {
-        protocol: WORKER_PROTOCOL,
-        taskId: options.taskId,
-        runId: options.runId,
-        packageHash: packageHash(options.workerPackage),
-        activatedAt: new Date().toISOString(),
-    };
-    try {
-        await writeFile(path, `${JSON.stringify(activation)}\n`, { encoding: "utf8", flag: "wx" });
-    }
-    catch (error) {
-        if (error && typeof error === "object" && "code" in error && error.code === "EEXIST") {
-            throw new Error(`Worker run ${options.runId} is already activated; issued sessions are immutable.`);
+    return withLifecyclePublication(options.rootDirectory, "worker activation publication", async () => {
+        validateWorkerRunId(options.runId);
+        const path = issuedActivationPath(options.rootDirectory, options.taskId, options.runId);
+        await resolveContainedAgenticPath(options.rootDirectory, relative(options.rootDirectory, path).replace(/\\/g, "/"), "file");
+        const activation = {
+            protocol: WORKER_PROTOCOL,
+            taskId: options.taskId,
+            runId: options.runId,
+            packageHash: packageHash(options.workerPackage),
+            activatedAt: new Date().toISOString(),
+        };
+        try {
+            await writeFile(path, `${JSON.stringify(activation)}\n`, { encoding: "utf8", flag: "wx" });
         }
-        throw error;
-    }
-    return relative(options.rootDirectory, path).replace(/\\/g, "/");
+        catch (error) {
+            if (error && typeof error === "object" && "code" in error && error.code === "EEXIST") {
+                throw new Error(`Worker run ${options.runId} is already activated; issued sessions are immutable.`);
+            }
+            throw error;
+        }
+        return relative(options.rootDirectory, path).replace(/\\/g, "/");
+    });
 }
 async function readIssuedWorkerRun(rootDirectory, taskId, runId) {
     validateWorkerRunId(runId);

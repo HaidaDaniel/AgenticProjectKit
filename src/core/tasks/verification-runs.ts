@@ -1,6 +1,7 @@
 import { constants } from "node:fs";
 import { appendFile, lstat, mkdir, open } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { readLifecycleTextFiles, type LifecycleSourceDiscovery } from "../repository/lifecycle-sources.js";
 import { withLifecyclePublication } from "../repository/lifecycle-publication.js";
 import { resolveContainedAgenticPath } from "../config/paths.js";
 import {
@@ -469,6 +470,14 @@ export async function readVerificationRunRecords(
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
     throw error;
   }
+  const records = parseVerificationRunJournal(content);
+  return taskId === undefined ? records : records.filter((record) => record.taskId === taskId);
+}
+
+function parseVerificationRunJournal(content: string): VerificationRunRecord[] {
+  if (Buffer.byteLength(content, "utf8") > MAX_VERIFICATION_RUN_JOURNAL_BYTES) {
+    throw new TaskVerificationRunJournalError(["Verification run journal exceeds its byte safety bound."]);
+  }
   const lines = content.split("\n");
   if (lines.length > 0 && lines[lines.length - 1] === "") lines.pop();
   const records: VerificationRunRecord[] = [];
@@ -494,7 +503,35 @@ export async function readVerificationRunRecords(
     entries.push({ record, lineNumber: index + 1 });
   }
   validateVerificationRunJournalStructure(entries);
-  return taskId === undefined ? records : records.filter((record) => record.taskId === taskId);
+  return records;
+}
+
+export async function readPreservationVerificationRuns(
+  rootDirectory: string,
+  selectedRoot: string,
+  discovery: LifecycleSourceDiscovery,
+): Promise<VerificationRunRecord[]> {
+  const result = await readLifecycleTextFiles(rootDirectory, VERIFICATION_RUNS_PATH, undefined, discovery);
+  if (!result.complete) throw new Error("Verification run journal inventory is incomplete.");
+  const identities = new Map<string, string>();
+  const tasks = new Map<string, string>();
+  let selected: VerificationRunRecord[] = [];
+  for (const file of result.files) {
+    const records = parseVerificationRunJournal(file.content);
+    for (const record of records) {
+      const key = JSON.stringify([record.runId, record.event]);
+      const value = JSON.stringify(record);
+      const prior = identities.get(key);
+      const taskId = tasks.get(record.runId);
+      if ((prior !== undefined && prior !== value) || (taskId !== undefined && taskId !== record.taskId)) {
+        throw new Error("Conflicting verification run identities across lifecycle sources.");
+      }
+      identities.set(key, value);
+      tasks.set(record.runId, record.taskId);
+    }
+    if (file.source.root === selectedRoot && !file.source.preserved) selected = records;
+  }
+  return selected;
 }
 
 interface SettleVerificationRunOptions {

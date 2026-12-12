@@ -1,3 +1,4 @@
+import { withLifecyclePublication } from "../repository/lifecycle-publication.js";
 import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
@@ -1591,15 +1592,17 @@ export function buildTaskFileName(id, title) {
     return `${id}-${slugify(title)}.md`;
 }
 export async function withTaskMutationLock(rootDirectory, taskDirectory, command, taskId, run, lockOptions = {}) {
-    await assertTaskStorageContained(rootDirectory, taskDirectory);
-    const lockPath = join(rootDirectory, taskDirectory, ".apk.lock");
-    return withLocalMutationLock({
-        path: lockPath,
-        kind: "task-mutation",
-        command,
-        taskId,
-        ...lockOptions,
-    }, run);
+    return withLifecyclePublication(rootDirectory, command, async () => {
+        await assertTaskStorageContained(rootDirectory, taskDirectory);
+        const lockPath = join(rootDirectory, taskDirectory, ".apk.lock");
+        return withLocalMutationLock({
+            path: lockPath,
+            kind: "task-mutation",
+            command,
+            taskId,
+            ...lockOptions,
+        }, run);
+    });
 }
 /** Create a task while the caller already holds the task mutation lock. */
 export async function createTaskUnderTaskLock(rootDirectory, taskDirectory, input, runtime = {}) {
