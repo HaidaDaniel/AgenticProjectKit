@@ -1,7 +1,7 @@
 # Task 0373 - Research lifecycle storage concurrency and performance alternatives
 
-State: todo
-Owner: none
+State: done
+Owner: codex-v066-0373
 Mode: discovery
 Lane: architecture
 Type: audit
