@@ -2946,9 +2946,11 @@ or explicit refusal on incomplete reads.
 
 Status: proposed for operator approval in task 0374.
 
-Bind publication to checkout generation. Cleanup uses durable intent,
-complete cross-source conflict validation under a common final publication
-boundary, exact native outcome observation and idempotent settlement. Keep
+Capture the checkout generation before work and revalidate the same token
+at publication. Cleanup uses durable intent and complete cross-source
+conflict validation under a common final publication boundary. Hold the
+intent fence across process loss and revalidate authority and the exact
+native outcome before idempotent settlement. Keep
 existing task ownership and local append checks in their validated lock order.
 Require real-process barriers and interruption tests. Releases qualify a
 single-mutator-version local filesystem scope; older binaries may bypass

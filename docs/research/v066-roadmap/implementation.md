@@ -47,7 +47,9 @@ diagnostics and version preflight are included in Publication.
 - **Acceptance and verification.** Reusable barrier controls, raw baseline
   evidence and reproducible cases for 31/32/33 receipts, missing/ambiguous
   sources, F02 late writes, F03 pre-existing and concurrent third-source
-  conflicts, plus 0375 ordinary, multi-hop, invalid, interrupted/abandoned and
+  conflicts, a stale writer after same-path recreation and a third-source
+  collision attempt during post-crash recovery, plus 0375 ordinary,
+  multi-hop, invalid, interrupted/abandoned and
   legacy terminal replay. Include after-removal preserved-source proof and
   exact old-version fixture identities. Run focused tests and existing
   discovery checks. CI retains the qualified pinned toolchain and thresholds.
@@ -93,7 +95,9 @@ diagnostics and version preflight are included in Publication.
 - **Guarantees and migration.** Keep all current writer semantics, source
   bytes, review/ownership and candidate validation, existing task lock
   domains, guardian threat model and native containment. Migrate supported
-  writer call sites behind the shared guard before enabling removal. Keep
+  writer call sites behind the shared guard before enabling removal. Capture
+  non-reusable generation tokens before work, reject stale tokens at every
+  publication boundary and retain unresolved-intent fences across restarts. Keep
   prior-format read support and keep intent readers during writer rollback.
 - **Risks.** Inverted lock order, a late third-source writer, ambiguous Git
   result, an older binary bypass and unexpected filesystem behavior.
@@ -101,7 +105,9 @@ diagnostics and version preflight are included in Publication.
   Bound and verify unrelated-checkout progress under the guard; no lock spans
   agent or test execution. Snapshot includes all candidate conflicts and
   membership changes; unsupported or incomplete proof refuses. Exercise each
-  writer family, start/append/final publication, resume after interruption at
+  writer family, start/append/final publication, replacement checkout reuse,
+  third-source publication after interruption with pending native-effect
+  proof, and resume after interruption at
   each durable boundary, rollback before native effect, recovery after native
   effect, exact older-binary paths and unknown-format refusal. Observe two
   successive recovery invocations. Preserve then remove a disposable

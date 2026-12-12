@@ -11,15 +11,15 @@ The labels refer to the [proposed work](implementation.md).
 
 | ID | Disposition | Rationale and destination |
 | --- | --- | --- |
-| F01 | Fix before v0.6.6 | Archive growth disables proof within a routine repository lifetime. Authority task separates budgets and proves coverage, including mixed live/archive and exact boundaries. |
-| F02 | Fix before v0.6.6 | A supported acknowledged write was lost. Publication task fences all supported writer classes or makes affected operations refuse. |
-| F03 | Fix before v0.6.6 | Cleanup bypasses an already observable global conflict. Publication task checks generation-bound complete scope and refuses removals on uncertainty. |
-| F04 | Include in Authority | Bound inventory and per-command growth while keeping proof roots and exact-byte reuse. Defer packing and pruning. |
-| F05 | Deferred | Keep and qualify the documented same-instance/path boundary in Publication. Separate explicit relocation/export after release. |
-| F06 | Fix before v0.6.6 | Define and enforce the boundary for new mutators and qualify a single-version operational policy in Publication. Existing binaries require retirement or process-level controls to exclude their writes. |
-| F07 | Include in Authority | Command-local reuse and proof-inclusive scale checks are required. Defer broader Git batching and throughput tuning if correctness and the release envelope pass. |
-| F08 | Superseded by completed 0375 | Separate owner authority from Git attribution. Keep original candidate/evidence identity and carry replay fixtures into Foundation and 0361. |
-| F09 | Separate corrective task, after v0.6.6 by default | Normalize a short multiline goal at the existing worker summary boundary. Isolated tests are cheap, and supported task-level commands provide a workaround. Coordinate with DX but keep this correction independently reviewable if pulled forward. |
+| [F01](../../../.tasks/backlog/f01-lifecycle-source-exhaustion.md) | Fix before v0.6.6 | Archive growth disables proof within a routine repository lifetime. Authority task separates budgets and proves coverage, including mixed live/archive and exact boundaries. |
+| [F02](../../../.tasks/backlog/f02-incomplete-lifecycle-writer-fencing.md) | Fix before v0.6.6 | A supported acknowledged write was lost. Publication task fences all supported writer classes or makes affected operations refuse. |
+| [F03](../../../.tasks/backlog/f03-cross-source-preservation-conflicts.md) | Fix before v0.6.6 | Cleanup bypasses an already observable global conflict. Publication task checks generation-bound complete scope and refuses removals on uncertainty. |
+| [F04](../../../.tasks/backlog/f04-preservation-receipt-accumulation.md) | Include in Authority | Bound inventory and per-command growth while keeping proof roots and exact-byte reuse. Defer packing and pruning. |
+| [F05](../../../.tasks/backlog/f05-repository-relocation-portability.md) | Deferred | Keep and qualify the documented same-instance/path boundary in Publication. Separate explicit relocation/export after release. |
+| [F06](../../../.tasks/backlog/f06-mixed-version-mutation-safety.md) | Fix before v0.6.6 | Define and enforce the boundary for new mutators and qualify a single-version operational policy in Publication. Existing binaries require retirement or process-level controls to exclude their writes. |
+| [F07](../../../.tasks/backlog/f07-lifecycle-discovery-overhead.md) | Include in Authority | Command-local reuse and proof-inclusive scale checks are required. Defer broader Git batching and throughput tuning if correctness and the release envelope pass. |
+| [F08](../../../.tasks/backlog/f08-historical-completion-ownership-mismatch.md) | Superseded by completed 0375 | Separate owner authority from Git attribution. Keep original candidate/evidence identity and carry replay fixtures into Foundation and 0361. |
+| [F09](../../../.tasks/backlog/f09-multiline-worker-goal.md) | Separate corrective task, after v0.6.6 by default | Normalize a short multiline goal at the existing worker summary boundary. Isolated tests are cheap, and supported task-level commands provide a workaround. Coordinate with DX but keep this correction independently reviewable if pulled forward. |
 
 ## Technical debt D01–D20
 

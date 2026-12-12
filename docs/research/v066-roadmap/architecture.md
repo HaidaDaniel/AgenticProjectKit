@@ -37,12 +37,16 @@ refuses. Cache state never participates in evidence IDs or Gate policy.
 
 ## Writer admission and native removal
 
-A writer binds its admission to the canonical checkout identity and generation
-at publication. Long test and reviewer work stays outside the guard. Under
-the guard, revalidate authority and append to the canonical store before
-acknowledging publication. Cleanup seals the target generation with a durable
-intent, waits for in-scope unsettled writers or refuses, and stages the exact
-source bytes. Final admission validates the candidate receipt against the
+A writer captures a token for the canonical checkout identity and a
+non-reused generation before starting work that may produce lifecycle
+records. A synchronous writer can acquire it in its guarded write path.
+Long test and reviewer work stays outside the guard. At every append,
+publication and acknowledgment, revalidate the original token and
+authority. A stale writer cannot bind itself to a replacement checkout at
+the same path. Append to the canonical store under the guard before
+acknowledging publication. Cleanup seals the target generation with a
+durable intent, waits for in-scope unsettled writers or refuses, and stages
+the exact source bytes. Final admission validates the candidate receipt against the
 complete source/conflict view, including third checkouts. Source membership
 and competing publication are fenced across the final check and the native
 effect. A generation check followed by unlocked removal leaves the F03 race.
@@ -58,8 +62,13 @@ cannot be observed, refuse and keep the intent. Bound native execution and publi
 expected contention and recovery action for the qualified platform. A
 stale lock or timeout never certifies the native outcome. Native removal has no database
 transaction. Durable intent precedes effect, and settlement follows proof of
-the registered path's actual outcome. Recovery is idempotent. A receipt and a
-settlement establish different facts.
+the registered path's actual outcome. The intent survives process exit
+and guard release. Every participant checks unresolved intents under the
+common guard. Refuse changes that could invalidate the pending conflict,
+source membership or native-effect proof. Allow unrelated progress only
+when that separation is proved. Recovery revalidates current coverage,
+receipt authority and the exact native state before settling idempotently.
+A receipt and a settlement establish different facts.
 
 The user-visible recovery states are sealed, receipt published, native effect
 unknown, and settled. Preserve the target until the necessary proof exists.

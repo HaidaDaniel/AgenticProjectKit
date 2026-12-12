@@ -57,8 +57,8 @@ apk task epoch 0361 --owner <registered-owner> --actor <operator> --reason "<sam
 ```
 
 Claim before preparing the draft so the prior contract remains pinned.
-Present the preview and exact digest to the operator, then apply the epoch
-only when that digest is explicitly approved. If the old contract snapshot
+Present the preview and exact digest to the operator. The operator reviews
+it and explicitly runs the epoch command with that digest. If the old contract snapshot
 is missing, use the documented `--prior-snapshot` path and the same source
 for preview and apply. Refresh evidence on the amended epoch. This package
 neither authorizes a digest nor changes 0361.
