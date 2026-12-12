@@ -9,6 +9,8 @@ import sys
 import tempfile
 import time
 
+from qualification_io import artifact_digest, historical_proof, refuse_git_redirects
+
 RESEARCH = Path(__file__).resolve().parents[2] / "v066-lifecycle" / "prototypes"
 sys.path.insert(0, str(RESEARCH))
 from fixture import APK, NODE, cli, commit, git, merge, prepare, seed  # noqa: E402
@@ -21,6 +23,7 @@ parser.add_argument("--samples", type=int, default=1)
 parser.add_argument("--candidate-cli", type=Path)
 parser.add_argument("--expect-candidate", choices=("complete", "incomplete"))
 args = parser.parse_args()
+refuse_git_redirects(parser)
 candidate = args.candidate_cli.resolve(strict=True) if args.candidate_cli else None
 if not (2 <= args.receipts <= 5_000 and 0 <= args.live <= 33
         and 0 <= args.records <= 100_000 and 1 <= args.samples <= 30):
@@ -65,7 +68,7 @@ with tempfile.TemporaryDirectory(prefix="apk-v066-qualification-") as scratch:
     cli(root, "workspaces", "cleanup", workspace["id"], "--apply", "--json")
     assert not checkout.exists()
     control = cli(root, "task", "gate", "0001")
-    assert "Gate: pass" in control.stdout
+    original_proof = historical_proof(control)
     common_dir = Path(git(root, "rev-parse", "--path-format=absolute", "--git-common-dir"))
     head = git(root, "rev-parse", "HEAD")
     archives = common_dir / "apk-lifecycle-preservation"
@@ -95,7 +98,9 @@ with tempfile.TemporaryDirectory(prefix="apk-v066-qualification-") as scratch:
     paths = sorted(archives.glob("*.json"))
     report = {"node": subprocess.check_output([NODE, "--version"], text=True).strip(),
               "git": subprocess.check_output(["git", "--version"], text=True).strip(),
-              "primaryHead": head, "receipts": len(paths), "live": args.live,
+              "buildDigests": {"checkpoint": artifact_digest(APK),
+                               **({"candidate": artifact_digest(candidate)} if candidate else {})},
+              "archivedProof": original_proof, "primaryHead": head, "receipts": len(paths), "live": args.live,
               "archiveBytes": sum(path.stat().st_size for path in paths),
               "paddingRecords": records_written, "samples": []}
     assert report["archiveBytes"] <= 128 * 1024 * 1024
@@ -120,12 +125,15 @@ with tempfile.TemporaryDirectory(prefix="apk-v066-qualification-") as scratch:
                           "status": process.returncode, "profile": json.loads(trace.read_text())}
                 if command[0] == "task":
                     sample["gate"] = process.stdout
-                    if label == "candidate" and args.expect_candidate:
-                        if args.expect_candidate == "complete":
-                            assert process.returncode == 0 and "Gate: pass" in process.stdout, sample
-                        else:
-                            assert process.returncode == 1 and "Gate: blocked" in process.stdout, sample
-                            assert "incomplete" in process.stdout.lower(), sample
+                    expected = (args.expect_candidate if label == "candidate"
+                                else ("complete" if args.receipts + args.live <= 31 else "incomplete"))
+                    if expected == "complete":
+                        assert historical_proof(process) == original_proof, sample
+                    elif expected == "incomplete":
+                        assert process.returncode == 1 and "Gate: blocked" in process.stdout, sample
+                        assert "incomplete" in process.stdout.lower(), sample
+                    elif process.returncode == 0:
+                        assert historical_proof(process) == original_proof, sample
                 elif process.returncode:
                     sample["error"] = process.stderr[-500:]
                 report["samples"].append(sample)
