@@ -1,5 +1,7 @@
 # Progress
 
+Task 0376 is in progress under the accepted v0.6.6 roadmap. Its disposable archive and publication fixtures establish checkpoint outcomes for the authority and writer coordination contracts.
+
 Task 0375 is done at candidate `c929d58`. The corrected historical Gate re-proves the original Research C completion for 0373 after the supported owner transfer. See the [F08/F09 follow-up](audits/2026-12-12-v066-corrective-findings/f08-f09.md).
 
 Tasks 0350 and 0351 are done: merged verification epochs bind and replay a bounded predecessor DAG, blocked integrations can recover through an operator-approved amendment epoch, and coverage is restored with unchanged thresholds. Candidate `8d7ede6` passed canonical verification, hosted Quality 47554460769 and independent review. The latest validated release is v0.6.5, which ships this recovery. The live Nuts Garden 0210 task remains unchanged.

@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { appendFile, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import test from "node:test";
 import { promisify } from "node:util";
 
@@ -34,6 +35,11 @@ import {
   type ProjectTask,
 } from "./index.js";
 import { claimTask, doneTask, releaseTask, startTaskEpoch } from "./workflow.js";
+import {
+  PRESERVED_LIFECYCLE_PROTOCOL,
+  publishLifecycleSnapshot,
+  serializePreservedLifecycle,
+} from "../repository/lifecycle-preservation.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -900,5 +906,44 @@ test("lifecycle sources: discovery stops at the linked worktree bound and report
     assert.equal(discovery.complete, false);
     assert.equal(discovery.sources.length, 32);
     assert.ok(discovery.diagnostics.some((diagnostic) => /32-worktree bound/.test(diagnostic)), discovery.diagnostics.join("; "));
+  });
+});
+
+test("v0.6.6 qualification preserves separate archive memberships and detects a damaged source", {
+  skip: process.platform === "win32",
+}, async () => {
+  await withTempDirectory(async (directory) => {
+    await setupRepository(directory);
+    const git = (...args: string[]) => execFileAsync("git", args, { cwd: directory });
+    const commonDirectory = (await git("rev-parse", "--path-format=absolute", "--git-common-dir")).stdout.trim();
+    const head = (await git("rev-parse", "HEAD")).stdout.trim();
+    const sha256 = (data: string) => createHash("sha256").update(data).digest("hex");
+    const paths: string[] = [];
+    for (const name of ["first", "second"]) {
+      const content = '{"id":"identical-payload"}\n';
+      const snapshot = serializePreservedLifecycle({
+        protocol: PRESERVED_LIFECYCLE_PROTOCOL,
+        source: {
+          repositoryId: `repository:${sha256(dirname(commonDirectory))}`,
+          workspaceId: `ws-fixture-${name}`,
+          worktreeId: `worktree:${sha256(name)}`,
+          taskId: "0007",
+          branch: `fixture-${name}`,
+          registrationHead: head,
+        },
+        files: [{ path: ".agentic/runs.jsonl", bytes: Buffer.byteLength(content), sha256: sha256(content), content }],
+      });
+      paths.push((await publishLifecycleSnapshot(commonDirectory, snapshot)).path);
+    }
+
+    const intact = await listLifecycleSources(directory);
+    assert.equal(intact.complete, true, intact.diagnostics.join("; "));
+    assert.equal(intact.sources.filter((source) => source.preserved).length, 2);
+
+    await appendFile(paths[0], "corruption");
+    const damaged = await listLifecycleSources(directory);
+    assert.equal(damaged.complete, false);
+    assert.equal(damaged.sources.filter((source) => source.preserved).length, 1);
+    assert.ok(damaged.diagnostics.some((line) => line.includes("receipt") && line.includes("refused")), damaged.diagnostics.join("; "));
   });
 });
