@@ -2928,3 +2928,43 @@ completion snapshots pin a digest of the observed baseline trail. A legacy compl
 can re-prove using pre-completion records and its retained evidence without
 an additional completion or any rewrite. Divergent trails, unsupported
 transfers, pending recovery, and incomplete authority refuse completion.
+
+## ADR-0143 - Proposed source-local authority with bounded archive reads
+
+Status: proposed for operator approval in task 0374.
+
+Retain raw journals and repository-bound immutable receipts. Separate live
+and archived discovery budgets, establish complete key/source coverage and
+preserve independent claim/epoch chains. Share a command-local validated
+snapshot and evaluate a rebuildable index only if proof-inclusive results
+justify it. An index cannot authorize a verdict or destruction by itself.
+Replacing authoritative storage or raising the global cap alone has higher
+migration or correctness exposure. Require original-byte parity and fallback
+or explicit refusal on incomplete reads.
+
+## ADR-0144 - Proposed checkout admission and durable workspace settlement
+
+Status: proposed for operator approval in task 0374.
+
+Bind publication to checkout generation. Cleanup uses durable intent,
+complete cross-source conflict validation under a common final publication
+boundary, exact native outcome observation and idempotent settlement. Keep
+existing task ownership and local append checks in their validated lock order.
+Require real-process barriers and interruption tests. Releases qualify a
+single-mutator-version local filesystem scope; older binaries may bypass
+markers. Keep receipts and phase evidence through rollback and defer physical
+garbage collection or relocation until separately qualified.
+
+## ADR-0145 - Proposed bounded correctness sprint before v0.6.6
+
+Status: proposed for operator approval in task 0374.
+
+Qualify correctness fixtures, bounded source authority and safe publication
+before 0361. Keep 0375 ownership replay and the original historical proofs as
+regressions. Reuse current CLI, Gate, Git and public facades. Introduce only
+the seams needed for this sprint, defer broader batching, module decomposition
+and DX to proof parity and measured gains, and preserve exact-SHA release
+qualification and separate operator publication authorization.
+
+The [Research D package](research/v066-roadmap/README.md) records the alternatives,
+migration, targets and acceptance criteria for these proposals.
