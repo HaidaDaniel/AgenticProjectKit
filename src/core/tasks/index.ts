@@ -3770,14 +3770,11 @@ export interface PinnedCommitProvenance {
 export async function validatePinnedCommitProvenance(
   rootDirectory: string,
   pinnedHeadSha: string,
+  diagnosticSnapshot?: TaskDiagnosticSnapshot,
 ): Promise<PinnedCommitProvenance> {
   let currentHeadSha: string | undefined;
   try {
-    currentHeadSha = (await observedExecFile(
-      "git",
-      lifecycleGitArgs(["rev-parse", "--verify", "HEAD"]),
-      { cwd: rootDirectory, env: lifecycleGitEnvironment(), windowsHide: true },
-    )).stdout.trim() || undefined;
+    currentHeadSha = (await gitOutput(rootDirectory, ["rev-parse", "--verify", "HEAD"], diagnosticSnapshot)).trim() || undefined;
   } catch {
     currentHeadSha = undefined;
   }
@@ -3785,11 +3782,7 @@ export async function validatePinnedCommitProvenance(
     return { retained: false, ancestor: false, diagnostic: "Current HEAD cannot be resolved; historical completion fails closed." };
   }
   try {
-    await observedExecFile(
-      "git",
-      lifecycleGitArgs(["cat-file", "-e", `${pinnedHeadSha}^{commit}`]),
-      { cwd: rootDirectory, env: lifecycleGitEnvironment(), windowsHide: true },
-    );
+    await gitOutput(rootDirectory, ["cat-file", "-e", `${pinnedHeadSha}^{commit}`], diagnosticSnapshot);
   } catch {
     return {
       currentHeadSha,
@@ -3798,7 +3791,9 @@ export async function validatePinnedCommitProvenance(
       diagnostic: `Pinned completion commit ${shortenSha(pinnedHeadSha)} is not retained as a commit object in this repository; historical completion fails closed.`,
     };
   }
-  const ancestor = await gitCommitIsAncestor(rootDirectory, pinnedHeadSha, currentHeadSha);
+  const head = currentHeadSha;
+  const ancestry = () => gitCommitIsAncestor(rootDirectory, pinnedHeadSha, head);
+  const ancestor = await (diagnosticSnapshot?.memo(rootDirectory, `pinned-ancestor:${pinnedHeadSha}:${head}`, ancestry) ?? ancestry());
   return {
     currentHeadSha,
     retained: true,
@@ -4001,10 +3996,12 @@ async function readMergedTaskBaselineData(
     const files = await readLifecycleTextFiles(rootDirectory, TASK_BASELINES_PATH, diagnosticSnapshot, discovery);
     const chains: TaskClaimBaseline[][] = [];
     const byId = new Map<string, { record: TaskClaimBaseline; source: string }>();
+    const parsedArchives = new Map<string, TaskClaimBaseline[]>();
     for (const file of files.files) {
       let records: TaskClaimBaseline[];
       try {
-        records = parseTaskBaselineRecords(file.content);
+        records = (file.source.preserved && parsedArchives.get(file.content)) || parseTaskBaselineRecords(file.content);
+        if (file.source.preserved) parsedArchives.set(file.content, records);
       } catch (error: unknown) {
         if (error instanceof TaskBaselineFormatError) {
           throw new TaskBaselineFormatError(error.issues.map((issue) => `${file.source.label}: ${issue}`));
@@ -4029,7 +4026,7 @@ async function readMergedTaskBaselineData(
       .sort((left, right) => left.time.localeCompare(right.time) || left.baselineId.localeCompare(right.baselineId));
     return { records, chains, complete: files.complete, diagnostics: files.diagnostics };
   };
-  return diagnosticSnapshot && !discovery
+  return diagnosticSnapshot && (!discovery || discovery === await diagnosticSnapshot.lifecycleSources(rootDirectory))
     ? diagnosticSnapshot.memo(rootDirectory, "merged-baseline-data", load)
     : load();
 }
@@ -5804,6 +5801,7 @@ export async function proveTaskCompletionOwner(options: {
   time: string;
   chains: readonly TaskClaimBaseline[][];
   pinnedDigest?: string;
+  diagnosticSnapshot?: TaskDiagnosticSnapshot;
 }): Promise<string> {
   const { taskId, baselineId, owner, time, rootDirectory } = options;
   const refuse = (reason: string): never => {
@@ -5879,7 +5877,7 @@ export async function proveTaskCompletionOwner(options: {
     return refuse(`the final active claim does not name ${owner}`);
   }
   const { readTaskRecoveries } = await import("./claim-recovery.js");
-  const recoveries = await readTaskRecoveries(rootDirectory);
+  const recoveries = await readTaskRecoveries(rootDirectory, undefined, options.diagnosticSnapshot);
   if (!recoveries.complete) return refuse("recovery history is incomplete");
   const records = recoveries.records.filter((record) => record.taskId === taskId && record.time <= time
     && record.previousState !== "done" && record.previousState !== "canceled");
@@ -5942,7 +5940,7 @@ export async function proveTaskCompletionOwner(options: {
 
     // An orphan/blocked recovery can confirm a later transition. It cannot
     // stand in for an earlier owner's unrecorded relinquishment.
-    runLog ??= await readAuthoritativeRunLog(rootDirectory);
+    runLog ??= await readAuthoritativeRunLog(rootDirectory, await options.diagnosticSnapshot?.lifecycleSources(rootDirectory));
     const taskEvents = runLog.filter((event) => event.task === taskId && event.outcome === "ok");
     const claimUpperBound = transfers[index + 1]?.handoffs[0]?.time ?? time;
     const releaseUpperBound = releases[1]?.time ?? to.time;
@@ -6139,7 +6137,7 @@ async function resolveTaskBaselineLineage(
   let liveHead: string;
   try {
     await requireTaskGitHistory(rootDirectory, diagnosticSnapshot);
-    liveHead = (await gitOutput(rootDirectory, ["rev-parse", "HEAD"])).trim();
+    liveHead = (await gitOutput(rootDirectory, ["rev-parse", "HEAD"], diagnosticSnapshot)).trim();
   } catch (error: unknown) {
     return lineageFailure(`Current Git HEAD is unreadable (${error instanceof Error ? error.message : String(error)}).`, "unresolved");
   }
@@ -6158,7 +6156,9 @@ async function resolveTaskBaselineLineage(
   let discovery: LifecycleSourceDiscovery | undefined;
   try {
     const loadAuthority = async () => {
-      const inventory = dagCommits.length > 0 ? await listLifecycleSources(rootDirectory, true) : undefined;
+      const inventory = dagCommits.length > 0
+        ? await (diagnosticSnapshot?.lifecycleSources(rootDirectory) ?? listLifecycleSources(rootDirectory, true))
+        : undefined;
       const baselines = await readMergedTaskBaselineData(rootDirectory, diagnosticSnapshot, inventory);
       if (!baselines.complete) throw new Error(`Incomplete lifecycle baseline discovery: ${baselines.diagnostics.join(" ")}`);
       const evidence = await readTaskEvidenceWithSources(rootDirectory, undefined, diagnosticSnapshot, inventory);

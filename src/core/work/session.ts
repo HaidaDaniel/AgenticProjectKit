@@ -73,8 +73,8 @@ function safeDirectoryNames(entries: readonly { name: string; isDirectory: () =>
     .sort();
 }
 
-export async function listWorkerSessions(rootDirectory: string): Promise<DiscoveredWorkerSession[]> {
-  const discovery = await listLifecycleSources(rootDirectory);
+export async function listWorkerSessions(rootDirectory: string, inventory?: Awaited<ReturnType<typeof listLifecycleSources>>): Promise<DiscoveredWorkerSession[]> {
+  const discovery = inventory ?? await listLifecycleSources(rootDirectory);
   const byKey = new Map<string, DiscoveredWorkerSession>();
   for (const source of discovery.sources) {
     for (const session of await listWorkerSessionsFrom(source.root)) {

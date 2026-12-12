@@ -153,7 +153,10 @@ async function appendRecoveryRecord(rootDirectory, record) {
     await mkdir(dirname(auditPath), { recursive: true });
     await appendFile(auditPath, `${JSON.stringify(record)}\n`, "utf8");
 }
-export async function readTaskRecoveries(rootDirectory, discovery) {
+export async function readTaskRecoveries(rootDirectory, discovery, snapshot) {
+    if (!discovery && snapshot) {
+        return snapshot.memo(rootDirectory, "task-recoveries", async () => (readTaskRecoveries(rootDirectory, await snapshot.lifecycleSources(rootDirectory))));
+    }
     const merged = await readMergedLifecycleJsonl({
         rootDirectory,
         relativePath: TASK_RECOVERIES_PATH,

@@ -141,7 +141,7 @@ export async function projectWorkers(rootDirectory, registry, tasks, diagnostics
     if (unavailable)
         diagnostics.push("Task inventory is incomplete or invalid; worker readiness is unknown.");
     try {
-        sessions = await (diagnosticSnapshot?.memo(rootDirectory, "worker-sessions", () => listWorkerSessions(rootDirectory)) ?? listWorkerSessions(rootDirectory));
+        sessions = await (diagnosticSnapshot?.memo(rootDirectory, "worker-sessions", async () => listWorkerSessions(rootDirectory, await diagnosticSnapshot.lifecycleSources(rootDirectory))) ?? listWorkerSessions(rootDirectory));
     }
     catch (error) {
         unavailable = true;

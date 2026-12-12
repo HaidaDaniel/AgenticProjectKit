@@ -194,7 +194,7 @@ export async function projectWorkers(
   let unavailable = !inventoryComplete;
   if (unavailable) diagnostics.push("Task inventory is incomplete or invalid; worker readiness is unknown.");
   try {
-    sessions = await (diagnosticSnapshot?.memo(rootDirectory, "worker-sessions", () => listWorkerSessions(rootDirectory)) ?? listWorkerSessions(rootDirectory));
+    sessions = await (diagnosticSnapshot?.memo(rootDirectory, "worker-sessions", async () => listWorkerSessions(rootDirectory, await diagnosticSnapshot.lifecycleSources(rootDirectory))) ?? listWorkerSessions(rootDirectory));
   } catch (error: unknown) {
     unavailable = true;
     diagnostics.push(`Canonical worker-session state unavailable (${String(error instanceof Error ? error.message : error).slice(0, 512)}); worker readiness is unknown.`);

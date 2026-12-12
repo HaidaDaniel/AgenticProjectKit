@@ -24,8 +24,8 @@ function safeDirectoryNames(entries) {
         .map((entry) => entry.name)
         .sort();
 }
-export async function listWorkerSessions(rootDirectory) {
-    const discovery = await listLifecycleSources(rootDirectory);
+export async function listWorkerSessions(rootDirectory, inventory) {
+    const discovery = inventory ?? await listLifecycleSources(rootDirectory);
     const byKey = new Map();
     for (const source of discovery.sources) {
         for (const session of await listWorkerSessionsFrom(source.root)) {

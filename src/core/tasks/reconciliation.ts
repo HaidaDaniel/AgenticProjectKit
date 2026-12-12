@@ -1,3 +1,4 @@
+import type { TaskDiagnosticSnapshot } from "./diagnostics.js";
 import { createHash } from "node:crypto";
 import { appendFile, mkdir, unlink, writeFile } from "node:fs/promises";
 import { hostname } from "node:os";
@@ -344,12 +345,18 @@ function normalizeReconciliation(value: unknown, lineNumber: number): TaskReconc
 export async function readTaskReconciliations(
   rootDirectory: string,
   sourceInventory?: Awaited<ReturnType<typeof listLifecycleSources>>,
+  snapshot?: TaskDiagnosticSnapshot,
 ): Promise<{
   records: TaskReconciliationRecord[];
   complete: boolean;
   diagnostics: string[];
   sourceCount: number;
 }> {
+  if (!sourceInventory && snapshot) {
+    return snapshot.memo(rootDirectory, "all-reconciliations", async () => (
+      readTaskReconciliations(rootDirectory, await snapshot.lifecycleSources(rootDirectory))
+    ));
+  }
   const discovery = sourceInventory ?? await listLifecycleSources(rootDirectory, true);
   const merged = await readMergedLifecycleJsonl({
     rootDirectory,
@@ -373,8 +380,9 @@ export async function readTaskReconciliation(
   rootDirectory: string,
   taskId: string,
   sourceInventory?: Awaited<ReturnType<typeof listLifecycleSources>>,
+  snapshot?: TaskDiagnosticSnapshot,
 ): Promise<{ record?: TaskReconciliationRecord; diagnostics: string[] }> {
-  const all = await readTaskReconciliations(rootDirectory, sourceInventory);
+  const all = await readTaskReconciliations(rootDirectory, sourceInventory, snapshot);
   if (!all.complete) throw new TaskReconciliationError(["Incomplete lifecycle source discovery.", ...all.diagnostics]);
   const records = all.records.filter((record) => record.taskId === taskId);
   if (records.length === 0) return { diagnostics: all.diagnostics };

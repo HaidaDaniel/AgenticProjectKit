@@ -211,7 +211,7 @@ async function writeAgentShard(rootDirectory, agent, allowIdenticalExisting) {
 }
 export async function listAgents(rootDirectory, diagnosticSnapshot) {
     const load = async () => {
-        const discovery = await listLifecycleSources(rootDirectory);
+        const discovery = await (diagnosticSnapshot?.lifecycleSources(rootDirectory) ?? listLifecycleSources(rootDirectory));
         const byId = new Map();
         for (const source of discovery.sources) {
             const sharded = await readShardedAgents(source.root);
@@ -281,7 +281,7 @@ async function readLegacyRunLog(rootDirectory, agentsById) {
 }
 export async function readRunLog(rootDirectory, diagnosticSnapshot) {
     const load = async () => {
-        const discovery = await listLifecycleSources(rootDirectory);
+        const discovery = await (diagnosticSnapshot?.lifecycleSources(rootDirectory) ?? listLifecycleSources(rootDirectory));
         const agents = await listAgents(rootDirectory, diagnosticSnapshot);
         const agentsById = new Map(agents.map((agent) => [agent.id, agent]));
         const events = [];

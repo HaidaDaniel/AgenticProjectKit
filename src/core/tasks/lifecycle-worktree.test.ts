@@ -35,6 +35,7 @@ import {
   type ProjectTask,
 } from "./index.js";
 import { claimTask, doneTask, releaseTask, startTaskEpoch } from "./workflow.js";
+import { withDiagnosticSnapshot } from "./diagnostics.js";
 import {
   PRESERVED_LIFECYCLE_PROTOCOL,
   publishLifecycleSnapshot,
@@ -919,7 +920,8 @@ test("v0.6.6 qualification preserves separate archive memberships and detects a 
     const head = (await git("rev-parse", "HEAD")).stdout.trim();
     const sha256 = (data: string) => createHash("sha256").update(data).digest("hex");
     const paths: string[] = [];
-    for (const name of ["first", "second"]) {
+    for (let index = 0; index < 100; index += 1) {
+      const name = String(index);
       const content = '{"id":"identical-payload"}\n';
       const snapshot = serializePreservedLifecycle({
         protocol: PRESERVED_LIFECYCLE_PROTOCOL,
@@ -938,12 +940,48 @@ test("v0.6.6 qualification preserves separate archive memberships and detects a 
 
     const intact = await listLifecycleSources(directory);
     assert.equal(intact.complete, true, intact.diagnostics.join("; "));
-    assert.equal(intact.sources.filter((source) => source.preserved).length, 2);
+    assert.equal(intact.sources.filter((source) => source.preserved).length, 100);
+    assert.equal(intact.sources.filter((source) => !source.preserved).length, 1);
 
-    await appendFile(paths[0], "corruption");
+    await assert.rejects(withDiagnosticSnapshot(directory, ".tasks", async (snapshot) => {
+      const first = await snapshot.lifecycleSources(directory);
+      assert.equal(await snapshot.lifecycleSources(directory), first);
+      assert.equal(first.complete, true);
+      await appendFile(paths[0], "corruption");
+      return first;
+    }), /lifecycle ownership journals changed/);
+
     const damaged = await listLifecycleSources(directory);
     assert.equal(damaged.complete, false);
-    assert.equal(damaged.sources.filter((source) => source.preserved).length, 1);
+    assert.equal(damaged.sources.filter((source) => source.preserved).length, 99);
     assert.ok(damaged.diagnostics.some((line) => line.includes("receipt") && line.includes("refused")), damaged.diagnostics.join("; "));
+  });
+});
+
+test("archive authority is incomplete when the current linked checkout has an unqualified commondir pointer", {
+  skip: process.platform === "win32",
+}, async () => {
+  await withTempDirectory(async (directory) => {
+    await setupRepository(directory);
+    const linked = `${directory}-linked`;
+    await addLinkedWorktree(directory, linked);
+    const git = (...args: string[]) => execFileAsync("git", args, { cwd: linked });
+    const admin = (await git("rev-parse", "--absolute-git-dir")).stdout.trim();
+    const pointer = join(admin, "commondir");
+    const original = await readFile(pointer, "utf8");
+    const replacement = join(admin, "fixture-commondir");
+    await writeFile(replacement, original);
+    await rm(pointer);
+    await symlink(replacement, pointer);
+
+    const archives = join(directory, ".git", "apk-lifecycle-preservation");
+    await mkdir(archives, { mode: 0o700 });
+    await writeFile(join(archives, "unexpected"), "this archive cannot be silently omitted");
+    const observed = await listLifecycleSources(linked, true);
+    assert.equal(observed.complete, false);
+    assert.ok(observed.diagnostics.some((message) => message.includes("common-directory identity")));
+    const direct = await listLifecycleSources(linked);
+    assert.equal(direct.complete, false);
+    assert.ok(direct.diagnostics.some((message) => message.includes("unexpected entry")));
   });
 });

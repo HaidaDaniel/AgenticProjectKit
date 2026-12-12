@@ -1,4 +1,4 @@
-import type { TaskDiagnosticSnapshot } from "./diagnostics.js";
+import { withDiagnosticSnapshot, type TaskDiagnosticSnapshot } from "./diagnostics.js";
 // Type-only: erased at compile time, so this cannot create a runtime import
 // cycle with claim-recovery.ts (which imports this module statically).
 import type { TaskCompletionDeduplication, TaskRecoveryRecord } from "./claim-recovery.js";
@@ -395,7 +395,7 @@ async function countFrontierUsage(
   const diagnostics: string[] = [];
   let sessions: Awaited<ReturnType<typeof listWorkerSessions>>;
   try {
-    sessions = await (diagnosticSnapshot?.memo(rootDirectory, "worker-sessions", () => listWorkerSessions(rootDirectory)) ?? listWorkerSessions(rootDirectory));
+    sessions = await (diagnosticSnapshot?.memo(rootDirectory, "worker-sessions", async () => listWorkerSessions(rootDirectory, await diagnosticSnapshot.lifecycleSources(rootDirectory))) ?? listWorkerSessions(rootDirectory));
   } catch (error: unknown) {
     diagnostics.push(
       `Worker-session history could not be loaded; frontier run usage is blocked conservatively: ${error instanceof Error ? error.message : String(error)}`,
@@ -474,7 +474,11 @@ export async function evaluateTaskCompletionGate(options: {
     // A done task has no mutable candidate to capture. Its gate must be
     // re-proven from the persisted completion record instead of the live
     // worktree/HEAD state, which later tasks have legitimately moved on.
-    return evaluateDoneTaskCompletionGate(options, task, taskPath);
+    return options.diagnosticSnapshot
+      ? evaluateDoneTaskCompletionGate(options, task, taskPath)
+      : withDiagnosticSnapshot(options.rootDirectory, options.taskDirectory, (diagnosticSnapshot) => (
+        evaluateTaskCompletionGate({ ...options, diagnosticSnapshot })
+      ));
   }
   const candidate = await captureTaskCompletionCandidate(options);
   return evaluateCompletionGateForCandidate(options, candidate, { blockers: [], diagnostics: [] });
@@ -504,7 +508,7 @@ interface HistoricalGateContext {
  * classified run id that no longer matches the evidence journal fails closed.
  */
 async function classifyCompletionsForHistoricalGate(
-  options: { rootDirectory: string; taskId: string },
+  options: { rootDirectory: string; taskId: string; diagnosticSnapshot?: TaskDiagnosticSnapshot },
   gateEligibleCompletions: readonly TaskEvidenceRecord[],
   diagnostics: string[],
 ): Promise<
@@ -516,7 +520,10 @@ async function classifyCompletionsForHistoricalGate(
   // loaded lazily to keep the module graph acyclic (same pattern as
   // workflow.ts's lazy review import).
   const { readTaskRecoveries } = await import("./claim-recovery.js");
-  const journal = await readTaskRecoveries(options.rootDirectory);
+  const journal = await readTaskRecoveries(options.rootDirectory, undefined, options.diagnosticSnapshot);
+  if (!journal.complete) {
+    return { status: "blocked", blocker: "Completion duplicate classification requires complete recovery history." };
+  }
   const classifications = journal.records.filter((record): record is TaskRecoveryRecord & { completionDedup: TaskCompletionDeduplication } => (
     record.taskId === options.taskId
     && record.status === "committed"
@@ -726,6 +733,7 @@ async function evaluateDoneTaskCompletionGate(
       headSha,
       time: completion.time,
       chains: mergedBaselines.chains,
+      diagnosticSnapshot: options.diagnosticSnapshot,
       ...(completionSnapshot.ownershipTrailDigest ? { pinnedDigest: completionSnapshot.ownershipTrailDigest } : {}),
     });
   } catch (error) {
@@ -771,7 +779,7 @@ async function evaluateDoneTaskCompletionGate(
     // selection stays bounded by the empty set below.
   }
 
-  const provenance = await validatePinnedCommitProvenance(options.rootDirectory, headSha);
+  const provenance = await validatePinnedCommitProvenance(options.rootDirectory, headSha, options.diagnosticSnapshot);
   if (provenance.diagnostic) diagnostics.push(provenance.diagnostic);
   if (!provenance.retained || !provenance.ancestor) {
     historicalBlockers.push(
@@ -923,7 +931,7 @@ async function evaluateCompletionGateForCandidate(
       // 0363: Resolve the reconciliation pinned by the snapshot. Records
       // appended after completion are diagnostics only; they cannot
       // retroactively invalidate the completion.
-      const all = await readTaskReconciliations(options.rootDirectory);
+      const all = await readTaskReconciliations(options.rootDirectory, undefined, options.diagnosticSnapshot);
       diagnostics.push(...all.diagnostics);
       if (!all.complete) {
         blockers.push(`Historical reconciliation metadata is unreadable for task ${task.id}: incomplete lifecycle source discovery.`);
@@ -953,7 +961,7 @@ async function evaluateCompletionGateForCandidate(
         }
       }
     } else {
-      const reconciliationRead = await readTaskReconciliation(options.rootDirectory, task.id);
+      const reconciliationRead = await readTaskReconciliation(options.rootDirectory, task.id, undefined, options.diagnosticSnapshot);
       reconciliation = reconciliationRead.record;
       diagnostics.push(...reconciliationRead.diagnostics);
     }

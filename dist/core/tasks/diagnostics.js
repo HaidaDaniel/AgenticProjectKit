@@ -3,7 +3,7 @@ import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { homedir } from "node:os";
 import { readAgenticConfigFile } from "../config/index.js";
 import { observedExecFile } from "../perf/index.js";
-import { assertLifecycleCheckoutRoot, assertLifecycleSourceInventory, lifecycleGitArgs, lifecycleGitEnvironment, rejectGitAuthorityOverrides } from "../repository/lifecycle-sources.js";
+import { assertLifecycleCheckoutRoot, assertLifecycleSourceInventory, listLifecycleSources, lifecycleGitArgs, lifecycleGitEnvironment, rejectGitAuthorityOverrides } from "../repository/lifecycle-sources.js";
 const MAX_WITNESS_ENTRIES = 50_000;
 export class DiagnosticSnapshotError extends Error {
     constructor(message) {
@@ -249,6 +249,16 @@ export class TaskDiagnosticSnapshot {
             this.gitlinks.set(path, { identity, read });
         return identity;
     }
+    lifecycleSources(root) {
+        return this.memo(root, "lifecycle-sources", async () => {
+            const inventory = await listLifecycleSources(root, true);
+            // Partial diagnostic views remain reportable. They never establish
+            // complete authority and are not reused for destructive operations.
+            if (inventory.complete)
+                this.witnessLifecycleInventory(inventory);
+            return inventory;
+        });
+    }
     witnessLifecycleInventory(inventory) {
         this.assertLocation(this.rootDirectory);
         this.lifecycleInventories.add(inventory);
@@ -443,7 +453,7 @@ export class TaskDiagnosticSnapshot {
     async finish() {
         const state = await this.gitState();
         for (const inventory of this.lifecycleInventories) {
-            await assertLifecycleSourceInventory(this.rootDirectory, inventory).catch(() => {
+            await assertLifecycleSourceInventory(this.rootDirectory, inventory, true).catch(() => {
                 throw new DiagnosticSnapshotError("lifecycle ownership journals changed during capture");
             });
         }

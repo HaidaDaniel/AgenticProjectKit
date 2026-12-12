@@ -444,7 +444,7 @@ export async function readTaskEvidenceWithSources(rootDirectory, taskId, diagnos
                 : `Evidence line ${lineNumber} in a linked worktree must be valid JSON (${detail}).`,
         ]),
     });
-    const merged = diagnosticSnapshot && !discovery ? await diagnosticSnapshot.memo(rootDirectory, "evidence", load) : await load();
+    const merged = diagnosticSnapshot && (!discovery || discovery === await diagnosticSnapshot.lifecycleSources(rootDirectory)) ? await diagnosticSnapshot.memo(rootDirectory, "evidence", load) : await load();
     return {
         records: taskId === undefined ? merged.records : filterTaskEvidence(merged.records, taskId),
         complete: merged.complete,

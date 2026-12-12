@@ -263,7 +263,10 @@ function normalizeReconciliation(value, lineNumber) {
         time,
     };
 }
-export async function readTaskReconciliations(rootDirectory, sourceInventory) {
+export async function readTaskReconciliations(rootDirectory, sourceInventory, snapshot) {
+    if (!sourceInventory && snapshot) {
+        return snapshot.memo(rootDirectory, "all-reconciliations", async () => (readTaskReconciliations(rootDirectory, await snapshot.lifecycleSources(rootDirectory))));
+    }
     const discovery = sourceInventory ?? await listLifecycleSources(rootDirectory, true);
     const merged = await readMergedLifecycleJsonl({
         rootDirectory,
@@ -283,8 +286,8 @@ export async function readTaskReconciliations(rootDirectory, sourceInventory) {
         await assertLifecycleSourceInventory(rootDirectory, discovery);
     return { records: merged.records, complete: merged.complete, diagnostics: merged.diagnostics, sourceCount: merged.sources.length };
 }
-export async function readTaskReconciliation(rootDirectory, taskId, sourceInventory) {
-    const all = await readTaskReconciliations(rootDirectory, sourceInventory);
+export async function readTaskReconciliation(rootDirectory, taskId, sourceInventory, snapshot) {
+    const all = await readTaskReconciliations(rootDirectory, sourceInventory, snapshot);
     if (!all.complete)
         throw new TaskReconciliationError(["Incomplete lifecycle source discovery.", ...all.diagnostics]);
     const records = all.records.filter((record) => record.taskId === taskId);

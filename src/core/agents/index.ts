@@ -305,7 +305,7 @@ async function writeAgentShard(
 
 export async function listAgents(rootDirectory: string, diagnosticSnapshot?: TaskDiagnosticSnapshot): Promise<RegisteredAgent[]> {
   const load = async (): Promise<RegisteredAgent[]> => {
-    const discovery = await listLifecycleSources(rootDirectory);
+    const discovery = await (diagnosticSnapshot?.lifecycleSources(rootDirectory) ?? listLifecycleSources(rootDirectory));
     const byId = new Map<string, RegisteredAgent>();
     for (const source of discovery.sources) {
       const sharded = await readShardedAgents(source.root);
@@ -408,7 +408,7 @@ async function readLegacyRunLog(
 
 export async function readRunLog(rootDirectory: string, diagnosticSnapshot?: TaskDiagnosticSnapshot): Promise<RunLogEvent[]> {
   const load = async () => {
-    const discovery = await listLifecycleSources(rootDirectory);
+    const discovery = await (diagnosticSnapshot?.lifecycleSources(rootDirectory) ?? listLifecycleSources(rootDirectory));
     const agents = await listAgents(rootDirectory, diagnosticSnapshot);
     const agentsById = new Map(agents.map((agent) => [agent.id, agent]));
     const events: RunLogEvent[] = [];

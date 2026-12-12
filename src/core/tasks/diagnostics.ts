@@ -5,7 +5,7 @@ import { homedir } from "node:os";
 import { readAgenticConfigFile, type AgenticConfig } from "../config/index.js";
 import type { ConfigReader } from "../config/file.js";
 import { observedExecFile } from "../perf/index.js";
-import { assertLifecycleCheckoutRoot, assertLifecycleSourceInventory, lifecycleGitArgs, lifecycleGitEnvironment, rejectGitAuthorityOverrides, type LifecycleSourceDiscovery } from "../repository/lifecycle-sources.js";
+import { assertLifecycleCheckoutRoot, assertLifecycleSourceInventory, listLifecycleSources, lifecycleGitArgs, lifecycleGitEnvironment, rejectGitAuthorityOverrides, type LifecycleSourceDiscovery } from "../repository/lifecycle-sources.js";
 import type { TaskEvidenceCandidateSubject } from "./evidence.js";
 
 const MAX_WITNESS_ENTRIES = 50_000;
@@ -228,6 +228,16 @@ export class TaskDiagnosticSnapshot {
     return identity;
   }
 
+  lifecycleSources(root: string): Promise<LifecycleSourceDiscovery> {
+    return this.memo(root, "lifecycle-sources", async () => {
+      const inventory = await listLifecycleSources(root, true);
+      // Partial diagnostic views remain reportable. They never establish
+      // complete authority and are not reused for destructive operations.
+      if (inventory.complete) this.witnessLifecycleInventory(inventory);
+      return inventory;
+    });
+  }
+
   witnessLifecycleInventory(inventory: LifecycleSourceDiscovery): void {
     this.assertLocation(this.rootDirectory);
     this.lifecycleInventories.add(inventory);
@@ -401,7 +411,7 @@ export class TaskDiagnosticSnapshot {
   private async finish(): Promise<void> {
     const state = await this.gitState();
     for (const inventory of this.lifecycleInventories) {
-      await assertLifecycleSourceInventory(this.rootDirectory, inventory).catch(() => {
+      await assertLifecycleSourceInventory(this.rootDirectory, inventory, true).catch(() => {
         throw new DiagnosticSnapshotError("lifecycle ownership journals changed during capture");
       });
     }

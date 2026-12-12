@@ -1,3 +1,4 @@
+import type { TaskDiagnosticSnapshot } from "./diagnostics.js";
 import { createHash } from "node:crypto";
 import { appendFile, lstat, mkdir } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
@@ -263,7 +264,13 @@ async function appendRecoveryRecord(rootDirectory: string, record: TaskRecoveryR
 export async function readTaskRecoveries(
   rootDirectory: string,
   discovery?: LifecycleSourceDiscovery,
+  snapshot?: TaskDiagnosticSnapshot,
 ): Promise<{ records: TaskRecoveryRecord[]; diagnostics: string[]; complete: boolean }> {
+  if (!discovery && snapshot) {
+    return snapshot.memo(rootDirectory, "task-recoveries", async () => (
+      readTaskRecoveries(rootDirectory, await snapshot.lifecycleSources(rootDirectory))
+    ));
+  }
   const merged = await readMergedLifecycleJsonl({
     rootDirectory,
     relativePath: TASK_RECOVERIES_PATH,
