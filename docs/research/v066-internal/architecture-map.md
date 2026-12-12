@@ -8,14 +8,14 @@ refactoring decision.
 
 - `src/cli/index.ts` — process entry, argument dispatch.
 - `src/cli/command-registry.ts` — command registration.
-- `src/cli/commands/*.ts` — command adapters (`task.ts` alone is 1,592 lines).
+- `src/cli/commands/*.ts` — command adapters (`task.ts` alone is 1,591 lines).
 - `src/core/tasks/index.ts` — the main task-domain facade and implementation
-  barrel (9,002 lines, 125 exports, 141 local functions).
+  barrel (9,001 lines, 125 exports, 141 local functions).
 - `src/core/tasks/workflow.ts` — claim/release/block/review/done/cancel and
   epoch transitions.
 - `src/core/tasks/gate.ts` — live and historical completion gate.
 - `src/core/workspaces/index.ts` — workspace record, creation, adoption,
-  cleanup, preservation and safety assessment (2,821 lines, 63 exports).
+  cleanup, preservation and safety assessment (2,820 lines, 63 exports).
 - `src/core/agents/index.ts` — agent registry and run log.
 - `src/core/repository/lifecycle-sources.ts` — cross-worktree/preserved source
   discovery and merged reads.
@@ -38,17 +38,19 @@ CLI commands
 ```
 
 The actual import graph is not acyclic. Static relative imports produce 387
-edges and two strongly connected components:
+unique `(from,to)` pairs (350 value + 40 type-only, overlap deduplicated) and
+two combined strongly connected components; the value-only graph still has an
+11-file cycle:
 
 1. `lifecycle-preservation.ts` <-> `lifecycle-sources.ts` (2 files).
-2. A 29-file lifecycle/config/task/workspace cluster containing
+2. A 28-file combined lifecycle/config/task/workspace cluster (11-file value-only runtime cycle) containing
    `tasks/index.ts`, `gate.ts`, `workflow.ts`, `review.ts`, `claim-recovery.ts`,
    `workspaces/index.ts`, `agents/index.ts`, config modules, `work/session.ts`
    and others.
 
-The 29-file cluster is driven substantially by barrel imports:
+The 28-file combined cluster is driven substantially by barrel imports:
 
-- `src/core/tasks/index.ts` is imported by 37 source files and re-exports
+- `src/core/tasks/index.ts` is imported by 37 static source files (28 value importers) and re-exports
   `workflow`, task types and helpers.
 - `src/core/config/index.ts` is imported by 33 files.
 - `src/core/config/paths.ts` is imported by 29 files.
@@ -116,8 +118,8 @@ system.
 - No global cross-command lifecycle cache exists. This is a strength: a stale
   verdict cannot leak between commands today.
 - Lifecycle source discovery and evidence/baseline parsing are repeated within
-  one command (12 discovery call sites and 37 evidence/baseline reader call
-  sites in non-test source), which is the main command-local duplication.
+  one command (12 discovery call sites plus repeated evidence/baseline reader
+  calls in non-test source), which is the main command-local duplication.
 
 ## Architectural boundaries at risk
 

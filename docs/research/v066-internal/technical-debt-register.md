@@ -11,25 +11,25 @@ Classifications are deliberately narrow:
 - **Hypothesis** — plausible but not yet reproduced.
 - **Cosmetic** — preference only; not release-relevant.
 
-Line counts are not used as severity evidence.
+Line counts are not used as severity evidence. Where a finding spans categories, the summary lists the controlling primary category and the entry names the secondary dimension; testing debt and agent-experience debt are subdimensions of architecture debt, not separate primary categories.
 
 ## Summary
 
 | ID | Classification | Severity | Short title | Release relevance |
 | --- | --- | --- | --- | --- |
-| D01 | Architecture debt | High | 29-file cyclic lifecycle/config/agent/workspace cluster | Research D |
+| D01 | Architecture debt | High | 28-file combined cyclic lifecycle/config/agent/workspace cluster (11-file value-only runtime cycle) | Research D |
 | D02 | Architecture debt | High | `tasks/index.ts` is a facade + parser + baseline + Git + verification god module | Research D |
-| D03 | Performance/architecture debt | High | Repeated lifecycle discovery and parsing within one command | Research C/D |
+| D03 | Performance defect | High | Repeated lifecycle discovery and parsing within one command | Research C/D |
 | D04 | Performance defect | High | 267–449 Git subprocesses per status/attention | Research C/D |
-| D05 | Defect/scalability | High | F01 source budget exhaustion | Pre-release decision |
-| D06 | Defect/concurrency | High | F02 incomplete writer fence | Pre-release decision |
-| D07 | Defect/authority | High | F03 scoped vs global conflict validation | Pre-release decision |
+| D05 | Defect | High | F01 source budget exhaustion | Pre-release decision |
+| D06 | Defect | High | F02 incomplete writer fence | Pre-release decision |
+| D07 | Defect | High | F03 scoped vs global conflict validation | Pre-release decision |
 | D08 | Architecture debt | Medium-high | F04 receipt accumulation without retention | Research C |
 | D09 | Operational limitation | Medium | F05 path-bound repository identity | Research C |
 | D10 | Operational limitation | High | F06 mixed-version mutation not enforced | Pre-release decision |
-| D11 | Testing debt | High | `task.test.ts` 19.8k lines, 487 temp fixtures, Node 24 coverage OOM | Research D |
-| D12 | Agent-experience debt | Medium-high | CLI surface/help and command naming friction | Research D |
-| D13 | Agent-experience debt | Medium-high | Context packs can reach ~138k estimated tokens | Research D |
+| D11 | Architecture debt (testing) | High | `task.test.ts` 19.8k lines, 487 temp fixtures, Node 24 coverage OOM | Research D |
+| D12 | Architecture debt (agent experience) | Medium-high | CLI surface/help and command naming friction | Research D |
+| D13 | Architecture debt (agent experience) | Medium-high | Context packs can reach ~138k estimated tokens | Research D |
 | D14 | Architecture debt | Medium | Recovery mechanisms are distributed and partially overlapping | Research D |
 | D15 | Architecture debt | Medium | Local vs merged baseline readers create dual semantics | Research D |
 | D16 | Architecture debt | Medium | Workspace module mixes six lifecycle responsibilities | Research D |
@@ -47,8 +47,8 @@ Line counts are not used as severity evidence.
 - **Root cause:** `tasks/index.ts` is both a facade/barrel and an implementation
   module; config compatibility imports it; agents/workspaces import lifecycle
   readers and the facade.
-- **Evidence:** 387 relative-import edges; a 29-file SCC plus a 2-file
-  preservation/source SCC. Fan-in: `tasks/index.ts` 37, `config/index.ts` 33,
+- **Evidence:** 387 unique static pairs (350 value + 40 type-only); a 28-file combined SCC (11-file value-only runtime SCC) plus a 2-file
+  preservation/source SCC. Fan-in: `tasks/index.ts` 37 static (28 value), `config/index.ts` 33,
   `config/paths.ts` 29.
 - **Impact:** changes ripple across domains; hard to reason about dependency
   direction; encourages more imports through the barrel; type-only and runtime
@@ -66,10 +66,10 @@ Line counts are not used as severity evidence.
 
 ## D02 — `tasks/index.ts` god module
 
-- **Source:** `src/core/tasks/index.ts` (9,002 lines, 125 exports, 141 local
+- **Source:** `src/core/tasks/index.ts` (9,001 lines, 125 exports, 141 local
   functions): parser, task I/O, baseline capture, Git attribution, verification
   runner, provenance/next/status helpers.
-- **Evidence:** `measurements/source-inventory.json`; 37 importers.
+- **Evidence:** `measurements/source-inventory.json`; 37 static importers (28 value).
 - **Root cause:** the task domain grew by appending cohesive subdomains to one
   facade instead of extracting modules.
 - **Impact:** high review/merge cost; difficult focused testing; barrel cycles;
@@ -86,8 +86,8 @@ Line counts are not used as severity evidence.
 
 ## D03 — Repeated lifecycle discovery and parsing
 
-- **Source:** 12 `listLifecycleSources` call sites and 37 evidence/baseline
-  reader call sites in non-test source; `lifecycle-sources.ts:232-334,408-563`;
+- **Source:** 12 `listLifecycleSources` call sites plus repeated evidence/baseline
+  reader calls in non-test source; `lifecycle-sources.ts:232-334,408-563`;
   `tasks/evidence.ts:721+`; `agents/index.ts:308,411,438`;
   `work/session.ts:77,367`; `reconciliation.ts:353`.
 - **Evidence:** command-local source discovery is repeated across status,
@@ -146,12 +146,17 @@ Line counts are not used as severity evidence.
 
 - **Source:** `tasks/index.ts:8301-8312,8627-8642,8885-8900`;
   `review.ts:622,651,902,922`; `agents/index.ts:374`;
-  `reconciliation.ts`; `workspaces/index.ts:2670+`.
-- **Evidence:** source-confirmed writer inventory; only verification
-  admission/terminal, completion, claim/epoch/recovery and workspace cleanup use
-  the common task lock. Post-terminal verify run log, external records, review,
-  decisions and registration do not.
-- **Impact:** a supported writer can append into a checkout being removed.
+  `work/index.ts:838,992,1022`; `tasks/dogfood.ts:335,397,431`;
+  `reconciliation.ts`; `workspaces/index.ts:1478,1532,1773,2692`;
+  `workspaces/adoption.ts:234`.
+- **Evidence:** source-confirmed writer inventory. The common task lock is used
+  by verification admission/terminal, completion, claim/epoch/recovery,
+  workspace handoff/prepare/adopt/cleanup and parts of `done`. It is not used by
+  post-terminal verify run-log appends, external `--record`, review evidence and
+  run log, human decisions, agent registration, worker-result evidence/run log,
+  dogfood evidence/run log, or reconciliation (which uses its own lock).
+- **Impact:** a supported writer can append into a checkout being removed. The
+  report's earlier "only ... use the common lock" wording was incomplete.
 - **Direction:** Research C writer inventory and checkout-scoped admission
   model; document external writers as out of scope.
 - **Release relevance:** potential blocker.
@@ -201,7 +206,7 @@ Line counts are not used as severity evidence.
 
 ## D11 — Test monolith and coverage memory
 
-- **Source:** `src/core/tasks/task.test.ts` 19,842 lines / 542 tests / 487
+- **Source:** `src/core/tasks/task.test.ts` 19,841 lines / 542 tests / 487
   `withTempDirectory` mentions; `src/cli/cli.test.ts` 6,069 lines / 173 tests;
   15 setup helpers.
 - **Evidence:** `measurements/test-toolchain.json`: 25 files, 1,275 tests,
@@ -214,7 +219,7 @@ Line counts are not used as severity evidence.
 
 ## D12 — CLI surface and naming friction
 
-- **Source:** `src/cli/commands/task.ts` 1,592 lines; root help 9,135 bytes;
+- **Source:** `src/cli/commands/task.ts` 1,591 lines; root help 9,135 bytes;
   task help 2,770 bytes; `apk tasks` vs `apk task ...`; `apk task verify`
   owner optional but gate eligibility depends on owner.
 - **Evidence:** command inventory/help sizes; docs repeatedly explain aliases
@@ -226,8 +231,8 @@ Line counts are not used as severity evidence.
 
 ## D13 — Context size and task-contract overhead
 
-- **Source:** `AGENTS.md` 85 lines; `docs/task-system.md` 931 lines;
-  `docs/decisions.md` 2,915 lines; 215 task contracts averaging 114 lines and
+- **Source:** `AGENTS.md` 85 lines / 6.8 KB; `docs/task-system.md` 931 lines / 158 KB;
+  `docs/decisions.md` 2,915 lines / 294 KB; 215 task contracts averaging 114 lines and
   ~9.8 context files; 0371 context = 16 files, 552,438 bytes (~138k estimated
   tokens).
 - **Evidence:** `measurements/agent-context.json`.
@@ -263,7 +268,7 @@ Line counts are not used as severity evidence.
 
 ## D16 — Workspace module breadth
 
-- **Source:** `workspaces/index.ts` 2,821 lines / 63 exports; functions from
+- **Source:** `workspaces/index.ts` 2,820 lines / 63 exports; functions from
   `assessWorkspaceSafety:1973` through `removeWorkspace:2685`.
 - **Evidence:** six responsibilities (context, safety, creation, adoption,
   cleanup, preservation) plus Git parsing/renderers.

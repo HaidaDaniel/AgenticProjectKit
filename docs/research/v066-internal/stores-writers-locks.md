@@ -44,15 +44,21 @@ cleanup authority.
 | Review evidence/run log | `review.ts` | evidence append/local | **no** (F02) |
 | Human decision evidence | `workflow.ts`/review | evidence append | **no** (F02) |
 | Agent registration/run log | `agents/index.ts` | none/local append | **no** (F02) |
+| Worker-result evidence/run log | `work/index.ts:992,1022` | evidence append/local | **no** (F02) |
+| Worker package issuance log | `work/index.ts:838` | local append | **no** (F02) |
+| Dogfood evidence/run log | `tasks/dogfood.ts:397,335,431` | evidence append/local | **no** (F02) |
 | Reconciliation | `reconciliation.ts` | reconciliation lock | not the common task lock (F02) |
 | Claim recovery | `claim-recovery.ts` | common task | yes |
-| Workspace creation/adoption/cleanup | `workspaces/index.ts` | workspace + common task | yes for cleanup |
+| Workspace handoff/prepare | `workspaces/index.ts:1478,1532,1773` | workspace + common task | yes |
+| Workspace adoption | `workspaces/adoption.ts:234` | workspace + common task | yes |
+| Workspace creation/cleanup | `workspaces/index.ts` | workspace + common task | yes for cleanup |
 | Preservation | `workspaces/index.ts` | workspace + common task in cleanup | preview/manual apply workspace lock only |
 | Perf trace | `perf/index.ts` | none | transient, not authority |
 
 The distinction matters: "fenced with cleanup" above means the supported path
 takes the same shared task lock while cleanup holds it. It does not claim
-OS-level containment against external processes.
+OS-level containment against external processes. Worker-result, dogfood and
+registration writers are supported APK paths, not test-only fixtures.
 
 ## Lock domains and order
 

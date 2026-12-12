@@ -1,0 +1,8 @@
+{
+  "method": "strace -f -e trace=openat; counts include all processes; .agentic count matches openat lines containing '.agentic'; duplicate count is the number of opens of the most-read lifecycle journal in that run",
+  "cases": [
+    {"label": "self/status", "openatCalls": 12799, "agenticOpenatCalls": 2319, "mostReadLifecycleJournal": ".agentic/task-reconciliations.jsonl", "mostReadCount": 15},
+    {"label": "nuts/status", "openatCalls": 22507, "agenticOpenatCalls": 984, "mostReadLifecycleJournal": ".agentic/task-reconciliations.jsonl", "mostReadCount": 32}
+  ],
+  "notInstrumented": "Direct JSON.parse call counts require source instrumentation; this research did not modify production code. Record counts are approximated by journal line counts and the measured aggregate discovery/parse time in F07."
+}

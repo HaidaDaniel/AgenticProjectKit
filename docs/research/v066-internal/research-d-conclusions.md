@@ -5,16 +5,17 @@ what is proven from what needs B/C.
 
 ## What is proven
 
-1. APK's lifecycle domain is structurally coupled: a 29-file cyclic cluster and
+1. APK's lifecycle domain is structurally coupled: a 28-file combined cluster (11-file value-only runtime cycle) and
    a 2-file preservation/source cycle; `tasks/index.ts` is a 9k-line facade with
-   125 exports and 37 importers.
+   125 exports and 37 static importers (28 value).
 2. Status/attention repeatedly perform Git and lifecycle discovery: 267 Git
    subprocesses on the self repo, 449 on Nuts Garden, 258 on Translator Agent.
    Wall time is multi-second and RSS is hundreds of MB on real histories.
 3. Worktree count alone drives status from ~1 s (0) to ~11.6 s (31) in a
    synthetic 211-task fixture.
 4. Preserved-history parsing scales to ~2.4 s and ~749 MB at 31 receipts with
-   3.4 MB journals; F01 makes the same history fail closed at the source cap.
+   3.4 MB journals; F01 makes 32 receipts incomplete and 33 receipts discard the
+   preserved list.
 5. Test feedback is expensive: 38,958 test lines, a 19.8k-line task test, and a
    Node 24 c8 OOM; Node 22 passes.
 6. Agent context can reach ~138k estimated tokens for a research task; task

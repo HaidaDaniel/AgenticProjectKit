@@ -10,18 +10,17 @@ production code was changed.**
 APK is functionally strong and unusually well tested for its stage, but its
 internal architecture has accumulated a large coupled lifecycle core:
 
-1. **Structural coupling.** Static imports form a 29-file cyclic cluster across
+1. **Structural coupling.** Static imports form a 28-file combined cluster (11-file value-only runtime cycle) across
    tasks, config, agents, work and workspaces, plus a preservation/source cycle.
-   `src/core/tasks/index.ts` is a 9,002-line facade with 125 exports and 37
-   importers.
+   `src/core/tasks/index.ts` is a 9,001-line facade with 125 exports and 37 static importers (28 value).
 2. **Repeated lifecycle work.** A single `status` performs 267 Git subprocesses
    on this repository and 449 on Nuts Garden; status/attention take 3–7.5 s and
    peak at ~200–525 MB RSS on measured histories. A 211-task fixture with 31
    worktrees took ~11.6 s for status.
 3. **Source/history scaling.** Preserved receipts are re-read and re-parsed on
    every discovery. With 31 receipts carrying 3.4 MB journals, discovery plus
-   evidence parsing took ~2.4 s and ~749 MB RSS; F01 then fails closed at the
-   source cap.
+   evidence parsing took ~2.4 s and ~749 MB RSS; at 32 receipts F01 starts
+   failing closed, and at 33 it discards the preserved list.
 4. **Writer/authority gaps.** F02 (writer fence), F03 (cross-source conflict),
    F01 (source exhaustion) and F06 (mixed-version mutation) remain potential
    release blockers. They are preservation/coordination architecture, not
@@ -43,7 +42,8 @@ Research C's decision.
 - [Architecture map](architecture-map.md)
 - [Lifecycle flow map](lifecycle-map.md)
 - [Module responsibility inventory](module-inventory.md)
-- [Store, writer and lock inventory](stores-writers-locks.md)
+- [Store and writer inventory](stores-writers-locks.md)
+- [Locking and recovery inventory](locking-recovery.md)
 - [Technical debt register](technical-debt-register.md)
 - [Performance report](performance.md)
 - [Agent experience report](agent-experience.md)
@@ -57,8 +57,9 @@ Research C's decision.
 ## Method and evidence rules
 
 - Source inspection at the checkpoint; exact paths are cited in each report.
-- Import graph from static relative imports (387 edges); dynamic/type-only
-  distinctions are a documented limitation.
+- Import graph from TypeScript AST relative imports: 350 value edges + 40
+  type-only edges = 387 unique static pairs; no dynamic imports in non-test
+  source. Value-only and combined SCCs are reported separately.
 - Performance measured on Linux 6.8, Node 24.22.3, pnpm 10.28.1; canonical
   release check on pinned Node 22.22.1.
 - Downstream repositories were read-only copies; no real repository, claim,
@@ -73,7 +74,7 @@ Research C's decision.
 
 | Finding | Evidence | Consequence |
 | --- | --- | --- |
-| Cyclic lifecycle core | 29-file SCC; 37 importers of `tasks/index.ts` | change risk, context cost |
+| Cyclic lifecycle core | 28-file combined SCC (11-file value cycle); 37 static importers (28 value) of `tasks/index.ts` | change risk, context cost |
 | Repeated Git/lifecycle discovery | 267/449 Git subprocesses; 1→11.6 s worktree scaling | status/attention latency, host load |
 | Preserved-history parsing | 8→2,372 ms; 95→749 MB RSS | F01/F07 release risk |
 | F01 source cap | 31 complete / 32 incomplete / 33 discard | historical proof unavailable |

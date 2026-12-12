@@ -8,10 +8,10 @@ counts are estimates (bytes/4), not tokenizer counts.
 
 | Surface | Size |
 | --- | ---: |
-| `AGENTS.md` | 85 lines / ~5 KB |
-| `docs/task-system.md` | 931 lines / ~51 KB |
-| `docs/architecture.md` | 180 lines / ~8 KB |
-| `docs/decisions.md` | 2,915 lines / ~190 KB |
+| `AGENTS.md` | 85 lines / ~6.8 KB |
+| `docs/task-system.md` | 931 lines / ~158 KB |
+| `docs/architecture.md` | 180 lines / ~31 KB |
+| `docs/decisions.md` | 2,915 lines / ~294 KB |
 | Task contracts | 215 files; average 114 lines; average 9.8 context files |
 | `apk prompt` for 0371 | ~3.5 KB, 74 lines |
 | 0371 context files | 16 files, 552 KB, ~138k estimated tokens |
@@ -95,7 +95,7 @@ These cannot be removed for convenience.
    Smaller canonical context, explicit command aliases/deprecations, stable
    JSON output, machine-readable blocker codes, and recovery suggestions that
    do not require reading the full decisions journal.
-7. **What is hardest for limited-context models?** The 29-file cyclic domain,
+7. **What is hardest for limited-context models?** The 28-file combined domain (11-file value cycle),
    the 9k-line task facade, the 19.8k-line test file, long decision history,
    implicit lock/authority ordering, and multi-journal recovery reasoning.
 8. **Can actions be reduced without weakening provenance/review?** Yes:

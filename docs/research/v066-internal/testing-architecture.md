@@ -4,7 +4,7 @@
 
 - 25 test files, 38,958 lines, 1,275 tests at the qualified checkpoint.
 - Largest files:
-  - `src/core/tasks/task.test.ts` — 19,842 lines, 542 tests, 487
+  - `src/core/tasks/task.test.ts` — 19,841 lines, 542 tests, 487
     `withTempDirectory` mentions, 15 setup helpers;
   - `src/cli/cli.test.ts` — 6,069 lines, 173 tests;
   - `src/cli/command.test.ts` — 2,778 lines;

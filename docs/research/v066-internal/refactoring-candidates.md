@@ -79,7 +79,7 @@ semantics.
 
 **Complexity/risk:** high; do it in small commits with parity tests.
 
-## R4 — Break the 29-file import cycle
+## R4 — Break the combined import cycle (11-file value cycle)
 
 **Simplifies:** dependency direction and change impact.
 
@@ -188,9 +188,10 @@ no secret/path leakage.
 
 ## R9 — Storage/index direction (Research C only)
 
-Do not choose here. Candidate families: improve JSONL+receipts, indexed
-source-preserving journals, consolidated immutable segments, hybrid, SQLite as
-one investigated option. R1 is compatible with all of them; F01/F07 require a
+Do not choose here. The option space is copied from the Research C brief
+(improve JSONL+receipts, indexed source-preserving journals, consolidated
+immutable segments, hybrid, SQLite as one investigated option); this report does
+not shortlist them. R1 is compatible with all of them; F01/F07 require C's
 storage decision.
 
 ## Suggested sequence (for Research D)

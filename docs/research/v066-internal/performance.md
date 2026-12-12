@@ -45,8 +45,9 @@ Observations:
 
 - `tasks` is relatively cheap (0.2–0.5 s), so task-file parsing alone is not the
   dominant cost.
-- `status` and `attention` are 6–8× more expensive than `tasks` and scale with
-  Git worktree/lifecycle discovery, not just task count.
+- `status` and `attention` are 1.8–19× more expensive than `tasks` depending on
+  history size, and scale with Git worktree/lifecycle discovery, not just task
+  count.
 - Nuts Garden has 224 tasks and 631 evidence lines; Translator has 588 records
   including archived tasks. Both are multi-second, high-RSS commands.
 - Self `status` already costs 267 Git subprocesses with no managed workspaces.
@@ -62,7 +63,7 @@ Synthetic repository with 211 task contracts and 0/8/16/31 detached worktrees:
 | 16 | 7.06 s | ~152 MB |
 | 31 | 11.55 s | ~157 MB |
 
-This is superlinear in wall time for a read-only status command. The fixture has
+This is approximately linear in wall time for a read-only status command (fit ~1.21 + 0.34x, residuals <=0.41 s); the constant per-worktree cost is the problem, not a nonlinear blowup. The fixture has
 no managed workspace records, so the cost is lifecycle-source/Git worktree
 discovery, not cleanup classification.
 
@@ -101,15 +102,28 @@ bookkeeping, not a different dataset.
 ## Repeated operations inside one command
 
 `strace` shows 267 Git subprocesses for self `status` and 449 for Nuts Garden.
+File-read tracing shows 12,799 `openat` calls (2,319 under `.agentic`) for self
+status, and 22,507 (984 under `.agentic`) for Nuts Garden. The most-read single
+lifecycle journal was `.agentic/task-reconciliations.jsonl`: 15 opens in one
+self status and 32 opens in one Nuts Garden status. Raw data:
+`measurements/file-reads.json`.
+
 The task-file parse spans are small; the dominant repeated work is Git and
 lifecycle-source discovery. Source inspection finds:
 
 - 12 `listLifecycleSources` call sites in non-test source;
-- 37 evidence/baseline reader call sites;
+- repeated evidence/baseline reader calls across gate, provenance, recovery,
+  verification and workspace paths (the exact count depends on which helper
+  boundary is counted; no single global number is claimed);
 - workspace status iterates records and can re-query branch/target/reservation
   facts (the v0.6.6 command-local snapshot reduced some of this; it did not
   eliminate repeated lifecycle discovery);
 - gate and provenance re-read evidence/baselines independently.
+
+Direct `JSON.parse` call counts were not instrumented because this research did
+not modify production code. Journal line counts and the aggregate F07 timing are
+the reproducible proxies; the limitation is recorded in
+`measurements/README.md`.
 
 ## Toolchain/test performance
 
@@ -118,7 +132,7 @@ lifecycle-source discovery. Source inspection finds:
 - Node 24.22.3 c8 coverage OOMed at 4 GB and 6 GB heap on this host. The pinned
   Node 22 toolchain passed. This is a toolchain/host limitation to investigate;
   thresholds were not lowered.
-- The test suite is 38,958 lines with a 19,842-line `task.test.ts`; feedback cost
+- The test suite is 38,958 lines with a 19,841-line `task.test.ts`; feedback cost
   is dominated by the monolith and real Git fixtures.
 
 ## Limitations

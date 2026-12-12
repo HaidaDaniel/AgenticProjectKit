@@ -7,10 +7,13 @@
   "cycles": [
     {
       "files": 2,
-      "members": ["src/core/repository/lifecycle-preservation.ts", "src/core/repository/lifecycle-sources.ts"]
+      "members": [
+        "src/core/repository/lifecycle-preservation.ts",
+        "src/core/repository/lifecycle-sources.ts"
+      ]
     },
     {
-      "files": 29,
+      "files": 28,
       "members": [
         "src/core/agents/index.ts",
         "src/core/config/compatibility.ts",
@@ -44,32 +47,117 @@
     }
   ],
   "topFanIn": [
-    ["src/core/tasks/index.ts", 37],
-    ["src/core/config/index.ts", 33],
-    ["src/core/config/paths.ts", 29],
-    ["src/core/tasks/evidence.ts", 16],
-    ["src/core/perf/index.ts", 15],
-    ["src/core/agents/index.ts", 14],
-    ["src/core/repository/lifecycle-sources.ts", 12]
+    [
+      "src/core/tasks/index.ts",
+      37
+    ],
+    [
+      "src/core/config/index.ts",
+      33
+    ],
+    [
+      "src/core/config/paths.ts",
+      29
+    ],
+    [
+      "src/core/tasks/evidence.ts",
+      16
+    ],
+    [
+      "src/core/perf/index.ts",
+      15
+    ],
+    [
+      "src/core/agents/index.ts",
+      14
+    ],
+    [
+      "src/core/repository/lifecycle-sources.ts",
+      12
+    ]
   ],
   "largeModules": [
-    {"path": "src/core/tasks/index.ts", "lines": 9002, "exports": 125, "localFunctions": 141},
-    {"path": "src/core/tasks/gate.ts", "lines": 1430, "exports": 14, "localFunctions": 14},
-    {"path": "src/core/tasks/workflow.ts", "lines": 875, "exports": 10, "localFunctions": 12},
-    {"path": "src/core/workspaces/index.ts", "lines": 2821, "exports": 63, "localFunctions": 43},
-    {"path": "src/core/tasks/task.test.ts", "lines": 19842, "tests": 542},
-    {"path": "src/cli/cli.test.ts", "lines": 6069, "tests": 173},
-    {"path": "src/cli/commands/task.ts", "lines": 1592, "exports": 2, "localFunctions": 29},
-    {"path": "src/core/tasks/review.ts", "lines": 997, "exports": 30},
-    {"path": "src/core/tasks/claim-recovery.ts", "lines": 1228, "exports": 18}
+    {
+      "path": "src/core/tasks/index.ts",
+      "lines": 9001,
+      "exports": 125,
+      "localFunctions": 141
+    },
+    {
+      "path": "src/core/tasks/gate.ts",
+      "lines": 1429,
+      "exports": 14,
+      "localFunctions": 14
+    },
+    {
+      "path": "src/core/tasks/workflow.ts",
+      "lines": 874,
+      "exports": 10,
+      "localFunctions": 12
+    },
+    {
+      "path": "src/core/workspaces/index.ts",
+      "lines": 2820,
+      "exports": 63,
+      "localFunctions": 43
+    },
+    {
+      "path": "src/core/tasks/task.test.ts",
+      "lines": 19841,
+      "tests": 542
+    },
+    {
+      "path": "src/cli/cli.test.ts",
+      "lines": 6069,
+      "tests": 173
+    },
+    {
+      "path": "src/cli/commands/task.ts",
+      "lines": 1591,
+      "exports": 2,
+      "localFunctions": 29
+    },
+    {
+      "path": "src/core/tasks/review.ts",
+      "lines": 996,
+      "exports": 30
+    },
+    {
+      "path": "src/core/tasks/claim-recovery.ts",
+      "lines": 1227,
+      "exports": 18
+    }
   ],
   "readerDiscovery": {
     "listLifecycleSourcesCallSites": 12,
     "readMergedLifecycleJsonlCallSites": 3,
-    "evidenceOrBaselineReaderCallSites": 37
+    "note": "Evidence/baseline reader call counts depend on which helper boundary is counted; use the enumerated source paths rather than a single global number."
   },
   "limitations": [
-    "Import cycles were computed from static relative imports in non-test TypeScript; dynamic imports and type-only edges are not separated.",
-    "Line and export counts are inventory, not a quality score."
+    "Import cycles use TypeScript AST imports: 350 value edges + 40 type-only edges; 387 unique static pairs; dynamic imports were not present in non-test source.",
+    "Line and export counts are inventory, not a quality score.",
+    "Value-only SCC is 11 files; the 28-file combined SCC includes type-only edges."
+  ],
+  "valueEdges": 350,
+  "typeOnlyEdges": 40,
+  "uniqueStaticPairs": 387,
+  "dynamicImports": 0,
+  "valueCycles": [
+    {
+      "files": 11,
+      "members": [
+        "src/core/config/compatibility.ts",
+        "src/core/config/index.ts",
+        "src/core/tasks/claim-recovery.ts",
+        "src/core/tasks/dogfood.ts",
+        "src/core/tasks/gate.ts",
+        "src/core/tasks/index.ts",
+        "src/core/tasks/provenance.ts",
+        "src/core/tasks/reconciliation.ts",
+        "src/core/tasks/review.ts",
+        "src/core/tasks/workflow.ts",
+        "src/core/workspaces/index.ts"
+      ]
+    }
   ]
 }
