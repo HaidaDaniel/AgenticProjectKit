@@ -1,7 +1,7 @@
 # Task 0371 - Research APK internal architecture and technical debt
 
-State: todo
-Owner: none
+State: done
+Owner: opencode-v066-continuation
 Mode: audit
 Lane: architecture
 Type: audit
