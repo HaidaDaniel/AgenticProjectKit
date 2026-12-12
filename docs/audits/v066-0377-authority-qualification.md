@@ -97,3 +97,56 @@ remain explicitly incomplete. Archive acquisition binds to Git’s resolved
 common directory. Snapshots witness the current administration directory
 and pointer; an unsupported pointer fails closed. Completion deduplication
 and owner proof share one observed recovery view.
+
+## Exact-build stress series
+
+Twenty positive candidate samples per command and workload. The comparison
+alternates binaries; cases ran on the same host with up to three concurrent
+fixture pairs, warmed filesystem, and controlled 20,000 padding records.
+p95 is nearest rank. The checkpoint's incomplete large-archive Gate cases
+are reported as refusals and excluded from paired speedup claims. Parse
+counters use structural markers to distinguish receipt envelopes, evidence,
+baseline, recovery, reconciliation and other JSON. They count calls, including
+repeated receipt metadata validation, without decoding payloads twice.
+
+| Archives + live / workload | Build | Command | Encoded bytes | p50 / p95 ms | Median peak RSS MiB | Median Git starts | Median parses by store (archive / evidence / baseline / recovery / reconciliation / other) | Exits nonzero |
+| --- | --- | --- | ---: | ---: | ---: | ---: | --- | ---: |
+| 100 + 8 / unique | checkpoint | status | 14,046,305 | 451 / 549 | 84.1 | 61 | 0 / 0 / 0 / 0 / 0 / 7 | 0 |
+| 100 + 8 / unique | checkpoint | attention | 14,046,305 | 455 / 541 | 84.1 | 61 | 0 / 0 / 0 / 0 / 0 / 8 | 0 |
+| 100 + 8 / unique | checkpoint | historical Gate | 14,046,305 | 227 / 265 | 77.1 | 6 | 0 / 0 / 0 / 0 / 0 / 2 | 20 |
+| 100 + 8 / unique | candidate | status | 14,046,305 | 862 / 991 | 185.8 | 54 | 100 / 20002 / 1 / 0 / 0 / 7 | 0 |
+| 100 + 8 / unique | candidate | attention | 14,046,305 | 852 / 1015 | 185.3 | 54 | 100 / 20002 / 1 / 0 / 0 / 8 | 0 |
+| 100 + 8 / unique | candidate | historical Gate | 14,046,305 | 710 / 901 | 185.3 | 23 | 100 / 20002 / 1 / 0 / 0 / 4 | 0 |
+| 1000 + 0 / duplicate | checkpoint | status | 14,342,964 | 367 / 465 | 80.0 | 47 | 0 / 0 / 0 / 0 / 0 / 7 | 0 |
+| 1000 + 0 / duplicate | checkpoint | attention | 14,342,964 | 373 / 484 | 80.1 | 47 | 0 / 0 / 0 / 0 / 0 / 8 | 0 |
+| 1000 + 0 / duplicate | checkpoint | historical Gate | 14,342,964 | 193 / 246 | 75.5 | 3 | 0 / 0 / 0 / 0 / 0 / 2 | 20 |
+| 1000 + 0 / duplicate | candidate | status | 14,342,964 | 1115 / 1895 | 94.7 | 46 | 1000 / 43 / 1 / 0 / 0 / 7 | 0 |
+| 1000 + 0 / duplicate | candidate | attention | 14,342,964 | 1146 / 1715 | 94.8 | 46 | 1000 / 43 / 1 / 0 / 0 / 8 | 0 |
+| 1000 + 0 / duplicate | candidate | historical Gate | 14,342,964 | 830 / 1318 | 94.1 | 23 | 1000 / 43 / 1 / 0 / 0 / 4 | 0 |
+| 1000 + 0 / unique | checkpoint | status | 14,519,604 | 425 / 480 | 80.1 | 47 | 0 / 0 / 0 / 0 / 0 / 7 | 0 |
+| 1000 + 0 / unique | checkpoint | attention | 14,519,604 | 427 / 454 | 80.1 | 47 | 0 / 0 / 0 / 0 / 0 / 8 | 0 |
+| 1000 + 0 / unique | checkpoint | historical Gate | 14,519,604 | 216 / 238 | 75.3 | 3 | 0 / 0 / 0 / 0 / 0 / 2 | 20 |
+| 1000 + 0 / unique | candidate | status | 14,519,604 | 1913 / 2110 | 178.3 | 46 | 1000 / 20002 / 1 / 0 / 0 / 7 | 0 |
+| 1000 + 0 / unique | candidate | attention | 14,519,604 | 1921 / 2046 | 178.1 | 46 | 1000 / 20002 / 1 / 0 / 0 / 8 | 0 |
+| 1000 + 0 / unique | candidate | historical Gate | 14,519,604 | 1434 / 1514 | 177.4 | 23 | 1000 / 20002 / 1 / 0 / 0 / 4 | 0 |
+| 256 + 0 / duplicate | checkpoint | status | 13,973,940 | 422 / 475 | 79.9 | 47 | 0 / 0 / 0 / 0 / 0 / 7 | 0 |
+| 256 + 0 / duplicate | checkpoint | attention | 13,973,940 | 419 / 516 | 80.0 | 47 | 0 / 0 / 0 / 0 / 0 / 8 | 0 |
+| 256 + 0 / duplicate | checkpoint | historical Gate | 13,973,940 | 210 / 249 | 75.4 | 3 | 0 / 0 / 0 / 0 / 0 / 2 | 20 |
+| 256 + 0 / duplicate | candidate | status | 13,973,940 | 860 / 1020 | 94.0 | 46 | 256 / 159 / 1 / 0 / 0 / 7 | 0 |
+| 256 + 0 / duplicate | candidate | attention | 13,973,940 | 873 / 1030 | 94.0 | 46 | 256 / 159 / 1 / 0 / 0 / 8 | 0 |
+| 256 + 0 / duplicate | candidate | historical Gate | 13,973,940 | 676 / 813 | 93.2 | 23 | 256 / 159 / 1 / 0 / 0 / 4 | 0 |
+| 256 + 0 / unique | checkpoint | status | 14,128,260 | 432 / 473 | 79.9 | 47 | 0 / 0 / 0 / 0 / 0 / 7 | 0 |
+| 256 + 0 / unique | checkpoint | attention | 14,128,260 | 443 / 487 | 80.0 | 47 | 0 / 0 / 0 / 0 / 0 / 8 | 0 |
+| 256 + 0 / unique | checkpoint | historical Gate | 14,128,260 | 221 / 243 | 75.5 | 3 | 0 / 0 / 0 / 0 / 0 / 2 | 20 |
+| 256 + 0 / unique | candidate | status | 14,128,260 | 1128 / 1262 | 177.9 | 46 | 256 / 20002 / 1 / 0 / 0 / 7 | 0 |
+| 256 + 0 / unique | candidate | attention | 14,128,260 | 1137 / 1197 | 177.9 | 46 | 256 / 20002 / 1 / 0 / 0 / 8 | 0 |
+| 256 + 0 / unique | candidate | historical Gate | 14,128,260 | 895 / 996 | 178.2 | 23 | 256 / 20002 / 1 / 0 / 0 / 4 | 0 |
+| 31 + 0 / unique | checkpoint | status | 14,010,080 | 1472 / 1615 | 307.8 | 48 | 217 / 20002 / 1 / 0 / 0 / 7 | 0 |
+| 31 + 0 / unique | checkpoint | attention | 14,010,080 | 1477 / 1570 | 308.2 | 48 | 217 / 20002 / 1 / 0 / 0 / 8 | 0 |
+| 31 + 0 / unique | checkpoint | historical Gate | 14,010,080 | 2009 / 2117 | 285.4 | 16 | 310 / 80008 / 3 / 0 / 0 / 2 | 0 |
+| 31 + 0 / unique | candidate | status | 14,010,080 | 830 / 936 | 157.3 | 46 | 31 / 20002 / 1 / 0 / 0 / 7 | 0 |
+| 31 + 0 / unique | candidate | attention | 14,010,080 | 844 / 909 | 156.4 | 46 | 31 / 20002 / 1 / 0 / 0 / 8 | 0 |
+| 31 + 0 / unique | candidate | historical Gate | 14,010,080 | 710 / 785 | 158.7 | 23 | 31 / 20002 / 1 / 0 / 0 / 4 | 0 |
+
+Candidate build tree SHA-256 `53eebef94b625e9305761bebad4f54dfac35954351be1341a9f3c84bd60447c2`. The unique and duplicate
+fixtures preserve the same original completion subject and evidence IDs.
