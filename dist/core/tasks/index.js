@@ -4760,8 +4760,10 @@ export async function proveTaskCompletionOwner(options) {
             continue;
         }
         if (record.phase === "release" || record.phase === "block") {
-            if (handoffs.length === 0 ? record.owner !== current.owner
-                : handoffs.length !== 1 || handoffs[0].phase !== "block" || record.phase !== "release") {
+            const previous = handoffs.at(-1);
+            // The first transition relinquishes the active claim. Afterwards an
+            // unowned todo and blocked task may alternate block and release.
+            if (previous ? previous.phase === record.phase : record.owner !== current.owner) {
                 return refuse("the relinquishment does not match the active owner");
             }
             handoffs.push(record);
@@ -4784,10 +4786,33 @@ export async function proveTaskCompletionOwner(options) {
     if (handoffs.length > 0 || current.owner !== owner) {
         return refuse(`the final active claim does not name ${owner}`);
     }
+    const { readTaskRecoveries } = await import("./claim-recovery.js");
+    const recoveries = await readTaskRecoveries(rootDirectory);
+    if (!recoveries.complete)
+        return refuse("recovery history is incomplete");
+    const records = recoveries.records.filter((record) => record.taskId === taskId && record.time <= time
+        && record.previousState !== "done" && record.previousState !== "canceled");
+    const settledIntents = new Map();
+    for (const intent of records.filter((record) => record.status === "intent")) {
+        const settlements = records.filter((record) => record.transactionId === intent.transactionId
+            && record.status !== "intent");
+        const settled = settlements[0];
+        if (settlements.length !== 1 || settled.time < intent.time
+            || settled.fromOwner !== intent.fromOwner || settled.toOwner !== intent.toOwner
+            || settled.actor !== intent.actor) {
+            return refuse("an operator recovery intent is unsettled or ambiguous");
+        }
+        if (settled.status === "abandoned")
+            continue;
+        if (settled.reason !== intent.reason || settledIntents.has(settled.id)) {
+            return refuse("a recovery settlement disagrees with its intent");
+        }
+        settledIntents.set(settled.id, intent.time);
+    }
     if (transfers.length === 0)
         return digest;
-    // Validate the observed order against the pinned candidate, even when
-    // reading historical records from an archived source instead of live HEAD.
+    // Validate the observed order against the pinned candidate, including
+    // when the trail was read from archived evidence.
     let priorHead = anchor.headSha;
     for (const { headSha } of trail.slice(1)) {
         if (options.headSha && (!priorHead || !headSha
@@ -4799,50 +4824,43 @@ export async function proveTaskCompletionOwner(options) {
     if (options.headSha && (!priorHead || !await gitCommitIsAncestor(rootDirectory, priorHead, options.headSha))) {
         return refuse("the final claim is outside the candidate history");
     }
-    const { readTaskRecoveries } = await import("./claim-recovery.js");
-    const recoveries = await readTaskRecoveries(rootDirectory);
-    if (!recoveries.complete)
-        return refuse("recovery history is incomplete");
-    const records = recoveries.records.filter((record) => record.taskId === taskId && record.time <= time);
     let runLog;
     for (const [index, { from, handoffs: releases, to }] of transfers.entries()) {
-        const releaseIds = new Set(releases.map((record) => record.baselineId));
-        const intents = records.filter((record) => record.status === "intent"
-            && record.time >= from.time && record.time <= to.time
-            && (record.fromOwner === from.owner || record.previousState === "blocked"));
         const linked = records.filter((record) => record.status === "committed"
             && (record.claimedBaselineId === to.baselineId
-                || (record.releasedBaselineId !== undefined && releaseIds.has(record.releasedBaselineId))));
-        if (linked.some((record) => !intents.some((intent) => intent.transactionId === record.transactionId))) {
-            return refuse("a recovery settlement has no matching intent");
-        }
-        for (const intent of intents) {
-            const settlements = records.filter((record) => record.transactionId === intent.transactionId
-                && record.status !== "intent");
-            const settled = settlements[0];
-            if (settlements.length !== 1 || settled.status !== "committed"
-                || settled.fromOwner !== intent.fromOwner || settled.toOwner !== intent.toOwner
-                || settled.actor !== intent.actor || settled.reason !== intent.reason
-                || !settled.releasedBaselineId || !releaseIds.has(settled.releasedBaselineId)
-                || (intent.toOwner !== null && (intent.toOwner !== to.owner
-                    || settled.claimedBaselineId !== to.baselineId || settled.time < to.time))) {
-                return refuse("a recovery transfer is unsettled or does not bind the observed handoff");
+                || releases.some((release) => release.baselineId === record.releasedBaselineId)));
+        for (const settled of linked) {
+            const intentTime = settledIntents.get(settled.id);
+            const release = releases.find((entry) => entry.baselineId === settled.releasedBaselineId);
+            if (!intentTime || intentTime > to.time
+                || (release ? intentTime > release.time || settled.time < release.time
+                    || (settled.previousState !== "blocked" && settled.fromOwner !== release.owner)
+                    : settled.releasedBaselineId !== undefined || settled.previousState !== "todo")
+                || (settled.toOwner === null ? settled.claimedBaselineId !== undefined
+                    : settled.toOwner !== to.owner || settled.claimedBaselineId !== to.baselineId || settled.time < to.time)) {
+                return refuse("a recovery settlement does not bind the observed handoff");
             }
         }
-        // Missing recovery records must not turn an operator transfer into an
-        // ordinary release/claim. The normal workflow emits both transition events.
-        if (from.owner !== to.owner && !linked.some((record) => record.claimedBaselineId === to.baselineId)) {
-            runLog ??= await readAuthoritativeRunLog(rootDirectory);
-            const taskEvents = runLog.filter((event) => event.task === taskId && event.outcome === "ok");
-            const claimUpperBound = transfers[index + 1]?.handoffs[0]?.time ?? time;
-            const claimLogged = taskEvents.some((event) => event.event === "claim" && event.agent === to.owner
-                && event.time >= to.time && event.time <= claimUpperBound);
-            const release = releases[0];
-            const releaseLogged = taskEvents.some((event) => event.event === release.phase && event.agent === from.owner
-                && event.time >= release.time && event.time <= to.time);
-            if (!claimLogged || (!releaseLogged && linked.length === 0)) {
-                return refuse("an ordinary owner change is missing its release and claim audit events");
-            }
+        if (from.owner === to.owner)
+            continue;
+        const release = releases[0];
+        const releaseRecovered = linked.some((record) => record.releasedBaselineId === release.baselineId);
+        const claimRecovered = linked.some((record) => record.claimedBaselineId === to.baselineId);
+        if (releaseRecovered && claimRecovered)
+            continue;
+        // An orphan/blocked recovery can confirm a later transition. It cannot
+        // stand in for an earlier owner's unrecorded relinquishment.
+        runLog ??= await readAuthoritativeRunLog(rootDirectory);
+        const taskEvents = runLog.filter((event) => event.task === taskId && event.outcome === "ok");
+        const claimUpperBound = transfers[index + 1]?.handoffs[0]?.time ?? time;
+        const releaseUpperBound = releases[1]?.time ?? to.time;
+        const claimLogged = taskEvents.some((event) => event.event === "claim" && event.agent === to.owner
+            && event.state === "doing" && event.time >= to.time && event.time <= claimUpperBound);
+        const releaseLogged = taskEvents.some((event) => event.event === release.phase && event.agent === from.owner
+            && event.state === (release.phase === "release" ? "todo" : "blocked")
+            && event.time >= release.time && event.time <= releaseUpperBound);
+        if ((!claimRecovered && !claimLogged) || (!releaseRecovered && !releaseLogged)) {
+            return refuse("an owner change is missing its relinquishment or claim audit evidence");
         }
     }
     return digest;

@@ -19840,7 +19840,7 @@ test("historical completion format does not turn missing or incomplete evidence 
   assert.equal(historicalCompletionFormats(["0001"], [], false).get("0001"), "evidence-unavailable");
 });
 
-for (const scenario of ["direct", "release", "multiple", "recovery", "epoch", "unproven", "pending", "missing-recovery", "preserved"] as const) {
+for (const scenario of ["direct", "release", "blocked-todo", "multiple", "recovery", "epoch", "unproven", "pending", "pre-mutation-intent", "abandoned-intent", "missing-recovery", "unrelated-recovery", "preserved"] as const) {
   test(`F08 completion ownership: ${scenario}`, async () => {
     await withTempDirectory(async (directory) => {
       await setupDoneTaskRepository(directory);
@@ -19870,6 +19870,23 @@ for (const scenario of ["direct", "release", "multiple", "recovery", "epoch", "u
       await git("add", "src/early.ts");
       await git("commit", "-qm", "contribution from A");
 
+      if (scenario === "pre-mutation-intent" || scenario === "abandoned-intent") {
+        const transactionId = "recovery-tx:fixture";
+        const intent = {
+          protocol: "apk-task-recovery-v1", id: `${transactionId}:intent`,
+          transactionId, status: "intent", taskId, actor: "fixture-operator",
+          reason: "Fixture interruption before publish", fromOwner: original, toOwner: successor,
+          previousState: "doing", nextState: "doing", time: new Date().toISOString(),
+        };
+        const journal = join(root, TASK_RECOVERIES_PATH);
+        await writeFile(journal, `${JSON.stringify(intent)}\n`);
+        if (scenario === "abandoned-intent") {
+          await appendFile(journal, `${JSON.stringify({
+            ...intent, id: `${transactionId}:abandoned`, status: "abandoned",
+            reason: "Fixture: stale recovery was abandoned", time: new Date().toISOString(),
+          })}\n`);
+        }
+      }
       let owner = original;
       if (scenario === "recovery" || scenario === "pending" || scenario === "missing-recovery" || scenario === "preserved") {
         await recoverTaskClaim({ ...options, actor: "fixture-operator", reason: "Authorized transfer", fromOwner: original, toOwner: successor });
@@ -19890,9 +19907,30 @@ for (const scenario of ["direct", "release", "multiple", "recovery", "epoch", "u
         const { task } = await loadTaskFile(path);
         await writeTaskFile(path, { ...task, owner: successor }, root);
         owner = successor;
-      } else if (scenario !== "direct") {
+      } else if (scenario !== "direct" && scenario !== "pre-mutation-intent") {
         await releaseTask({ ...options, owner: original });
-        await claimTask({ ...options, owner: successor });
+        if (scenario === "blocked-todo") {
+          await blockTask({ ...options, owner: last });
+          await releaseTask({ ...options, owner: last });
+        }
+        if (scenario === "unrelated-recovery") {
+          // An interrupted new claim can leave an orphan reservation.
+          await acquireTaskReservation(root, taskId, last);
+          await recoverTaskClaim({ ...options, actor: "fixture-operator",
+            reason: "Recover the unowned orphan reservation", toOwner: successor });
+          const runs = join(root, ".agentic/runs");
+          for (const name of (await readdir(runs)).filter((file) => file.endsWith(".jsonl"))) {
+            const path = join(runs, name);
+            const lines = (await readFile(path, "utf8")).trim().split("\n");
+            const retained = lines.filter((line) => {
+              const event = JSON.parse(line);
+              return event.task !== taskId || event.agent !== original || event.event !== "release";
+            });
+            if (retained.length !== lines.length) await writeFile(path, `${retained.join("\n")}\n`);
+          }
+        } else {
+          await claimTask({ ...options, owner: successor });
+        }
         owner = successor;
         if (scenario === "multiple") {
           await blockTask({ ...options, owner });
@@ -19914,7 +19952,7 @@ for (const scenario of ["direct", "release", "multiple", "recovery", "epoch", "u
       if (scenario !== "epoch") assert.equal(live.subject.baselineId, initial?.baselineId);
       assert.deepEqual(live.changedFiles, ["src/early.ts", "src/late.ts"]);
 
-      if (scenario === "unproven" || scenario === "pending" || scenario === "missing-recovery") {
+      if (scenario === "unproven" || scenario === "pending" || scenario === "missing-recovery" || scenario === "pre-mutation-intent" || scenario === "unrelated-recovery") {
         await assert.rejects(doneTask({ ...options, owner }), /completion ownership cannot be proven/);
         assert.equal((await readTaskEvidence(root, taskId)).filter((record) => record.type === "completion").length, 0);
         assert.notEqual((await loadTaskFile(join(root, ".tasks/0007-gated-done-task.md"))).task.state, "done");
