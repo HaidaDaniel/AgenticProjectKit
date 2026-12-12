@@ -9,7 +9,7 @@ import { observedExecFile } from "../perf/index.js";
 import { withLifecyclePublication } from "../repository/lifecycle-publication.js";
 import { assertLifecycleSourceInventory, lifecycleGitArgs, lifecycleGitEnvironment, listLifecycleSources, rejectGitAuthorityOverrides, requireCompleteGitHistory } from "../repository/lifecycle-sources.js";
 import { captureLifecycleSource, lifecycleSnapshotDigest, PRESERVED_LIFECYCLE_PROTOCOL, publishLifecycleSnapshot, readPreservedLifecycleSnapshots, serializePreservedLifecycle } from "../repository/lifecycle-preservation.js";
-import { publishLifecycleRemovalIntent, readLifecycleRemovalIntent, settleLifecycleRemovalIntent } from "../repository/lifecycle-removal.js";
+import { inspectNativeRemoval, publishLifecycleRemovalIntent, readLifecycleRemovalIntent, runGuardedNativeRemoval, settleLifecycleRemovalIntent } from "../repository/lifecycle-removal.js";
 import { readTaskRecoveries } from "../tasks/claim-recovery.js";
 import { readTaskEvidenceWithSources } from "../tasks/evidence.js";
 import { readTaskReconciliations } from "../tasks/reconciliation.js";
@@ -2734,8 +2734,11 @@ async function removeWorkspaceLocked(options: RemoveWorkspaceOptions, expectedTa
     && (generation !== pending.generation || registration?.head !== pending.head))) {
     throw new WorkspaceSafetyError("Pending lifecycle removal has an uncertain native effect or changed checkout generation.");
   }
-  if (pending?.nativeStarted && (checkout || registration)) {
-    throw new WorkspaceSafetyError("Native removal was started and its outcome is uncertain; refusing another native operation.");
+  if (pending?.nativeStarted) {
+    const uncertainty = await inspectNativeRemoval(pending);
+    if (uncertainty) {
+      throw new WorkspaceSafetyError(`Native removal is unsettled: ${uncertainty}. No additional Git operation was started.`);
+    }
   }
   const repoRoot = canonical.primaryRoot;
   const gitWorktrees = canonical.worktrees;
@@ -2797,9 +2800,14 @@ async function removeWorkspaceLocked(options: RemoveWorkspaceOptions, expectedTa
 
   await resolveContainedWorkspaceBase(repoRoot);
   if (!intent) throw new WorkspaceSafetyError("Native removal requires a durable lifecycle intent.");
-  await publishLifecycleRemovalIntent(canonical.commonDir, { ...intent, nativeStarted: true });
   try {
-    await git(repoRoot, ["worktree", "remove", record.worktreePath]);
+    const args = ["worktree", "remove", record.worktreePath];
+    if (process.platform === "linux") {
+      await runGuardedNativeRemoval(canonical.commonDir, intent, repoRoot, lifecycleGitArgs(args), lifecycleGitEnvironment());
+    } else {
+      await publishLifecycleRemovalIntent(canonical.commonDir, { ...intent, nativeStarted: true });
+      await git(repoRoot, args);
+    }
   } catch (error: unknown) {
     const detail = error && typeof error === "object" && "stderr" in error
       ? String((error as { stderr?: unknown }).stderr ?? "").trim()

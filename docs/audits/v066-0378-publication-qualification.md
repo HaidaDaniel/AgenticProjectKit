@@ -77,3 +77,19 @@ preservation. These exact tested workflows support classifying the missing
 snapshot as a direct proof limitation, with no change required to original
 evidence. Real downstream histories and more complex recovery layouts still
 require integrated read-only qualification.
+
+## Guarded native Git recovery
+
+The Linux cleanup path now reuses the 0357 guardian and captures its native
+identity in the durable intent before sending GO. Recovery checks the same
+boot/PID namespace, start ticks, session, and attempt token. Once the
+supervised operation is quiescent, exact live identity or proven absence
+selects retry or settlement respectively. Partial effects and unknown
+inspection contexts remain fenced.
+
+The disposable process barriers passed for death before the native attempt,
+after identity publication but before GO, during an actual spawned native
+command held by a fixture Git launcher, and after witnessed removal before
+settlement. Recovery retained the original historical proof in all four
+cases, then allowed normal registration. A second cleanup made no change.
+The earlier unresolved pre-GO gap is covered on the Linux guardian path.

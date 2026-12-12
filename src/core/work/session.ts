@@ -1,3 +1,4 @@
+import { withLifecyclePublication } from "../repository/lifecycle-publication.js";
 import { createHash } from "node:crypto";
 import { lstat, mkdir, readFile, readdir } from "node:fs/promises";
 import { join, relative } from "node:path";
@@ -335,18 +336,20 @@ export async function withWorkerReviewLifecycleLock<T>(
   runId: string,
   run: () => Promise<T>,
 ): Promise<T> {
-  validateWorkerRunId(runId);
-  const lockDirectory = join(rootDirectory, WORK_SESSION_DIRECTORY, ".review-locks");
-  await resolveContainedAgenticPath(rootDirectory, relative(rootDirectory, lockDirectory).replace(/\\/g, "/"), "directory");
-  await mkdir(lockDirectory, { recursive: true });
-  const lockName = `${hashText(`${taskId}\0${runId}`)}.lock`;
-  return withLocalMutationLock({
-    path: join(lockDirectory, lockName),
-    kind: "worker-review-lifecycle",
-    command: "worker review lifecycle",
-    taskId,
-    timeoutMs: 10_000,
-  }, run);
+  return withLifecyclePublication(rootDirectory, "worker review lifecycle", async () => {
+    validateWorkerRunId(runId);
+    const lockDirectory = join(rootDirectory, WORK_SESSION_DIRECTORY, ".review-locks");
+    await resolveContainedAgenticPath(rootDirectory, relative(rootDirectory, lockDirectory).replace(/\\/g, "/"), "directory");
+    await mkdir(lockDirectory, { recursive: true });
+    const lockName = `${hashText(`${taskId}\0${runId}`)}.lock`;
+    return withLocalMutationLock({
+      path: join(lockDirectory, lockName),
+      kind: "worker-review-lifecycle",
+      command: "worker review lifecycle",
+      taskId,
+      timeoutMs: 10_000,
+    }, run);
+  });
 }
 
 export async function readActiveWorkerSession(

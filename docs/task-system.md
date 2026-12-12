@@ -961,3 +961,26 @@ against that generation. If the directory and registration are both gone,
 APK settles the remaining metadata without issuing another native remove.
 An ambiguous native effect or changed identity requires inspection. Do not
 clear the intent or prune registrations to bypass that refusal.
+
+On Linux, cleanup reuses the verification process guardian. It records
+the guardian's PID, Linux start ticks, boot ID, PID namespace, and an
+attempt token in the common-dir intent before allowing Git to start.
+Recovery inspects the recorded session and token without sending signals
+to recorded PIDs. It proceeds according to these observable states:
+
+| State | Recovery |
+| --- | --- |
+| No native attempt admitted | Recheck the original directory generation, registration, source authority and receipt, then resume. |
+| Guardian or supervised descendant still present | Keep the intent and reservation. Retry after the guardian finishes. |
+| Guarded attempt quiescent and both original witnesses intact | Rerun all cleanup eligibility checks before starting a new attempt. |
+| Guarded attempt quiescent and both native witnesses absent | Revalidate original receipts and global source authority, then settle without running Git again. |
+| Partial effect or changed checkout binding | Keep the fence, receipt and reservation. Inspect the native worktree inventory and exact path with the operator. |
+| Missing guardian identity, unknown boot or PID namespace, or unavailable inspection | Keep the fence. Retry from the original supported inspection context when available. Otherwise escalated native-state reconciliation is required. |
+
+After settlement the live workspace record is retired. Repeating cleanup
+reports the missing record and has no native side effects. The Linux
+supervision guarantee covers Git and descendants observable in the recorded
+session or through the inherited token. It cannot establish absence of
+detached, token-cleared descendants or activity outside the supervised
+environment. An interrupted native operation on another platform has no
+automatic proof-based retry.

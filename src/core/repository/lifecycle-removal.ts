@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { lstat, open, readFile, rename, unlink } from "node:fs/promises";
 
+import { captureGuardianIdentity, inspectGuardianIdentities, spawnVerificationGuardian, type VerificationGuardianIdentity } from "../tasks/verification-processes.js";
 import { resolveContainedRepositoryPath } from "../config/paths.js";
 
 const pendingName = "apk-lifecycle-removal.json";
@@ -13,6 +14,7 @@ export interface LifecycleRemovalIntent {
   head: string;
   receipt: string | null;
   nativeStarted: boolean;
+  nativeAttempt?: { id: string; identity: VerificationGuardianIdentity };
 }
 
 export async function readLifecycleRemovalIntent(common: string): Promise<LifecycleRemovalIntent | undefined> {
@@ -33,6 +35,17 @@ export async function readLifecycleRemovalIntent(common: string): Promise<Lifecy
     || typeof value.head !== "string" || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(value.head)
     || (value.receipt !== null && (typeof value.receipt !== "string" || !/^[a-f0-9]{64}$/.test(value.receipt)))) {
     throw new Error("Lifecycle removal intent has unknown identity or format.");
+  }
+  if (value.nativeAttempt !== undefined) {
+    const attempt = value.nativeAttempt;
+    const identity = attempt?.identity;
+    if (!value.nativeStarted || typeof attempt?.id !== "string" || !/^[a-f0-9-]{36}$/.test(attempt.id)
+      || !Number.isSafeInteger(identity?.pid) || identity.pid < 2 || identity.pid > 0x7fffffff
+      || typeof identity.ticks !== "string" || !/^\d+$/.test(identity.ticks)
+      || typeof identity.boot !== "string" || !/^[a-f0-9-]{36}$/i.test(identity.boot)
+      || typeof identity.namespace !== "string" || !/^pid:\[\d+\]$/.test(identity.namespace)) {
+      throw new Error("Lifecycle removal intent has an invalid native supervisor identity.");
+    }
   }
   return value as LifecycleRemovalIntent;
 }
@@ -89,4 +102,51 @@ export async function requireLifecycleWriterProtocol(common: string): Promise<vo
     throw new Error("Unsupported lifecycle writer protocol; use the repository's selected APK version.");
   }
   if (!info) await publishPrivateFile(common, "apk-lifecycle-writer", writerProtocol);
+}
+
+
+export async function inspectNativeRemoval(intent: LifecycleRemovalIntent): Promise<string | undefined> {
+  if (!intent.nativeStarted) return;
+  if (!intent.nativeAttempt) return "native removal has no verifiable guardian identity";
+  return inspectGuardianIdentities(intent.nativeAttempt.id, [intent.nativeAttempt.identity]);
+}
+
+/** Reuse the 0357 GO handshake, with an argv command and common-dir receipt. */
+export async function runGuardedNativeRemoval(
+  common: string, intent: LifecycleRemovalIntent, root: string, args: readonly string[], env: NodeJS.ProcessEnv,
+): Promise<void> {
+  const id = randomUUID();
+  const guardian = spawnVerificationGuardian(["git", ...args], root, 1000, env, id);
+  let output = "";
+  let diagnostic = "";
+  guardian.stdout?.resume();
+  guardian.stderr?.on("data", (chunk: Buffer) => { diagnostic += chunk.toString().slice(0, 4096 - diagnostic.length); });
+  guardian.stdio[3]?.on("data", (chunk: Buffer) => { output += chunk.toString().slice(0, 4096 - output.length); });
+  guardian.stdin?.on("error", () => undefined);
+  const closed = new Promise<void>((resolve, reject) => {
+    guardian.once("error", reject);
+    guardian.once("close", () => resolve());
+  });
+  // A spawn failure can arrive before intent publication finishes.
+  void closed.catch(() => undefined);
+  let deadline: NodeJS.Timeout | undefined;
+  try {
+    await new Promise<void>((resolve, reject) => {
+      guardian.once("spawn", resolve);
+      guardian.once("error", reject);
+    });
+    const identity = await captureGuardianIdentity(guardian.pid!);
+    const admitted = { ...intent, nativeStarted: true, nativeAttempt: { id, identity } };
+    await publishLifecycleRemovalIntent(common, admitted);
+    guardian.stdin?.write("G");
+    deadline = setTimeout(() => guardian.stdin?.end(), 30_000);
+    await closed;
+    const unsettled = await inspectNativeRemoval(admitted);
+    if (unsettled) throw new Error(unsettled);
+    const result = output ? JSON.parse(output) as { code?: number } : undefined;
+    if (result?.code !== 0) throw new Error(diagnostic.trim() || "Guarded Git removal did not report success.");
+  } finally {
+    if (deadline) clearTimeout(deadline);
+    guardian.stdin?.end();
+  }
 }

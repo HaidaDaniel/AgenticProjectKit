@@ -80,12 +80,16 @@ export async function createVerificationGuardianJournal(rootDirectory: string, r
   await syncReceiptDirectories(target);
 }
 
-export async function recordVerificationGuardian(rootDirectory: string, runId: string, pid: number): Promise<VerificationGuardianIdentity> {
+export async function captureGuardianIdentity(pid: number): Promise<VerificationGuardianIdentity> {
   const [details, host] = await Promise.all([linuxProcess(pid), linuxHost()]);
   if (!details || details.state === "Z" || details.group !== pid || details.session !== pid) {
     throw new Error("Cannot prove the verification guardian owns a private Linux process group.");
   }
-  const record = { pid, ticks: details.ticks, ...host };
+  return { pid, ticks: details.ticks, ...host };
+}
+
+export async function recordVerificationGuardian(rootDirectory: string, runId: string, pid: number): Promise<VerificationGuardianIdentity> {
+  const record = await captureGuardianIdentity(pid);
   const relativePath = receiptPath(runId);
   const target = await resolveContainedAgenticPath(rootDirectory, relativePath);
   const receipt = await open(target, constants.O_RDWR | constants.O_APPEND | constants.O_NOFOLLOW | constants.O_NONBLOCK);
@@ -173,7 +177,14 @@ async function readReceipt(rootDirectory: string, runId: string, expected: boole
 /** Inspect only: orphan recovery never signals a PID read from repository data. */
 export async function inspectVerificationGuardians(rootDirectory: string, runId: string, expected = false): Promise<string | undefined> {
   try {
-    const records = await readReceipt(rootDirectory, runId, expected);
+    return await inspectGuardianIdentities(runId, await readReceipt(rootDirectory, runId, expected));
+  } catch (error: unknown) {
+    return `guardian recovery could not establish process identity: ${error instanceof Error ? error.message : String(error)}`;
+  }
+}
+
+export async function inspectGuardianIdentities(runId: string, records: readonly VerificationGuardianIdentity[]): Promise<string | undefined> {
+  try {
     if (records.length === 0) return;
     if (process.platform !== "linux") return "Linux guardian identities cannot be inspected on this platform";
     const host = await linuxHost();
@@ -242,7 +253,9 @@ process.stdin.on("data", (bytes) => {
   if (originalNodeOptions !== null) env.NODE_OPTIONS = originalNodeOptions;
   env.APK_VERIFICATION_RUN_TOKEN = token;
   try {
-    child = spawn(command, { shell: true, stdio: ["ignore", "inherit", "inherit"], env });
+    child = Array.isArray(command)
+      ? spawn(command[0], command.slice(1), { stdio: ["ignore", "inherit", "inherit"], env })
+      : spawn(command, { shell: true, stdio: ["ignore", "inherit", "inherit"], env });
   } catch (error) { result({ error: String(error) }); return; }
   child.once("error", error => result({ error: String(error) }));
   child.once("exit", (code, signal) => result({ code, signal }));
@@ -255,7 +268,7 @@ function result(value) {
 }
 `;
 
-export function spawnVerificationGuardian(command: string, cwd: string, graceMs: number, env: NodeJS.ProcessEnv, runId: string): ChildProcess {
+export function spawnVerificationGuardian(command: string | readonly string[], cwd: string, graceMs: number, env: NodeJS.ProcessEnv, runId: string): ChildProcess {
   const guardianEnvironment = { ...env };
   const originalNodeOptions = guardianEnvironment.NODE_OPTIONS;
   delete guardianEnvironment.NODE_OPTIONS;
