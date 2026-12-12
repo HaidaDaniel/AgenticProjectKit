@@ -93,3 +93,14 @@ command held by a fixture Git launcher, and after witnessed removal before
 settlement. Recovery retained the original historical proof in all four
 cases, then allowed normal registration. A second cleanup made no change.
 The earlier unresolved pre-GO gap is covered on the Linux guardian path.
+
+The guarded build also passed the explicit rollback fixture before native
+effect. Rollback required the unchanged original generation, registration,
+and live lifecycle bytes, retained the original proof, and reopened
+publication. A direct TS invocation of the older guardian subprocess test
+could not resolve its compiled import. The test passed when rerun against
+compiled sources under the pinned toolchain.
+
+This checkpoint is **NOT_RELEASE_READY**. Exhaustive current writer-family
+process qualification, partial-effect operator settlement, guard-wait
+measurements, and final APK qualification remain open.

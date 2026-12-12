@@ -2329,6 +2329,8 @@ export async function preserveWorkspaceLifecycle(options) {
 export async function removeWorkspace(options) {
     // Preview is strictly read-only: it must not create the workspace record
     // directory, acquire a mutation lock, or touch Git administration.
+    if (options.rollback && !options.apply)
+        throw new WorkspaceSafetyError("Cleanup rollback requires --apply.");
     if (!options.apply)
         return removeWorkspaceLocked(options);
     return withWorkspaceLock(options.rootDirectory, options.id, "workspace cleanup", async () => {
@@ -2384,6 +2386,18 @@ async function removeWorkspaceLocked(options, expectedTaskId) {
         taskRootDirectory: taskRoot,
         verifyPreservation: true,
     };
+    if (options.rollback) {
+        if (!pending || !generation || !registration?.head) {
+            throw new WorkspaceSafetyError("Rollback requires a pending intent and both original native witnesses.");
+        }
+        const current = await preserveWorkspaceLifecycleUnlocked({ rootDirectory: recordsRoot, id: record.id }, false);
+        if (pending.receipt !== (current.files.length ? current.digest : null)) {
+            throw new WorkspaceSafetyError("Rollback requires intact original lifecycle bytes; resume cleanup or inspect the retained receipt.");
+        }
+        await settleLifecycleRemovalIntent(canonical.commonDir);
+        return { applied: true, removed: false, state: "active",
+            reason: "Rolled back the pending removal. Original checkout, receipt, and reservation were preserved.", record };
+    }
     const assessment = await assessWorkspaceCleanup(taskRoot, record, { ...assessmentOptions, gitWorktrees });
     if (!assessment.safeToCleanup) {
         throw new WorkspaceSafetyError(`Refusing to remove workspace ${record.id}: ${assessment.reason}`);

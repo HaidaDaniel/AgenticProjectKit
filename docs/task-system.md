@@ -984,3 +984,11 @@ session or through the inherited token. It cannot establish absence of
 detached, token-cleared descendants or activity outside the supervised
 environment. An interrupted native operation on another platform has no
 automatic proof-based retry.
+
+An operator may run `apk workspaces cleanup <id> --apply --rollback` when
+the original checkout and registration are intact, no guarded attempt can
+still be running, and the live lifecycle bytes exactly match the original
+receipt. This clears the intent and keeps the original reservation, checkout,
+and receipt. If cleanup already changed the live bytes or left a partial
+native effect, rollback refuses. Keep the receipt and use the native-state
+inspection path above rather than editing evidence.
