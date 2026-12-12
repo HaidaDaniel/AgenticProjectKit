@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { appendFile, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { promisify } from "node:util";
 
 import { listAgents, readRunLog, registerAgent } from "../agents/index.js";
-import { withLifecyclePublication } from "../repository/lifecycle-publication.js";
+import { withLifecycleAdmission, withLifecyclePublication } from "../repository/lifecycle-publication.js";
 import {
   listLifecycleSources,
   readLifecycleDirectoryFiles,
@@ -1032,5 +1032,20 @@ test("preservation reads exact verification identities across registered sources
     assert.deepEqual(await read(), [record]);
     await writeFile(join(linked, VERIFICATION_RUNS_PATH), encode({ ...record, owner: "agent-b" }));
     await assert.rejects(read, /conflicting verification run identities/i);
+  });
+});
+
+test("a deferred publication refuses a checkout recreated at its original path", async () => {
+  await withTempDirectory(async (root) => {
+    await setupRepository(root);
+    await withLifecycleAdmission(root, async () => {
+      await rename(root, `${root}-linked`);
+      await mkdir(root);
+      await execFileAsync("git", ["init", "--quiet"], { cwd: root });
+      await assert.rejects(
+        () => withLifecyclePublication(root, "deferred fixture", async () => assert.fail("stale publication ran")),
+        /checkout generation changed/i,
+      );
+    });
   });
 });

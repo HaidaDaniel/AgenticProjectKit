@@ -7,13 +7,53 @@ import { resolveContainedRepositoryPath } from "../config/paths.js";
 import { withLocalMutationLock } from "../tasks/lock.js";
 import { resolveReservationContext } from "../workspaces/reservations.js";
 
+type Admission = {
+  root: string;
+  dev: bigint;
+  ino: bigint;
+  context: Awaited<ReturnType<typeof resolveReservationContext>>;
+  active: boolean;
+};
+
+const currentAdmission = new AsyncLocalStorage<Admission>();
 const currentPublication = new AsyncLocalStorage<{ root: string; active: boolean }>();
 
-/**
- * Serialize short publication against workspace removal. An open directory
- * handle pins the original native checkout identity while a writer waits.
- * Recreating the same path cannot redirect the waiting publication.
- */
+/** Pin the checkout generation without holding a mutation lock. */
+export async function withLifecycleAdmission<T>(rootDirectory: string, run: () => Promise<T>): Promise<T> {
+  const root = resolve(rootDirectory);
+  const inherited = currentAdmission.getStore();
+  if (inherited?.active && inherited.root === root) return run();
+  const checkout = await open(root, constants.O_RDONLY | (constants.O_DIRECTORY ?? 0)).catch(() => {
+    throw new Error("Checkout generation is unavailable for lifecycle publication.");
+  });
+  try {
+    const { dev, ino } = await checkout.stat({ bigint: true });
+    const context = await resolveReservationContext(root);
+    const admission = { root, dev, ino, context, active: true };
+    await assertAdmission(admission);
+    try {
+      return await currentAdmission.run(admission, run);
+    } finally {
+      admission.active = false;
+    }
+  } finally {
+    await checkout.close();
+  }
+}
+
+async function assertAdmission(admission: Admission): Promise<void> {
+  const { root, dev, ino, context } = admission;
+  const current = await stat(root, { bigint: true }).catch(() => undefined);
+  if (!current || current.dev !== dev || current.ino !== ino) {
+    throw new Error("Checkout generation changed or was removed before lifecycle publication.");
+  }
+  const currentContext = await resolveReservationContext(root);
+  if (currentContext?.commonId !== context?.commonId) {
+    throw new Error("Checkout common directory changed before lifecycle publication.");
+  }
+}
+
+/** Serialize a short publication against workspace removal. */
 export async function withLifecyclePublication<T>(
   rootDirectory: string,
   command: string,
@@ -25,29 +65,21 @@ export async function withLifecyclePublication<T>(
     if (held.root !== root) throw new Error("Cross-checkout lifecycle publication requires a separate admission.");
     return publish();
   }
-  const checkout = await open(root, constants.O_RDONLY | (constants.O_DIRECTORY ?? 0)).catch(() => {
-    throw new Error("Checkout generation is unavailable for lifecycle publication.");
-  });
-  try {
-    const original = await checkout.stat({ bigint: true });
-    const context = await resolveReservationContext(root);
-    if (!context) return await publish();
-    const path = await resolveContainedRepositoryPath(context.commonDir, "apk-lifecycle-publication.lock", "file");
-    return await withLocalMutationLock({
+  return withLifecycleAdmission(root, async () => {
+    const admission = currentAdmission.getStore()!;
+    if (!admission.context) {
+      await assertAdmission(admission);
+      return publish();
+    }
+    const path = await resolveContainedRepositoryPath(admission.context.commonDir, "apk-lifecycle-publication.lock", "file");
+    return withLocalMutationLock({
       path,
       kind: "lifecycle-publication",
       command,
       timeoutMs: 5_000,
       retryMs: 10,
     }, async () => {
-      const current = await stat(root, { bigint: true }).catch(() => undefined);
-      if (!current || current.dev !== original.dev || current.ino !== original.ino) {
-        throw new Error("Checkout generation changed or was removed before lifecycle publication.");
-      }
-      const currentContext = await resolveReservationContext(root);
-      if (currentContext?.commonId !== context.commonId) {
-        throw new Error("Checkout common directory changed before lifecycle publication.");
-      }
+      await assertAdmission(admission);
       const publication = { root, active: true };
       try {
         return await currentPublication.run(publication, publish);
@@ -55,7 +87,5 @@ export async function withLifecyclePublication<T>(
         publication.active = false;
       }
     });
-  } finally {
-    await checkout.close();
-  }
+  });
 }

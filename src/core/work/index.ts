@@ -1,4 +1,4 @@
-import { withLifecyclePublication } from "../repository/lifecycle-publication.js";
+import { withLifecycleAdmission, withLifecyclePublication } from "../repository/lifecycle-publication.js";
 import { createHash } from "node:crypto";
 import { mkdir, readFile, readdir, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join, relative } from "node:path";
@@ -659,6 +659,10 @@ async function sameWorktreeWarnings(
  * concurrent caller cannot issue against stale budget or candidate state.
  */
 export async function startWork(options: WorkOptions): Promise<WorkResult> {
+  return withLifecycleAdmission(options.rootDirectory, () => startAdmittedWork(options));
+}
+
+async function startAdmittedWork(options: WorkOptions): Promise<WorkResult> {
   const config = await readAgenticConfigFile(options.rootDirectory);
   const taskFile = await findTaskFile(options.rootDirectory, options.taskId, config.taskDirectory);
   const { task } = await loadTaskFile(taskFile);

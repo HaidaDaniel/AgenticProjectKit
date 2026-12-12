@@ -1,4 +1,4 @@
-import { withLifecyclePublication } from "../repository/lifecycle-publication.js";
+import { withLifecycleAdmission, withLifecyclePublication } from "../repository/lifecycle-publication.js";
 import type { HistoricalCompletionFormat } from "./completion-format.js";
 import type { TaskDiagnosticSnapshot } from "./diagnostics.js";
 import { spawn, type ChildProcess } from "node:child_process";
@@ -8407,6 +8407,10 @@ function unknownTaskEvidenceSubject(
 }
 
 export async function verifyTask(options: TaskVerifyOptions): Promise<TaskVerifyResult> {
+  return withLifecycleAdmission(options.rootDirectory, () => verifyAdmittedTask(options));
+}
+
+async function verifyAdmittedTask(options: TaskVerifyOptions): Promise<TaskVerifyResult> {
   const taskPath = await findTaskFile(
     options.rootDirectory,
     options.taskId,

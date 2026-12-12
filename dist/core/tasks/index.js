@@ -1,4 +1,4 @@
-import { withLifecyclePublication } from "../repository/lifecycle-publication.js";
+import { withLifecycleAdmission, withLifecyclePublication } from "../repository/lifecycle-publication.js";
 import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
@@ -7060,6 +7060,9 @@ function unknownTaskEvidenceSubject(task, baseline) {
     };
 }
 export async function verifyTask(options) {
+    return withLifecycleAdmission(options.rootDirectory, () => verifyAdmittedTask(options));
+}
+async function verifyAdmittedTask(options) {
     const taskPath = await findTaskFile(options.rootDirectory, options.taskId, options.taskDirectory);
     const { task } = await loadTaskFile(taskPath);
     const baseline = await readTaskBaseline(options.rootDirectory, task.id);
