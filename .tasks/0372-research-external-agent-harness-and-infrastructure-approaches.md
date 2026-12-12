@@ -1,7 +1,7 @@
 # Task 0372 - Research external agent harness and infrastructure approaches
 
-State: todo
-Owner: none
+State: done
+Owner: opencode-v066-continuation
 Mode: discovery
 Lane: research
 Type: audit
