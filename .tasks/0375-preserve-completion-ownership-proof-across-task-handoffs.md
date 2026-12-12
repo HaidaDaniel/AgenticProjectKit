@@ -1,7 +1,7 @@
 # Task 0375 - Preserve completion ownership proof across task handoffs
 
-State: todo
-Owner: none
+State: done
+Owner: codex-f08-0375
 Mode: maintenance
 Lane: bugfix
 Type: bugfix
