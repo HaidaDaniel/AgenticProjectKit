@@ -6128,7 +6128,7 @@ type TaskBaselineLineage = Pick<TaskClaimBaseline, "lineageStatus" | "lineageDia
   foreignProofDigest?: string;
 };
 
-const LINEAGE_READ_ATTEMPTS = 3;
+const LINEAGE_READ_ATTEMPTS = 4;
 const CONCURRENT_JOURNAL_CHANGE = /^Lifecycle journal (inputs changed during (the ownership read|discovery)|source inventory changed or is incomplete)\.$/;
 
 /**
@@ -6148,6 +6148,7 @@ async function resolveTaskBaselineLineage(
   // Command snapshots own their retry policy; only direct mutator reads retry.
   for (let attempt = 1; !diagnosticSnapshot && attempt < LINEAGE_READ_ATTEMPTS
     && result.lineageStatus === "unresolved" && CONCURRENT_JOURNAL_CHANGE.test(result.lineageDiagnostic ?? ""); attempt += 1) {
+    await new Promise((resolveDelay) => setTimeout(resolveDelay, 100 * 2 ** (attempt - 1) + Math.floor(Math.random() * 100)));
     result = await resolveTaskBaselineLineageOnce(rootDirectory, authoritative, taskRecords, diagnosticSnapshot, historical);
   }
   return result;

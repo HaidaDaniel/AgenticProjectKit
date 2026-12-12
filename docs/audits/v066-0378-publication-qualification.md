@@ -1,6 +1,6 @@
 # 0378 publication checkpoint
 
-0378 is in progress. This report records focused Linux checks. Formal qualification and the independent completion review are pending.
+0378 is in progress. This report records focused Linux checks and the corrective evidence after the independent audit of `ada152b`. Formal qualification and the independent completion review are pending.
 
 ## Disposable fixture results
 
@@ -104,3 +104,30 @@ compiled sources under the pinned toolchain.
 This checkpoint is **NOT_RELEASE_READY**. Exhaustive current writer-family
 process qualification, partial-effect operator settlement, guard-wait
 measurements, and final APK qualification remain open.
+
+## Corrective checkpoint after the independent audit
+
+The operator approved the 0378 amendment (digest `d934841589194465ecf156c9c4666230f2cbeaf262b0e81204315d1859c81460`, recomputed in this checkout) for audit findings A01–A05, A07–A10, A12 and A13.
+All runs below used disposable repositories and a frozen copy of the built candidate CLI. Raw logs live in the corrective handoff package outside the repository; the build digest of each run is printed in its log.
+
+| Scenario | `ada152b` | Corrective candidate |
+| --- | --- | --- |
+| Partial native removal (chmod 555 tracked directory) | Repository-wide seal; registration and claim in unrelated checkouts refused; rollback refused; no supported exit | Only the target checkout is fenced; unrelated register and claim succeed; attention shows P1 `native-interrupted`; retry while the cause persists gives an actionable refusal; after the cause is removed, cleanup resumes from proof, keeps the original historical proof and clears the intent |
+| Resume against a different directory at the sealed path | Not applicable | Refused (generation mismatch) |
+| Slow native removal (41 s) | Killed at the 30 s guardian deadline | Completes; the guardian lifetime is bound to the APK process |
+| Register or claim during a 12 s removal | Failed after about 5.2 s | 0.2–0.3 s |
+| Register during a slow `done` | Failed after about 5.9 s | 0.2 s |
+| Writer races during cleanup (R7b five seeds, R7c three seeds) | Not measured | 0 acknowledged writes lost; 0 seals left behind |
+| F02 `writer --expect protected` | Protected | Protected: the writer was refused and cleanup succeeded |
+| F03 `conflict --expect protected` | Protected | Protected: cleanup refused and the worktree stayed |
+| 31, 32, 33, 62 and 127 worktrees | Cleanup refused above 32; no exit | Cleanup preview and apply work up to the 128-source recovery bound; `prepare` refuses past 32; status warns from 28; `verify` and `done` still fail closed above 32 |
+| Relocated repository or unknown writer marker | Generic refusal | Status and refusals name the original path or the marker and the supported action |
+
+Publication guard (opt-in perf spans, three concurrent writers every 2 s, 40 s): wait p50 10.2 ms, p95 36.3 ms, max 144.6 ms; hold p50 4.4 ms, p95 106.6 ms, max 147.7 ms.
+`ada152b` held the guard for whole task mutations, so it had no comparable span.
+Small-repository medians (seven runs) changed from 237 to 244 ms for `claim`, 507 to 504 ms for `verify` and 609 to 623 ms for `done`; `status` and `attention` stayed between 429 and 461 ms.
+
+Under sustained churn (three writers every 2 s) some snapshot-owned reads still refuse with "inputs changed during capture": about half of `status` runs, and occasionally historical `done` and cleanup.
+This is the pre-existing A18 class, which the operator deferred to v0.6.7. Each refusal fails closed and names the retry.
+One `register` exited non-zero once in about 150 paced invocations with no diagnostic line, and did not reproduce in about 84 more.
+

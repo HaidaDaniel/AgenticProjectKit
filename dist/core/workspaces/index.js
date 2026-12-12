@@ -787,14 +787,23 @@ export async function assessWorkspaceCleanup(rootDirectory, record, options = {}
     if (!contents.clean)
         return cleanupHold(contents.reason);
     if (options.verifyPreservation) {
-        try {
-            await preserveWorkspaceLifecycleUnlocked({ rootDirectory: repoRoot, id: record.id }, false);
-        }
-        catch (error) {
-            const detail = error instanceof WorkspaceSafetyError
-                ? error.message
-                : "lifecycle preservation could not prove a complete, consistent snapshot";
-            return cleanupHold(`Lifecycle preservation cannot be proven: ${detail}`);
+        // Read-only dry run: an attempt that witnessed concurrent appends from
+        // other checkouts is repeated (bounded); persistent churn still holds.
+        for (let attempt = 1;; attempt += 1) {
+            try {
+                await preserveWorkspaceLifecycleUnlocked({ rootDirectory: repoRoot, id: record.id }, false);
+                break;
+            }
+            catch (error) {
+                if (attempt < PRESERVATION_ATTEMPTS && error instanceof WorkspaceSafetyError && CONCURRENT_PRESERVATION_CHANGE.test(error.message)) {
+                    await preservationBackoff(attempt);
+                    continue;
+                }
+                const detail = error instanceof WorkspaceSafetyError
+                    ? error.message
+                    : "lifecycle preservation could not prove a complete, consistent snapshot";
+                return cleanupHold(`Lifecycle preservation cannot be proven: ${detail}`);
+            }
         }
     }
     else {
@@ -2600,6 +2609,8 @@ async function continueRemoval(context, sealed) {
                 failure = error;
                 if (!(error instanceof WorkspaceSafetyError) || !CONCURRENT_PRESERVATION_CHANGE.test(error.message))
                     break;
+                if (attempt + 1 < PRESERVATION_ATTEMPTS)
+                    await preservationBackoff(attempt + 1);
             }
         }
         if (!preservation) {
@@ -2671,7 +2682,11 @@ async function settleRemoval(context, intent) {
         record,
     };
 }
-const PRESERVATION_ATTEMPTS = 3;
+const PRESERVATION_ATTEMPTS = 5;
+/** Bounded, jittered pause (about 1.6 s in total) so a retry can land between other checkouts' appends. */
+function preservationBackoff(attempt) {
+    return new Promise((resolveDelay) => setTimeout(resolveDelay, 100 * 2 ** (attempt - 1) + Math.floor(Math.random() * 100)));
+}
 const CONCURRENT_PRESERVATION_CHANGE = /changed between validation and publication|inventory changed|inputs changed during/i;
 const RESIDUE_LOCK_FILES = new Set([".agentic/verification-runs.append.lock", ".agentic/evidence.append.lock", ".tasks/.apk.lock"]);
 const MAX_RESIDUE_ENTRIES = 1_000_000;
