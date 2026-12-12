@@ -1,7 +1,7 @@
 # Task 0380 - Qualify exact release candidate SHA in hosted Quality
 
-State: todo
-Owner: none
+State: done
+Owner: codex-v066-ci
 Mode: maintenance
 Lane: implementation
 Type: deployment
