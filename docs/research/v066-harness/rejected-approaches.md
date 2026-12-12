@@ -1,0 +1,16 @@
+# What not to adopt from this research
+
+| Direction | Why rejected now | What would justify revisiting |
+|---|---|---|
+| Adopt Temporal, Restate, DBOS, Inngest or LangGraph as core | Service/SDK lifetime and replay assumptions don't buy Git-specific admission, receipts or independent proof. Dependency/migration/operations increase. | A separate requirement for real distributed workflows and controlled experiments showing net benefits after local fences. |
+| Treat provider run/session/agent response or draft PR as passed task | Distinct working state, issuer and exact candidate authority. Private logs can leak; evidence loses historical validity. | Never a replacement; read-only locator/export may be useful with purpose and privacy. |
+| Global writer lock held through model or tests | Throughput collapses; wrong lock resource and still misses nonparticipants. | Only very short publication seam after dependency analysis; not lock across external actions. |
+| Lease/heartbeat, Git worktree marker, package pin or new format marker alone as F02/F06 fix | Not every resource or old writer consults either. Stale issuer can act absent comparison at the guarded resource. | Exact-old/no-write fixtures plus a real independently enforced boundary; document residual risks. |
+| Raise 32; ignore conflicts from absent sources; union histories | Only hides availability problem or enables false proof, and mixes source lineage. | Separate safe limits and prove source completeness, identity and replay. |
+| Put all private journals in standard Git refs or hosted CAS | Push/access/retention risk; input hashes not owner authority. Full migration unwarranted. | Explicit local-private retention/export design after observed need; only derived safe caches by default. |
+| Select SQLite/LSM now, or treat transactions as Git/OS transactions | No matched workload result; transaction boundary does not encompass native side effects. Platform/packaging/downgrade unknown. | 0373 same-workload comparison and 0374 approved migration+rollback. |
+| Default RAG, vector DB, full symbol maps or background summarizer | APK already has deterministic local indexing/context tools. Long inputs/cache misses/model costs and new trust semantics; no measured general improvement. | Repeatable local tasks showing meaningful missing optional context after cheaper measures. |
+| Self-modifying policy, permissions or verification via Harness² | Evaluation and authority run in same feedback path; mis-specified objective can be optimized. | Restrict experimentation to optional projections and held-out tasks, with fixed policy and separate approval. |
+| Multi-agent bigger-is-better, keep adding LLM judges | Resource/merge overhead, bias and false consensus; independent evidence and behavioral oracle not interchangeable. | Target concretely different reviewer surface or constrained capacity only with measured benefit. |
+| Replace Git with Scion/jj or adopt hosted queue for local governance | Different assumptions and user topology; migration downstream and offline costs. | Revisit external integration only if a chosen host explicitly requires it. |
+| Split large files first | Line count isn't defect severity. Breaks proof seams before knowing which code is slow or incorrect. | A measured hot path or a narrow validator or publication seam with regression proof. |
