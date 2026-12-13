@@ -184,8 +184,24 @@ export async function runGuardedNativeRemoval(common, intent, root, args, env, a
         // The guardian cannot start Git until this final check passes. Publishing
         // the attempt first also prevents an intervening journal publication from
         // hiding behind the intent write.
-        await authorize(admitted);
-        guardian.stdin?.write("G");
+        let permitted = false;
+        try {
+            await authorize(admitted, () => {
+                permitted = true;
+                guardian.stdin?.write("G");
+            });
+        }
+        catch (error) {
+            if (!permitted) {
+                guardian.stdin?.end();
+                await closed;
+                const current = await readLifecycleRemovalIntent(common);
+                if (JSON.stringify(current) === JSON.stringify(admitted) && !await inspectNativeRemoval(admitted)) {
+                    await publishLifecycleRemovalIntent(common, intent);
+                }
+            }
+            throw error;
+        }
         await closed;
         const unsettled = await inspectNativeRemoval(admitted);
         if (unsettled)

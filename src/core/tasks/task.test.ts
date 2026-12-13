@@ -16477,7 +16477,7 @@ test("C1 a failed native removal fences only its checkout and resumes from proof
       await assert.rejects(removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true, rollback: true }), /Rollback is refused once native removal .* has started/);
       // Still failing cause: actionable, still scoped, intent retained; the
       // partial residue is back at the checkout path.
-      await assert.rejects(removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true }), /could not be deleted \(EACCES\); the verified residue was partially removed and remains at /);
+      await assert.rejects(removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true }), /could not be deleted \(EACCES\)\. Verified residue remains at /);
       assert.ok(await readLifecycleRemovalIntent(common));
       assert.ok(await stat(locked));
       assert.deepEqual((await readdir(dirname(workspace))).filter((name) => name.startsWith(".removing-")), []);
@@ -16499,6 +16499,15 @@ test("C1 a failed native removal fences only its checkout and resumes from proof
       throw error;
     });
     try {
+      await mkdir(originalAdmin);
+      await writeFile(join(originalAdmin, "gitdir"), "unrelated checkout\n");
+      await assert.rejects(removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true }), /matching registration|inventory|complete/i);
+      assert.ok(await stat(locked));
+      await rm(originalAdmin, { recursive: true });
+      await fsPromises.symlink(join(commonDirectory, "absent-admin"), originalAdmin);
+      await assert.rejects(removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true }), /matching registration|inventory|complete|symbolic link/i);
+      assert.ok(await stat(locked));
+      await rm(originalAdmin);
       await fsPromises.cp(backupAdmin, originalAdmin, { recursive: true });
       await assert.rejects(removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true }), /original sealed Git administration witness/);
       assert.ok(await stat(locked));
