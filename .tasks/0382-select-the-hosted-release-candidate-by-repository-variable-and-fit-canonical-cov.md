@@ -1,7 +1,7 @@
 # Task 0382 - Select the hosted release candidate by repository variable and fit canonical coverage in memory
 
-State: todo
-Owner: none
+State: done
+Owner: claude-v066-independent-audit
 Mode: maintenance
 Lane: bugfix
 Type: deployment
