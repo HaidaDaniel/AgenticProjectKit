@@ -14511,6 +14511,43 @@ test("status and attention report incomplete authority and never discard known d
   }
 });
 
+test("Live Gate and fresh diagnostic captures block incomplete linked evidence without intervening commits", async () => {
+  await withTempDirectory(async (directory) => {
+    const primary = join(directory, "primary"), linked = join(directory, "linked");
+    const { options, git } = await setupDiagnosticRepo(primary, 1);
+    await git("worktree", "add", "--detach", linked, "HEAD");
+    await writeFile(join(primary, "src/owned.txt"), "verified change\n");
+    assert.equal((await verifyTask({ ...options, runCommand: async () => 0 })).passed, true);
+    assert.equal((await evaluateTaskCompletionGate(options)).passed, true);
+    const journal = join(linked, TASK_EVIDENCE_PATH);
+    await mkdir(dirname(journal), { recursive: true });
+    let calls = 0;
+    const view = await readStatusSnapshot(primary, ".tasks", async (snapshot) => {
+      const summary = await summarizeStatus(primary, snapshot);
+      if (++calls === 1) {
+        assert.equal(summary.activeTasks[0].gate.status, "pass");
+        await mkdir(journal);
+      }
+      return summary;
+    });
+    assert.equal(calls, 2);
+    assert.equal(view.activeTasks[0].gate.status, "blocked");
+    const gate = await evaluateTaskCompletionGate(options);
+    assert.equal(gate.passed, false);
+    assert.match(gate.blockers.join(" "), /incomplete.*evidence|evidence.*incomplete/i);
+    const attention = await buildAttentionView(primary, ".tasks");
+    assert.match(attention.items[0].blockers.join(" "), /incomplete.*evidence|evidence.*incomplete/i);
+    assert.doesNotMatch(attention.items[0].nextAction, /mark done/i);
+    await assert.rejects(doneTask(options), /evidence.*incomplete/i);
+    await rm(journal, { recursive: true });
+    const baseline = join(linked, TASK_BASELINES_PATH);
+    await mkdir(baseline);
+    assert.equal((await evaluateTaskCompletionGate(options)).passed, false);
+    await rm(baseline, { recursive: true });
+    assert.equal((await evaluateTaskCompletionGate(options)).passed, true);
+  });
+});
+
 test("diagnostic snapshots share inventory journals registry and candidate without changing gate or provenance", async () => {
   await withTempDirectory(async (directory) => {
     const fixture = await setupDiagnosticRepo(directory);

@@ -40,8 +40,10 @@ Restore diagnostic availability and qualification integrity for the final v0.6.6
 - src/core/tasks/index.ts
 - src/core/tasks/workflow.ts
 - src/core/tasks/evidence.ts
+- src/core/tasks/gate.ts
 - src/core/tasks/lifecycle-worktree.test.ts
 - .github/workflows/quality.yml
+- .husky/pre-push
 - scripts/**
 - package.json
 - docs/audits/v066-final-corrective/**

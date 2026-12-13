@@ -1,0 +1,700 @@
+{
+  "commit": "d1eaeaf1db1c05710e757aabdebe78efe50e470c",
+  "qualification": false,
+  "review": "review-1797200038219-emopqh",
+  "evidence": "evidence-1797200343183-ltpfqq",
+  "verification": "verify-1797200010764-t3gxze",
+  "buildCurrent": "pass",
+  "source": [
+    1311,
+    1312
+  ],
+  "docs": [
+    37,
+    37
+  ],
+  "failure": "CLI task create adds the committed-dist contract only for packaged-source scope",
+  "focusedCLI": "pass after expectation update",
+  "regression": "Live Gate and fresh diagnostic captures block incomplete linked evidence without intervening commits",
+  "before": "pass instead of blocked on capture 2",
+  "hook": [
+    {
+      "mode": "initial",
+      "exit": 73,
+      "stderr": "injected-git-error",
+      "stdout": ""
+    },
+    {
+      "mode": "dist",
+      "exit": 0,
+      "stderr": "injected-git-error",
+      "stdout": ""
+    },
+    {
+      "mode": "short",
+      "exit": 0,
+      "stderr": "injected-git-error",
+      "stdout": ""
+    },
+    {
+      "mode": "clean",
+      "exit": 0,
+      "stderr": "",
+      "stdout": ""
+    },
+    {
+      "mode": "drift",
+      "exit": 1,
+      "stderr": "",
+      "stdout": "pre-push failed: committed dist/ is stale or the build left unexpected dist output\n?? dist/extra.js"
+    }
+  ],
+  "coverage": {
+    "files": 1008,
+    "bytes": 3996253303,
+    "scripts": 243324,
+    "sources": [
+      "src/cli/command-registry.ts",
+      "src/cli/commands/adopt.ts",
+      "src/cli/commands/agent.ts",
+      "src/cli/commands/analytics.ts",
+      "src/cli/commands/attention.ts",
+      "src/cli/commands/audit.ts",
+      "src/cli/commands/backlog.ts",
+      "src/cli/commands/context.ts",
+      "src/cli/commands/doctor.ts",
+      "src/cli/commands/execution.ts",
+      "src/cli/commands/export.ts",
+      "src/cli/commands/init.ts",
+      "src/cli/commands/language.ts",
+      "src/cli/commands/lint.ts",
+      "src/cli/commands/mode.ts",
+      "src/cli/commands/next-task.ts",
+      "src/cli/commands/perf.ts",
+      "src/cli/commands/prompt.ts",
+      "src/cli/commands/proposal.ts",
+      "src/cli/commands/quality.ts",
+      "src/cli/commands/resources.ts",
+      "src/cli/commands/skills.ts",
+      "src/cli/commands/status.ts",
+      "src/cli/commands/suggest-context.ts",
+      "src/cli/commands/sync.ts",
+      "src/cli/commands/task-state.ts",
+      "src/cli/commands/task.ts",
+      "src/cli/commands/tasks.ts",
+      "src/cli/commands/work.ts",
+      "src/cli/commands/workers.ts",
+      "src/cli/commands/workspaces.ts",
+      "src/cli/index.ts",
+      "src/cli/version.ts",
+      "src/core/agents/index.ts",
+      "src/core/analytics/index.ts",
+      "src/core/audit/index.ts",
+      "src/core/audit/lint.ts",
+      "src/core/backlog/index.ts",
+      "src/core/backlog/promote.ts",
+      "src/core/config/compatibility.ts",
+      "src/core/config/defaults.ts",
+      "src/core/config/errors.ts",
+      "src/core/config/file.ts",
+      "src/core/config/index.ts",
+      "src/core/config/local-preferences.ts",
+      "src/core/config/paths.ts",
+      "src/core/config/schema.ts",
+      "src/core/config/types.ts",
+      "src/core/context-suggestions/index.ts",
+      "src/core/docs/adopt.ts",
+      "src/core/docs/context.ts",
+      "src/core/docs/minimal.ts",
+      "src/core/docs/prompt.ts",
+      "src/core/doctor/index.ts",
+      "src/core/doctor/installation.ts",
+      "src/core/execution/calibrate.ts",
+      "src/core/execution/index.ts",
+      "src/core/exporters/index.ts",
+      "src/core/init/index.ts",
+      "src/core/modes/index.ts",
+      "src/core/perf/index.ts",
+      "src/core/proposals/git.ts",
+      "src/core/proposals/index.ts",
+      "src/core/quality/index.ts",
+      "src/core/repository/lifecycle-limits.ts",
+      "src/core/repository/lifecycle-preservation.ts",
+      "src/core/repository/lifecycle-publication.ts",
+      "src/core/repository/lifecycle-removal.ts",
+      "src/core/repository/lifecycle-sources.ts",
+      "src/core/resources/detect.ts",
+      "src/core/resources/index.ts",
+      "src/core/scanners/index.ts",
+      "src/core/skills/index.ts",
+      "src/core/status/attention.ts",
+      "src/core/status/index.ts",
+      "src/core/status/workers.ts",
+      "src/core/sync/index.ts",
+      "src/core/tasks/apk-verification.ts",
+      "src/core/tasks/archive-git-safety.ts",
+      "src/core/tasks/claim-recovery.ts",
+      "src/core/tasks/common-lock.ts",
+      "src/core/tasks/completion-format.ts",
+      "src/core/tasks/diagnostics.ts",
+      "src/core/tasks/dogfood.ts",
+      "src/core/tasks/evidence.ts",
+      "src/core/tasks/gate.ts",
+      "src/core/tasks/index.ts",
+      "src/core/tasks/lock.ts",
+      "src/core/tasks/package-contract.ts",
+      "src/core/tasks/policy.ts",
+      "src/core/tasks/provenance.ts",
+      "src/core/tasks/reconciliation.ts",
+      "src/core/tasks/review.ts",
+      "src/core/tasks/verification-processes.ts",
+      "src/core/tasks/verification-runs.ts",
+      "src/core/tasks/workflow.ts",
+      "src/core/templates/index.ts",
+      "src/core/templates/task-templates.ts",
+      "src/core/work/contract.ts",
+      "src/core/work/index.ts",
+      "src/core/work/session.ts",
+      "src/core/workspaces/adoption.ts",
+      "src/core/workspaces/index.ts",
+      "src/core/workspaces/reservations.ts"
+    ],
+    "thresholds": {
+      "lines": 90,
+      "statements": 90,
+      "functions": 95,
+      "branches": 78
+    },
+    "incremental": {
+      "lines": {
+        "total": 48908,
+        "covered": 44718,
+        "skipped": 0,
+        "pct": 91.43
+      },
+      "statements": {
+        "total": 48908,
+        "covered": 44718,
+        "skipped": 0,
+        "pct": 91.43
+      },
+      "functions": {
+        "total": 1650,
+        "covered": 1623,
+        "skipped": 0,
+        "pct": 98.36
+      },
+      "branches": {
+        "total": 17334,
+        "covered": 14379,
+        "skipped": 0,
+        "pct": 82.95
+      },
+      "branchesTrue": {
+        "total": 0,
+        "covered": 0,
+        "skipped": 0,
+        "pct": 100
+      }
+    },
+    "batch": {
+      "lines": {
+        "total": 48908,
+        "covered": 44718,
+        "skipped": 0,
+        "pct": 91.43
+      },
+      "statements": {
+        "total": 48908,
+        "covered": 44718,
+        "skipped": 0,
+        "pct": 91.43
+      },
+      "functions": {
+        "total": 1650,
+        "covered": 1623,
+        "skipped": 0,
+        "pct": 98.36
+      },
+      "branches": {
+        "total": 17306,
+        "covered": 14352,
+        "skipped": 0,
+        "pct": 82.93
+      },
+      "branchesTrue": {
+        "total": 0,
+        "covered": 0,
+        "skipped": 0,
+        "pct": 100
+      }
+    },
+    "differences": {
+      "src/cli/commands/adopt.ts": {
+        "branches": {
+          "incremental": {
+            "total": 34,
+            "covered": 29,
+            "skipped": 0,
+            "pct": 85.29
+          },
+          "batch": {
+            "total": 37,
+            "covered": 32,
+            "skipped": 0,
+            "pct": 86.48
+          }
+        }
+      },
+      "src/cli/commands/agent.ts": {
+        "branches": {
+          "incremental": {
+            "total": 28,
+            "covered": 21,
+            "skipped": 0,
+            "pct": 75
+          },
+          "batch": {
+            "total": 30,
+            "covered": 23,
+            "skipped": 0,
+            "pct": 76.66
+          }
+        }
+      },
+      "src/cli/commands/export.ts": {
+        "branches": {
+          "incremental": {
+            "total": 26,
+            "covered": 20,
+            "skipped": 0,
+            "pct": 76.92
+          },
+          "batch": {
+            "total": 27,
+            "covered": 21,
+            "skipped": 0,
+            "pct": 77.77
+          }
+        }
+      },
+      "src/cli/commands/proposal.ts": {
+        "branches": {
+          "incremental": {
+            "total": 110,
+            "covered": 78,
+            "skipped": 0,
+            "pct": 70.9
+          },
+          "batch": {
+            "total": 109,
+            "covered": 77,
+            "skipped": 0,
+            "pct": 70.64
+          }
+        }
+      },
+      "src/cli/commands/task.ts": {
+        "branches": {
+          "incremental": {
+            "total": 598,
+            "covered": 487,
+            "skipped": 0,
+            "pct": 81.43
+          },
+          "batch": {
+            "total": 597,
+            "covered": 486,
+            "skipped": 0,
+            "pct": 81.4
+          }
+        }
+      },
+      "src/cli/commands/tasks.ts": {
+        "branches": {
+          "incremental": {
+            "total": 57,
+            "covered": 50,
+            "skipped": 0,
+            "pct": 87.71
+          },
+          "batch": {
+            "total": 56,
+            "covered": 49,
+            "skipped": 0,
+            "pct": 87.5
+          }
+        }
+      },
+      "src/cli/commands/workspaces.ts": {
+        "branches": {
+          "incremental": {
+            "total": 87,
+            "covered": 68,
+            "skipped": 0,
+            "pct": 78.16
+          },
+          "batch": {
+            "total": 82,
+            "covered": 63,
+            "skipped": 0,
+            "pct": 76.82
+          }
+        }
+      },
+      "src/core/backlog/promote.ts": {
+        "branches": {
+          "incremental": {
+            "total": 91,
+            "covered": 76,
+            "skipped": 0,
+            "pct": 83.51
+          },
+          "batch": {
+            "total": 90,
+            "covered": 75,
+            "skipped": 0,
+            "pct": 83.33
+          }
+        }
+      },
+      "src/core/perf/index.ts": {
+        "branches": {
+          "incremental": {
+            "total": 287,
+            "covered": 237,
+            "skipped": 0,
+            "pct": 82.57
+          },
+          "batch": {
+            "total": 285,
+            "covered": 235,
+            "skipped": 0,
+            "pct": 82.45
+          }
+        }
+      },
+      "src/core/quality/index.ts": {
+        "branches": {
+          "incremental": {
+            "total": 222,
+            "covered": 198,
+            "skipped": 0,
+            "pct": 89.18
+          },
+          "batch": {
+            "total": 221,
+            "covered": 197,
+            "skipped": 0,
+            "pct": 89.14
+          }
+        }
+      },
+      "src/core/repository/lifecycle-publication.ts": {
+        "branches": {
+          "incremental": {
+            "total": 62,
+            "covered": 56,
+            "skipped": 0,
+            "pct": 90.32
+          },
+          "batch": {
+            "total": 61,
+            "covered": 55,
+            "skipped": 0,
+            "pct": 90.16
+          }
+        }
+      },
+      "src/core/repository/lifecycle-sources.ts": {
+        "branches": {
+          "incremental": {
+            "total": 439,
+            "covered": 378,
+            "skipped": 0,
+            "pct": 86.1
+          },
+          "batch": {
+            "total": 436,
+            "covered": 375,
+            "skipped": 0,
+            "pct": 86
+          }
+        }
+      },
+      "src/core/skills/index.ts": {
+        "branches": {
+          "incremental": {
+            "total": 133,
+            "covered": 100,
+            "skipped": 0,
+            "pct": 75.18
+          },
+          "batch": {
+            "total": 131,
+            "covered": 98,
+            "skipped": 0,
+            "pct": 74.8
+          }
+        }
+      },
+      "src/core/status/attention.ts": {
+        "branches": {
+          "incremental": {
+            "total": 117,
+            "covered": 107,
+            "skipped": 0,
+            "pct": 91.45
+          },
+          "batch": {
+            "total": 116,
+            "covered": 106,
+            "skipped": 0,
+            "pct": 91.37
+          }
+        }
+      },
+      "src/core/status/workers.ts": {
+        "branches": {
+          "incremental": {
+            "total": 92,
+            "covered": 86,
+            "skipped": 0,
+            "pct": 93.47
+          },
+          "batch": {
+            "total": 91,
+            "covered": 85,
+            "skipped": 0,
+            "pct": 93.4
+          }
+        }
+      },
+      "src/core/tasks/archive-git-safety.ts": {
+        "branches": {
+          "incremental": {
+            "total": 62,
+            "covered": 54,
+            "skipped": 0,
+            "pct": 87.09
+          },
+          "batch": {
+            "total": 63,
+            "covered": 55,
+            "skipped": 0,
+            "pct": 87.3
+          }
+        }
+      },
+      "src/core/tasks/claim-recovery.ts": {
+        "branches": {
+          "incremental": {
+            "total": 475,
+            "covered": 374,
+            "skipped": 0,
+            "pct": 78.73
+          },
+          "batch": {
+            "total": 474,
+            "covered": 373,
+            "skipped": 0,
+            "pct": 78.69
+          }
+        }
+      },
+      "src/core/tasks/diagnostics.ts": {
+        "branches": {
+          "incremental": {
+            "total": 286,
+            "covered": 254,
+            "skipped": 0,
+            "pct": 88.81
+          },
+          "batch": {
+            "total": 287,
+            "covered": 255,
+            "skipped": 0,
+            "pct": 88.85
+          }
+        }
+      },
+      "src/core/tasks/gate.ts": {
+        "branches": {
+          "incremental": {
+            "total": 492,
+            "covered": 427,
+            "skipped": 0,
+            "pct": 86.78
+          },
+          "batch": {
+            "total": 491,
+            "covered": 426,
+            "skipped": 0,
+            "pct": 86.76
+          }
+        }
+      },
+      "src/core/tasks/index.ts": {
+        "branches": {
+          "incremental": {
+            "total": 4092,
+            "covered": 3480,
+            "skipped": 0,
+            "pct": 85.04
+          },
+          "batch": {
+            "total": 4081,
+            "covered": 3469,
+            "skipped": 0,
+            "pct": 85
+          }
+        }
+      },
+      "src/core/tasks/lock.ts": {
+        "branches": {
+          "incremental": {
+            "total": 174,
+            "covered": 147,
+            "skipped": 0,
+            "pct": 84.48
+          },
+          "batch": {
+            "total": 173,
+            "covered": 146,
+            "skipped": 0,
+            "pct": 84.39
+          }
+        }
+      },
+      "src/core/tasks/provenance.ts": {
+        "branches": {
+          "incremental": {
+            "total": 283,
+            "covered": 232,
+            "skipped": 0,
+            "pct": 81.97
+          },
+          "batch": {
+            "total": 282,
+            "covered": 231,
+            "skipped": 0,
+            "pct": 81.91
+          }
+        }
+      },
+      "src/core/tasks/review.ts": {
+        "branches": {
+          "incremental": {
+            "total": 267,
+            "covered": 227,
+            "skipped": 0,
+            "pct": 85.01
+          },
+          "batch": {
+            "total": 266,
+            "covered": 226,
+            "skipped": 0,
+            "pct": 84.96
+          }
+        }
+      },
+      "src/core/tasks/verification-runs.ts": {
+        "branches": {
+          "incremental": {
+            "total": 223,
+            "covered": 203,
+            "skipped": 0,
+            "pct": 91.03
+          },
+          "batch": {
+            "total": 222,
+            "covered": 202,
+            "skipped": 0,
+            "pct": 90.99
+          }
+        }
+      },
+      "src/core/work/contract.ts": {
+        "branches": {
+          "incremental": {
+            "total": 180,
+            "covered": 142,
+            "skipped": 0,
+            "pct": 78.88
+          },
+          "batch": {
+            "total": 179,
+            "covered": 142,
+            "skipped": 0,
+            "pct": 79.32
+          }
+        }
+      },
+      "src/core/work/index.ts": {
+        "branches": {
+          "incremental": {
+            "total": 469,
+            "covered": 385,
+            "skipped": 0,
+            "pct": 82.08
+          },
+          "batch": {
+            "total": 471,
+            "covered": 387,
+            "skipped": 0,
+            "pct": 82.16
+          }
+        }
+      },
+      "src/core/workspaces/adoption.ts": {
+        "branches": {
+          "incremental": {
+            "total": 118,
+            "covered": 66,
+            "skipped": 0,
+            "pct": 55.93
+          },
+          "batch": {
+            "total": 117,
+            "covered": 65,
+            "skipped": 0,
+            "pct": 55.55
+          }
+        }
+      },
+      "src/core/workspaces/index.ts": {
+        "branches": {
+          "incremental": {
+            "total": 1446,
+            "covered": 1126,
+            "skipped": 0,
+            "pct": 77.86
+          },
+          "batch": {
+            "total": 1447,
+            "covered": 1127,
+            "skipped": 0,
+            "pct": 77.88
+          }
+        }
+      }
+    },
+    "diagnostics": [
+      "<fixture>/apk-cli-4aAoOo/partial.cjs",
+      "<fixture>/apk-cli-daOt91/node_modules/agentic-project-kit/dist/cli/index.js",
+      "<fixture>/apk-cli-daOt91/node_modules/agentic-project-kit/dist/cli/version.js",
+      "<fixture>/apk-task-4bu5Ya/.git/bin/git",
+      "<fixture>/apk-task-Dxunqr/[eval1]",
+      "<fixture>/apk-task-MpZoNq/build.mjs",
+      "<fixture>/apk-task-P6Ouke/[eval1]",
+      "<fixture>/apk-task-RAit7p/build.mjs",
+      "<fixture>/apk-task-oYt2vI/[eval1]",
+      "<fixture>/apk-task-rdn8mQ/[eval1]",
+      "<fixture>/apk-task-wX4tnV/[eval1]",
+      "[eval1]",
+      "node_modules/.pnpm/typescript@6.0.3/node_modules/typescript/lib/_tsc.js",
+      "node_modules/.pnpm/typescript@6.0.3/node_modules/typescript/lib/typescript.js"
+    ]
+  },
+  "manifestSha256": "350f1a91ea61af1209d0ea7c9f12c147418c02bb323ce9d5fd159acfcb21ca67"
+}

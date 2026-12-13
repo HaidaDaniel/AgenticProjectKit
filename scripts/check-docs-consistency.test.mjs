@@ -70,6 +70,37 @@ test("hosted parity rejects failed Git status even with empty stdout", async () 
   }
 });
 
+test("pre-push propagates Git status errors and detects drift after checks", async () => {
+  const hook = await readFile(new URL("../.husky/pre-push", import.meta.url), "utf8");
+  const root = await mkdtemp(join(tmpdir(), "apk-hook-"));
+  const exec = promisify(execFile);
+  try {
+    await exec("git", ["init", "-q"], { cwd: root });
+    const run = (mode) => exec("sh", ["-c", `
+      git() {
+        case "$MODE:$*" in
+          initial:"status --porcelain --untracked-files=all"|dist:"status --porcelain --untracked-files=all --ignored=matching -- dist"|short:"status --short --untracked-files=all")
+            echo "injected status failure" >&2
+            return 73 ;;
+        esac
+        command git "$@"
+      }
+      pnpm() { if [ "$MODE" = drift ]; then touch changed; fi; }
+      ${hook}
+    `], { cwd: root, env: { ...process.env, MODE: mode } });
+    await run("clean");
+    for (const mode of ["initial", "dist", "short"]) {
+      await assert.rejects(run(mode), (error) => error.code !== 0 && /injected status failure/.test(error.stderr));
+    }
+    await assert.rejects(run("drift"), (error) => /working-tree drift/.test(error.stdout));
+    await mkdir(join(root, "dist"));
+    await writeFile(join(root, "dist", "extra.js"), "");
+    await assert.rejects(run("dirty"), (error) => /dist\/extra\.js/.test(error.stdout));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("source suite selects both CLI layers once and preserves process-boundary scenarios", async () => {
   const { scripts } = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
   for (const path of ["src/cli/command.test.ts", "src/cli/cli.test.ts"]) {

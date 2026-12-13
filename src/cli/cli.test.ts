@@ -5354,8 +5354,14 @@ test("CLI task create adds the committed-dist contract only for packaged-source 
     assert.equal(sourceTask.exitCode, 0, `${sourceTask.stdout}${sourceTask.stderr}`);
     const sourceContract = await readFile(join(directory, ".tasks", "0001-packaged-source-change.md"), "utf8");
     assert.match(sourceContract, /- dist\/\*\*/);
-    assert.match(sourceContract, /"id":"build-current"/);
-    assert.match(sourceContract, /pnpm build && test -z/);
+    function assertBuildCurrent(contract: string, build: string): void {
+      const checks = parseTaskMarkdown(contract).verification?.filter((check) => check.id === "build-current");
+      assert.equal(checks?.length, 1);
+      assert.equal(checks?.[0]?.required, true);
+      assert.equal(checks?.[0]?.command,
+        `rm -rf dist && ${build} && dist_status=$(git status --porcelain --untracked-files=all --ignored=matching -- dist) && test -z "$dist_status"`);
+    }
+    assertBuildCurrent(sourceContract, "pnpm build");
 
     await writeFile(join(directory, "package.json"), JSON.stringify({
       files: ["dist", "README.md"],
@@ -5376,7 +5382,7 @@ test("CLI task create adds the committed-dist contract only for packaged-source 
     ], directory);
     assert.equal(npmSourceTask.exitCode, 0, `${npmSourceTask.stdout}${npmSourceTask.stderr}`);
     const npmContract = await readFile(join(directory, ".tasks", "0002-npm-packaged-source-change.md"), "utf8");
-    assert.match(npmContract, /npm run build && test -z/);
+    assertBuildCurrent(npmContract, "npm run build");
 
     const docsTask = await runCli([
       "task", "create",

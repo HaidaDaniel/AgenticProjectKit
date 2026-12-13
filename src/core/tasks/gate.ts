@@ -21,7 +21,6 @@ import {
   proveTaskCompletionOwner,
   readTaskBaseline,
   readMergedTaskBaselineHistory,
-  readTaskBaselineDiagnostics,
   readTaskBaselineLocations,
   sameEvidenceCandidate,
   validatePinnedCommitProvenance,
@@ -591,7 +590,6 @@ async function evaluateDoneTaskCompletionGate(
   const diagnostics: string[] = [
     ...evidenceRead.diagnostics,
     ...mergedBaselines.diagnostics,
-    ...(await readTaskBaselineDiagnostics(options.rootDirectory, options.diagnosticSnapshot)),
   ];
   if (!evidenceRead.complete || !mergedBaselines.complete) {
     return historicalBlockedResult(
@@ -874,7 +872,11 @@ async function evaluateCompletionGateForCandidate(
     ? new Set(snapshot.agentIds)
     : new Set((await listAgents(options.rootDirectory, options.diagnosticSnapshot)).map((agent) => agent.id));
   const blockers = [...historical.blockers, ...policy.blockers];
-  const baselineDiagnostics = await readTaskBaselineDiagnostics(options.rootDirectory, options.diagnosticSnapshot);
+  // A local pass cannot exclude a conflicting record in an unreadable source,
+  // even when there are no intervening commits to attribute.
+  const baselines = await readMergedTaskBaselineHistory(options.rootDirectory, undefined, options.diagnosticSnapshot);
+  if (!evidenceRead.complete) blockers.push("Lifecycle evidence source discovery was incomplete.");
+  if (!baselines.complete) blockers.push("Lifecycle baseline source discovery was incomplete.");
   const contractPin = await assessTaskContractPin(options.rootDirectory, task, candidate.baseline);
   if (contractPin.mismatch) blockers.push(contractPin.mismatch);
   const diagnostics = [
@@ -883,7 +885,7 @@ async function evaluateCompletionGateForCandidate(
     ...(scope.attribution?.diagnostics ?? []),
     ...policy.diagnostics,
     ...evidenceRead.diagnostics,
-    ...baselineDiagnostics,
+    ...baselines.diagnostics,
     ...(contractPin.diagnostic ? [contractPin.diagnostic] : []),
     ...(evidenceRead.sourceCount > 1
       ? [`Lifecycle metadata was read from ${evidenceRead.sourceCount} linked Git worktrees; task identity remained bound to its canonical worktree, baseline, and candidate.`]

@@ -42,26 +42,44 @@ assert.deepEqual(recipe.splice(-2), ["pnpm", "test:source"]);
 for (const [metric, floor] of Object.entries(thresholds)) assert(recipe.includes("--" + metric + "=" + floor));
 for (const flag of ["--merge-async", "--all", "--check-coverage", "--reporter=json-summary"]) assert(recipe.includes(flag));
 
+// c8 applies --exclude-after-remap after loading each converter. Missing
+// non-source files can therefore emit debug output even on a complete run.
+function conversionDiagnostics(stderr) {
+  if (!stderr.trim()) return [];
+  return stderr.trim().split(/\n(?=C8 \d+: )/).map((message) => {
+    const match = /^C8 \d+: file: (.+) error: Error: /.exec(message);
+    assert(match, message);
+    const file = match[1];
+    const name = relative(".", file);
+    const compiler = /^node_modules\/(?:\.pnpm\/typescript@[^/]+\/node_modules\/)?typescript\/lib\/(?:_tsc|typescript)\.js$/.test(name);
+    const fixture = /\/apk-(?:cli|task)-[a-zA-Z0-9]{6}\/(?:partial\.cjs|node_modules\/agentic-project-kit\/dist\/cli\/(?:index|version)\.js|\.git\/bin\/git|build\.mjs|\[eval1\])$/.exec(file);
+    assert(compiler || name === "[eval1]" || (fixture && name.startsWith("../")), message);
+    const missing = compiler ? file + ".map" : file;
+    assert(message.includes("ENOENT: no such file or directory, open '" + missing + "'"), message);
+    return fixture ? "<fixture>" + fixture[0] : name;
+  }).sort();
+}
 function replay(asyncMerge) {
   const output = mkdtempSync("tmp/apk/0385-c8-");
   try {
     const flags = recipe.filter((flag) => flag !== "--reporter=text" && (asyncMerge || flag !== "--merge-async"));
     const run = spawnSync(process.execPath, [
-      "--max-old-space-size=4608", "node_modules/c8/bin/c8.js", "report", ...flags,
+      asyncMerge ? "--max-old-space-size=4608" : "--max-old-space-size=6144", "node_modules/c8/bin/c8.js", "report", ...flags,
       "--temp-directory=" + raw, "--reports-dir=" + output,
     ], { encoding: "utf8", env: { ...process.env, NODE_DEBUG: "c8" } });
     if (run.error) throw run.error;
-    assert.equal(run.status, 0, run.signal ?? run.stderr);
+    assert.equal(run.status, 0, [run.signal, run.stderr].filter(Boolean).join("\n"));
     // c8 catches some report read, normalization and conversion errors and only logs them under NODE_DEBUG.
-    assert.equal(run.stderr.trim(), "", run.stderr);
+    const diagnostics = conversionDiagnostics(run.stderr);
     assert.deepEqual(inventory(false), hashes);
-    return read(output + "/coverage-summary.json");
+    return { report: read(output + "/coverage-summary.json"), diagnostics };
   } finally {
     rmSync(output, { recursive: true, force: true });
   }
 }
-const incremental = replay(true);
-const batch = replay(false);
+const { report: incremental, diagnostics } = replay(true);
+const { report: batch, diagnostics: batchDiagnostics } = replay(false);
+assert.deepEqual(diagnostics, batchDiagnostics, "conversion failures differ by merge mode");
 assert.deepEqual(incremental, canonical, "same-input incremental replay differs from canonical output");
 for (const report of [incremental, batch]) {
   assert.deepEqual(Object.keys(report).filter((file) => file !== "total").map((file) => relative(".", file)).sort(), sources);
@@ -82,5 +100,5 @@ console.log(JSON.stringify({
   files: Object.keys(manifest).length,
   bytes: Object.values(manifest).reduce((sum, row) => sum + row.bytes, 0),
   scripts: Object.values(manifest).reduce((sum, row) => sum + row.scripts, 0),
-  sources, thresholds, incremental: incremental.total, batch: batch.total, differences, manifest,
+  sources, thresholds, incremental: incremental.total, batch: batch.total, differences, diagnostics, manifest,
 }, null, 2));
