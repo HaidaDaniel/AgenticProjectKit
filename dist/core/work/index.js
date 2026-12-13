@@ -12,7 +12,7 @@ import { resolveTaskPolicy } from "../tasks/policy.js";
 import { cleanupPreparedWorkerReview, prepareTaskReview, recordTaskReview, withTaskReviewBudgetLock, } from "../tasks/review.js";
 import { claimTask, reviewTask } from "../tasks/workflow.js";
 import { findTaskFile, loadTaskFile } from "../tasks/index.js";
-import { createWorkerPackage, parseWorkerPackage, parseWorkerResult, serializeWorkerPackage, validateWorkerRunId, WORKER_PROTOCOL, } from "./contract.js";
+import { assertWorkerConstraintsFit, createWorkerPackage, parseWorkerPackage, parseWorkerResult, serializeWorkerPackage, validateWorkerRunId, WORKER_PROTOCOL, } from "./contract.js";
 import { readActiveWorkerSession, withWorkerReviewLifecycleLock } from "./session.js";
 export * from "./contract.js";
 const WORK_SESSION_DIRECTORY = ".agentic/sessions/work";
@@ -519,6 +519,7 @@ async function startWorkUnlocked(options) {
         throw new Error(`Task ${task.id} has no pending worker role; run apk task gate ${task.id} or apk done ${task.id} --owner ${options.owner}.`);
     }
     requireWorkRole(task, options.owner, options.target, role);
+    assertWorkerConstraintsFit(task);
     let claimed = false;
     if (task.state === "todo") {
         task = await claimTask({

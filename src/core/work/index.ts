@@ -27,6 +27,7 @@ import { claimTask, reviewTask } from "../tasks/workflow.js";
 import { findTaskFile, loadTaskFile, type ProjectTask } from "../tasks/index.js";
 import type { TaskEvidenceCandidateSubject } from "../tasks/evidence.js";
 import {
+  assertWorkerConstraintsFit,
   createWorkerPackage,
   parseWorkerPackage,
   parseWorkerResult,
@@ -695,6 +696,7 @@ async function startWorkUnlocked(options: WorkOptions): Promise<WorkResult> {
     throw new Error(`Task ${task.id} has no pending worker role; run apk task gate ${task.id} or apk done ${task.id} --owner ${options.owner}.`);
   }
   requireWorkRole(task, options.owner, options.target, role);
+  assertWorkerConstraintsFit(task);
   let claimed = false;
 
   if (task.state === "todo") {

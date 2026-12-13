@@ -1,4 +1,3 @@
-import { TASK_INSPECTION_LIMITS } from "../config/compatibility.js";
 export const WORKER_PROTOCOL = "apk-worker-v1";
 export const WORKER_ROLES = ["implement", "review", "fix", "verify"];
 export const WORKER_STATUSES = ["completed", "failed", "changes_requested"];
@@ -47,15 +46,14 @@ function boundedList(value, label, maxItems = 64, maxItemLength = 320) {
  * Authority-bearing constraints (file rules, acceptance criteria, verification
  * commands and instructions) are carried exactly as the task contract states
  * them: multiline text is allowed and nothing is shortened. Their only bound is
- * the one every worker-discoverable task contract already satisfies, the
- * per-file task inspection limit, applied to their combined UTF-8 size.
- * Presentation fields keep the single-line WORKER_TEXT_LIMIT envelope.
+ * the lifecycle's task contract bound: every APK task contract must fit the
+ * 100,000-character material-contract snapshot that verification and baselines
+ * enforce, and these items are part of that snapshot. The combined UTF-16
+ * length is measured, the unit of that bound, so decoding replacement
+ * characters cannot inflate it. Presentation fields keep WORKER_TEXT_LIMIT.
  */
+export const WORKER_AUTHORITY_CHARACTERS = 100_000;
 const WORKER_AUTHORITY_ITEMS = 1024;
-/** Read at call time: config/compatibility and this module are in an import cycle. */
-export function workerAuthorityBytes() {
-    return TASK_INSPECTION_LIMITS.bytesPerFile;
-}
 function authorityList(value, label) {
     if (!Array.isArray(value)) {
         throw new WorkerContractError(`${label} must be an array.`);
@@ -67,11 +65,14 @@ function authorityList(value, label) {
         if (typeof item !== "string" || item.trim().length === 0) {
             throw new WorkerContractError(`${label}[${index}] must be a non-empty string.`);
         }
-        if (item.includes("\0")) {
-            throw new WorkerContractError(`${label}[${index}] must not contain NUL characters.`);
-        }
         return item;
     });
+}
+function assertAuthoritySize(constraints) {
+    const characters = Object.values(constraints).flat().reduce((total, item) => total + item.length, 0);
+    if (characters > WORKER_AUTHORITY_CHARACTERS) {
+        throw new WorkerContractError(`worker package.constraints must total at most ${WORKER_AUTHORITY_CHARACTERS} characters (the task contract snapshot bound); found ${characters}.`);
+    }
 }
 function authorityConstraints(constraints) {
     const parsed = {
@@ -80,12 +81,22 @@ function authorityConstraints(constraints) {
         acceptanceCriteria: authorityList(constraints.acceptanceCriteria, "worker package.constraints.acceptanceCriteria"),
         verification: authorityList(constraints.verification, "worker package.constraints.verification"),
     };
-    const bytes = Object.values(parsed).flat().reduce((total, item) => total + Buffer.byteLength(item, "utf8"), 0);
-    const limit = workerAuthorityBytes();
-    if (bytes > limit) {
-        throw new WorkerContractError(`worker package.constraints must total at most ${limit} UTF-8 bytes (the task inspection limit); found ${bytes}.`);
-    }
+    assertAuthoritySize(parsed);
     return parsed;
+}
+function taskConstraints(task) {
+    return {
+        allowedFiles: task.allowedFiles,
+        forbiddenFiles: task.forbiddenFiles,
+        acceptanceCriteria: task.acceptanceCriteria,
+        verification: task.verification
+            ? task.verification.map((check) => check.command ?? check.instruction ?? check.id)
+            : task.verificationCommands,
+    };
+}
+/** Refuses, before any lifecycle change, a task whose constraints cannot fit a worker package. */
+export function assertWorkerConstraintsFit(task) {
+    assertAuthoritySize(taskConstraints(task));
 }
 function optionalBoundedList(value, label, maxItems = 64, maxItemLength = 320) {
     return value === undefined ? undefined : boundedList(value, label, maxItems, maxItemLength);
@@ -278,9 +289,6 @@ function workerGoalSummary(goal) {
     return `${prefix.trimEnd()}${suffix}`;
 }
 export function createWorkerPackage(task, context, options) {
-    const verification = task.verification
-        ? task.verification.map((check) => check.command ?? check.instruction ?? check.id)
-        : task.verificationCommands;
     return parsePackage({
         protocol: WORKER_PROTOCOL,
         task: {
@@ -298,12 +306,7 @@ export function createWorkerPackage(task, context, options) {
                 ? { diagnostics: context.diagnostics.map((diagnostic) => diagnostic.message) }
                 : {}),
         },
-        constraints: {
-            allowedFiles: task.allowedFiles,
-            forbiddenFiles: task.forbiddenFiles,
-            acceptanceCriteria: task.acceptanceCriteria,
-            verification,
-        },
+        constraints: taskConstraints(task),
         outputExpectations: {
             requiredFields: ["taskId", "role", "runId", "status"],
             evidence: ["evidence references", "subject/provenance identity when available"],
