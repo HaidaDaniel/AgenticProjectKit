@@ -910,7 +910,9 @@ test("lifecycle sources: discovery stops at the linked worktree bound and report
     assert.equal(discovery.complete, false);
     assert.equal(discovery.sources.length, 32);
     assert.ok(discovery.diagnostics.some((diagnostic) => /32-worktree bound/.test(diagnostic)), discovery.diagnostics.join("; "));
-    assert.ok(discovery.diagnostics.some((diagnostic) => /apk workspaces cleanup <id> --apply remains available/.test(diagnostic)));
+    assert.ok(discovery.diagnostics.some((diagnostic) =>
+      /APK cleanup requires at most 128 live worktrees and complete authority/.test(diagnostic)));
+    assert.ok(discovery.diagnostics.every((diagnostic) => !/--apply remains available/.test(diagnostic)));
     // Count-reducing operations keep complete coverage past the operating bound.
     const recovery = await withLifecycleRecoveryBudget(() => listLifecycleSources(directory));
     assert.equal(recovery.complete, true, recovery.diagnostics.join("; "));

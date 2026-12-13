@@ -23,6 +23,7 @@ import {
   type TaskReviewOutcome,
   type TaskReviewPreparation,
 } from "../tasks/review.js";
+import { withCommonTaskLock } from "../tasks/common-lock.js";
 import { claimTask, reviewTask } from "../tasks/workflow.js";
 import { findTaskFile, loadTaskFile, withTaskMutationLock, type ProjectTask } from "../tasks/index.js";
 import type { TaskEvidenceCandidateSubject } from "../tasks/evidence.js";
@@ -914,11 +915,19 @@ export async function recordWorkerResult(options: {
   owner: string;
   result: string | WorkerResult;
 }): Promise<WorkerRunResult> {
-  return withLifecycleAdmission(options.rootDirectory, () => recordWorkerResultAdmitted(options));
+  return withLifecycleAdmission(options.rootDirectory, () => {
+    const result = parseWorkerResult(options.result);
+    const record = () => recordWorkerResultAdmitted(options, result);
+    // Review results already take budget then common task coordination.
+    // Other reports need the same task ordering from capture through append.
+    return result.role === "review" ? record()
+      : withCommonTaskLock(options.rootDirectory, result.taskId, "worker result", record);
+  });
 }
 
-async function recordWorkerResultAdmitted(options: Parameters<typeof recordWorkerResult>[0]): Promise<WorkerRunResult> {
-  const result = parseWorkerResult(options.result);
+async function recordWorkerResultAdmitted(
+  options: Parameters<typeof recordWorkerResult>[0], result: WorkerResult,
+): Promise<WorkerRunResult> {
   const agent = await requireAgent(options.rootDirectory, options.owner);
   const taskFile = await findTaskFile(options.rootDirectory, result.taskId, options.taskDirectory);
   const { task } = await loadTaskFile(taskFile);

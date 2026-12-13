@@ -3791,23 +3791,37 @@ test("CLI work coordinates implementation, review, fixer, and gate roles", async
     assert.ok(successorReplacementPath);
     assert.match(await readFile(successorReplacementPath, "utf8"), /2099-01-01T00:00:00.000Z/);
 
-    await writeFile(join(tasksDir, ".apk.lock"), "stale\n", "utf8");
-    await assert.rejects(
-      () => startWork({
-        rootDirectory: directory,
-        taskId: "0001",
-        owner: "codex-reviewer",
-        target: "opencode",
-        level: "auto",
-        role: "review",
-      }),
-      /Task lock exists/,
-    );
-    await rm(join(tasksDir, ".apk.lock"), { force: true });
     const issuedRunDirectory = join(directory, ".agentic", "sessions", "work", "0001");
-    const issuedRunIds = (await readdir(issuedRunDirectory)).filter((entry) => entry.startsWith("work-")).sort();
-    const failedTransitionRunId = issuedRunIds.at(-1);
+    const beforeTransition = await readdir(issuedRunDirectory);
+    const reviewOptions = {
+      rootDirectory: directory,
+      taskId: "0001",
+      owner: "codex-reviewer",
+      target: "opencode",
+      level: "auto",
+      role: "review",
+    } as const;
+    const taskLock = join(tasksDir, ".apk.lock");
+    await writeFile(taskLock, "stale\n", "utf8");
+    await assert.rejects(startWork(reviewOptions), /Task lock exists/);
+    await rm(taskLock);
+    assert.deepEqual(await readdir(issuedRunDirectory), beforeTransition);
+
+    // Inject the transition refusal after staging has released its own task
+    // lock. Exercise the exact issued run even when older sessions exist.
+    let failedTransitionRunId: string | undefined;
+    await assert.rejects(startWork({
+      ...reviewOptions,
+      afterReviewPreparation: async (preparation) => {
+        failedTransitionRunId = preparation.reviewRunId;
+      },
+      beforeReviewActivation: async () => {
+        await writeFile(taskLock, "stale\n", "utf8");
+      },
+    }), /Task lock exists/);
+    await rm(taskLock);
     assert.ok(failedTransitionRunId);
+    assert.deepEqual((await readdir(issuedRunDirectory)).filter((id) => !beforeTransition.includes(id)), [failedTransitionRunId]);
     const inactiveTransitionResult = await runCli([
       "work", "result", "0001", "--owner", "codex-reviewer", "--run-id", failedTransitionRunId,
       "--role", "review", "--status", "completed",
@@ -4089,7 +4103,7 @@ test("CLI concurrent worker results append one terminal result", async () => {
       ], directory),
     ]);
 
-    assert.equal(results.filter((result) => /already recorded for run/.test(result.stderr + result.stdout)).length, 1);
+    assert.equal(results.filter((result) => /already recorded for run/.test(result.stderr + result.stdout)).length, 1, JSON.stringify(results));
     const records = (await readFile(join(directory, ".agentic", "evidence.jsonl"), "utf8"))
       .trim().split(/\r?\n/).filter(Boolean).map((line) => JSON.parse(line) as { runId: string });
     assert.equal(records.filter((record) => record.runId === runId).length, 1);

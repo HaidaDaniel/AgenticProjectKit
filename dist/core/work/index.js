@@ -10,6 +10,7 @@ import { appendTaskEvidence, readTaskEvidence, TASK_EVIDENCE_PATH } from "../tas
 import { captureTaskCompletionCandidate, evaluateTaskCompletionGate, readTaskFrontierUsage, } from "../tasks/gate.js";
 import { resolveTaskPolicy } from "../tasks/policy.js";
 import { cleanupPreparedWorkerReview, prepareTaskReview, recordTaskReview, withTaskReviewBudgetLock, } from "../tasks/review.js";
+import { withCommonTaskLock } from "../tasks/common-lock.js";
 import { claimTask, reviewTask } from "../tasks/workflow.js";
 import { findTaskFile, loadTaskFile, withTaskMutationLock } from "../tasks/index.js";
 import { assertWorkerConstraintsFit, createWorkerPackage, parseWorkerPackage, parseWorkerResult, serializeWorkerPackage, validateWorkerRunId, WORKER_PROTOCOL, } from "./contract.js";
@@ -717,10 +718,16 @@ async function startWorkUnlocked(options) {
     }
 }
 export async function recordWorkerResult(options) {
-    return withLifecycleAdmission(options.rootDirectory, () => recordWorkerResultAdmitted(options));
+    return withLifecycleAdmission(options.rootDirectory, () => {
+        const result = parseWorkerResult(options.result);
+        const record = () => recordWorkerResultAdmitted(options, result);
+        // Review results already take budget then common task coordination.
+        // Other reports need the same task ordering from capture through append.
+        return result.role === "review" ? record()
+            : withCommonTaskLock(options.rootDirectory, result.taskId, "worker result", record);
+    });
 }
-async function recordWorkerResultAdmitted(options) {
-    const result = parseWorkerResult(options.result);
+async function recordWorkerResultAdmitted(options, result) {
     const agent = await requireAgent(options.rootDirectory, options.owner);
     const taskFile = await findTaskFile(options.rootDirectory, result.taskId, options.taskDirectory);
     const { task } = await loadTaskFile(taskFile);
