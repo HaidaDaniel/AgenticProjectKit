@@ -11,7 +11,7 @@ import { captureTaskCompletionCandidate, evaluateTaskCompletionGate, readTaskFro
 import { resolveTaskPolicy } from "../tasks/policy.js";
 import { cleanupPreparedWorkerReview, prepareTaskReview, recordTaskReview, withTaskReviewBudgetLock, } from "../tasks/review.js";
 import { withCommonTaskLock } from "../tasks/common-lock.js";
-import { claimTask, reviewTask } from "../tasks/workflow.js";
+import { claimTask, requireTaskActor, reviewTask } from "../tasks/workflow.js";
 import { assessTaskContractPin, taskContractSnapshot, findTaskFile, loadTaskFile, withTaskMutationLock } from "../tasks/index.js";
 import { createWorkerPackage, parseWorkerPackage, parseWorkerResult, serializeWorkerPackage, validateWorkerRunId, WORKER_PROTOCOL, } from "./contract.js";
 import { readActiveWorkerSession, withWorkerReviewLifecycleLock, WORK_SESSION_DIRECTORY } from "./session.js";
@@ -522,7 +522,7 @@ async function rejectDuplicateIssuance(options, role, subject) {
             || workerPackage.provenance.baselineId !== subject.baselineId || workerPackage.provenance.candidateId !== subject.candidateId
             || workerPackage.provenance.worktreeId !== subject.worktreeId || workerPackage.provenance.headSha !== subject.headSha)
             continue;
-        throw new Error(`Worker run ${entry.name} is already active. Use ${WORK_SESSION_DIRECTORY}/${subject.taskId}/${entry.name}/package.json and submit its result before reissuing.`);
+        throw new Error(`Worker run ${entry.name} is already active. Inspect ${WORK_SESSION_DIRECTORY}/${subject.taskId}/${entry.name}/package.json and task ownership before submitting its result. A released task needs an explicit claim first.`);
     }
 }
 /**
@@ -538,7 +538,7 @@ async function startAdmittedWork(options) {
     const taskFile = await findTaskFile(options.rootDirectory, options.taskId, config.taskDirectory);
     const { task } = await loadTaskFile(taskFile);
     const role = options.role ?? await resolveWorkRole(options.rootDirectory, task);
-    const selectedResource = options.resourceId
+    const selectedResource = options.resourceId !== undefined
         ? config.resources?.workers.find((worker) => worker.id === options.resourceId)
         : undefined;
     const needsBudgetLock = role === "review" || selectedResource?.costClass === "scarce-frontier";
@@ -549,13 +549,14 @@ async function startAdmittedWork(options) {
 }
 async function issueCoordinatedWork(options, budgetHeld) {
     const config = await readAgenticConfigFile(options.rootDirectory);
-    const selectedResource = options.resourceId
+    const selectedResource = options.resourceId !== undefined
         ? config.resources?.workers.find((worker) => worker.id === options.resourceId)
         : undefined;
-    if (options.resourceId && !selectedResource) {
+    if (options.resourceId !== undefined && !selectedResource) {
         throw new Error(`Unknown worker resource: ${options.resourceId}. Configure a validated resource before issuing work.`);
     }
     const agent = await requireAgent(options.rootDirectory, options.owner);
+    requireTaskActor(agent.id);
     const taskFile = await findTaskFile(options.rootDirectory, options.taskId, config.taskDirectory);
     let { task } = await loadTaskFile(taskFile);
     const role = options.role ?? await resolveWorkRole(options.rootDirectory, task);
@@ -616,6 +617,14 @@ async function issueCoordinatedWork(options, budgetHeld) {
     await resolveContainedAgenticPath(options.rootDirectory, relative(options.rootDirectory, directory).replace(/\\/g, "/"), "directory");
     if (await pathExists(directory))
         throw new Error(`Worker run collision: issued run ${runId} already exists.`);
+    const capture = () => captureTaskCompletionCandidate({
+        rootDirectory: options.rootDirectory, taskDirectory: config.taskDirectory, taskId: task.id,
+    });
+    // Release preserves the baseline and may leave an unfinished package.
+    // Never reacquire the claim merely to discover that package.
+    if (claimed && await pathExists(join(options.rootDirectory, WORK_SESSION_DIRECTORY, task.id))) {
+        await rejectDuplicateIssuance(options, role, (await capture()).subject);
+    }
     let reviewPreparation;
     let publishing = claimed;
     try {
@@ -625,11 +634,7 @@ async function issueCoordinatedWork(options, budgetHeld) {
                 taskId: options.taskId, owner: options.owner, coordinationHeld: true, expectedContract: draft.contractSnapshot,
             });
         }
-        const candidate = await captureTaskCompletionCandidate({
-            rootDirectory: options.rootDirectory,
-            taskDirectory: config.taskDirectory,
-            taskId: task.id,
-        });
+        const candidate = await capture();
         if (taskContractSnapshot(candidate.task) !== draft.contractSnapshot
             || candidate.task.owner !== task.owner || candidate.task.state !== task.state) {
             throw new Error("Task changed during worker issuance.");
@@ -637,8 +642,7 @@ async function issueCoordinatedWork(options, budgetHeld) {
         const pin = await assessTaskContractPin(options.rootDirectory, task, candidate.baseline);
         if (pin.mismatch)
             throw new Error(pin.mismatch);
-        if (!claimed)
-            await rejectDuplicateIssuance(options, role, candidate.subject);
+        await rejectDuplicateIssuance(options, role, candidate.subject);
         publishing = true;
         reviewPreparation = role === "review"
             ? await prepareTaskReview({
@@ -723,11 +727,7 @@ async function issueCoordinatedWork(options, budgetHeld) {
             });
         const next = workNextCommands(task, options.target, options.owner, runId, role);
         {
-            const confirmedCandidate = await captureTaskCompletionCandidate({
-                rootDirectory: options.rootDirectory,
-                taskDirectory: config.taskDirectory,
-                taskId: task.id,
-            });
+            const confirmedCandidate = await capture();
             if (taskContractSnapshot(confirmedCandidate.task) !== draft.contractSnapshot
                 || confirmedCandidate.task.owner !== task.owner || confirmedCandidate.task.state !== task.state
                 || !sameCandidateSubject(confirmedCandidate.subject, subject)

@@ -3470,14 +3470,20 @@ test("worker and dogfood deterministic refusals preserve todo and an existing cl
     const markdown = buildTaskMarkdown("0001", "Issuance", "todo");
     await writeFile(file, markdown);
     assert.equal((await runCli(["agent", "register", "--id", "owner", "--platform", "generic", "--model", "fixture"], directory)).exitCode, 0);
+    assert.equal((await runCli(["agent", "register", "--id", "none", "--platform", "generic", "--model", "fixture"], directory)).exitCode, 0);
+    const work = ["work", "0001", "--owner", "owner", "--target", "codex", "--role", "implement"];
+    const dogfood = ["task", "dogfood", "start", "0001", "--owner", "owner", "--tool", "fixture", "--scenario", "fixture"];
     const commands = [
+      [...work, "--resource", ""],
+      work.map((arg) => arg === "owner" ? "none" : arg),
+      dogfood.map((arg) => arg === "owner" ? "none" : arg),
       ["work", "0001", "--owner", "owner", "--target", "unsupported"],
       ["task", "dogfood", "start", "0001", "--owner", "owner", "--tool", "fixture", "--scenario", "s".repeat(241)],
     ];
     for (const command of commands) {
       const result = await runCli(command, directory);
       assert.equal(result.exitCode, 1);
-      assert.match(result.stderr, /Unsupported prompt agent|scenario must be at most/);
+      assert.match(result.stderr, /Unsupported prompt agent|scenario must be at most|other than none|Unknown worker resource/);
       assert.equal(await readFile(file, "utf8"), markdown);
       await assert.rejects(stat(join(directory, ".agentic/task-baselines.jsonl")), { code: "ENOENT" });
     }
@@ -3486,6 +3492,24 @@ test("worker and dogfood deterministic refusals preserve todo and an existing cl
     for (const command of commands) {
       assert.equal((await runCli(command, directory)).exitCode, 1);
       assert.equal(await readFile(file, "utf8"), claimed);
+    }
+    assert.equal((await runCli(work, directory)).exitCode, 0);
+    assert.equal((await runCli(["release", "0001", "--owner", "owner"], directory)).exitCode, 0);
+    const released = await readFile(file, "utf8");
+    const journal = join(directory, ".agentic/task-baselines.jsonl");
+    const baseline = await readFile(journal, "utf8");
+    const repeat = await runCli(work, directory);
+    assert.equal(repeat.exitCode, 1);
+    assert.match(repeat.stderr, /already active/);
+    assert.equal(await readFile(file, "utf8"), released);
+    const changed = released.replace("A task.", "A different task.");
+    await writeFile(file, changed);
+    for (const command of [work, dogfood]) {
+      const result = await runCli(command, directory);
+      assert.equal(result.exitCode, 1);
+      assert.match(result.stderr, /Task contract changed/);
+      assert.equal(await readFile(file, "utf8"), changed);
+      assert.equal(await readFile(journal, "utf8"), baseline);
     }
   });
 });

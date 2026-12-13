@@ -8,7 +8,7 @@ import { appendTaskEvidence, readTaskEvidence } from "./evidence.js";
 import { captureTaskCompletionCandidate, evaluateTaskCompletionGate, TaskCompletionGateError, } from "./gate.js";
 import { listTaskHumanDecisions } from "./review.js";
 import { readTaskReconciliation } from "./reconciliation.js";
-import { allTaskFiles, findTaskFile, ensureTaskBaseline, loadTaskFile, normalizeRepoPath, proveTaskCompletionOwner, readMergedTaskBaselineHistory, recordTaskHandoff, startTaskVerificationEpoch, taskContractHash, taskContractSnapshot, withTaskMutationLock, writeTaskFile, } from "./index.js";
+import { allTaskFiles, assessTaskContractPin, parseTaskContractSnapshot, readTaskBaseline, findTaskFile, ensureTaskBaseline, loadTaskFile, normalizeRepoPath, proveTaskCompletionOwner, readMergedTaskBaselineHistory, recordTaskHandoff, startTaskVerificationEpoch, taskContractHash, taskContractSnapshot, withTaskMutationLock, writeTaskFile, } from "./index.js";
 import { resolveContainedRepositoryPath } from "../config/paths.js";
 import { requireLifecycleCheckoutRoot } from "../repository/lifecycle-sources.js";
 async function withTaskLock(rootDirectory, taskDirectory, command, taskId, run) {
@@ -227,11 +227,27 @@ async function transitionLocked(options, event, update) {
 async function transition(options, event, update) {
     return withLifecycleAdmission(options.rootDirectory, () => withCommonTaskLock(options.rootDirectory, options.taskId, event, () => transitionLocked(options, event, update), options.coordination));
 }
+/** A registry id must also be representable as a task owner and evidence agent. */
+export function requireTaskActor(owner) {
+    if (owner === "none" || !owner.trim() || owner.length > 120) {
+        throw new Error("A task actor must have a registered id other than none, at most 120 characters.");
+    }
+}
 export async function claimTask(options) {
     // Acquire the reservation after checkout admission while holding the task
     // coordination and checkout mutation locks.
+    requireTaskActor(options.owner);
     let reserved = false;
     const run = async () => {
+        // Plain claim may be needed to start a corrective epoch. An auto-claim
+        // promises an issuable contract and cannot cross an existing pin.
+        if (options.expectedContract !== undefined) {
+            const projected = parseTaskContractSnapshot(options.expectedContract);
+            const baseline = await readTaskBaseline(options.rootDirectory, options.taskId);
+            const pin = await assessTaskContractPin(options.rootDirectory, projected, baseline);
+            if (pin.mismatch)
+                throw new Error(pin.mismatch);
+        }
         try {
             return await transitionLocked(options, "claim", async (task) => {
                 requireState(task, ["todo"]);

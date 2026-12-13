@@ -6,7 +6,7 @@ import { withLifecycleAdmission } from "../repository/lifecycle-publication.js";
 import { withCommonTaskLock } from "./common-lock.js";
 import { appendTaskEvidence, readTaskEvidence, } from "./evidence.js";
 import { captureTaskEvidenceSubject, captureTaskScope, findTaskFile, loadTaskFile, readTaskBaseline, taskContractSnapshot, parseTaskContractSnapshot, withTaskMutationLock, } from "./index.js";
-import { claimTask } from "./workflow.js";
+import { claimTask, requireTaskActor } from "./workflow.js";
 export const DOGFOOD_SESSION_DIRECTORY = ".agentic/sessions/dogfood";
 export const DOGFOOD_PROTOCOL_VERSION = "dogfood-v1";
 function dogfoodRunId() {
@@ -189,6 +189,7 @@ export async function startDogfoodSession(options) {
 }
 async function startAdmittedDogfoodSession(options) {
     const agent = await requireAgent(options.rootDirectory, options.owner);
+    requireTaskActor(agent.id);
     const taskFile = await findTaskFile(options.rootDirectory, options.taskId, options.taskDirectory);
     let { task } = await loadTaskFile(taskFile);
     if (task.state !== "todo" && ((task.state !== "doing" && task.state !== "review") || task.owner !== options.owner)) {

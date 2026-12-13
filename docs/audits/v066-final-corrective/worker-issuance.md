@@ -27,3 +27,9 @@ The revised CLI passed the 23 Dots input cases with the same outcomes. All 385 c
 Four high-risk review fixtures exercised interrupted private writes, link failure, response loss and cleanup failure with a one-run frontier allowance. Each produced one activation and one terminal result. The gate reported one frontier pass and one run charged in every case. A separate CLI regression injects a competing activation before transition and submits the result against the surviving run.
 
 These are process-level fault injections in cooperating local repositories. They do not establish power-loss durability, integrity of manually edited files or automatic recovery of a pre-existing corrupt journal. Existing malformed activation markers are never assumed safe to overwrite.
+
+## Independent review corrections
+
+Review `review-1797177388429-njh3yp` requested changes on `ca0c5b9`. Its in-flight verification was cancelled. The registry may contain an agent named `none`, but this is the task format's no-owner sentinel. Both auto-claim paths now refuse this actor and check the existing material pin before reserving a released task. The resource selector distinguishes an omitted resource from an invalid empty ID. The duplicate check runs before reclaim when there is session history and after binding the candidate. Explicit release does not settle a worker run.
+
+The [replay logs](worker-recovery.json) include the four counterexamples. Sentinel refusals and repeated empty resource IDs left zero baselines and zero activations. Changing a released contract left the original two baseline events intact for both commands. Two auto-claim retries after releasing a task with unfinished work retained one activation, two journal events and todo state. Deployment checks covered the original boundary inputs and all interruption and review-budget probes again on the corrected modules.

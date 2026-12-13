@@ -25,6 +25,9 @@ import { listTaskHumanDecisions } from "./review.js";
 import { readTaskReconciliation } from "./reconciliation.js";
 import {
   allTaskFiles,
+  assessTaskContractPin,
+  parseTaskContractSnapshot,
+  readTaskBaseline,
   findTaskFile,
   ensureTaskBaseline,
   loadTaskFile,
@@ -343,11 +346,27 @@ async function transition(
   ));
 }
 
+/** A registry id must also be representable as a task owner and evidence agent. */
+export function requireTaskActor(owner: string): void {
+  if (owner === "none" || !owner.trim() || owner.length > 120) {
+    throw new Error("A task actor must have a registered id other than none, at most 120 characters.");
+  }
+}
+
 export async function claimTask(options: TaskTransitionOptions & { expectedContract?: string }): Promise<ProjectTask> {
   // Acquire the reservation after checkout admission while holding the task
   // coordination and checkout mutation locks.
+  requireTaskActor(options.owner);
   let reserved = false;
   const run = async () => {
+    // Plain claim may be needed to start a corrective epoch. An auto-claim
+    // promises an issuable contract and cannot cross an existing pin.
+    if (options.expectedContract !== undefined) {
+      const projected = parseTaskContractSnapshot(options.expectedContract);
+      const baseline = await readTaskBaseline(options.rootDirectory, options.taskId);
+      const pin = await assessTaskContractPin(options.rootDirectory, projected, baseline);
+      if (pin.mismatch) throw new Error(pin.mismatch);
+    }
     try {
       return await transitionLocked(options, "claim", async (task) => {
         requireState(task, ["todo"]);
