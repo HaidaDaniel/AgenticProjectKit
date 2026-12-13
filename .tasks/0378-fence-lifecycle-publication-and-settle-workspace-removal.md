@@ -1,6 +1,6 @@
 # Task 0378 - Fence lifecycle publication and settle workspace removal
 
-State: doing
+State: done
 Owner: claude-v066-independent-audit
 Mode: maintenance
 Lane: bugfix
