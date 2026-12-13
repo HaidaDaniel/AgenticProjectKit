@@ -1,5 +1,9 @@
 # Progress
 
+Tasks 0383–0385 define the final v0.6.6 corrective sprint against Dots subject
+`13de98a`. Task 0383 is in progress. The [findings ledger](audits/v066-final-corrective/findings.md)
+maps the independent and local evidence to the task contracts.
+
 Task 0380 adds the same-repository exact candidate head job to Quality for
 the v0.6.6 feature branch. The existing PR merge job and main push job still
 run the same checks. All jobs share pins, checks and read-only permissions.

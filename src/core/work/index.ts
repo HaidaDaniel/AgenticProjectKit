@@ -200,6 +200,32 @@ async function persistIssuedWorkerRun(options: {
   worktreeLocationId: string;
   writePrompt?: string;
 }): Promise<{ packagePath: string; metadataPath: string; promptPath?: string }> {
+  const packageContent = `${serializeWorkerPackage(options.workerPackage)}\n`;
+  const metadata: IssuedWorkerRunMetadata = {
+    protocol: WORKER_PROTOCOL,
+    taskId: options.taskId,
+    runId: options.runId,
+    owner: options.owner,
+    target: options.target,
+    ...(options.workerPackage.provenance.resourceId ? { resourceId: options.workerPackage.provenance.resourceId } : {}),
+    role: options.workerPackage.role,
+    issuedAt: options.issuedAt,
+    ...(options.workerPackage.provenance.baselineId ? { baselineId: options.workerPackage.provenance.baselineId } : {}),
+    ...(options.workerPackage.provenance.candidateId ? { candidateId: options.workerPackage.provenance.candidateId } : {}),
+    ...(options.workerPackage.provenance.worktreeId ? { worktreeId: options.workerPackage.provenance.worktreeId } : {}),
+    comparisonKnown: options.comparisonKnown,
+    worktreeLocationId: options.worktreeLocationId,
+    packageHash: packageHash(options.workerPackage),
+    issuedSubject: provenanceForSubject({
+      taskId: options.taskId,
+      repository: options.workerPackage.provenance.repository ?? "none",
+      ...(options.workerPackage.provenance.headSha ? { headSha: options.workerPackage.provenance.headSha } : {}),
+      baselineId: options.workerPackage.provenance.baselineId ?? "unknown",
+      candidateId: options.workerPackage.provenance.candidateId ?? "unknown",
+      worktreeId: options.workerPackage.provenance.worktreeId ?? "unknown",
+    }, options.workerPackage.provenance.resourceId),
+  };
+  const metadataContent = `${JSON.stringify(metadata)}\n`;
   return withLifecyclePublication(options.rootDirectory, "worker session publication", async () => {
     validateWorkerRunId(options.runId);
     const directory = issuedSessionDirectory(options.rootDirectory, options.taskId, options.runId);
@@ -216,33 +242,8 @@ async function persistIssuedWorkerRun(options: {
       temporaryCreated = true;
       const packagePath = join(temporaryDirectory, "package.json");
       const metadataPath = join(temporaryDirectory, "metadata.json");
-      const packageContent = `${serializeWorkerPackage(options.workerPackage)}\n`;
-      const metadata: IssuedWorkerRunMetadata = {
-        protocol: WORKER_PROTOCOL,
-        taskId: options.taskId,
-        runId: options.runId,
-        owner: options.owner,
-        target: options.target,
-        ...(options.workerPackage.provenance.resourceId ? { resourceId: options.workerPackage.provenance.resourceId } : {}),
-        role: options.workerPackage.role,
-        issuedAt: options.issuedAt,
-        ...(options.workerPackage.provenance.baselineId ? { baselineId: options.workerPackage.provenance.baselineId } : {}),
-        ...(options.workerPackage.provenance.candidateId ? { candidateId: options.workerPackage.provenance.candidateId } : {}),
-        ...(options.workerPackage.provenance.worktreeId ? { worktreeId: options.workerPackage.provenance.worktreeId } : {}),
-        comparisonKnown: options.comparisonKnown,
-        worktreeLocationId: options.worktreeLocationId,
-        packageHash: packageHash(options.workerPackage),
-        issuedSubject: provenanceForSubject({
-          taskId: options.taskId,
-          repository: options.workerPackage.provenance.repository ?? "none",
-          ...(options.workerPackage.provenance.headSha ? { headSha: options.workerPackage.provenance.headSha } : {}),
-          baselineId: options.workerPackage.provenance.baselineId ?? "unknown",
-          candidateId: options.workerPackage.provenance.candidateId ?? "unknown",
-          worktreeId: options.workerPackage.provenance.worktreeId ?? "unknown",
-        }, options.workerPackage.provenance.resourceId),
-      };
       await writeFile(packagePath, packageContent, { encoding: "utf8", flag: "wx" });
-      await writeFile(metadataPath, `${JSON.stringify(metadata)}\n`, { encoding: "utf8", flag: "wx" });
+      await writeFile(metadataPath, metadataContent, { encoding: "utf8", flag: "wx" });
       let promptPath: string | undefined;
       if (options.writePrompt !== undefined) {
         promptPath = join(temporaryDirectory, "prompt.md");
@@ -910,6 +911,10 @@ export async function recordWorkerResult(options: {
   owner: string;
   result: string | WorkerResult;
 }): Promise<WorkerRunResult> {
+  return withLifecycleAdmission(options.rootDirectory, () => recordWorkerResultAdmitted(options));
+}
+
+async function recordWorkerResultAdmitted(options: Parameters<typeof recordWorkerResult>[0]): Promise<WorkerRunResult> {
   const result = parseWorkerResult(options.result);
   const agent = await requireAgent(options.rootDirectory, options.owner);
   const taskFile = await findTaskFile(options.rootDirectory, result.taskId, options.taskDirectory);

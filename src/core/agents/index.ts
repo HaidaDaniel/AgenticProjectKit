@@ -1,11 +1,11 @@
 import type { TaskDiagnosticSnapshot } from "../tasks/diagnostics.js";
-import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 
 import { resolveContainedAgenticPath } from "../config/paths.js";
 import { observedExecFile } from "../perf/index.js";
 import { assertLifecycleSourceInventory, listLifecycleSources, readLifecycleDirectoryFiles, readLifecycleTextFiles, type LifecycleSourceDiscovery } from "../repository/lifecycle-sources.js";
-import { withLifecyclePublication } from "../repository/lifecycle-publication.js";
+import { withLifecycleAdmission, withLifecyclePublication } from "../repository/lifecycle-publication.js";
 import type { TaskState } from "../tasks/index.js";
 
 export const AGENTS_PATH = ".agentic/agents.jsonl";
@@ -489,25 +489,19 @@ async function writeRunEvent(
   event: RunLogEvent,
   dedupe: boolean,
 ): Promise<"written" | "skipped"> {
+  const path = runShardPath(rootDirectory, event);
+  const relativePath = relative(rootDirectory, path).replace(/\\/g, "/");
+  const line = stableEventJson(event);
+  const witness = dedupe ? await logFileWitness(rootDirectory, relativePath) : undefined;
+  const alreadyCopied = dedupe && (await readJsonlFile<RunLogEvent>(path))
+    .some((entry) => stableEventJson(entry) === line);
   return withLifecyclePublication(rootDirectory, "run log append", async () => {
-    const path = runShardPath(rootDirectory, event);
-    const line = stableEventJson(event);
-
-    await resolveContainedAgenticPath(
-      rootDirectory,
-      relative(rootDirectory, path).replace(/\\/g, "/"),
-      "file",
-    );
-    await mkdir(dirname(path), { recursive: true });
-
-    if (dedupe) {
-      const existing = new Set(
-        (await readJsonlFile<RunLogEvent>(path)).map((entry) => stableEventJson(entry)),
-      );
-      if (existing.has(line)) {
-        return "skipped";
-      }
+    await resolveContainedAgenticPath(rootDirectory, relativePath, "file");
+    if (dedupe && await logFileWitness(rootDirectory, relativePath) !== witness) {
+      throw new Error("Run shard changed during migration; legacy journals are retained. Retry migration.");
     }
+    if (alreadyCopied) return "skipped";
+    await mkdir(dirname(path), { recursive: true });
 
     await writeFile(path, `${line}\n`, {
       encoding: "utf8",
@@ -582,6 +576,24 @@ export async function migrateAgentLogs(
   rootDirectory: string,
   options: { removeLegacy?: boolean } = {},
 ): Promise<MigrateLogsResult> {
+  return withLifecycleAdmission(rootDirectory, () => migrateAdmittedAgentLogs(rootDirectory, options.removeLegacy ?? false));
+}
+
+async function logFileWitness(rootDirectory: string, relativePath: string): Promise<string | undefined> {
+  const path = await resolveContainedAgenticPath(rootDirectory, relativePath, "file");
+  const info = await lstat(path, { bigint: true }).catch((error: unknown) => {
+    if (isMissingFileError(error)) return undefined;
+    throw error;
+  });
+  if (!info) return undefined;
+  if (!info.isFile() || info.nlink !== 1n) throw new Error(`Unsafe log file: ${relativePath}`);
+  return `${info.dev}:${info.ino}:${info.size}:${info.mtimeNs}:${info.ctimeNs}`;
+}
+
+async function migrateAdmittedAgentLogs(rootDirectory: string, removeLegacy: boolean): Promise<MigrateLogsResult> {
+  const inputPaths = [RUNS_PATH, AGENTS_PATH];
+  const witnesses = await withLifecyclePublication(rootDirectory, "agent migrate-logs admission", () =>
+    Promise.all(inputPaths.map((path) => logFileWitness(rootDirectory, path))));
   const legacyAgents = await readLegacyAgents(rootDirectory);
   const agentsById = new Map(legacyAgents.map((agent) => [agent.id, agent]));
   const legacyEvents = await readLegacyRunLog(rootDirectory, agentsById);
@@ -591,7 +603,8 @@ export async function migrateAgentLogs(
   let runEventsSkipped = 0;
 
   for (const agent of legacyAgents) {
-    const result = await writeAgentShard(rootDirectory, agent, true);
+    const result = await withLifecyclePublication(rootDirectory, "agent migrate-logs registration", () =>
+      writeAgentShard(rootDirectory, agent, true));
     if (result === "written") {
       agentsWritten.push(agent.id);
     } else {
@@ -608,11 +621,16 @@ export async function migrateAgentLogs(
     }
   }
 
-  if (options.removeLegacy) {
-    await resolveContainedAgenticPath(rootDirectory, AGENTS_PATH, "file");
-    await resolveContainedAgenticPath(rootDirectory, RUNS_PATH, "file");
-    await rm(join(rootDirectory, AGENTS_PATH), { force: true });
-    await rm(join(rootDirectory, RUNS_PATH), { force: true });
+  if (removeLegacy) {
+    await withLifecyclePublication(rootDirectory, "agent migrate-logs retirement", async () => {
+      const current = await Promise.all(inputPaths.map((path) => logFileWitness(rootDirectory, path)));
+      if (current.some((witness, index) => witness !== witnesses[index])) {
+        throw new Error("Legacy logs changed during migration; copied shards are retained. Retry migration.");
+      }
+      // Remove the run journal first. It can still need the legacy agent
+      // metadata for canonicalization if migration stops between deletions.
+      for (const path of inputPaths) await rm(join(rootDirectory, path), { force: true });
+    });
   }
 
   return {
@@ -620,7 +638,7 @@ export async function migrateAgentLogs(
     agentsSkipped,
     runEventsWritten,
     runEventsSkipped,
-    removedLegacy: options.removeLegacy ?? false,
+    removedLegacy: removeLegacy,
   };
 }
 

@@ -1,4 +1,4 @@
-import { withLifecyclePublication } from "../repository/lifecycle-publication.js";
+import { withLifecycleAdmission } from "../repository/lifecycle-publication.js";
 import { createHash } from "node:crypto";
 import { lstat, mkdir, readFile, readdir } from "node:fs/promises";
 import { join, relative } from "node:path";
@@ -257,7 +257,7 @@ function sessionDirectory(rootDirectory, taskId, runId) {
     return join(rootDirectory, WORK_SESSION_DIRECTORY, taskId, runId);
 }
 export async function withWorkerReviewLifecycleLock(rootDirectory, taskId, runId, run) {
-    return withLifecyclePublication(rootDirectory, "worker review lifecycle", async () => {
+    return withLifecycleAdmission(rootDirectory, async () => {
         validateWorkerRunId(runId);
         const lockDirectory = join(rootDirectory, WORK_SESSION_DIRECTORY, ".review-locks");
         await resolveContainedAgenticPath(rootDirectory, relative(rootDirectory, lockDirectory).replace(/\\/g, "/"), "directory");

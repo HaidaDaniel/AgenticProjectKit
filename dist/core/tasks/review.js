@@ -1,4 +1,4 @@
-import { withLifecyclePublication } from "../repository/lifecycle-publication.js";
+import { withLifecycleAdmission, withLifecyclePublication } from "../repository/lifecycle-publication.js";
 import { appendRunLog, requireAgent } from "../agents/index.js";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join, relative } from "node:path";
@@ -10,6 +10,7 @@ import { isSafeRunId } from "../work/contract.js";
 import { resolveTaskPolicy } from "./policy.js";
 import { readActiveWorkerSession, withWorkerReviewLifecycleLock, } from "../work/session.js";
 import { withLocalMutationLock } from "./lock.js";
+import { withCommonTaskLock } from "./common-lock.js";
 export const TASK_REVIEW_OUTCOMES = ["pass", "changes_requested", "fail"];
 /** Structured blocker condition id resolved by a human accept-current decision. */
 export const TASK_DECISION_RESOLVED_BLOCKER = TASK_REVIEW_EXHAUSTION_BLOCKER;
@@ -234,6 +235,9 @@ export function renderTaskReviewPrompt(input) {
     ].join("\n");
 }
 export async function prepareTaskReview(options) {
+    return withLifecycleAdmission(options.rootDirectory, () => prepareTaskReviewAdmitted(options));
+}
+async function prepareTaskReviewAdmitted(options) {
     const reviewer = await requireAgent(options.rootDirectory, options.reviewer);
     const taskPath = await findTaskFile(options.rootDirectory, options.taskId, options.taskDirectory);
     const { task } = await loadTaskFile(taskPath);
@@ -325,6 +329,9 @@ function asTaskReviewRecord(record) {
     };
 }
 export async function recordTaskReview(options) {
+    return withLifecycleAdmission(options.rootDirectory, () => withCommonTaskLock(options.rootDirectory, options.taskId, "review result", () => recordTaskReviewAdmitted(options)));
+}
+async function recordTaskReviewAdmitted(options) {
     let resourceId = options.resourceId;
     let resourceCostClass = options.resourceCostClass;
     let prepared;
@@ -523,7 +530,7 @@ export async function cleanupPreparedWorkerReview(options) {
         }
         const removalPath = reviewSessionPath(options.rootDirectory, expected.task.id, expected.reviewRunId);
         await resolveContainedAgenticPath(options.rootDirectory, relative(options.rootDirectory, removalPath).replace(/\\/g, "/"), "file");
-        await rm(removalPath);
+        await withLifecyclePublication(options.rootDirectory, "worker review preparation cleanup", () => rm(removalPath));
         return "removed";
     });
 }
@@ -559,6 +566,9 @@ export function renderTaskReviewResult(result) {
     ].join("\n");
 }
 export async function recordTaskHumanDecision(options) {
+    return withLifecycleAdmission(options.rootDirectory, () => withCommonTaskLock(options.rootDirectory, options.taskId, "human decision", () => recordTaskHumanDecisionAdmitted(options)));
+}
+async function recordTaskHumanDecisionAdmitted(options) {
     const recorderAgent = await requireAgent(options.rootDirectory, options.recorder);
     const taskPath = await findTaskFile(options.rootDirectory, options.taskId, options.taskDirectory);
     const { task } = await loadTaskFile(taskPath);

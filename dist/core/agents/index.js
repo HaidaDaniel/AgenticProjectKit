@@ -1,9 +1,9 @@
-import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 import { resolveContainedAgenticPath } from "../config/paths.js";
 import { observedExecFile } from "../perf/index.js";
 import { assertLifecycleSourceInventory, listLifecycleSources, readLifecycleDirectoryFiles, readLifecycleTextFiles } from "../repository/lifecycle-sources.js";
-import { withLifecyclePublication } from "../repository/lifecycle-publication.js";
+import { withLifecycleAdmission, withLifecyclePublication } from "../repository/lifecycle-publication.js";
 export const AGENTS_PATH = ".agentic/agents.jsonl";
 export const RUNS_PATH = ".agentic/runs.jsonl";
 export const AGENTS_DIRECTORY = ".agentic/agents";
@@ -360,17 +360,20 @@ export async function readAuthoritativeRunLog(rootDirectory, knownSources) {
     return [...events.values()].sort((left, right) => left.time.localeCompare(right.time) || stableEventJson(left).localeCompare(stableEventJson(right)));
 }
 async function writeRunEvent(rootDirectory, event, dedupe) {
+    const path = runShardPath(rootDirectory, event);
+    const relativePath = relative(rootDirectory, path).replace(/\\/g, "/");
+    const line = stableEventJson(event);
+    const witness = dedupe ? await logFileWitness(rootDirectory, relativePath) : undefined;
+    const alreadyCopied = dedupe && (await readJsonlFile(path))
+        .some((entry) => stableEventJson(entry) === line);
     return withLifecyclePublication(rootDirectory, "run log append", async () => {
-        const path = runShardPath(rootDirectory, event);
-        const line = stableEventJson(event);
-        await resolveContainedAgenticPath(rootDirectory, relative(rootDirectory, path).replace(/\\/g, "/"), "file");
-        await mkdir(dirname(path), { recursive: true });
-        if (dedupe) {
-            const existing = new Set((await readJsonlFile(path)).map((entry) => stableEventJson(entry)));
-            if (existing.has(line)) {
-                return "skipped";
-            }
+        await resolveContainedAgenticPath(rootDirectory, relativePath, "file");
+        if (dedupe && await logFileWitness(rootDirectory, relativePath) !== witness) {
+            throw new Error("Run shard changed during migration; legacy journals are retained. Retry migration.");
         }
+        if (alreadyCopied)
+            return "skipped";
+        await mkdir(dirname(path), { recursive: true });
         await writeFile(path, `${line}\n`, {
             encoding: "utf8",
             flag: "a",
@@ -414,6 +417,24 @@ export async function durationSinceLastClaim(rootDirectory, taskId, agentId, now
     return Math.max(0, Math.round((now.getTime() - claimTime) / 1000));
 }
 export async function migrateAgentLogs(rootDirectory, options = {}) {
+    return withLifecycleAdmission(rootDirectory, () => migrateAdmittedAgentLogs(rootDirectory, options.removeLegacy ?? false));
+}
+async function logFileWitness(rootDirectory, relativePath) {
+    const path = await resolveContainedAgenticPath(rootDirectory, relativePath, "file");
+    const info = await lstat(path, { bigint: true }).catch((error) => {
+        if (isMissingFileError(error))
+            return undefined;
+        throw error;
+    });
+    if (!info)
+        return undefined;
+    if (!info.isFile() || info.nlink !== 1n)
+        throw new Error(`Unsafe log file: ${relativePath}`);
+    return `${info.dev}:${info.ino}:${info.size}:${info.mtimeNs}:${info.ctimeNs}`;
+}
+async function migrateAdmittedAgentLogs(rootDirectory, removeLegacy) {
+    const inputPaths = [RUNS_PATH, AGENTS_PATH];
+    const witnesses = await withLifecyclePublication(rootDirectory, "agent migrate-logs admission", () => Promise.all(inputPaths.map((path) => logFileWitness(rootDirectory, path))));
     const legacyAgents = await readLegacyAgents(rootDirectory);
     const agentsById = new Map(legacyAgents.map((agent) => [agent.id, agent]));
     const legacyEvents = await readLegacyRunLog(rootDirectory, agentsById);
@@ -422,7 +443,7 @@ export async function migrateAgentLogs(rootDirectory, options = {}) {
     let runEventsWritten = 0;
     let runEventsSkipped = 0;
     for (const agent of legacyAgents) {
-        const result = await writeAgentShard(rootDirectory, agent, true);
+        const result = await withLifecyclePublication(rootDirectory, "agent migrate-logs registration", () => writeAgentShard(rootDirectory, agent, true));
         if (result === "written") {
             agentsWritten.push(agent.id);
         }
@@ -439,18 +460,24 @@ export async function migrateAgentLogs(rootDirectory, options = {}) {
             runEventsSkipped += 1;
         }
     }
-    if (options.removeLegacy) {
-        await resolveContainedAgenticPath(rootDirectory, AGENTS_PATH, "file");
-        await resolveContainedAgenticPath(rootDirectory, RUNS_PATH, "file");
-        await rm(join(rootDirectory, AGENTS_PATH), { force: true });
-        await rm(join(rootDirectory, RUNS_PATH), { force: true });
+    if (removeLegacy) {
+        await withLifecyclePublication(rootDirectory, "agent migrate-logs retirement", async () => {
+            const current = await Promise.all(inputPaths.map((path) => logFileWitness(rootDirectory, path)));
+            if (current.some((witness, index) => witness !== witnesses[index])) {
+                throw new Error("Legacy logs changed during migration; copied shards are retained. Retry migration.");
+            }
+            // Remove the run journal first. It can still need the legacy agent
+            // metadata for canonicalization if migration stops between deletions.
+            for (const path of inputPaths)
+                await rm(join(rootDirectory, path), { force: true });
+        });
     }
     return {
         agentsWritten,
         agentsSkipped,
         runEventsWritten,
         runEventsSkipped,
-        removedLegacy: options.removeLegacy ?? false,
+        removedLegacy: removeLegacy,
     };
 }
 export function renderAgentsTable(agents) {

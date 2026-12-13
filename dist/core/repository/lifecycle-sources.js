@@ -28,7 +28,7 @@ function liveSourceBound() {
 }
 function sourceBoundDiagnostic(bound) {
     return bound === MAX_LIFECYCLE_WORKTREES
-        ? `Lifecycle metadata discovery stopped at the ${bound}-worktree bound. Reduce linked worktrees: apk workspaces cleanup <id> --apply remains available up to ${MAX_LIFECYCLE_RECOVERY_WORKTREES} worktrees; remove non-APK worktrees with git worktree remove.`
+        ? `Lifecycle metadata discovery stopped at the ${bound}-worktree bound. APK cleanup requires at most ${MAX_LIFECYCLE_RECOVERY_WORKTREES} live worktrees and complete authority. Reduce excess non-APK registrations through their owning workflows.`
         : `Lifecycle metadata discovery stopped at the ${bound}-worktree recovery bound; remove non-APK worktrees with git worktree remove before APK cleanup.`;
 }
 const MAX_LIFECYCLE_DIRECTORY_ENTRIES = 8192;
@@ -204,6 +204,7 @@ async function discoverLifecycleSources(rootDirectory, observeInputs, validatedA
                 throw new Error("Git common directory pointer is not a regular file.");
         }
         commonDirectory = await gitLifecycleCommonDirectory(localRoot);
+        await observeLifecycleInput({ inputVersions }, join(commonDirectory, "worktrees"));
     }
     catch {
         diagnostics.push("Git common-directory identity is unavailable; preserved lifecycle authority cannot be proven.");
@@ -342,7 +343,7 @@ export async function readLifecycleWriterProtocolWarning(rootDirectory) {
     }
 }
 /** Read-only projection of a pending removal for status and attention. */
-export async function readPendingLifecycleRemoval(rootDirectory) {
+export async function readPendingLifecycleRemoval(rootDirectory, liveCount) {
     let common;
     try {
         common = await gitLifecycleCommonDirectory(rootDirectory);
@@ -355,14 +356,18 @@ export async function readPendingLifecycleRemoval(rootDirectory) {
         if (!intent)
             return undefined;
         const { state, detail, next } = await classifyLifecycleRemoval(intent);
-        return { workspaceId: intent.workspaceId, state, detail, next };
+        const count = liveCount ?? await countLiveWorktreeRegistrations(rootDirectory).catch(() => undefined);
+        return { workspaceId: intent.workspaceId, state, detail,
+            next: count !== undefined && count > MAX_LIFECYCLE_RECOVERY_WORKTREES && next.startsWith("apk workspaces cleanup")
+                ? `retain the intent and receipt; reduce live registrations to at most ${MAX_LIFECYCLE_RECOVERY_WORKTREES} through their owning workflows before retrying APK cleanup`
+                : next };
     }
     catch (error) {
         return {
             workspaceId: "unknown",
             state: "unreadable",
             detail: error instanceof Error ? error.message : String(error),
-            next: `inspect ${LIFECYCLE_REMOVAL_INTENT} in the Git common directory; it was not written by this APK version`,
+            next: `retain and inspect ${LIFECYCLE_REMOVAL_INTENT} in the Git common directory; cleanup requires a readable supported intent`,
         };
     }
 }
@@ -426,7 +431,7 @@ async function lifecycleInputVersion(path) {
         throw error;
     }
 }
-async function observeLifecycleInput(discovery, ...paths) {
+export async function observeLifecycleInput(discovery, ...paths) {
     const versions = discovery.inputVersions;
     if (!versions)
         return;
@@ -455,8 +460,17 @@ export async function assertLifecycleSourceInventory(rootDirectory, original, re
         || JSON.stringify(lifecycleSourceIdentity(current)) !== JSON.stringify(lifecycleSourceIdentity(original))) {
         throw new Error("Lifecycle journal source inventory changed or is incomplete.");
     }
-    for (const [path, version] of original.inputVersions ?? []) {
-        if (await lifecycleInputVersion(path) !== version)
+    await assertLifecycleInputVersions(original);
+}
+export async function assertLifecycleInputVersions(discovery, publicationHeld = false) {
+    for (const [path, version] of discovery.inputVersions ?? []) {
+        const current = await lifecycleInputVersion(path);
+        // Acquiring publication creates a lock in the common directory. Its
+        // membership and journals have individual witnesses in this snapshot.
+        const unchanged = publicationHeld && path === discovery.commonDirectory
+            ? current.split(":").slice(0, 3).join(":") === version.split(":").slice(0, 3).join(":")
+            : current === version;
+        if (!unchanged)
             throw new Error("Lifecycle journal inputs changed during the ownership read.");
     }
 }

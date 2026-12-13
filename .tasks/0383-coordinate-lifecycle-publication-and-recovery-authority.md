@@ -1,7 +1,7 @@
 # Task 0383 - Coordinate lifecycle publication and recovery authority
 
-State: todo
-Owner: none
+State: doing
+Owner: codex-v066-final-corrective
 Mode: maintenance
 Lane: implementation
 Scope: v066,lifecycle
@@ -38,6 +38,9 @@ Coordinate lifecycle publication and recovery authority for the final v0.6.6 cor
 - src/core/workspaces/reservations.ts
 - src/core/workspaces/adoption.ts
 - src/cli/commands/workspaces.ts
+- src/cli/command-registry.ts
+- docs/cli-commands.md
+- docs/task-system.md
 - src/core/tasks/index.ts
 - src/core/tasks/workflow.ts
 - src/core/tasks/review.ts
@@ -71,7 +74,7 @@ Coordinate lifecycle publication and recovery authority for the final v0.6.6 cor
 
 ## Verification
 
-- `{"id":"quality","type":"automated","profile":"integration","required":true,"environment":"local","command":"pnpm quality:ci"}`
+- `{"id":"quality","type":"automated","required":true,"environment":"local","profile":"integration","command":"pnpm quality:ci"}`
 - `{"id":"qualification","type":"manual","required":true,"environment":"local","profile":"report","instruction":"Review the candidate-bound raw qualification and counterexamples specified by this task.","evidenceRef":"docs/audits/v066-final-corrective/","summary":"Record the exact candidate, scenario outcomes and independent review."}`
 - `{"id":"build-current","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"rm -rf dist && pnpm build && test -z \"$(git status --porcelain --untracked-files=all --ignored=matching -- dist)\""}`
 

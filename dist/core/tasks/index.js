@@ -1,4 +1,4 @@
-import { withLifecycleAdmission, withLifecycleCheckoutAdmission, withLifecyclePublication } from "../repository/lifecycle-publication.js";
+import { withLifecycleAdmission, withLifecycleCheckoutAdmission } from "../repository/lifecycle-publication.js";
 import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
@@ -15,7 +15,7 @@ import { taskEvidenceCategoryBlockers, taskEvidenceCategoryRemediation } from ".
 import { assertLifecycleCheckoutRoot, assertLifecycleSourceInventory, lifecycleGitArgs, lifecycleGitEnvironment, listLifecycleSources, readLifecycleTextFiles, rejectGitAuthorityOverrides, requireCompleteGitHistory, requireLifecycleCheckoutRoot, } from "../repository/lifecycle-sources.js";
 import { PROCESS_START, withLocalMutationLock } from "./lock.js";
 import { appendVerificationRunRecord, startVerificationRun, VERIFICATION_RUNS_LOCK_PATH, VERIFICATION_RUNS_PATH, } from "./verification-runs.js";
-import { createVerificationGuardianJournal, inspectVerificationGuardians, recordVerificationGuardian, spawnVerificationGuardian } from "./verification-processes.js";
+import { inspectVerificationGuardians, recordVerificationGuardian, spawnVerificationGuardian } from "./verification-processes.js";
 import { withCommonTaskLock } from "./common-lock.js";
 import { inspectArchiveGitSafety } from "./archive-git-safety.js";
 import { observedExecFile, withPerfSpan } from "../perf/index.js";
@@ -7140,18 +7140,14 @@ async function verifyAdmittedTask(options) {
     // holds through native worktree removal. Cleanup therefore either observes
     // an unsettled run and refuses, or completes before this block can begin.
     const verificationLock = { timeoutMs: 60_000 };
-    const settlement = await withCommonTaskLock(options.rootDirectory, task.id, "verification-admission", () => (withLifecyclePublication(options.rootDirectory, "verification-admission", async () => {
-        if (linuxGuarded)
-            await createVerificationGuardianJournal(options.rootDirectory, runId);
-        return startVerificationRun(options.rootDirectory, {
-            taskId: task.id,
-            runId,
-            owner: task.owner,
-            ...(runAgentIdentity ? { agent: runAgentIdentity } : {}),
-            process: runProcess,
-            checkout: runCheckout,
-            ...(linuxGuarded ? { linuxGuarded: true } : {}),
-        });
+    const settlement = await withCommonTaskLock(options.rootDirectory, task.id, "verification-admission", () => (startVerificationRun(options.rootDirectory, {
+        taskId: task.id,
+        runId,
+        owner: task.owner,
+        ...(runAgentIdentity ? { agent: runAgentIdentity } : {}),
+        process: runProcess,
+        checkout: runCheckout,
+        ...(linuxGuarded ? { linuxGuarded: true } : {}),
     })), verificationLock);
     diagnostics.push(...settlement.diagnostics);
     // Keep live concurrent runs admissible. A known dead verify with an
@@ -7566,6 +7562,9 @@ export function renderTaskVerifyResult(result) {
 }
 const MANUAL_EVIDENCE_REFERENCE_MAX_LENGTH = TASK_VERIFICATION_REFERENCE_MAX_LENGTH;
 export async function recordManualVerification(options) {
+    return withLifecycleAdmission(options.rootDirectory, () => withCommonTaskLock(options.rootDirectory, options.taskId, "manual verification", () => recordManualVerificationAdmitted(options)));
+}
+async function recordManualVerificationAdmitted(options) {
     const taskPath = await findTaskFile(options.rootDirectory, options.taskId, options.taskDirectory);
     const { task } = await loadTaskFile(taskPath);
     const ownerAgent = await requireAgent(options.rootDirectory, options.owner);

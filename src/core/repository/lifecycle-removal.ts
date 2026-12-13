@@ -129,7 +129,7 @@ export async function requireLifecycleWriterProtocol(common: string): Promise<vo
   });
   if (info && (!info.isFile() || info.nlink !== 1 || info.size !== Buffer.byteLength(writerProtocol)
     || await readFile(path, "utf8") !== writerProtocol)) {
-    throw new Error(`Unsupported lifecycle writer protocol marker ${path} (${info.isFile() ? `${info.size} bytes` : "not a regular file"}); it was written by a different APK version. Use the APK version selected for this repository; do not delete the marker, because it fences writers that predate it.`);
+    throw new Error(`Unsupported lifecycle writer protocol marker ${path} (${info.isFile() ? `${info.size} bytes` : "not a regular file"}). Retain the marker and use the APK build matching this repository's writer protocol. Older APK builds can ignore the marker and must be kept out of this repository.`);
   }
   if (!info) await publishPrivateFile(common, "apk-lifecycle-writer", writerProtocol);
 }
@@ -160,7 +160,8 @@ export async function classifyLifecycleRemoval(intent: LifecycleRemovalIntent): 
       detail: intent.phase === "sealed"
         ? "writers in the target checkout are fenced; no lifecycle bytes were preserved yet"
         : "lifecycle bytes are preserved; native Git removal has not started",
-      next: `${resume} (resume) or ${resume} --rollback`,
+      next: intent.phase === "sealed" ? `${resume} (resume) or ${resume} --rollback if the original checkout and registration remain intact`
+        : `${resume} (resume); rollback requires intact original checkout, registration and lifecycle bytes`,
     };
   }
   const uncertainty = await inspectNativeRemoval(intent);
@@ -170,7 +171,7 @@ export async function classifyLifecycleRemoval(intent: LifecycleRemovalIntent): 
   if (/still (running|occupies|carries)/.test(uncertainty)) {
     return { intent, state: "native-running", detail: uncertainty, next: "wait for the running removal to finish, then inspect again" };
   }
-  return { intent, state: "native-unverifiable", detail: uncertainty, next: `retry ${resume} on the host that started it; if that host rebooted or the removal ran without the Linux guardian, an operator who has confirmed no removal is still running may use ${resume} --attest-native-stopped` };
+  return { intent, state: "native-unverifiable", detail: uncertainty, next: "retain the checkout, intent and receipt. Cleanup stays fenced until the original guardian can be verified; an unverifiable attempt has no supported destructive recovery" };
 }
 
 /**
@@ -181,7 +182,8 @@ export async function classifyLifecycleRemoval(intent: LifecycleRemovalIntent): 
  */
 export async function runGuardedNativeRemoval(
   common: string, intent: LifecycleRemovalIntent, root: string, args: readonly string[], env: NodeJS.ProcessEnv,
-): Promise<void> {
+  authorize: () => Promise<void>,
+): Promise<LifecycleRemovalIntent> {
   const id = randomUUID();
   const guardian = spawnVerificationGuardian(["git", ...args], root, 1000, env, id);
   let output = "";
@@ -202,6 +204,7 @@ export async function runGuardedNativeRemoval(
       guardian.once("error", reject);
     });
     const identity = await captureGuardianIdentity(guardian.pid!);
+    await authorize();
     const admitted = { ...intent, nativeStarted: true, nativeAttempt: { id, identity } };
     await publishLifecycleRemovalIntent(common, admitted);
     guardian.stdin?.write("G");
@@ -210,6 +213,7 @@ export async function runGuardedNativeRemoval(
     if (unsettled) throw new Error(unsettled);
     const result = output ? JSON.parse(output) as { code?: number } : undefined;
     if (result?.code !== 0) throw new Error(diagnostic.trim() || "Guarded Git removal did not report success.");
+    return admitted;
   } finally {
     guardian.stdin?.end();
   }

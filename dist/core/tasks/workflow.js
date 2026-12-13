@@ -229,19 +229,17 @@ async function transition(options, event, update) {
 }
 export async function claimTask(options) {
     await requireLifecycleCheckoutRoot(options.rootDirectory, { allowNonGit: true });
-    // Lock order: the shared task coordination lock serializes claim against
-    // recovery and sibling checkouts, then the shared reservation is acquired,
-    // then the checkout-local task mutation lock guards the file write.
+    // Acquire the reservation after checkout admission while holding the task
+    // coordination and checkout mutation locks.
     let reserved = false;
     const run = async () => {
         try {
-            const acquired = await acquireTaskReservationDetailed(options.rootDirectory, options.taskId, options.owner);
-            // Only release a reservation that this attempt created. An idempotent
-            // existing reservation belongs to the active claim and must survive a
-            // failed duplicate transition.
-            reserved = acquired?.created === true;
-            return await transitionLocked(options, "claim", (task) => {
+            return await transitionLocked(options, "claim", async (task) => {
                 requireState(task, ["todo"]);
+                const acquired = await acquireTaskReservationDetailed(options.rootDirectory, task.id, options.owner);
+                // An existing reservation belongs to its original claim and cannot
+                // be rolled back by this invocation.
+                reserved = acquired?.created === true;
                 return {
                     ...task,
                     state: "doing",

@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import { lstat, mkdir, open, opendir, link, unlink } from "node:fs/promises";
-import { basename, dirname } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { resolveContainedAgenticPath, resolveContainedRepositoryPath } from "../config/paths.js";
 import { MAX_LIFECYCLE_FILE_BYTES, MAX_PRESERVED_PAYLOAD_BYTES } from "./lifecycle-limits.js";
 export const PRESERVED_LIFECYCLE_DIRECTORY = "apk-lifecycle-preservation";
@@ -92,7 +92,10 @@ async function shardNames(root, relativePath, accept, allowedOther) {
     return names;
 }
 /** Capture one virtual source; historical readers must retain this boundary. */
-export async function captureLifecycleSource(root, source) {
+export async function captureLifecycleSource(root, source, witness) {
+    for (const path of [".agentic", ".agentic/agents", ".agentic/runs", ".agentic/runs/verification-processes"]) {
+        await witness?.(join(root, path));
+    }
     const names = [
         ...JOURNALS.map((name) => `.agentic/${name}`),
         ...await shardNames(root, ".agentic/agents", /^[a-z0-9][a-z0-9._-]*\.json$/i, new Set([".gitkeep"])),
@@ -106,6 +109,7 @@ export async function captureLifecycleSource(root, source) {
     for (const name of names) {
         const validate = () => resolveContainedAgenticPath(root, name);
         const path = await validate();
+        await witness?.(path);
         const data = await readExact(path, MAX_LIFECYCLE_FILE_BYTES, validate);
         if (!data) {
             if (name.startsWith(".agentic/agents/") || name.startsWith(".agentic/runs/"))
@@ -350,7 +354,7 @@ export async function readPreservedLifecycleSnapshots(commonDirectory, witness) 
     // A damaged receipt is a missing authority, not an ignorable file.
     return { snapshots, complete: diagnostics.length === 0, diagnostics };
 }
-export async function publishLifecycleSnapshot(commonDirectory, bytes) {
+export async function publishLifecycleSnapshot(commonDirectory, bytes, commit = (publish) => publish()) {
     if (typeof process.geteuid !== "function" || process.platform === "win32") {
         throw new Error("Preservation apply is unavailable where APK cannot prove POSIX owner-private storage.");
     }
@@ -358,23 +362,25 @@ export async function publishLifecycleSnapshot(commonDirectory, bytes) {
     const digest = lifecycleSnapshotDigest(bytes);
     const relativePath = `${PRESERVED_LIFECYCLE_DIRECTORY}/${digest}.json`;
     const directory = await resolveContainedRepositoryPath(commonDirectory, PRESERVED_LIFECYCLE_DIRECTORY);
-    await mkdir(directory, { mode: 0o700 }).catch((error) => {
-        if (error.code !== "EEXIST")
-            throw error;
-    });
     const inspectDirectory = async () => {
         await resolveContainedRepositoryPath(commonDirectory, PRESERVED_LIFECYCLE_DIRECTORY);
-        const info = await lstat(directory, { bigint: true });
+        const info = await lstat(directory, { bigint: true }).catch((error) => {
+            if (missing(error))
+                return undefined;
+            throw error;
+        });
+        if (!info)
+            return undefined;
         if (!info.isDirectory() || info.uid !== owner || (info.mode & 4095n) !== 448n) {
             throw new Error("Preservation storage must be an owner-private (0700) directory owned by the invoking user.");
         }
         return info;
     };
-    const bound = await inspectDirectory();
-    const validate = async (relative = relativePath) => {
-        const path = await resolveContainedRepositoryPath(commonDirectory, relative, "file");
+    let bound = await inspectDirectory();
+    const validate = async () => {
+        const path = await resolveContainedRepositoryPath(commonDirectory, relativePath, "file");
         const current = await inspectDirectory();
-        if (bound.dev !== current.dev || bound.ino !== current.ino)
+        if (bound?.dev !== current?.dev || bound?.ino !== current?.ino)
             throw new Error("Preservation storage identity changed.");
         return path;
     };
@@ -382,8 +388,10 @@ export async function publishLifecycleSnapshot(commonDirectory, bytes) {
     let existing = await readExact(path, MAX_ARCHIVE_BYTES, validate, owner);
     let reused = existing !== undefined;
     if (!existing) {
-        const stageRelative = `${PRESERVED_LIFECYCLE_DIRECTORY}/.snapshot-${randomUUID()}.tmp`;
-        const stage = await validate(stageRelative);
+        // Stage outside the archive inventory so staging cannot invalidate the
+        // archive witness that authorizes publication.
+        const stageRelative = `.apk-lifecycle-snapshot-${randomUUID()}.tmp`;
+        const stage = await resolveContainedRepositoryPath(commonDirectory, stageRelative, "file");
         const fd = await open(stage, "wx", 0o600);
         try {
             try {
@@ -397,19 +405,28 @@ export async function publishLifecycleSnapshot(commonDirectory, bytes) {
             finally {
                 await fd.close();
             }
-            await validate();
-            await validate(stageRelative);
-            // Same-directory exclusive hard link: no replacement of an existing receipt.
-            // The final receipt is never accepted while an unknown alias remains.
-            await link(stage, path).catch((error) => {
-                if (error.code !== "EEXIST")
-                    throw error;
-                reused = true;
+            await commit(async () => {
+                await validate();
+                if (!bound) {
+                    await mkdir(directory, { mode: 0o700 });
+                    bound = await inspectDirectory();
+                    if (!bound)
+                        throw new Error("Preservation storage disappeared during publication.");
+                }
+                await resolveContainedRepositoryPath(commonDirectory, stageRelative, "file");
+                await link(stage, path).catch((error) => {
+                    if (error.code !== "EEXIST")
+                        throw error;
+                    reused = true;
+                });
+                // Readers only accept a single link at the final name.
+                await unlink(stage);
             });
         }
         finally {
-            await validate(stageRelative);
-            await unlink(stage);
+            await resolveContainedRepositoryPath(commonDirectory, stageRelative, "file");
+            await unlink(stage).catch((error) => { if (!missing(error))
+                throw error; });
         }
         existing = await readExact(path, MAX_ARCHIVE_BYTES, validate, owner);
     }

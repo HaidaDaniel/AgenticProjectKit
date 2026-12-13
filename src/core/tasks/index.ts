@@ -1,4 +1,4 @@
-import { withLifecycleAdmission, withLifecycleCheckoutAdmission, withLifecyclePublication } from "../repository/lifecycle-publication.js";
+import { withLifecycleAdmission, withLifecycleCheckoutAdmission } from "../repository/lifecycle-publication.js";
 import type { HistoricalCompletionFormat } from "./completion-format.js";
 import type { TaskDiagnosticSnapshot } from "./diagnostics.js";
 import { spawn, type ChildProcess } from "node:child_process";
@@ -44,7 +44,7 @@ import {
   VERIFICATION_RUNS_PATH,
   type VerificationRunCheckout,
 } from "./verification-runs.js";
-import { createVerificationGuardianJournal, inspectVerificationGuardians, recordVerificationGuardian, spawnVerificationGuardian } from "./verification-processes.js";
+import { inspectVerificationGuardians, recordVerificationGuardian, spawnVerificationGuardian } from "./verification-processes.js";
 import { withCommonTaskLock } from "./common-lock.js";
 import { inspectArchiveGitSafety } from "./archive-git-safety.js";
 import { observedExecFile, withPerfSpan } from "../perf/index.js";
@@ -8507,17 +8507,14 @@ async function verifyAdmittedTask(options: TaskVerifyOptions): Promise<TaskVerif
   // an unsettled run and refuses, or completes before this block can begin.
   const verificationLock = { timeoutMs: 60_000 } as const;
   const settlement = await withCommonTaskLock(options.rootDirectory, task.id, "verification-admission", () => (
-    withLifecyclePublication(options.rootDirectory, "verification-admission", async () => {
-      if (linuxGuarded) await createVerificationGuardianJournal(options.rootDirectory, runId);
-      return startVerificationRun(options.rootDirectory, {
-        taskId: task.id,
-        runId,
-        owner: task.owner,
-        ...(runAgentIdentity ? { agent: runAgentIdentity } : {}),
-        process: runProcess,
-        checkout: runCheckout,
-        ...(linuxGuarded ? { linuxGuarded: true } : {}),
-      });
+    startVerificationRun(options.rootDirectory, {
+      taskId: task.id,
+      runId,
+      owner: task.owner,
+      ...(runAgentIdentity ? { agent: runAgentIdentity } : {}),
+      process: runProcess,
+      checkout: runCheckout,
+      ...(linuxGuarded ? { linuxGuarded: true } : {}),
     })
   ), verificationLock);
   diagnostics.push(...settlement.diagnostics);
@@ -8976,6 +8973,12 @@ const MANUAL_EVIDENCE_REFERENCE_MAX_LENGTH = TASK_VERIFICATION_REFERENCE_MAX_LEN
 export async function recordManualVerification(
   options: RecordManualVerificationOptions,
 ): Promise<RecordManualVerificationResult> {
+  return withLifecycleAdmission(options.rootDirectory, () =>
+    withCommonTaskLock(options.rootDirectory, options.taskId, "manual verification", () =>
+      recordManualVerificationAdmitted(options)));
+}
+
+async function recordManualVerificationAdmitted(options: Parameters<typeof recordManualVerification>[0]): Promise<RecordManualVerificationResult> {
   const taskPath = await findTaskFile(
     options.rootDirectory,
     options.taskId,

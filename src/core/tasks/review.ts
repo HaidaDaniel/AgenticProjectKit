@@ -1,4 +1,4 @@
-import { withLifecyclePublication } from "../repository/lifecycle-publication.js";
+import { withLifecycleAdmission, withLifecyclePublication } from "../repository/lifecycle-publication.js";
 import type { TaskDiagnosticSnapshot } from "./diagnostics.js";
 import { appendRunLog, requireAgent } from "../agents/index.js";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
@@ -36,6 +36,7 @@ import {
   withWorkerReviewLifecycleLock,
 } from "../work/session.js";
 import { withLocalMutationLock } from "./lock.js";
+import { withCommonTaskLock } from "./common-lock.js";
 
 export const TASK_REVIEW_OUTCOMES = ["pass", "changes_requested", "fail"] as const;
 export type TaskReviewOutcome = (typeof TASK_REVIEW_OUTCOMES)[number];
@@ -402,6 +403,10 @@ export async function prepareTaskReview(
     resourceCostClass?: ResourceCostClass;
   },
 ): Promise<TaskReviewPreparation> {
+  return withLifecycleAdmission(options.rootDirectory, () => prepareTaskReviewAdmitted(options));
+}
+
+async function prepareTaskReviewAdmitted(options: Parameters<typeof prepareTaskReview>[0]): Promise<TaskReviewPreparation> {
   const reviewer = await requireAgent(options.rootDirectory, options.reviewer);
   const taskPath = await findTaskFile(options.rootDirectory, options.taskId, options.taskDirectory);
   const { task } = await loadTaskFile(taskPath);
@@ -503,6 +508,12 @@ function asTaskReviewRecord(record: TaskEvidenceRecord): TaskReviewRecord | unde
 }
 
 export async function recordTaskReview(options: TaskReviewOptions): Promise<TaskReviewResult> {
+  return withLifecycleAdmission(options.rootDirectory, () =>
+    withCommonTaskLock(options.rootDirectory, options.taskId, "review result", () =>
+      recordTaskReviewAdmitted(options)));
+}
+
+async function recordTaskReviewAdmitted(options: Parameters<typeof recordTaskReview>[0]): Promise<TaskReviewResult> {
   let resourceId = options.resourceId;
   let resourceCostClass = options.resourceCostClass;
   let prepared: TaskReviewPreparation;
@@ -724,7 +735,7 @@ export async function cleanupPreparedWorkerReview(options: {
 
     const removalPath = reviewSessionPath(options.rootDirectory, expected.task.id, expected.reviewRunId);
     await resolveContainedAgenticPath(options.rootDirectory, relative(options.rootDirectory, removalPath).replace(/\\/g, "/"), "file");
-    await rm(removalPath);
+    await withLifecyclePublication(options.rootDirectory, "worker review preparation cleanup", () => rm(removalPath));
     return "removed";
   });
 }
@@ -820,6 +831,12 @@ export interface TaskHumanDecisionResult {
 export async function recordTaskHumanDecision(
   options: TaskDecisionRecordOptions,
 ): Promise<TaskHumanDecisionResult> {
+  return withLifecycleAdmission(options.rootDirectory, () =>
+    withCommonTaskLock(options.rootDirectory, options.taskId, "human decision", () =>
+      recordTaskHumanDecisionAdmitted(options)));
+}
+
+async function recordTaskHumanDecisionAdmitted(options: Parameters<typeof recordTaskHumanDecision>[0]): Promise<TaskHumanDecisionResult> {
   const recorderAgent = await requireAgent(options.rootDirectory, options.recorder);
   const taskPath = await findTaskFile(options.rootDirectory, options.taskId, options.taskDirectory);
   const { task } = await loadTaskFile(taskPath);

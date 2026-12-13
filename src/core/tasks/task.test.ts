@@ -11715,6 +11715,32 @@ test("migrateAgentLogs converts legacy files to sharded layout", async () => {
       () => readFile(join(directory, ".agentic", "agents.jsonl"), "utf8"),
       /ENOENT/,
     );
+    const shard = join(directory, ".agentic", "runs", "2026-05-04_unknown_codex-a.jsonl");
+    const copied = await readFile(shard, "utf8");
+    // Recreate the journal left by a stop after the run shard was published
+    // and before legacy retirement. Retrying must not duplicate the record.
+    const legacy = join(directory, ".agentic", "runs.jsonl");
+    await writeFile(legacy, copied);
+    const retried = await migrateAgentLogs(directory, { removeLegacy: true });
+    assert.equal(retried.runEventsSkipped, 1);
+    assert.equal(await readFile(shard, "utf8"), copied);
+    await assert.rejects(stat(legacy), { code: "ENOENT" });
+  });
+});
+
+test("legacy migration observes the writer protocol before copying or removing journals", async () => {
+  await withTempDirectory(async (directory) => {
+    await initClaimRepo(directory);
+    const common = await gitCommonDirectory(directory);
+    await writeFile(join(common, "apk-lifecycle-writer"), "unknown-protocol\n");
+    const journal = join(directory, ".agentic", "agents.jsonl");
+    const original = '{"id":"legacy","platform":"codex","model":"fixture"}\n';
+    await mkdir(dirname(journal), { recursive: true });
+    await writeFile(journal, original);
+
+    await assert.rejects(migrateAgentLogs(directory, { removeLegacy: true }), /Unsupported lifecycle writer protocol/);
+    assert.equal(await readFile(journal, "utf8"), original);
+    await assert.rejects(stat(join(dirname(journal), "agents", "legacy.json")), { code: "ENOENT" });
   });
 });
 
@@ -16425,7 +16451,7 @@ async function trackedDirectory(checkout: string): Promise<string> {
 
 test("C1 a failed native removal fences only its checkout and resumes from proof", { timeout: 60_000, skip: process.platform !== "linux" || process.getuid?.() === 0 }, async () => {
   await withTempDirectory(async (directory) => {
-    const { created } = await setupCanonicalCleanupFixture(directory);
+    const { created, linked } = await setupCanonicalCleanupFixture(directory);
     const workspace = created.record.worktreePath;
     const locked = await trackedDirectory(workspace);
     await chmod(locked, 0o555);
@@ -16459,6 +16485,39 @@ test("C1 a failed native removal fences only its checkout and resumes from proof
     await assert.rejects(removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true }), /neither tracked content .* nor preserved lifecycle bytes \(operator-notes\.txt\)/);
     assert.equal(await readFile(join(workspace, "operator-notes.txt"), "utf8"), "keep me\n");
     await rm(join(workspace, "operator-notes.txt"));
+    const conflicting = join(linked, ".agentic", "evidence.jsonl");
+    const original = await appendTaskEvidence(directory, {
+      id: "late-conflict",
+      taskId: "0007",
+      runId: "late-conflict",
+      agent: "bystander",
+      gateEligible: false,
+      type: "report",
+      result: "pass",
+      subject: {
+        taskId: "0007", repository: "none",
+        baselineId: "unknown", candidateId: "candidate:unknown", worktreeId: "worktree:unknown",
+      },
+    });
+    await mkdir(dirname(conflicting), { recursive: true });
+    await writeFile(conflicting, `${JSON.stringify({ ...original, summary: "different fixture evidence" })}\n`);
+    const sealedGeneration = (await stat(workspace, { bigint: true })).ino;
+    await assert.rejects(removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true }), /conflicting or ambiguous records/i);
+    assert.equal((await stat(workspace, { bigint: true })).ino, sealedGeneration);
+    assert.ok(await stat(locked));
+    await rm(conflicting);
+    const parked = `${linked}-parked`;
+    await rename(linked, parked);
+    try {
+      const before = await stat(workspace, { bigint: true });
+      await assert.rejects(removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true }), /inventory|coverage|complete/i);
+      const after = await stat(workspace, { bigint: true });
+      assert.equal(after.ino, before.ino);
+      assert.ok(await stat(locked));
+      assert.deepEqual((await readdir(dirname(workspace))).filter((name) => name.startsWith(".removing-")), []);
+    } finally {
+      await rename(parked, linked);
+    }
     const resumed = await removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true });
     assert.equal(resumed.removed, true);
     assert.equal(await readLifecycleRemovalIntent(await gitCommonDirectory(directory)), undefined);
@@ -16468,7 +16527,7 @@ test("C1 a failed native removal fences only its checkout and resumes from proof
   });
 });
 
-test("C1 an unverifiable native removal resumes only on explicit operator attestation", { timeout: 60_000, skip: process.platform !== "linux" || process.getuid?.() === 0 }, async () => {
+test("C1 an unverifiable native removal stays fenced without technical quiescence", { timeout: 60_000, skip: process.platform !== "linux" || process.getuid?.() === 0 }, async () => {
   await withTempDirectory(async (directory) => {
     const { created } = await setupCanonicalCleanupFixture(directory);
     const workspace = created.record.worktreePath;
@@ -16482,28 +16541,16 @@ test("C1 an unverifiable native removal resumes only on explicit operator attest
     }
     const interrupted = await readLifecycleRemovalIntent(common);
     assert.ok(interrupted?.nativeAttempt);
-    // The attestation is refused where proof exists.
-    await assert.rejects(removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true, attestNativeStopped: true }), /applies only to a native-unverifiable removal/);
-    await assert.rejects(removeWorkspace({ rootDirectory: directory, id: created.record.id, attestNativeStopped: true }), /requires --apply/);
-    // Without a guardian identity (no Linux guardian, or a lost boot) quiescence cannot be proven.
-    const unverifiable = { ...interrupted! };
+    const unverifiable = { ...interrupted };
     delete unverifiable.nativeAttempt;
     await publishLifecycleRemovalIntent(common, unverifiable);
     const status = await summarizeStatus(directory);
     assert.equal(status.pendingRemoval?.state, "native-unverifiable");
-    assert.match(status.pendingRemoval?.next ?? "", /--attest-native-stopped/);
+    assert.match(status.pendingRemoval?.next ?? "", /no supported destructive recovery/);
     await assert.rejects(removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true }), /unsettled.*No additional Git operation was started/s);
-    assert.ok(await readLifecycleRemovalIntent(common));
-    // Attestation replaces only the quiescence proof: unexplained residue still refuses.
-    await writeFile(join(workspace, "operator-notes.txt"), "keep me\n");
-    await assert.rejects(removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true, attestNativeStopped: true }), /neither tracked content .* \(operator-notes\.txt\)/);
-    assert.equal(await readFile(join(workspace, "operator-notes.txt"), "utf8"), "keep me\n");
-    await rm(join(workspace, "operator-notes.txt"));
-    const resumed = await removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true, attestNativeStopped: true });
-    assert.equal(resumed.removed, true);
-    assert.equal(await readLifecycleRemovalIntent(common), undefined);
-    assert.equal((await readAllWorkspaceRecords(directory)).records.length, 0);
-    assert.deepEqual((await readdir(dirname(workspace))).filter((name) => name.startsWith(".removing-")), []);
+    await assert.rejects(removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true, rollback: true }), /unsettled/);
+    assert.deepEqual(await readLifecycleRemovalIntent(common), unverifiable);
+    assert.equal((await readAllWorkspaceRecords(directory)).records.length, 1);
   });
 });
 
@@ -16521,6 +16568,13 @@ test("C1 a sealed checkout refuses its own writers while other checkouts publish
       generation: `${info.dev}:${info.ino}`, head: head.trim(), phase: "sealed", receipt: null, nativeStarted: false,
     });
     await assert.rejects(withLifecyclePublication(workspace, "fixture writer", async () => assert.fail("sealed checkout published")), /lifecycle writes here are fenced/);
+    const legacy = join(workspace, ".agentic", "agents.jsonl");
+    const legacyAgent = '{"id":"sealed-legacy","platform":"codex","model":"fixture"}\n';
+    await mkdir(dirname(legacy), { recursive: true });
+    await writeFile(legacy, legacyAgent);
+    await assert.rejects(migrateAgentLogs(workspace, { removeLegacy: true }), /lifecycle writes here are fenced/);
+    assert.equal(await readFile(legacy, "utf8"), legacyAgent);
+    await assert.rejects(stat(join(dirname(legacy), "agents", "sealed-legacy.json")), { code: "ENOENT" });
     await withLifecyclePublication(linked, "fixture writer", async () => undefined);
     await registerAgent(directory, { id: "bystander", platform: "generic", model: "fixture" });
     const preview = await removeWorkspace({ rootDirectory: directory, id: record.id });
@@ -16528,6 +16582,8 @@ test("C1 a sealed checkout refuses its own writers while other checkouts publish
     const rolledBack = await removeWorkspace({ rootDirectory: directory, id: record.id, apply: true, rollback: true });
     assert.equal(rolledBack.removed, false);
     assert.equal(await readLifecycleRemovalIntent(common), undefined);
+    assert.deepEqual((await migrateAgentLogs(workspace, { removeLegacy: true })).agentsWritten, ["sealed-legacy"]);
+    await assert.rejects(stat(legacy), { code: "ENOENT" });
     await withLifecyclePublication(workspace, "fixture writer", async () => undefined);
   });
 });

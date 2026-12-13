@@ -3,8 +3,8 @@ import { appendFile, mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import { resolveContainedAgenticPath } from "../config/paths.js";
-import { withLifecyclePublication } from "../repository/lifecycle-publication.js";
-import { readMergedLifecycleJsonl, type LifecycleSourceDiscovery } from "../repository/lifecycle-sources.js";
+import { withLifecycleAdmission, withLifecyclePublication } from "../repository/lifecycle-publication.js";
+import { assertLifecycleInputVersions, assertLifecycleSourceInventory, listLifecycleSources, readMergedLifecycleJsonl, type LifecycleSourceDiscovery } from "../repository/lifecycle-sources.js";
 import { withLocalMutationLock } from "./lock.js";
 import type { ResourceCostClass } from "../resources/index.js";
 import { TASK_APK_OPERATIONS, type TaskApkOperation } from "./apk-verification.js";
@@ -676,7 +676,7 @@ async function withEvidenceAppendLock<T>(
   rootDirectory: string,
   run: () => Promise<T>,
 ): Promise<T> {
-  return withLifecyclePublication(rootDirectory, "task evidence append", async () => {
+  return withLifecycleAdmission(rootDirectory, async () => {
     await resolveContainedAgenticPath(rootDirectory, TASK_EVIDENCE_LOCK_PATH, "file");
     const lockPath = join(rootDirectory, TASK_EVIDENCE_LOCK_PATH);
     return withLocalMutationLock({
@@ -703,18 +703,25 @@ export async function appendTaskEvidence(
       runId: input.runId,
     },
   });
-  const path = join(rootDirectory, TASK_EVIDENCE_PATH);
-  await resolveContainedAgenticPath(rootDirectory, TASK_EVIDENCE_PATH, "file");
+  const line = `${JSON.stringify(record)}\n`;
 
   await withEvidenceAppendLock(rootDirectory, async () => {
+    let discovery: LifecycleSourceDiscovery | undefined;
     if (uniqueness) {
-      const existing = await readTaskEvidence(rootDirectory, input.taskId);
-      if (existing.some(uniqueness.conflictsWith)) {
+      discovery = await listLifecycleSources(rootDirectory, true);
+      const existing = await readTaskEvidenceWithSources(rootDirectory, input.taskId, undefined, discovery);
+      if (!existing.complete) throw new Error("Cannot prove task evidence uniqueness across incomplete lifecycle sources.");
+      if (existing.records.some(uniqueness.conflictsWith)) {
         throw new Error(uniqueness.conflictMessage);
       }
+      await assertLifecycleSourceInventory(rootDirectory, discovery, true);
     }
-    await mkdir(dirname(path), { recursive: true });
-    await appendFile(path, `${JSON.stringify(record)}\n`, "utf8");
+    await withLifecyclePublication(rootDirectory, "task evidence append", async () => {
+      if (discovery) await assertLifecycleInputVersions(discovery, true);
+      const path = await resolveContainedAgenticPath(rootDirectory, TASK_EVIDENCE_PATH, "file");
+      await mkdir(dirname(path), { recursive: true });
+      await appendFile(path, line, "utf8");
+    });
   });
   return record;
 }
