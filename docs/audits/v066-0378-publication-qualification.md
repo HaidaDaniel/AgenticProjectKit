@@ -108,7 +108,7 @@ measurements, and final APK qualification remain open.
 ## Corrective checkpoint after the independent audit
 
 The operator approved the 0378 amendment (digest `d934841589194465ecf156c9c4666230f2cbeaf262b0e81204315d1859c81460`, recomputed in this checkout) for audit findings A01–A05, A07–A10, A12 and A13.
-All runs below used disposable repositories and a frozen copy of the built candidate CLI. Raw logs live in the corrective handoff package outside the repository; the build digest of each run is printed in its log.
+All runs below used disposable repositories and a frozen copy of the CLI built from `5b0cc7b` (built CLI digest `27826d5b7b855a6a0ff6f1f3102a70e1d1edbde4b825c3cd53a73ab833d288f3`). The fixture logs print the same digest. Raw logs live in the corrective handoff package outside the repository.
 
 | Scenario | `ada152b` | Corrective candidate |
 | --- | --- | --- |
@@ -117,17 +117,31 @@ All runs below used disposable repositories and a frozen copy of the built candi
 | Slow native removal (41 s) | Killed at the 30 s guardian deadline | Completes; the guardian lifetime is bound to the APK process |
 | Register or claim during a 12 s removal | Failed after about 5.2 s | 0.2–0.3 s |
 | Register during a slow `done` | Failed after about 5.9 s | 0.2 s |
-| Writer races during cleanup (R7b five seeds, R7c three seeds) | Not measured | 0 acknowledged writes lost; 0 seals left behind |
+| Writer races during cleanup (R7b five seeds, R7c three seeds) | Not measured | 0 acknowledged writes lost; 96 of 96 cleanups completed; writers in the target checkout were refused while it was sealed; 0 seals left behind |
 | F02 `writer --expect protected` | Protected | Protected: the writer was refused and cleanup succeeded |
 | F03 `conflict --expect protected` | Protected | Protected: cleanup refused and the worktree stayed |
 | 31, 32, 33, 62 and 127 worktrees | Cleanup refused above 32; no exit | Cleanup preview and apply work up to the 128-source recovery bound; `prepare` refuses past 32; status warns from 28; `verify` and `done` still fail closed above 32 |
 | Relocated repository or unknown writer marker | Generic refusal | Status and refusals name the original path or the marker and the supported action |
 
-Publication guard (opt-in perf spans, three concurrent writers every 2 s, 40 s): wait p50 10.2 ms, p95 36.3 ms, max 144.6 ms; hold p50 4.4 ms, p95 106.6 ms, max 147.7 ms.
+8 live worktrees plus the primary checkout, 100 archived receipts, registration every second across the live checkouts, `status` every 2 s and four claim/verify/done cycles in the primary checkout, measured for 30 s each:
+
+| Measurement | `ada152b`, no cleanup | `ada152b`, pending 60 s removal | Candidate, no cleanup | Candidate, pending 60 s removal |
+| --- | --- | --- | --- | --- |
+| Guard wait p50 / p95 / max | not instrumented | not instrumented | 10.7 / 14.1 / 16.3 ms | 10.2 / 15.1 / 16.4 ms |
+| Guard hold p50 / p95 / max | not instrumented | not instrumented | 5.7 / 62.8 / 69.9 ms | 6.8 / 66.4 / 86.6 ms |
+| `register` in live checkouts | 25 runs, 0 failed, p50 195 ms | 6 runs, 5 failed after about 5.2 s | 26 runs, 0 failed, p50 197 ms | 25 runs, 0 failed, p50 202 ms |
+| `claim` | 3 of 4 failed | 4 of 4 failed after about 5.2 s | 0 of 4 failed, p50 384 ms | 0 of 4 failed, p50 376 ms |
+| `verify` | 0 of 4 failed, p50 574 ms | 4 of 4 failed after about 5.3 s | 0 of 4 failed, p50 1,260 ms | 0 of 4 failed, p50 1,233 ms |
+| `done` | 4 of 4 failed | 4 of 4 failed | 0 of 4 failed, p50 2,133 ms | 0 of 4 failed, p50 2,220 ms |
+| Pending cleanup | n/a | Failed (30 s deadline) | n/a | Completed |
+
+On `ada152b`, the failed `claim` and `done` runs mean their successful latencies are not comparable; the candidate's `verify` and `done` now complete the full ownership and Gate work they previously abandoned.
+
+Publication guard on the small contention fixture (three concurrent writers every 2 s, 40 s): wait p50 10.2 ms, p95 36.3 ms, max 144.6 ms; hold p50 4.4 ms, p95 106.6 ms, max 147.7 ms.
 `ada152b` held the guard for whole task mutations, so it had no comparable span.
 Small-repository medians (seven runs) changed from 237 to 244 ms for `claim`, 507 to 504 ms for `verify` and 609 to 623 ms for `done`; `status` and `attention` stayed between 429 and 461 ms.
 
-Under sustained churn (three writers every 2 s) some snapshot-owned reads still refuse with "inputs changed during capture": about half of `status` runs, and occasionally historical `done` and cleanup.
+Under sustained churn some snapshot-owned reads still refuse with "inputs changed during capture": with three writers every 2 s, about half of `status` runs and occasionally historical `done` and cleanup; with registration every second on the 100-receipt workload, 8 of 11 `status` runs on the candidate and 6 of 10 on `ada152b`.
 This is the pre-existing A18 class, which the operator deferred to v0.6.7. Each refusal fails closed and names the retry.
 One `register` exited non-zero once in about 150 paced invocations with no diagnostic line, and did not reproduce in about 84 more.
 
