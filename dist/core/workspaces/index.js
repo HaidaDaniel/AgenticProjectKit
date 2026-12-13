@@ -2612,7 +2612,10 @@ async function resumePendingRemoval(context, pending) {
         }
         catch (error) {
             const code = error && typeof error === "object" && "code" in error ? String(error.code) : "unknown";
-            throw new WorkspaceSafetyError(`Workspace ${record.id} residue could not be deleted (${code}); the verified residue is in ${quarantine}, was partially removed, and only this checkout stays fenced. Fix the cause there, then resume with apk workspaces cleanup ${record.id} --apply.`);
+            // Return the partial residue to the checkout path, where the operator
+            // looks; the next resume quarantines and re-verifies it.
+            const location = await rename(quarantine, record.worktreePath).then(() => record.worktreePath, () => quarantine);
+            throw new WorkspaceSafetyError(`Workspace ${record.id} residue could not be deleted (${code}); the verified residue was partially removed and remains at ${location}, and only this checkout stays fenced. Fix the cause there, then resume with apk workspaces cleanup ${record.id} --apply.`);
         }
     }
     await retireWorktreeAdministration(canonical.commonDir, [record.worktreePath, pending.worktreePath]);

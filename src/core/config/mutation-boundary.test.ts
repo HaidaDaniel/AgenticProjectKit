@@ -7,7 +7,7 @@ import test from "node:test";
 
 import { resolveContainedAgenticPath, resolveContainedDeleteBatch, resolveContainedWriteBatch } from "./paths.js";
 
-const EXPECTED_CALL_SITE_FINGERPRINT = "36d2eb7538f9df974a0e4c4d1a9198e91f973fc86db6e74d9495957f19f6da03";
+const EXPECTED_CALL_SITE_FINGERPRINT = "2c55d0fc371c0d24aae2a1d82ad41675f9665be78135fb4b180ef81d283037d8";
 
 const SITE_BOUNDARIES: Record<string, string> = {
   "src/core/agents/index.ts::migrateAgentLogs::rm": "repository-contained",

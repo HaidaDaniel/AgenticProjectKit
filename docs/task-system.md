@@ -987,7 +987,7 @@ resume. It never trusts residual file equality on its own:
 | `native-unverifiable` (missing identity, other boot or PID namespace, inspection failure) | Keep the fence. Retry from the host that started the removal. If that host rebooted, or the removal ran without the Linux guardian, an operator who has confirmed that no removal is running on any host may add `--attest-native-stopped`. It replaces only the quiescence proof: resume still needs every `native-interrupted` requirement, and `--rollback` still needs the intact checkout, registration and receipt-identical lifecycle bytes. APK never adds it on its own, and an agent must not use it without an explicit operator instruction. A detected running removal is never overridden. |
 
 If residue deletion itself fails (for example a read-only directory), the
-fence stays scoped to that checkout and the error names the cause; a later resume continues from the quarantine. Fix it and
+fence stays scoped to that checkout, the partial residue is moved back to the checkout path and the error names the cause. Fix it and
 resume; repeated resumes are idempotent. After settlement the workspace
 record is retired and repeating cleanup reports the missing record.
 

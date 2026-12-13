@@ -16445,17 +16445,17 @@ test("C1 a failed native removal fences only its checkout and resumes from proof
       assert.match(status.pendingRemoval?.next ?? "", new RegExp(`cleanup ${created.record.id} --apply`));
       await assert.rejects(removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true, rollback: true }), /Rollback requires the original checkout/);
       // Still failing cause: actionable, still scoped, intent retained; the
-      // residue now sits in the named quarantine.
-      await assert.rejects(removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true }), /could not be deleted \(EACCES\); the verified residue is in .*\.removing-/);
+      // partial residue is back at the checkout path.
+      await assert.rejects(removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true }), /could not be deleted \(EACCES\); the verified residue was partially removed and remains at /);
       assert.ok(await readLifecycleRemovalIntent(common));
+      assert.ok(await stat(locked));
+      assert.deepEqual((await readdir(dirname(workspace))).filter((name) => name.startsWith(".removing-")), []);
     } finally {
       await chmod(locked, 0o755).catch(() => undefined);
     }
-    const quarantine = join(dirname(workspace), `.removing-${created.record.id}`);
-    await chmod(join(quarantine, relative(workspace, locked)), 0o755);
     // Residue that is neither tracked content nor receipt bytes is never
-    // deleted; the refused residue returns to the checkout path.
-    await writeFile(join(quarantine, "operator-notes.txt"), "keep me\n");
+    // deleted; the refused residue also returns to the checkout path.
+    await writeFile(join(workspace, "operator-notes.txt"), "keep me\n");
     await assert.rejects(removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true }), /neither tracked content .* nor preserved lifecycle bytes \(operator-notes\.txt\)/);
     assert.equal(await readFile(join(workspace, "operator-notes.txt"), "utf8"), "keep me\n");
     await rm(join(workspace, "operator-notes.txt"));
