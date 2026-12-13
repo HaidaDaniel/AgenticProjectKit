@@ -1,6 +1,6 @@
 # Task 0384 - Unify worker issuance and claim consistency
 
-State: doing
+State: done
 Owner: codex-v066-final-corrective
 Mode: maintenance
 Lane: implementation
