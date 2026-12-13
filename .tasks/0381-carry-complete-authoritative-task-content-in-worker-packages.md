@@ -1,7 +1,7 @@
 # Task 0381 - Carry complete authoritative task content in worker packages
 
-State: todo
-Owner: none
+State: done
+Owner: claude-v066-independent-audit
 Mode: maintenance
 Lane: bugfix
 Type: bugfix
