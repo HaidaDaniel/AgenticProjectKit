@@ -21,7 +21,7 @@ jobs:
   quality:
     name: Clean-checkout quality
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps: &quality_steps
       - name: Check out the selected revision
         uses: actions/checkout@v4
@@ -105,9 +105,10 @@ jobs:
     if: >-
       github.event_name == 'pull_request' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
-      github.event.pull_request.head.ref == 'feat/v066-lifecycle-integrity-completion'
+      vars.APK_RELEASE_CANDIDATE_BRANCH != '' &&
+      github.event.pull_request.head.ref == vars.APK_RELEASE_CANDIDATE_BRANCH
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     env:
       APK_QUALITY_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
     steps: *quality_steps

@@ -2970,3 +2970,25 @@ qualification and separate operator publication authorization.
 
 The [Research D package](research/v066-roadmap/README.md) records the alternatives,
 migration, targets and acceptance criteria for these proposals.
+
+## ADR-0146 - Hosted release-candidate selection by repository variable and incremental coverage merge
+
+Status: accepted in task 0382 under the operator-approved v0.6.6 corrective roadmap (C6).
+
+The exact release-candidate Quality job from 0380 is selected by the repository
+variable `APK_RELEASE_CANDIDATE_BRANCH` instead of a branch name in the
+workflow. It still runs only for same-repository pull requests and still checks
+out and asserts the pull request head SHA. An unset or empty variable selects no
+release-candidate job; the operator sets and clears it per release.
+
+`test:coverage` passes `--merge-async` to c8. On a 7 GB Linux host, the
+synchronous merge of about 3.5 GB of V8 coverage aborted with exit 134 on the
+default Node heap after all tests passed; with the incremental merge the same
+command completes with a peak resident size of about 0.5 GB. Thresholds,
+reporters, include and exclude sets and the test list are unchanged. Raising the
+Node heap was rejected: it hides growth and depends on host memory.
+
+Both Quality jobs time out after 45 minutes. Canonical `pnpm quality:ci` took
+19 to 21 minutes locally, which left no margin under the former 20-minute
+limit. The measurements are in the
+[C6 qualification](audits/v066-c6-hosted-quality-qualification.md).
