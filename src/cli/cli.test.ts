@@ -11,7 +11,7 @@ import ts from "typescript";
 import { readCliVersion } from "./version.js";
 import { DEFAULT_AGENT_POLICY, renderLegacyAgentExportFile } from "../core/exporters/index.js";
 import { startWork } from "../core/work/index.js";
-import { parseWorkerPackage, WORKER_AUTHORITY_CHARACTERS, WORKER_ROLES } from "../core/work/contract.js";
+import { createWorkerPackage, parseWorkerPackage, serializeWorkerPackage, WORKER_AUTHORITY_CHARACTERS, WORKER_ROLES } from "../core/work/contract.js";
 import { EXECUTION_ROLES } from "../core/execution/index.js";
 import {
   assessWorkspaceRun,
@@ -27,7 +27,7 @@ import {
   type WorkspaceRecord,
 } from "../core/workspaces/index.js";
 import { acquireTaskReservation, forceReleaseTaskReservation, releaseTaskReservation } from "../core/workspaces/reservations.js";
-import { captureTaskEvidenceSubject, parseTaskMarkdown } from "../core/tasks/index.js";
+import { captureTaskEvidenceSubject, parseTaskContractSnapshot, parseTaskMarkdown, taskContractSnapshot } from "../core/tasks/index.js";
 import {
   PUBLIC_COMMANDS,
   renderCliHelp,
@@ -3394,6 +3394,59 @@ test("C5 CLI work carries structured verification entries and refuses an oversiz
   });
 });
 
+test("worker material round trip preserves typed checks, large lists and the full Unicode title", () => {
+  const checks = [
+    { id: "builtin", type: "automated", required: false, environment: "local", profile: "deterministic", apkOperation: "lint" },
+    { id: "approval", type: "manual", required: true, environment: "live", profile: "report",
+      instruction: "Check approval.\nRecord the result.", evidenceRef: "docs/approval.md" },
+  ];
+  const markdown = buildTaskMarkdown("0001", "🚀".repeat(180), "todo")
+    .replace("- It works.", Array.from({ length: 1025 }, (_, i) => `- criterion ${i}`).join("\n"))
+    .replace("## Verification commands\n\n- pnpm test", "## Verification\n\n" + checks.map(check => "- `" + JSON.stringify(check) + "`").join("\n"));
+  const task = parseTaskMarkdown(markdown);
+  task.notes = ["n".repeat(110_000)];
+  const context = { taskId: task.id, level: 3 as const, files: Array.from({ length: 70 }, (_, i) => `docs/${i}/${"x".repeat(330)}`) };
+  const pkg = parseWorkerPackage(serializeWorkerPackage(createWorkerPackage(task, context, { role: "implement", runId: "test" })));
+  assert.equal(pkg.contractSnapshot, taskContractSnapshot(task));
+  assert.ok(pkg.contractSnapshot);
+  const material = parseTaskContractSnapshot(pkg.contractSnapshot);
+  assert.deepEqual(material.verification, task.verification);
+  assert.deepEqual(pkg.constraints.verification, ["lint", checks[1].instruction]);
+  assert.deepEqual(material.allowedFiles, task.allowedFiles);
+  assert.deepEqual(material.scope, task.scope);
+  assert.equal(material.title, task.title);
+  assert.equal(pkg.constraints.acceptanceCriteria.length, 1025);
+  assert.deepEqual(pkg.context.files, context.files);
+  assert.throws(() => parseWorkerPackage({ ...pkg, constraints: { ...pkg.constraints, verification: ["builtin"] } }), /projection conflicts/);
+});
+
+test("worker and dogfood deterministic refusals preserve todo and an existing claim", async () => {
+  await withTempDirectory(async (directory) => {
+    await mkdir(join(directory, ".tasks"));
+    const file = join(directory, ".tasks/0001-task.md");
+    const markdown = buildTaskMarkdown("0001", "Issuance", "todo");
+    await writeFile(file, markdown);
+    assert.equal((await runCli(["agent", "register", "--id", "owner", "--platform", "generic", "--model", "fixture"], directory)).exitCode, 0);
+    const commands = [
+      ["work", "0001", "--owner", "owner", "--target", "unsupported"],
+      ["task", "dogfood", "start", "0001", "--owner", "owner", "--tool", "fixture", "--scenario", "s".repeat(241)],
+    ];
+    for (const command of commands) {
+      const result = await runCli(command, directory);
+      assert.equal(result.exitCode, 1);
+      assert.match(result.stderr, /Unsupported prompt agent|scenario must be at most/);
+      assert.equal(await readFile(file, "utf8"), markdown);
+      await assert.rejects(stat(join(directory, ".agentic/task-baselines.jsonl")), { code: "ENOENT" });
+    }
+    assert.equal((await runCli(["claim", "0001", "--owner", "owner"], directory)).exitCode, 0);
+    const claimed = await readFile(file, "utf8");
+    for (const command of commands) {
+      assert.equal((await runCli(command, directory)).exitCode, 1);
+      assert.equal(await readFile(file, "utf8"), claimed);
+    }
+  });
+});
+
 test("C5 worker package validation keeps presentation bounds and bounds authority content", () => {
   const base = {
     protocol: "apk-worker-v1",
@@ -3922,8 +3975,10 @@ test("CLI work coordinates implementation, review, fixer, and gate roles", async
       "work", "0001", "--owner", "codex-reviewer", "--target", "opencode", "--role", "review",
     ], directory);
     assert.match((await readFile(join(tasksDir, "0001-worker-cycle.md"), "utf8")), /State: review/);
-    const reviewRunId = reviewWork.stdout.match(/Run: (work-[^\n]+)/)?.[1];
-    assert.ok(reviewRunId, `${reviewWork.stdout}${reviewWork.stderr}`);
+    // The injected activation won. A retry must point to that immutable run.
+    assert.equal(reviewWork.exitCode, 1);
+    assert.ok(reviewWork.stderr.includes(`Worker run ${activatedRaceRunId} is already active`), reviewWork.stderr);
+    const reviewRunId = activatedRaceRunId;
     const failedReview = await runCli([
       "work", "result", "0001", "--owner", "codex-reviewer", "--run-id", reviewRunId,
       "--role", "review", "--status", "changes_requested", "--finding", "Handle rollback path.",

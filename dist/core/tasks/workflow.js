@@ -235,6 +235,9 @@ export async function claimTask(options) {
         try {
             return await transitionLocked(options, "claim", async (task) => {
                 requireState(task, ["todo"]);
+                if (options.expectedContract !== undefined && options.expectedContract !== taskContractSnapshot(task)) {
+                    throw new Error("Task contract changed during preflight. Retry with the current contract.");
+                }
                 const acquired = await acquireTaskReservationDetailed(options.rootDirectory, task.id, options.owner);
                 // An existing reservation belongs to its original claim and cannot
                 // be rolled back by this invocation.
@@ -329,7 +332,7 @@ export async function blockTask(options) {
     });
 }
 export async function reviewTask(options) {
-    return transition(options, "review", (task) => {
+    return (options.coordinationHeld ? transitionLocked : transition)(options, "review", (task) => {
         requireState(task, ["doing"]);
         requireOwner(task, options.owner);
         return {

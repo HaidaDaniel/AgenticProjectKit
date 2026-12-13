@@ -1,5 +1,5 @@
 import type { TaskContextSelection } from "../docs/context.js";
-import type { ProjectTask } from "../tasks/index.js";
+import { MAX_TASK_CONTRACT_UNITS, parseTaskContractSnapshot, taskContractSnapshot, type ProjectTask } from "../tasks/index.js";
 import type { ResourceCostClass } from "../resources/index.js";
 
 export const WORKER_PROTOCOL = "apk-worker-v1" as const;
@@ -34,6 +34,8 @@ export interface WorkerProvenance {
 
 export interface WorkerPackage {
   protocol: typeof WORKER_PROTOCOL;
+  /** Canonical material authority. Absent on legacy v1 sessions. */
+  contractSnapshot?: string;
   task: {
     id: string;
     title: string;
@@ -161,15 +163,15 @@ function boundedList(value: unknown, label: string, maxItems = 64, maxItemLength
  * length is measured, the unit of that bound, so decoding replacement
  * characters cannot inflate it. Presentation fields keep WORKER_TEXT_LIMIT.
  */
-export const WORKER_AUTHORITY_CHARACTERS = 100_000;
-const WORKER_AUTHORITY_ITEMS = 1024;
+export { MAX_TASK_CONTRACT_UNITS as WORKER_AUTHORITY_CHARACTERS };
+const LEGACY_AUTHORITY_ITEMS = 1024;
 
-function authorityList(value: unknown, label: string): string[] {
+function authorityList(value: unknown, label: string, limit: number): string[] {
   if (!Array.isArray(value)) {
     throw new WorkerContractError(`${label} must be an array.`);
   }
-  if (value.length > WORKER_AUTHORITY_ITEMS) {
-    throw new WorkerContractError(`${label} must contain at most ${WORKER_AUTHORITY_ITEMS} items.`);
+  if (value.length > limit) {
+    throw new WorkerContractError(`${label} must contain at most ${limit} items.`);
   }
   return value.map((item, index) => {
     if (typeof item !== "string" || item.trim().length === 0) {
@@ -181,17 +183,20 @@ function authorityList(value: unknown, label: string): string[] {
 
 function assertAuthoritySize(constraints: WorkerPackage["constraints"]): void {
   const characters = Object.values(constraints).flat().reduce((total, item) => total + item.length, 0);
-  if (characters > WORKER_AUTHORITY_CHARACTERS) {
-    throw new WorkerContractError(`worker package.constraints must total at most ${WORKER_AUTHORITY_CHARACTERS} characters (the task contract snapshot bound); found ${characters}.`);
+  if (characters > MAX_TASK_CONTRACT_UNITS) {
+    throw new WorkerContractError(`worker package.constraints must total at most ${MAX_TASK_CONTRACT_UNITS} characters (the task contract snapshot bound); found ${characters}.`);
   }
 }
 
-function authorityConstraints(constraints: Record<string, unknown>): WorkerPackage["constraints"] {
+function authorityConstraints(constraints: Record<string, unknown>, material: boolean): WorkerPackage["constraints"] {
+  // Each nonempty item costs at least one UTF-16 unit. For new sessions
+  // the canonical snapshot below also bounds list framing and metadata.
+  const limit = material ? MAX_TASK_CONTRACT_UNITS : LEGACY_AUTHORITY_ITEMS;
   const parsed = {
-    allowedFiles: authorityList(constraints.allowedFiles, "worker package.constraints.allowedFiles"),
-    forbiddenFiles: authorityList(constraints.forbiddenFiles, "worker package.constraints.forbiddenFiles"),
-    acceptanceCriteria: authorityList(constraints.acceptanceCriteria, "worker package.constraints.acceptanceCriteria"),
-    verification: authorityList(constraints.verification, "worker package.constraints.verification"),
+    allowedFiles: authorityList(constraints.allowedFiles, "worker package.constraints.allowedFiles", limit),
+    forbiddenFiles: authorityList(constraints.forbiddenFiles, "worker package.constraints.forbiddenFiles", limit),
+    acceptanceCriteria: authorityList(constraints.acceptanceCriteria, "worker package.constraints.acceptanceCriteria", limit),
+    verification: authorityList(constraints.verification, "worker package.constraints.verification", limit),
   };
   assertAuthoritySize(parsed);
   return parsed;
@@ -203,14 +208,18 @@ function taskConstraints(task: ProjectTask): WorkerPackage["constraints"] {
     forbiddenFiles: task.forbiddenFiles,
     acceptanceCriteria: task.acceptanceCriteria,
     verification: task.verification
-      ? task.verification.map((check) => check.command ?? check.instruction ?? check.id)
+      ? task.verification.map((check) => check.command ?? check.instruction ?? check.apkOperation ?? check.id)
       : task.verificationCommands,
   };
 }
 
-/** Refuses, before any lifecycle change, a task whose constraints cannot fit a worker package. */
-export function assertWorkerConstraintsFit(task: ProjectTask): void {
-  assertAuthoritySize(taskConstraints(task));
+function packageContextFiles(value: unknown, label: string): string[] {
+  // A task may select all its material paths plus generated project context.
+  const files = boundedList(value, label, MAX_TASK_CONTRACT_UNITS, MAX_TASK_CONTRACT_UNITS);
+  if (files.reduce((total, file) => total + file.length, 0) > 2 * MAX_TASK_CONTRACT_UNITS) {
+    throw new WorkerContractError(`${label} exceeds the path budget.`);
+  }
+  return files;
 }
 
 function optionalBoundedList(value: unknown, label: string, maxItems = 64, maxItemLength = 320): string[] | undefined {
@@ -260,8 +269,13 @@ function parsePackage(value: unknown): WorkerPackage {
   const expectations = objectValue(raw.outputExpectations, "worker package.outputExpectations");
   const provenance = objectValue(raw.provenance, "worker package.provenance");
   const diagnostics = optionalBoundedList(context.diagnostics, "worker package.context.diagnostics", 16);
+  const snapshot = raw.contractSnapshot;
+  if (snapshot !== undefined && typeof snapshot !== "string") {
+    throw new WorkerContractError("worker package.contractSnapshot must be a canonical material snapshot.");
+  }
   const packageValue: WorkerPackage = {
     protocol: WORKER_PROTOCOL,
+    ...(snapshot === undefined ? {} : { contractSnapshot: snapshot }),
     task: {
       id: text(task.id, "worker package.task.id", 120),
       title: text(task.title, "worker package.task.title"),
@@ -272,12 +286,13 @@ function parsePackage(value: unknown): WorkerPackage {
       level: context.level === 1 || context.level === 2 || context.level === 3
         ? context.level
         : (() => { throw new WorkerContractError("worker package.context.level must be 1, 2, or 3."); })(),
-      files: boundedList(context.files, "worker package.context.files"),
+      files: snapshot === undefined ? boundedList(context.files, "worker package.context.files")
+        : packageContextFiles(context.files, "worker package.context.files"),
       ...(optionalNumber(context.budget, "worker package.context.budget") === undefined ? {} : { budget: context.budget as number }),
       ...(optionalNumber(context.estimatedUnits, "worker package.context.estimatedUnits") === undefined ? {} : { estimatedUnits: context.estimatedUnits as number }),
       ...(diagnostics === undefined ? {} : { diagnostics }),
     },
-    constraints: authorityConstraints(constraints),
+    constraints: authorityConstraints(constraints, snapshot !== undefined),
     outputExpectations: {
       requiredFields: boundedList(expectations.requiredFields, "worker package.outputExpectations.requiredFields", 16, 120),
       evidence: boundedList(expectations.evidence, "worker package.outputExpectations.evidence", 16),
@@ -302,6 +317,14 @@ function parsePackage(value: unknown): WorkerPackage {
       ...(optionalText(provenance.worktreeId, "worker package.provenance.worktreeId", 240) ? { worktreeId: provenance.worktreeId as string } : {}),
     },
   };
+  if (snapshot !== undefined) {
+    const material = parseTaskContractSnapshot(snapshot);
+    if (material.id !== packageValue.task.id || workerSummary(material.title, "title") !== packageValue.task.title
+      || workerSummary(material.goal, "goal") !== packageValue.task.goal
+      || JSON.stringify(taskConstraints(material)) !== JSON.stringify(packageValue.constraints)) {
+      throw new WorkerContractError("Worker package projection conflicts with its material contract.");
+    }
+  }
   return packageValue;
 }
 
@@ -349,7 +372,7 @@ function parseReviewBinding(value: unknown): WorkerReviewBinding {
     ...(optionalText(raw.headSha, "worker package.review.headSha", 160) ? { headSha: raw.headSha as string } : {}),
     candidateId: text(raw.candidateId, "worker package.review.candidateId", 240),
     worktreeId: text(raw.worktreeId, "worker package.review.worktreeId", 240),
-    changedFiles: boundedList(raw.changedFiles, "worker package.review.changedFiles"),
+    changedFiles: packageContextFiles(raw.changedFiles, "worker package.review.changedFiles"),
   };
 }
 
@@ -404,10 +427,10 @@ export function parseWorkerStatus(value: string): WorkerStatus {
 
 /** The package carries a bounded summary; the task file and prompt remain
  * authoritative and retain the complete goal. External parser limits stay strict. */
-function workerGoalSummary(goal: string): string {
+function workerSummary(goal: string, field: "title" | "goal"): string {
   const singleLine = goal.replace(/\r\n?|\n/g, " ");
   if (singleLine.length <= WORKER_TEXT_LIMIT) return singleLine;
-  const suffix = "… [full goal: task contract]";
+  const suffix = `… [full ${field}: task contract]`;
   let prefix = "";
   for (const character of singleLine) {
     if (prefix.length + character.length > WORKER_TEXT_LIMIT - suffix.length) break;
@@ -435,10 +458,11 @@ export function createWorkerPackage(
 ): WorkerPackage {
   return parsePackage({
     protocol: WORKER_PROTOCOL,
+    contractSnapshot: taskContractSnapshot(task),
     task: {
       id: task.id,
-      title: task.title,
-      goal: workerGoalSummary(task.goal),
+      title: workerSummary(task.title, "title"),
+      goal: workerSummary(task.goal, "goal"),
     },
     role: options.role,
     context: {

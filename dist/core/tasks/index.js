@@ -34,6 +34,7 @@ const MAX_TASK_ATTRIBUTION_FILES = 512;
 const MAX_TASK_EPOCH_COMMITS = 4096;
 const MAX_MERGED_EPOCH_PROOFS = 16;
 const MAX_LEGACY_EPOCH_CLOCK_DRIFT_MS = 1000;
+export const MAX_TASK_CONTRACT_UNITS = 100_000;
 const MAX_LEGACY_EPOCH_IDENTITY_BYTES = 100_000;
 const MAX_LEGACY_EPOCH_HASH_ATTEMPTS = 10_000;
 const MAX_TASK_ATTRIBUTION_OUTPUT_COMMITS = 16;
@@ -2530,7 +2531,7 @@ function normalizeBaseline(value, lineNumber) {
     if (raw.taskContractSnapshot !== undefined && taskContractSnapshot === undefined) {
         issues.push(`Baseline line ${lineNumber}.taskContractSnapshot must be a string when provided.`);
     }
-    if (taskContractSnapshot !== undefined && taskContractSnapshot.length > 100_000) {
+    if (taskContractSnapshot !== undefined && taskContractSnapshot.length > MAX_TASK_CONTRACT_UNITS) {
         issues.push(`Baseline line ${lineNumber}.taskContractSnapshot must be at most 100000 characters.`);
     }
     if (taskContractSnapshot !== undefined && taskContractHash && hashCandidatePart(taskContractSnapshot) !== taskContractHash) {
@@ -2557,10 +2558,10 @@ function normalizeBaseline(value, lineNumber) {
                 issues.push(`Baseline line ${lineNumber}.contractAmendment.schemaVersion must be 1.`);
             const fromSnapshot = amendment.fromSnapshot;
             const toSnapshot = amendment.toSnapshot;
-            if (typeof fromSnapshot !== "string" || fromSnapshot.length > 100_000) {
+            if (typeof fromSnapshot !== "string" || fromSnapshot.length > MAX_TASK_CONTRACT_UNITS) {
                 issues.push(`Baseline line ${lineNumber}.contractAmendment.fromSnapshot must be a string of at most 100000 characters.`);
             }
-            if (typeof toSnapshot !== "string" || toSnapshot.length > 100_000) {
+            if (typeof toSnapshot !== "string" || toSnapshot.length > MAX_TASK_CONTRACT_UNITS) {
                 issues.push(`Baseline line ${lineNumber}.contractAmendment.toSnapshot must be a string of at most 100000 characters.`);
             }
             if (typeof fromSnapshot === "string" && typeof toSnapshot === "string") {
@@ -2732,7 +2733,7 @@ export async function captureTaskBaseline(rootDirectory, taskId, owner, taskFile
     }
     const contractHash = epoch?.taskContractHash ?? taskContractHash;
     const contractSnapshot = epoch?.taskContractSnapshot ?? taskContractSnapshot;
-    if (contractSnapshot !== undefined && contractSnapshot.length > 100_000) {
+    if (contractSnapshot !== undefined && contractSnapshot.length > MAX_TASK_CONTRACT_UNITS) {
         throw new Error("Task contract snapshot exceeds the 100000-character safety bound.");
     }
     if (contractSnapshot !== undefined && contractHash && hashCandidatePart(contractSnapshot) !== contractHash) {
@@ -3823,7 +3824,10 @@ export function taskContractSnapshot(task) {
     // completed without changing the material contract used for scope proof.
     return renderTaskMarkdown({ ...task, state: "doing", owner: "none", notes: [] });
 }
-function parseTaskContractSnapshot(snapshot) {
+export function parseTaskContractSnapshot(snapshot) {
+    if (snapshot.length > MAX_TASK_CONTRACT_UNITS) {
+        throw new Error("Task contract snapshot exceeds the 100000-character safety bound.");
+    }
     const task = parseTaskMarkdown(snapshot.replace(/^State: doing$/m, "State: todo"));
     if (taskContractSnapshot(task) !== snapshot) {
         throw new Error("Task contract snapshot is not in canonical material-contract form.");

@@ -1,7 +1,7 @@
 # Task 0384 - Unify worker issuance and claim consistency
 
-State: todo
-Owner: none
+State: doing
+Owner: codex-v066-final-corrective
 Mode: maintenance
 Lane: implementation
 Scope: v066,lifecycle
@@ -59,7 +59,7 @@ Unify worker issuance and claim consistency for the final v0.6.6 corrective spri
 
 ## Verification
 
-- `{"id":"quality","type":"automated","profile":"integration","required":true,"environment":"local","command":"pnpm quality:ci"}`
+- `{"id":"quality","type":"automated","required":true,"environment":"local","profile":"integration","command":"pnpm quality:ci"}`
 - `{"id":"qualification","type":"manual","required":true,"environment":"local","profile":"report","instruction":"Review the candidate-bound raw qualification and counterexamples specified by this task.","evidenceRef":"docs/audits/v066-final-corrective/","summary":"Record the exact candidate, scenario outcomes and independent review."}`
 - `{"id":"build-current","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"rm -rf dist && pnpm build && test -z \"$(git status --porcelain --untracked-files=all --ignored=matching -- dist)\""}`
 
