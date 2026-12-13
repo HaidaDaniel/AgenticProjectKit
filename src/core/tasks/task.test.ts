@@ -14435,6 +14435,25 @@ async function setupDiagnosticRepo(directory: string, count = 6) {
   return { options, git };
 }
 
+test("status treats an absent optional task archive as complete when recapturing publication churn", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupDiagnosticRepo(directory, 1);
+    await assert.rejects(stat(join(directory, ".tasks/archive")), { code: "ENOENT" });
+    let calls = 0;
+    await readStatusSnapshot(directory, ".tasks", async (snapshot) => {
+      await allTaskFiles(directory, ".tasks", snapshot);
+      const view = await summarizeStatus(directory, snapshot);
+      if (++calls === 1) {
+        const lock = join(directory, ".git/apk-lifecycle-publication.lock");
+        await writeFile(lock, "");
+        await unlink(lock);
+      }
+      return view;
+    });
+    assert.equal(calls, 2);
+  });
+});
+
 test("status recapture discards stale bytes and never repeats mixed or incomplete authority failures", async () => {
   await withTempDirectory(async (directory) => {
     await setupDiagnosticRepo(directory, 1);

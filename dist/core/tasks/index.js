@@ -862,34 +862,39 @@ async function createTaskFileExclusive(path, task, runtime = {}) {
     }
     await removeTemporary(temporary).catch(() => undefined);
 }
-async function readTaskInventoryDirectory(read, directory) {
-    try {
-        return await read();
-    }
-    catch (error) {
-        const code = error && typeof error === "object" && "code" in error ? String(error.code) : "unknown";
-        if (code === "ENOENT") {
-            try {
-                await lstat(directory);
-            }
-            catch (lstatError) {
-                const lstatCode = lstatError && typeof lstatError === "object" && "code" in lstatError
-                    ? String(lstatError.code)
-                    : "unknown";
-                if (lstatCode === "ENOENT")
-                    return [];
-                throw new Error(`Task inventory unavailable (${directory}): ${lstatCode}.`, { cause: lstatError });
-            }
-            throw new Error(`Task inventory unavailable (${directory}): path exists but cannot be read as a directory.`, { cause: error });
+async function readTaskInventoryDirectory(rootDirectory, directory, snapshot) {
+    // Resolve verified absence before memoization. A missing archive is an
+    // empty inventory, whereas a dangling link or unreadable directory fails.
+    const load = async () => {
+        try {
+            return await readdir(directory);
         }
-        throw new Error(`Task inventory unavailable (${directory}): ${code}.`, { cause: error });
-    }
+        catch (error) {
+            const code = error && typeof error === "object" && "code" in error ? String(error.code) : "unknown";
+            if (code === "ENOENT") {
+                try {
+                    await lstat(directory);
+                }
+                catch (lstatError) {
+                    const lstatCode = lstatError && typeof lstatError === "object" && "code" in lstatError
+                        ? String(lstatError.code)
+                        : "unknown";
+                    if (lstatCode === "ENOENT")
+                        return [];
+                    throw new Error(`Task inventory unavailable (${directory}): ${lstatCode}.`, { cause: lstatError });
+                }
+                throw new Error(`Task inventory unavailable (${directory}): path exists but cannot be read as a directory.`, { cause: error });
+            }
+            throw new Error(`Task inventory unavailable (${directory}): ${code}.`, { cause: error });
+        }
+    };
+    return snapshot ? snapshot.memo(rootDirectory, `directory:${directory}`, load) : load();
 }
 export async function listTaskFiles(rootDirectory, taskDirectory = ".tasks", diagnosticSnapshot) {
     assertTaskDirectoryInput(taskDirectory);
     return withPerfSpan("task-config", "task.list", async () => {
         const directory = join(rootDirectory, taskDirectory);
-        const entries = await readTaskInventoryDirectory(() => diagnosticSnapshot?.memo(rootDirectory, `directory:${directory}`, () => readdir(directory)) ?? readdir(directory), directory);
+        const entries = await readTaskInventoryDirectory(rootDirectory, directory, diagnosticSnapshot);
         const files = [];
         for (const entry of entries.filter((name) => name.endsWith(".md")).sort()) {
             files.push(await loadTaskFile(join(directory, entry), diagnosticSnapshot));
@@ -905,7 +910,7 @@ export async function listArchivedTaskFiles(rootDirectory, taskDirectory = ".tas
     return withPerfSpan("task-config", "task.archive-list", async () => {
         const archiveDirectory = join(rootDirectory, taskDirectory, "archive");
         const excluded = new Set(excludedPaths.map((path) => normalizeRepoPath(path)));
-        const entries = await readTaskInventoryDirectory(() => diagnosticSnapshot?.memo(rootDirectory, `directory:${archiveDirectory}`, () => readdir(archiveDirectory)) ?? readdir(archiveDirectory), archiveDirectory);
+        const entries = await readTaskInventoryDirectory(rootDirectory, archiveDirectory, diagnosticSnapshot);
         const files = [];
         for (const entry of entries.filter((name) => name.endsWith(".md")).sort()) {
             const path = join(archiveDirectory, entry);
@@ -1351,13 +1356,13 @@ export async function findTaskFile(rootDirectory, taskId, taskDirectory = ".task
     assertTaskDirectoryInput(taskDirectory);
     diagnosticSnapshot?.assertLocation(rootDirectory, taskDirectory);
     const directory = join(rootDirectory, taskDirectory);
-    const entries = await readTaskInventoryDirectory(() => diagnosticSnapshot?.memo(rootDirectory, `directory:${directory}`, () => readdir(directory)) ?? readdir(directory), directory);
+    const entries = await readTaskInventoryDirectory(rootDirectory, directory, diagnosticSnapshot);
     const match = entries.find((entry) => entry.startsWith(`${taskId}-`) && entry.endsWith(".md"));
     if (match) {
         return join(directory, match);
     }
     const archiveDirectory = join(directory, "archive");
-    const archiveEntries = await readTaskInventoryDirectory(() => diagnosticSnapshot?.memo(rootDirectory, `directory:${archiveDirectory}`, () => readdir(archiveDirectory)) ?? readdir(archiveDirectory), archiveDirectory);
+    const archiveEntries = await readTaskInventoryDirectory(rootDirectory, archiveDirectory, diagnosticSnapshot);
     const archiveMatch = archiveEntries.find((entry) => entry.startsWith(`${taskId}-`) && entry.endsWith(".md"));
     if (archiveMatch) {
         return join(archiveDirectory, archiveMatch);
