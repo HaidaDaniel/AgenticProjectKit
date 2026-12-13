@@ -960,7 +960,7 @@ test("v0.6.6 qualification preserves separate archive memberships and detects a 
       assert.equal(first.complete, true);
       await appendFile(paths[0], "corruption");
       return first;
-    }), /inputs changed during capture \(lifecycle ownership journals\)/);
+    }), /lifecycle authority could not be validated .*Revalidate preservation/);
 
     const damaged = await listLifecycleSources(directory);
     assert.equal(damaged.complete, false);

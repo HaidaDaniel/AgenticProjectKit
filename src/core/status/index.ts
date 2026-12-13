@@ -1,5 +1,5 @@
 import { countLiveWorktreeRegistrations, LIFECYCLE_WORKTREE_WARNING, MAX_LIFECYCLE_RECOVERY_WORKTREES, MAX_LIFECYCLE_WORKTREES, readLifecycleWriterProtocolWarning, readPendingLifecycleRemoval, type PendingLifecycleRemovalView } from "../repository/lifecycle-sources.js";
-import { withDiagnosticSnapshot, type TaskDiagnosticSnapshot } from "../tasks/diagnostics.js";
+import { DiagnosticSnapshotError, withDiagnosticSnapshot, type TaskDiagnosticSnapshot } from "../tasks/diagnostics.js";
 import { constants } from "node:fs";
 import { open, opendir } from "node:fs/promises";
 import { join, resolve } from "node:path";
@@ -486,10 +486,26 @@ async function summarizeActiveTask(
   };
 }
 
+/** Only status and attention can replay their read-only projection. The
+ * failed snapshot has already been disposed, including all memoized bytes. */
+export async function readStatusSnapshot<T>(
+  rootDirectory: string,
+  taskDirectory: string | undefined,
+  project: (snapshot: TaskDiagnosticSnapshot) => Promise<T>,
+): Promise<T> {
+  const started = performance.now();
+  try {
+    return await withDiagnosticSnapshot(rootDirectory, taskDirectory, project);
+  } catch (error) {
+    if (!(error instanceof DiagnosticSnapshotError && error.transient) || performance.now() - started >= 5_000) throw error;
+    return withDiagnosticSnapshot(rootDirectory, taskDirectory, project);
+  }
+}
+
 export async function summarizeStatus(rootDirectory: string, diagnosticSnapshot?: TaskDiagnosticSnapshot): Promise<StatusSummary> {
   return diagnosticSnapshot
     ? summarizeCapturedStatus(rootDirectory, diagnosticSnapshot)
-    : withDiagnosticSnapshot(rootDirectory, undefined, (snapshot) => summarizeCapturedStatus(rootDirectory, snapshot));
+    : readStatusSnapshot(rootDirectory, undefined, (snapshot) => summarizeCapturedStatus(rootDirectory, snapshot));
 }
 
 async function summarizeCapturedStatus(rootDirectory: string, diagnosticSnapshot: TaskDiagnosticSnapshot): Promise<StatusSummary> {
@@ -517,6 +533,39 @@ async function summarizeCapturedStatus(rootDirectory: string, diagnosticSnapshot
     warnings.push(liveWorktrees > MAX_LIFECYCLE_WORKTREES
       ? `${liveWorktrees} live worktrees exceed the ${MAX_LIFECYCLE_WORKTREES}-worktree lifecycle bound. ${liveWorktrees > MAX_LIFECYCLE_RECOVERY_WORKTREES ? `Reduce excess registrations through their owning workflows before APK cleanup (recovery ceiling ${MAX_LIFECYCLE_RECOVERY_WORKTREES}).` : "Inspect eligible integrated workspaces for APK cleanup."}`
       : `${liveWorktrees} of ${MAX_LIFECYCLE_WORKTREES} live worktrees used; new workspaces are refused at the bound, clean up integrated workspaces.`);
+  }
+
+  // Inspect workspaces before opening the ownership journals. Their Git
+  // queries must not extend the journal validation window.
+  const workspaceWarnings: string[] = [];
+  workspaceWarnings.push(...await localLockWarnings(rootDirectory, config.taskDirectory));
+
+  try {
+    const workspaces = await listWorkspaceStatuses(rootDirectory);
+    for (const workspace of workspaces) {
+      if (!workspace.safeToCleanup) {
+        workspaceWarnings.push(`workspace ${workspace.id} (task ${workspace.taskId}) ${workspace.state}: ${capStatusText(workspace.reason)}; next: ${capStatusText(workspace.nextAction)}`);
+      }
+    }
+  } catch (error: unknown) {
+    workspaceWarnings.push(`workspace status warning: ${capStatusText(error instanceof Error ? error.message.split("\n")[0] : String(error))}`);
+  }
+
+  try {
+    const inventory = await listCommonGitWorktreeInventory(rootDirectory);
+    for (const diagnostic of inventory.diagnostics) workspaceWarnings.push(`worktree inventory warning: ${capStatusText(diagnostic)}`);
+    for (const entry of inventory.entries) {
+      if (entry.state === "managed" || entry.state === "primary") continue;
+      if (entry.state === "unmanaged-external" || entry.state === "unmanaged-internal") continue;
+      workspaceWarnings.push(`worktree ${entry.worktreeId.slice(0, 16)} ${entry.state}: ${capStatusText(entry.reason)}`);
+    }
+  } catch (error: unknown) {
+    workspaceWarnings.push(`worktree inventory warning: ${capStatusText(error instanceof Error ? error.message.split("\n")[0] : String(error))}`);
+  }
+
+  const sync = await syncAgentExports(rootDirectory);
+  if (sync.hasDrift) {
+    workspaceWarnings.push("generated instructions out of sync");
   }
 
   try {
@@ -574,36 +623,7 @@ async function summarizeCapturedStatus(rootDirectory: string, diagnosticSnapshot
     warnings.push(`task parse warning: ${error instanceof Error ? error.message.split("\n")[0] : String(error)}`);
   }
 
-  warnings.push(...await localLockWarnings(rootDirectory, config.taskDirectory));
-
-  try {
-    const workspaces = await listWorkspaceStatuses(rootDirectory);
-    for (const workspace of workspaces) {
-      if (!workspace.safeToCleanup) {
-        warnings.push(`workspace ${workspace.id} (task ${workspace.taskId}) ${workspace.state}: ${capStatusText(workspace.reason)}; next: ${capStatusText(workspace.nextAction)}`);
-      }
-    }
-  } catch (error: unknown) {
-    warnings.push(`workspace status warning: ${capStatusText(error instanceof Error ? error.message.split("\n")[0] : String(error))}`);
-  }
-
-  try {
-    const inventory = await listCommonGitWorktreeInventory(rootDirectory);
-    for (const diagnostic of inventory.diagnostics) warnings.push(`worktree inventory warning: ${capStatusText(diagnostic)}`);
-    for (const entry of inventory.entries) {
-      if (entry.state === "managed" || entry.state === "primary") continue;
-      if (entry.state === "unmanaged-external" || entry.state === "unmanaged-internal") continue;
-      warnings.push(`worktree ${entry.worktreeId.slice(0, 16)} ${entry.state}: ${capStatusText(entry.reason)}`);
-    }
-  } catch (error: unknown) {
-    warnings.push(`worktree inventory warning: ${capStatusText(error instanceof Error ? error.message.split("\n")[0] : String(error))}`);
-  }
-
-  const sync = await syncAgentExports(rootDirectory);
-  if (sync.hasDrift) {
-    warnings.push("generated instructions out of sync");
-  }
-
+  warnings.push(...workspaceWarnings);
   const runs = await readRunLog(rootDirectory, diagnosticSnapshot);
 
   return {

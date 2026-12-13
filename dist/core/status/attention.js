@@ -1,8 +1,7 @@
-import { withDiagnosticSnapshot } from "../tasks/diagnostics.js";
 import { resolveTaskPolicy } from "../tasks/policy.js";
 import { projectWorkers, renderWorkerLine } from "./workers.js";
 export { WORKER_SEMANTIC_STATES, renderWorkersView } from "./workers.js";
-import { renderPendingRemoval, summarizeStatus, readStatusTaskInventory, } from "./index.js";
+import { renderPendingRemoval, readStatusSnapshot, readStatusTaskInventory, summarizeStatus, } from "./index.js";
 export const ATTENTION_PRIORITIES = ["P1", "P2", "P3", "P4"];
 const PRIORITY_RANK = { P1: 0, P2: 1, P3: 2, P4: 3 };
 function priorityFor(status) {
@@ -114,7 +113,7 @@ function attentionAction(status, independentReview) {
  * only; it does not poll processes or claim live worker state APK cannot prove.
  */
 export async function buildAttentionView(rootDirectory, taskDirectory) {
-    return withDiagnosticSnapshot(rootDirectory, taskDirectory, (snapshot) => buildCapturedAttention(rootDirectory, taskDirectory, snapshot));
+    return readStatusSnapshot(rootDirectory, taskDirectory, (snapshot) => buildCapturedAttention(rootDirectory, taskDirectory, snapshot));
 }
 async function buildCapturedAttention(rootDirectory, taskDirectory, diagnosticSnapshot) {
     const config = diagnosticSnapshot.config;

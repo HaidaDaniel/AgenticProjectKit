@@ -67,9 +67,10 @@ jobs:
 
       - name: Verify committed dist is current
         run: |
-          if [ -n "$(git status --porcelain --untracked-files=all --ignored=matching -- dist)" ]; then
+          changes="$(git status --porcelain --untracked-files=all --ignored=matching -- dist)" || exit 1
+          if [ -n "$changes" ]; then
             echo "::error::committed dist/ is stale or missing; run pnpm build and commit dist/"
-            git status --porcelain --untracked-files=all --ignored=matching -- dist
+            printf '%s\n' "$changes"
             exit 1
           fi
 
@@ -89,14 +90,16 @@ jobs:
             git diff --cached
             exit 1
           fi
-          if [ -n "$(git status --short --untracked-files=all)" ]; then
+          changes="$(git status --short --untracked-files=all)" || exit 1
+          if [ -n "$changes" ]; then
             echo "::error::quality checks produced unexpected untracked files"
-            git status --short --untracked-files=all
+            printf '%s\n' "$changes"
             exit 1
           fi
-          if [ -n "$(git status --porcelain --untracked-files=all --ignored=matching -- dist)" ]; then
+          changes="$(git status --porcelain --untracked-files=all --ignored=matching -- dist)" || exit 1
+          if [ -n "$changes" ]; then
             echo "::error::quality checks produced ignored or other dist output"
-            git status --porcelain --untracked-files=all --ignored=matching -- dist
+            printf '%s\n' "$changes"
             exit 1
           fi
 

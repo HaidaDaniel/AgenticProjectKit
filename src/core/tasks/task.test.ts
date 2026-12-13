@@ -1,7 +1,7 @@
 import { historicalCompletionFormats } from "./completion-format.js";
 import { withDiagnosticSnapshot, type TaskDiagnosticSnapshot } from "./diagnostics.js";
 import { writeAnalyticsSummary } from "../analytics/index.js";
-import { summarizeStatus } from "../status/index.js";
+import { readStatusSnapshot, summarizeStatus } from "../status/index.js";
 import { buildAttentionView } from "../status/attention.js";
 import type { ConfigReader } from "../config/file.js";
 import { execFile, spawn } from "node:child_process";
@@ -8368,6 +8368,8 @@ test("build-current rejects no-op builds and ignored dist output", async () => {
     await git("commit", "--quiet", "-m", "initial stale-output fixture");
 
     await assert.rejects(() => execFileAsync("sh", ["-c", packagedDistCheckCommand("pnpm build")], { cwd: directory }));
+    await assert.rejects(execFileAsync("sh", ["-c", `git() { return 73; }; ${packagedDistCheckCommand("true")}`], { cwd: directory }),
+      (error: NodeJS.ErrnoException) => String(error.code) === "73", "empty stdout must not mask a failed Git invocation");
     const noOpStatus = await execFileAsync("git", ["status", "--porcelain", "--untracked-files=all", "--ignored=matching", "--", "dist"], { cwd: directory });
     assert.match(noOpStatus.stdout, /D dist\/index\.js/);
 
@@ -14432,6 +14434,38 @@ async function setupDiagnosticRepo(directory: string, count = 6) {
   assert.equal((await verifyTask({ ...options, runCommand: async () => 0 })).passed, true);
   return { options, git };
 }
+
+test("status recapture discards stale bytes and never repeats mixed or incomplete authority failures", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupDiagnosticRepo(directory, 1);
+    const journal = join(directory, TASK_EVIDENCE_PATH);
+    let calls = 0;
+    const length = await readStatusSnapshot(directory, ".tasks", async (snapshot) => {
+      const bytes = await snapshot.readBytes(directory, journal);
+      if (++calls === 1) await appendFile(journal, "\n");
+      return bytes.length;
+    });
+    assert.equal(calls, 2);
+    assert.equal(length, (await readFile(journal)).length);
+
+    calls = 0;
+    await assert.rejects(readStatusSnapshot(directory, ".tasks", async (snapshot) => {
+      calls++;
+      await snapshot.lifecycleSources(directory);
+      await appendFile(journal, "\n");
+      await appendFile(join(directory, ".agentic/config.json"), "\n");
+    }), /inputs changed during capture/);
+    assert.equal(calls, 1);
+
+    calls = 0;
+    await assert.rejects(readStatusSnapshot(directory, ".tasks", async (snapshot) => {
+      calls++;
+      await snapshot.lifecycleSources(directory);
+      await writeFile(join(directory, ".git/apk-lifecycle-removal.json"), "{");
+    }), /source inventory is incomplete/);
+    assert.equal(calls, 1);
+  });
+});
 
 test("diagnostic snapshots share inventory journals registry and candidate without changing gate or provenance", async () => {
   await withTempDirectory(async (directory) => {

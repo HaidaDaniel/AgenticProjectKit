@@ -1,4 +1,4 @@
-import { withDiagnosticSnapshot, type TaskDiagnosticSnapshot } from "../tasks/diagnostics.js";
+import type { TaskDiagnosticSnapshot } from "../tasks/diagnostics.js";
 import { type ProjectTask } from "../tasks/index.js";
 import { resolveTaskPolicy } from "../tasks/policy.js";
 import { projectWorkers, renderWorkerLine, type WorkerAttentionEntry } from "./workers.js";
@@ -6,8 +6,9 @@ export { WORKER_SEMANTIC_STATES, renderWorkersView, type WorkerSemanticState, ty
 import { type PendingLifecycleRemovalView } from "../repository/lifecycle-sources.js";
 import {
   renderPendingRemoval,
-  summarizeStatus,
+  readStatusSnapshot,
   readStatusTaskInventory,
+  summarizeStatus,
   type ActiveTaskStatus,
   type StatusSummary,
 } from "./index.js";
@@ -165,7 +166,7 @@ export async function buildAttentionView(
   rootDirectory: string,
   taskDirectory: string,
 ): Promise<AttentionView> {
-  return withDiagnosticSnapshot(rootDirectory, taskDirectory, (snapshot) => buildCapturedAttention(rootDirectory, taskDirectory, snapshot));
+  return readStatusSnapshot(rootDirectory, taskDirectory, (snapshot) => buildCapturedAttention(rootDirectory, taskDirectory, snapshot));
 }
 
 async function buildCapturedAttention(rootDirectory: string, taskDirectory: string, diagnosticSnapshot: TaskDiagnosticSnapshot): Promise<AttentionView> {

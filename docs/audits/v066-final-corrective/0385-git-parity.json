@@ -1,0 +1,242 @@
+[
+  {
+    "build": "3e642ed",
+    "case": "clean",
+    "step": "Verify committed dist is current",
+    "exit": 0,
+    "stderr": "",
+    "stdout": ""
+  },
+  {
+    "build": "3e642ed",
+    "case": "clean",
+    "step": "Reject tracked drift from checks",
+    "exit": 0,
+    "stderr": "",
+    "stdout": ""
+  },
+  {
+    "build": "3e642ed",
+    "case": "modified",
+    "step": "Verify committed dist is current",
+    "exit": 1,
+    "stderr": "",
+    "stdout": "::error::committed dist/ is stale or missing; run pnpm build and commit dist/\n M dist/cli.js"
+  },
+  {
+    "build": "3e642ed",
+    "case": "modified",
+    "step": "Reject tracked drift from checks",
+    "exit": 1,
+    "stderr": "",
+    "stdout": "::error::quality checks produced tracked working-tree drift\n dist/cli.js | 2 +-\n 1 file changed, 1 insertion(+), 1 deletion(-)\ndiff --git a/dist/cli.js b/dist/cli.js\nindex e79c5e8..2e09960 100644\n--- a/dist/cli.js\n+++ b/dist/cli.js\n@@ -1 +1 @@\n-initial\n+modified"
+  },
+  {
+    "build": "3e642ed",
+    "case": "staged",
+    "step": "Verify committed dist is current",
+    "exit": 1,
+    "stderr": "",
+    "stdout": "::error::committed dist/ is stale or missing; run pnpm build and commit dist/\nM  dist/cli.js"
+  },
+  {
+    "build": "3e642ed",
+    "case": "staged",
+    "step": "Reject tracked drift from checks",
+    "exit": 1,
+    "stderr": "",
+    "stdout": "::error::quality checks produced staged drift\n dist/cli.js | 2 +-\n 1 file changed, 1 insertion(+), 1 deletion(-)\ndiff --git a/dist/cli.js b/dist/cli.js\nindex e79c5e8..2e09960 100644\n--- a/dist/cli.js\n+++ b/dist/cli.js\n@@ -1 +1 @@\n-initial\n+modified"
+  },
+  {
+    "build": "3e642ed",
+    "case": "missing",
+    "step": "Verify committed dist is current",
+    "exit": 1,
+    "stderr": "",
+    "stdout": "::error::committed dist/ is stale or missing; run pnpm build and commit dist/\n D dist/cli.js"
+  },
+  {
+    "build": "3e642ed",
+    "case": "missing",
+    "step": "Reject tracked drift from checks",
+    "exit": 1,
+    "stderr": "",
+    "stdout": "::error::quality checks produced tracked working-tree drift\n dist/cli.js | 1 -\n 1 file changed, 1 deletion(-)\ndiff --git a/dist/cli.js b/dist/cli.js\ndeleted file mode 100644\nindex e79c5e8..0000000\n--- a/dist/cli.js\n+++ /dev/null\n@@ -1 +0,0 @@\n-initial"
+  },
+  {
+    "build": "3e642ed",
+    "case": "untracked",
+    "step": "Verify committed dist is current",
+    "exit": 1,
+    "stderr": "",
+    "stdout": "::error::committed dist/ is stale or missing; run pnpm build and commit dist/\n?? dist/untracked"
+  },
+  {
+    "build": "3e642ed",
+    "case": "untracked",
+    "step": "Reject tracked drift from checks",
+    "exit": 1,
+    "stderr": "",
+    "stdout": "::error::quality checks produced unexpected untracked files\n?? dist/untracked"
+  },
+  {
+    "build": "3e642ed",
+    "case": "ignored",
+    "step": "Verify committed dist is current",
+    "exit": 1,
+    "stderr": "",
+    "stdout": "::error::committed dist/ is stale or missing; run pnpm build and commit dist/\n!! dist/ignored"
+  },
+  {
+    "build": "3e642ed",
+    "case": "ignored",
+    "step": "Reject tracked drift from checks",
+    "exit": 1,
+    "stderr": "",
+    "stdout": "::error::quality checks produced ignored or other dist output\n!! dist/ignored"
+  },
+  {
+    "build": "3e642ed",
+    "case": "fail-short",
+    "step": "Reject tracked drift from checks",
+    "exit": 0,
+    "stderr": "injected",
+    "stdout": ""
+  },
+  {
+    "build": "3e642ed",
+    "case": "fail-porcelain",
+    "step": "Verify committed dist is current",
+    "exit": 0,
+    "stderr": "injected",
+    "stdout": ""
+  },
+  {
+    "build": "3e642ed",
+    "case": "fail-porcelain",
+    "step": "Reject tracked drift from checks",
+    "exit": 0,
+    "stderr": "injected",
+    "stdout": ""
+  },
+  {
+    "build": "0385",
+    "case": "clean",
+    "step": "Verify committed dist is current",
+    "exit": 0,
+    "stderr": "",
+    "stdout": ""
+  },
+  {
+    "build": "0385",
+    "case": "clean",
+    "step": "Reject tracked drift from checks",
+    "exit": 0,
+    "stderr": "",
+    "stdout": ""
+  },
+  {
+    "build": "0385",
+    "case": "modified",
+    "step": "Verify committed dist is current",
+    "exit": 1,
+    "stderr": "",
+    "stdout": "::error::committed dist/ is stale or missing; run pnpm build and commit dist/\n M dist/cli.js"
+  },
+  {
+    "build": "0385",
+    "case": "modified",
+    "step": "Reject tracked drift from checks",
+    "exit": 1,
+    "stderr": "",
+    "stdout": "::error::quality checks produced tracked working-tree drift\n dist/cli.js | 2 +-\n 1 file changed, 1 insertion(+), 1 deletion(-)\ndiff --git a/dist/cli.js b/dist/cli.js\nindex e79c5e8..2e09960 100644\n--- a/dist/cli.js\n+++ b/dist/cli.js\n@@ -1 +1 @@\n-initial\n+modified"
+  },
+  {
+    "build": "0385",
+    "case": "staged",
+    "step": "Verify committed dist is current",
+    "exit": 1,
+    "stderr": "",
+    "stdout": "::error::committed dist/ is stale or missing; run pnpm build and commit dist/\nM  dist/cli.js"
+  },
+  {
+    "build": "0385",
+    "case": "staged",
+    "step": "Reject tracked drift from checks",
+    "exit": 1,
+    "stderr": "",
+    "stdout": "::error::quality checks produced staged drift\n dist/cli.js | 2 +-\n 1 file changed, 1 insertion(+), 1 deletion(-)\ndiff --git a/dist/cli.js b/dist/cli.js\nindex e79c5e8..2e09960 100644\n--- a/dist/cli.js\n+++ b/dist/cli.js\n@@ -1 +1 @@\n-initial\n+modified"
+  },
+  {
+    "build": "0385",
+    "case": "missing",
+    "step": "Verify committed dist is current",
+    "exit": 1,
+    "stderr": "",
+    "stdout": "::error::committed dist/ is stale or missing; run pnpm build and commit dist/\n D dist/cli.js"
+  },
+  {
+    "build": "0385",
+    "case": "missing",
+    "step": "Reject tracked drift from checks",
+    "exit": 1,
+    "stderr": "",
+    "stdout": "::error::quality checks produced tracked working-tree drift\n dist/cli.js | 1 -\n 1 file changed, 1 deletion(-)\ndiff --git a/dist/cli.js b/dist/cli.js\ndeleted file mode 100644\nindex e79c5e8..0000000\n--- a/dist/cli.js\n+++ /dev/null\n@@ -1 +0,0 @@\n-initial"
+  },
+  {
+    "build": "0385",
+    "case": "untracked",
+    "step": "Verify committed dist is current",
+    "exit": 1,
+    "stderr": "",
+    "stdout": "::error::committed dist/ is stale or missing; run pnpm build and commit dist/\n?? dist/untracked"
+  },
+  {
+    "build": "0385",
+    "case": "untracked",
+    "step": "Reject tracked drift from checks",
+    "exit": 1,
+    "stderr": "",
+    "stdout": "::error::quality checks produced unexpected untracked files\n?? dist/untracked"
+  },
+  {
+    "build": "0385",
+    "case": "ignored",
+    "step": "Verify committed dist is current",
+    "exit": 1,
+    "stderr": "",
+    "stdout": "::error::committed dist/ is stale or missing; run pnpm build and commit dist/\n!! dist/ignored"
+  },
+  {
+    "build": "0385",
+    "case": "ignored",
+    "step": "Reject tracked drift from checks",
+    "exit": 1,
+    "stderr": "",
+    "stdout": "::error::quality checks produced ignored or other dist output\n!! dist/ignored"
+  },
+  {
+    "build": "0385",
+    "case": "fail-short",
+    "step": "Reject tracked drift from checks",
+    "exit": 1,
+    "stderr": "injected",
+    "stdout": ""
+  },
+  {
+    "build": "0385",
+    "case": "fail-porcelain",
+    "step": "Verify committed dist is current",
+    "exit": 1,
+    "stderr": "injected",
+    "stdout": ""
+  },
+  {
+    "build": "0385",
+    "case": "fail-porcelain",
+    "step": "Reject tracked drift from checks",
+    "exit": 1,
+    "stderr": "injected",
+    "stdout": ""
+  }
+]

@@ -1,13 +1,15 @@
 import { lstat, readFile, readdir, readlink, realpath, stat } from "node:fs/promises";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { homedir } from "node:os";
 import { readAgenticConfigFile } from "../config/index.js";
 import { observedExecFile } from "../perf/index.js";
-import { assertLifecycleCheckoutRoot, assertLifecycleSourceInventory, listLifecycleSources, lifecycleGitArgs, lifecycleGitEnvironment, rejectGitAuthorityOverrides } from "../repository/lifecycle-sources.js";
+import { LifecycleInputChanged, assertLifecycleCheckoutRoot, assertLifecycleSourceInventory, listLifecycleSources, lifecycleGitArgs, lifecycleGitEnvironment, rejectGitAuthorityOverrides } from "../repository/lifecycle-sources.js";
 const MAX_WITNESS_ENTRIES = 50_000;
 export class DiagnosticSnapshotError extends Error {
-    constructor(message) {
-        super(`Diagnostic snapshot unavailable: ${message}; retry with a new invocation.`);
+    transient;
+    constructor(message, transient = false) {
+        super(`Diagnostic snapshot unavailable: ${message}.${transient ? " Retry with a new invocation." : ""}`);
+        this.transient = transient;
         this.name = "DiagnosticSnapshotError";
     }
 }
@@ -334,16 +336,8 @@ export class TaskDiagnosticSnapshot {
         if (sharedIndex)
             await this.watchPath(resolve(this.rootDirectory, sharedIndex));
         this.roots.set(join(commonDirectory, "refs"), true);
-        const configuration = await this.gitConfiguration();
         await this.watchPath(join(top, ".gitignore"));
         await this.watchPath(join(top, ".gitattributes"));
-        let head;
-        try {
-            head = await git(this.rootDirectory, ["rev-parse", "--verify", "HEAD"]);
-        }
-        catch {
-            head = "unborn-or-unavailable";
-        }
         const backlogRelative = relative(top, resolve(this.rootDirectory, this.taskDirectory, "backlog"))
             .replace(/\\/g, "/");
         // Filter at Git level so backlog worktree entries never become part of the
@@ -353,8 +347,12 @@ export class TaskDiagnosticSnapshot {
         const pathspecs = backlogRelative && !backlogRelative.startsWith("..") && !isAbsolute(backlogRelative)
             ? [":(top)", `:(top,exclude)${backlogRelative}`]
             : [":(top)"];
-        const status = await git(this.rootDirectory, [
-            "-c", "core.filemode=true", "status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignore-submodules=none", "--", ...pathspecs,
+        const [configuration, head, status] = await Promise.all([
+            this.gitConfiguration(),
+            git(this.rootDirectory, ["rev-parse", "--verify", "HEAD"]).catch(() => "unborn-or-unavailable"),
+            git(this.rootDirectory, [
+                "-c", "core.filemode=true", "status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignore-submodules=none", "--", ...pathspecs,
+            ]),
         ]);
         // Version already-dirty files too: a second edit need not change status flags.
         const entries = status.split("\0");
@@ -452,21 +450,46 @@ export class TaskDiagnosticSnapshot {
     }
     async finish() {
         const state = await this.gitState();
+        let journalsChanged = false;
         for (const inventory of this.lifecycleInventories) {
-            await assertLifecycleSourceInventory(this.rootDirectory, inventory, true).catch(() => {
-                throw new DiagnosticSnapshotError("inputs changed during capture (lifecycle ownership journals)");
-            });
+            try {
+                await assertLifecycleSourceInventory(this.rootDirectory, inventory, true);
+            }
+            catch (error) {
+                if (error instanceof LifecycleInputChanged) {
+                    journalsChanged = true;
+                    continue;
+                }
+                const detail = error instanceof Error ? error.message.slice(0, 240) : "unknown error";
+                throw new DiagnosticSnapshotError(`lifecycle authority could not be validated (${detail})`);
+            }
         }
         for (const { identity, read } of this.gitlinks.values()) {
             if (await read() !== identity)
                 throw new DiagnosticSnapshotError("Git submodule state changed during capture");
         }
         const after = await witness(this.roots, this.excludedDirectories);
-        const changed = [...new Set([...this.versions.keys(), ...after.keys()])]
-            .find((path) => inputChanged(path, this.versions, after, this.roots));
-        if (state !== this.gitIdentity || changed !== undefined) {
-            throw new DiagnosticSnapshotError(`inputs changed during capture${changed ? ` (${relative(this.rootDirectory, changed).slice(0, 160)})` : " (Git state)"}`);
-        }
+        const changes = [...new Set([...this.versions.keys(), ...after.keys()])]
+            .filter((path) => inputChanged(path, this.versions, after, this.roots));
+        if (state === this.gitIdentity && !changes.length && !journalsChanged)
+            return;
+        // Check every change before permitting recapture. A journal write must
+        // not mask a concurrent configuration, index or symlink replacement.
+        const taskRoot = resolve(this.rootDirectory, this.taskDirectory);
+        const transient = state === this.gitIdentity && changes.every((path) => {
+            if ([this.versions.get(path), after.get(path)].some((value) => value?.startsWith("[[")))
+                return false;
+            const name = relative(this.rootDirectory, path);
+            if (name === join(".agentic", "config.json"))
+                return false;
+            return path === taskRoot || path.startsWith(taskRoot + sep)
+                || name === ".git" || name.startsWith(join(".git", "refs") + sep)
+                || name === ".agentic" || name.startsWith(".agentic" + sep);
+        });
+        const detail = state !== this.gitIdentity ? "Git state"
+            : journalsChanged ? "lifecycle ownership journals"
+                : relative(this.rootDirectory, changes[0]).slice(0, 160) || "repository root";
+        throw new DiagnosticSnapshotError(`inputs changed during capture (${detail})`, transient);
     }
     static async run(root, taskDirectory, project, options = {}) {
         const configPath = join(root, ".agentic/config.json");

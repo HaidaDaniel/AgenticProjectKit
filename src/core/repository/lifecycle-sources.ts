@@ -7,7 +7,7 @@ import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 
 import { observedExecFile } from "../perf/index.js";
 import { resolveContainedAgenticPath } from "../config/paths.js";
-import { readPreservedLifecycleSnapshots } from "./lifecycle-preservation.js";
+import { PRESERVED_LIFECYCLE_DIRECTORY, readPreservedLifecycleSnapshots } from "./lifecycle-preservation.js";
 import { classifyLifecycleRemoval, inspectLifecycleWriterProtocol, LIFECYCLE_REMOVAL_INTENT, readLifecycleRemovalIntent, type LifecycleRemovalIntent } from "./lifecycle-removal.js";
 import { MAX_LIFECYCLE_FILE_BYTES, MAX_LIFECYCLE_TOTAL_BYTES, MAX_PRESERVED_PAYLOAD_BYTES } from "./lifecycle-limits.js";
 export { MAX_LIFECYCLE_FILE_BYTES, MAX_LIFECYCLE_TOTAL_BYTES } from "./lifecycle-limits.js";
@@ -297,7 +297,7 @@ async function discoverLifecycleSources(
       }
     }
   } catch (error: unknown) {
-    if (error instanceof Error && error.message === "Lifecycle journal inputs changed during discovery.") throw error;
+    if (error instanceof LifecycleInputChanged) throw error;
     complete = false;
     diagnostics.push("Pending workspace removal intent is unreadable; lifecycle source coverage cannot be proven.");
   }
@@ -496,6 +496,9 @@ async function lifecycleInputVersion(path: string): Promise<string> {
   }
 }
 
+/** A changed version is distinct from unreadable or conflicting authority. */
+export class LifecycleInputChanged extends Error {}
+
 export async function observeLifecycleInput(discovery: Pick<LifecycleSourceDiscovery, "inputVersions">, ...paths: string[]): Promise<void> {
   const versions = discovery.inputVersions;
   if (!versions) return;
@@ -503,7 +506,7 @@ export async function observeLifecycleInput(discovery: Pick<LifecycleSourceDisco
     if (versions.has(path)) continue;
     const version = await lifecycleInputVersion(path);
     const previous = versions.get(path);
-    if (previous !== undefined && previous !== version) throw new Error("Lifecycle journal inputs changed during discovery.");
+    if (previous !== undefined && previous !== version) throw new LifecycleInputChanged("Lifecycle journal inputs changed during discovery.");
     versions.set(path, version);
   }
 }
@@ -524,14 +527,17 @@ export async function assertLifecycleSourceInventory(
   const current = reuseValidatedArchives && original.inputVersions
     ? await discoverLifecycleSources(rootDirectory, false, original)
     : await listLifecycleSources(rootDirectory);
-  if (!original.complete || !current.complete
-    || JSON.stringify(lifecycleSourceIdentity(current)) !== JSON.stringify(lifecycleSourceIdentity(original))) {
-    throw new Error("Lifecycle journal source inventory changed or is incomplete.");
+  if (!original.complete || !current.complete) {
+    throw new Error("Lifecycle journal source inventory is incomplete.");
   }
   await assertLifecycleInputVersions(original);
+  if (JSON.stringify(lifecycleSourceIdentity(current)) !== JSON.stringify(lifecycleSourceIdentity(original))) {
+    throw new LifecycleInputChanged("Lifecycle journal source membership changed.");
+  }
 }
 
 export async function assertLifecycleInputVersions(discovery: LifecycleSourceDiscovery, publicationHeld = false): Promise<void> {
+  let changed = false;
   for (const [path, version] of discovery.inputVersions ?? []) {
     const current = await lifecycleInputVersion(path);
     // Acquiring publication creates a lock in the common directory. Its
@@ -539,8 +545,18 @@ export async function assertLifecycleInputVersions(discovery: LifecycleSourceDis
     const unchanged = publicationHeld && path === discovery.commonDirectory
       ? current.split(":").slice(0, 3).join(":") === version.split(":").slice(0, 3).join(":")
       : current === version;
-    if (!unchanged) throw new Error("Lifecycle journal inputs changed during the ownership read.");
+    if (!unchanged) {
+      const common = discovery.commonDirectory;
+      if (common && (path === join(common, LIFECYCLE_REMOVAL_INTENT)
+        || path === join(common, PRESERVED_LIFECYCLE_DIRECTORY)
+        || dirname(path) === join(common, PRESERVED_LIFECYCLE_DIRECTORY))) {
+        throw new Error("Lifecycle journal inputs changed during the ownership read. Revalidate preservation and removal authority.");
+      }
+      if (publicationHeld) throw new LifecycleInputChanged("Lifecycle journal inputs changed during the ownership read.");
+      changed = true;
+    }
   }
+  if (changed) throw new LifecycleInputChanged("Lifecycle journal inputs changed during the ownership read.");
 }
 
 async function readContainedText(

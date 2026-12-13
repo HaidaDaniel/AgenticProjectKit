@@ -1,7 +1,7 @@
 # Task 0385 - Restore diagnostic availability and qualification integrity
 
-State: todo
-Owner: none
+State: doing
+Owner: codex-v066-final-corrective
 Mode: maintenance
 Lane: implementation
 Scope: v066,lifecycle
@@ -30,6 +30,9 @@ Restore diagnostic availability and qualification integrity for the final v0.6.6
 - docs/progress.md
 - docs/decisions.md
 - src/core/tasks/task.test.ts
+- src/core/tasks/diagnostics.ts
+- src/core/tasks/package-contract.ts
+- src/cli/command.test.ts
 - src/cli/cli.test.ts
 - dist/**
 - src/core/status/**
@@ -60,9 +63,9 @@ Restore diagnostic availability and qualification integrity for the final v0.6.6
 
 ## Verification
 
-- `{"id":"quality","type":"automated","profile":"integration","required":true,"environment":"local","command":"pnpm quality:ci"}`
+- `{"id":"quality","type":"automated","required":true,"environment":"local","profile":"integration","command":"pnpm quality:ci"}`
 - `{"id":"qualification","type":"manual","required":true,"environment":"local","profile":"report","instruction":"Review the candidate-bound raw qualification and counterexamples specified by this task.","evidenceRef":"docs/audits/v066-final-corrective/","summary":"Record the exact candidate, scenario outcomes and independent review."}`
-- `{"id":"build-current","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"rm -rf dist && pnpm build && test -z \"$(git status --porcelain --untracked-files=all --ignored=matching -- dist)\""}`
+- `{"id":"build-current","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"rm -rf dist && pnpm build && dist_status=$(git status --porcelain --untracked-files=all --ignored=matching -- dist) && test -z \"$dist_status\""}`
 
 ## Documentation updates
 

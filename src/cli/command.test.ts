@@ -1997,7 +1997,7 @@ test("worker packages summarize long goals without losing the canonical goal or 
   }
 });
 
-test("status and attention refuse an invocation whose journal changes during projection", async () => {
+test("status and attention recapture one journal change and refuse persistent churn", async () => {
   for (const args of [["status", "--detail"], ["attention", "--json"]]) {
     await withTempDirectory(async (directory) => {
       await writeExecutionRepo(directory);
@@ -2005,19 +2005,23 @@ test("status and attention refuse an invocation whose journal changes during pro
       const journal = join(directory, ".agentic/evidence.jsonl");
       await writeFile(journal, "");
       const original = fsPromises.readFile;
-      let mutated = false;
+      let changes = 0;
+      let persistent = false;
       fsPromises.readFile = (async (...readArgs: Parameters<typeof original>) => {
         const content = await original(...readArgs);
-        if (!mutated && String(readArgs[0]) === journal) {
-          mutated = true;
-          await writeFile(journal, "\n");
+        if ((persistent || changes === 0) && String(readArgs[0]) === journal) {
+          await writeFile(journal, "\n".repeat(++changes));
         }
         return content;
       }) as typeof original;
       syncBuiltinESMExports();
       try {
+        const fresh = await runCommand(args, directory);
+        assert.equal(changes, 1);
+        assert.equal(fresh.exitCode, 0, fresh.stderr);
+        persistent = true;
         const result = await runCommand(args, directory);
-        assert.equal(mutated, true);
+        assert.ok(changes >= 3);
         assert.equal(result.exitCode, 1);
         assert.equal(result.stdout, "", "no partially consistent successful projection escapes");
         assert.match(result.stderr, /Diagnostic snapshot unavailable: inputs changed during capture/);
