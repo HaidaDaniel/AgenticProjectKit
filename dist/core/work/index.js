@@ -608,8 +608,8 @@ async function issueCoordinatedWork(options, budgetHeld) {
     }
     const draft = createWorkerPackage(projected, promptInput.context, {
         role, runId,
-        ...(options.resourceId ? { resourceId: options.resourceId } : {}),
-        ...(selectedResource ? { resourceCostClass: selectedResource.costClass } : {}),
+        ...(selectedResource ? { resourceId: selectedResource.id, resourceCostClass: selectedResource.costClass,
+            resourceFamily: config.resources?.models.find((model) => model.id === selectedResource.modelId)?.family } : {}),
         ...(handoff ? { handoff } : {}),
     });
     const initialPrompt = role === "review" ? "" : renderTaskPrompt(promptInput);
@@ -836,11 +836,6 @@ async function recordWorkerResultAdmitted(options, result) {
             throw new Error(`Worker review result provenance does not match the issued review subject.`);
         }
         const resourceId = issued.workerPackage.provenance.resourceId;
-        const resourceConfig = resourceId ? await readAgenticConfigFile(options.rootDirectory) : undefined;
-        const resource = resourceId ? resourceConfig?.resources?.workers.find((worker) => worker.id === resourceId) : undefined;
-        const resourceFamily = resource
-            ? resourceConfig?.resources?.models.find((model) => model.id === resource.modelId)?.family
-            : undefined;
         // The worker package is the issuance-time source of truth. A missing class
         // stays unknown so gate accounting fails closed instead of reclassifying
         // historical spend from the current registry.
@@ -867,7 +862,6 @@ async function recordWorkerResultAdmitted(options, result) {
             workerStatus: result.status,
             resourceId,
             resourceCostClass,
-            resourceFamily,
         });
         evidence = review.evidence;
     }

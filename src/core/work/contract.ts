@@ -65,6 +65,8 @@ export interface WorkerPackage {
   handoff?: WorkerHandoff;
   provenance: WorkerProvenance & {
     runId: string;
+    /** Absence on a snapshot-backed package means no declared family at issuance. */
+    resourceFamily?: string;
   };
 }
 
@@ -304,6 +306,8 @@ function parsePackage(value: unknown): WorkerPackage {
     provenance: {
       runId: validateWorkerRunId(text(provenance.runId, "worker package.provenance.runId", 120)),
       ...(optionalText(provenance.resourceId, "worker package.provenance.resourceId", 160) ? { resourceId: provenance.resourceId as string } : {}),
+      ...(snapshot !== undefined && optionalText(provenance.resourceFamily, "worker package.provenance.resourceFamily", 160)
+        ? { resourceFamily: provenance.resourceFamily as string } : {}),
       ...(provenance.resourceCostClass === "local-free"
         || provenance.resourceCostClass === "cheap"
         || provenance.resourceCostClass === "standard"
@@ -388,7 +392,7 @@ function parseResult(value: unknown): WorkerResult {
     role: workerRole(raw.role, "worker result.role"),
     runId: validateWorkerRunId(text(raw.runId, "worker result.runId", 120)),
     status,
-    ...(optionalBoundedList(raw.commitIds, "worker result.commitIds") ? { commitIds: raw.commitIds as string[] } : {}),
+    ...(optionalBoundedList(raw.commitIds, "worker result.commitIds", 64, 160) ? { commitIds: raw.commitIds as string[] } : {}),
     ...(optionalText(raw.diffId, "worker result.diffId", 160) ? { diffId: raw.diffId as string } : {}),
     ...(raw.evidence === undefined ? {} : { evidence: parseEvidenceList(raw.evidence) }),
     ...(optionalBoundedList(raw.reviewFindings, "worker result.reviewFindings", 32) ? { reviewFindings: raw.reviewFindings as string[] } : {}),
@@ -447,6 +451,7 @@ export function createWorkerPackage(
     runId: string;
     resourceId?: string;
     resourceCostClass?: ResourceCostClass;
+    resourceFamily?: string;
     repository?: "git" | "none";
     headSha?: string;
     baselineId?: string;
@@ -485,7 +490,8 @@ export function createWorkerPackage(
     ...(options.handoff === undefined ? {} : { handoff: options.handoff }),
     provenance: {
       runId: options.runId,
-      ...(options.resourceId ? { resourceId: options.resourceId } : {}),
+      ...(options.resourceId !== undefined ? { resourceId: options.resourceId } : {}),
+      ...(options.resourceFamily !== undefined ? { resourceFamily: options.resourceFamily } : {}),
       ...(options.resourceCostClass ? { resourceCostClass: options.resourceCostClass } : {}),
       ...(options.repository ? { repository: options.repository } : {}),
       ...(options.headSha ? { headSha: options.headSha } : {}),

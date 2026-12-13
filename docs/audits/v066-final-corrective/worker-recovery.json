@@ -1,18 +1,18 @@
 {
   "files": {
-    "dist/core/work/contract.js": "dbb405fde45899ea742ab3f8a755952ec71b05c8448a853c9e49199d0b31437d",
+    "dist/core/work/contract.js": "1fcee9a0aee5cbadc166b9e9a4ca0de10a4f8ad8f42080003349345eeda0ae5c",
     "dist/core/work/session.js": "89426ec648a725fbe19f23604120814181a665c82e01c6ba3f2cc4d11a3d4667",
-    "dist/core/work/index.js": "13cacd014c05c3da6cbc14f43a7cbe72cdc4eb21079901e2ec1f4b7fb1fab349",
+    "dist/core/work/index.js": "8a580c5813ff45a59b799fd3203334056d1a8c03d06eea86024a88ef838456f1",
     "dist/core/tasks/index.js": "189da4bd4cc230d71c742bf9d3c6361a8cf2853cd7389206c4676282a872da28",
     "dist/core/tasks/workflow.js": "8fb3bae2ef33e54987286517690f9afa02711a1a8720d7df3ebb1e949f9f6d4d",
-    "dist/core/tasks/dogfood.js": "de2fd4341b9aaee0f843a5cb98930f5644996f422f86db0c07c01fe2acc7ca74"
+    "dist/core/tasks/dogfood.js": "6eb70b97fc8ffcba3c2eb54f6980177d488697769e7f92a8482455a32a494920"
   },
   "recovery": [
     {
       "mode": "claim-log",
       "injected": true,
       "failed": 1,
-      "error": "synthetic claim-log failure Inspect task provenance for work-1797177690282-5ybh1d. If inactive, correct the cause and retry apk work with the same owner, target, resource, level and --role implement. An existing claim is retained.\n",
+      "error": "synthetic claim-log failure Inspect task provenance for work-1797178032658-cpuwh1. If inactive, correct the cause and retry apk work with the same owner, target, resource, level and --role implement. An existing claim is retained.\n",
       "initial": {
         "claimed": true,
         "baselines": 1,
@@ -29,7 +29,7 @@
       },
       "repeat": {
         "exit": 1,
-        "error": "Worker run work-1797177690574-fzpbm8 is already active. Inspect .agentic/sessions/work/0001/work-1797177690574-fzpbm8/package.json and task ownership before submitting its result. A released task needs an explicit claim first.\n",
+        "error": "Worker run work-1797178032938-86m4mp is already active. Inspect .agentic/sessions/work/0001/work-1797178032938-86m4mp/package.json and task ownership before submitting its result. A released task needs an explicit claim first.\n",
         "claimed": true,
         "baselines": 1,
         "active": 1,
@@ -40,7 +40,7 @@
       "mode": "binding",
       "injected": true,
       "failed": 1,
-      "error": "synthetic binding failure Inspect task provenance for work-1797177691842-temue3. If inactive, correct the cause and retry apk work with the same owner, target, resource, level and --role implement. An existing claim is retained.\n",
+      "error": "synthetic binding failure Inspect task provenance for work-1797178034103-wb6qp8. If inactive, correct the cause and retry apk work with the same owner, target, resource, level and --role implement. An existing claim is retained.\n",
       "initial": {
         "claimed": true,
         "baselines": 1,
@@ -57,7 +57,7 @@
       },
       "repeat": {
         "exit": 1,
-        "error": "Worker run work-1797177692182-t4h6m1 is already active. Inspect .agentic/sessions/work/0001/work-1797177692182-t4h6m1/package.json and task ownership before submitting its result. A released task needs an explicit claim first.\n",
+        "error": "Worker run work-1797178034434-upr0zo is already active. Inspect .agentic/sessions/work/0001/work-1797178034434-upr0zo/package.json and task ownership before submitting its result. A released task needs an explicit claim first.\n",
         "claimed": true,
         "baselines": 1,
         "active": 1,
@@ -68,7 +68,7 @@
       "mode": "publication",
       "injected": true,
       "failed": 1,
-      "error": "synthetic publication failure Inspect task provenance for work-1797177693605-rs6utp. If inactive, correct the cause and retry apk work with the same owner, target, resource, level and --role implement. An existing claim is retained.\n",
+      "error": "synthetic publication failure Inspect task provenance for work-1797178035590-s4whep. If inactive, correct the cause and retry apk work with the same owner, target, resource, level and --role implement. An existing claim is retained.\n",
       "initial": {
         "claimed": true,
         "baselines": 1,
@@ -85,7 +85,7 @@
       },
       "repeat": {
         "exit": 1,
-        "error": "Worker run work-1797177694019-tzo2aw is already active. Inspect .agentic/sessions/work/0001/work-1797177694019-tzo2aw/package.json and task ownership before submitting its result. A released task needs an explicit claim first.\n",
+        "error": "Worker run work-1797178035965-3qrl2i is already active. Inspect .agentic/sessions/work/0001/work-1797178035965-3qrl2i/package.json and task ownership before submitting its result. A released task needs an explicit claim first.\n",
         "claimed": true,
         "baselines": 1,
         "active": 1,
@@ -96,7 +96,7 @@
       "mode": "work-log",
       "injected": true,
       "failed": 1,
-      "error": "synthetic work-log failure Inspect task provenance for work-1797177695588-94ex3m. If inactive, correct the cause and retry apk work with the same owner, target, resource, level and --role implement. An existing claim is retained.\n",
+      "error": "synthetic work-log failure Inspect task provenance for work-1797178037150-1edizi. If inactive, correct the cause and retry apk work with the same owner, target, resource, level and --role implement. An existing claim is retained.\n",
       "initial": {
         "claimed": true,
         "baselines": 1,
@@ -113,7 +113,7 @@
       },
       "repeat": {
         "exit": 1,
-        "error": "Worker run work-1797177696021-ag2n9o is already active. Inspect .agentic/sessions/work/0001/work-1797177696021-ag2n9o/package.json and task ownership before submitting its result. A released task needs an explicit claim first.\n",
+        "error": "Worker run work-1797178037573-9lj3o4 is already active. Inspect .agentic/sessions/work/0001/work-1797178037573-9lj3o4/package.json and task ownership before submitting its result. A released task needs an explicit claim first.\n",
         "claimed": true,
         "baselines": 1,
         "active": 1,
@@ -124,7 +124,7 @@
       "mode": "activation",
       "injected": true,
       "failed": 1,
-      "error": "synthetic activation failure Inspect task provenance for work-1797177697483-5q902r. If inactive, correct the cause and retry apk work with the same owner, target, resource, level and --role implement. An existing claim is retained.\n",
+      "error": "synthetic activation failure Inspect task provenance for work-1797178038796-jocrjj. If inactive, correct the cause and retry apk work with the same owner, target, resource, level and --role implement. An existing claim is retained.\n",
       "initial": {
         "claimed": true,
         "baselines": 1,
@@ -141,7 +141,7 @@
       },
       "repeat": {
         "exit": 1,
-        "error": "Worker run work-1797177698010-3dh03x is already active. Inspect .agentic/sessions/work/0001/work-1797177698010-3dh03x/package.json and task ownership before submitting its result. A released task needs an explicit claim first.\n",
+        "error": "Worker run work-1797178039338-es4tld is already active. Inspect .agentic/sessions/work/0001/work-1797178039338-es4tld/package.json and task ownership before submitting its result. A released task needs an explicit claim first.\n",
         "claimed": true,
         "baselines": 1,
         "active": 1,
@@ -152,7 +152,7 @@
       "mode": "partial",
       "injected": true,
       "failed": 1,
-      "error": "synthetic partial failure Inspect task provenance for work-1797177699260-vi1pld. If inactive, correct the cause and retry apk work with the same owner, target, resource, level and --role implement. An existing claim is retained.\n",
+      "error": "synthetic partial failure Inspect task provenance for work-1797178040576-qmeoo3. If inactive, correct the cause and retry apk work with the same owner, target, resource, level and --role implement. An existing claim is retained.\n",
       "initial": {
         "claimed": true,
         "baselines": 1,
@@ -169,7 +169,7 @@
       },
       "repeat": {
         "exit": 1,
-        "error": "Worker run work-1797177699771-kua0xf is already active. Inspect .agentic/sessions/work/0001/work-1797177699771-kua0xf/package.json and task ownership before submitting its result. A released task needs an explicit claim first.\n",
+        "error": "Worker run work-1797178041206-2scn4r is already active. Inspect .agentic/sessions/work/0001/work-1797178041206-2scn4r/package.json and task ownership before submitting its result. A released task needs an explicit claim first.\n",
         "claimed": true,
         "baselines": 1,
         "active": 1,
@@ -180,7 +180,7 @@
       "mode": "sync",
       "injected": true,
       "failed": 1,
-      "error": "synthetic sync failure Inspect task provenance for work-1797177700894-7b3xt5. If inactive, correct the cause and retry apk work with the same owner, target, resource, level and --role implement. An existing claim is retained.\n",
+      "error": "synthetic sync failure Inspect task provenance for work-1797178042399-wnw6a0. If inactive, correct the cause and retry apk work with the same owner, target, resource, level and --role implement. An existing claim is retained.\n",
       "initial": {
         "claimed": true,
         "baselines": 1,
@@ -197,7 +197,7 @@
       },
       "repeat": {
         "exit": 1,
-        "error": "Worker run work-1797177701458-5gftic is already active. Inspect .agentic/sessions/work/0001/work-1797177701458-5gftic/package.json and task ownership before submitting its result. A released task needs an explicit claim first.\n",
+        "error": "Worker run work-1797178042965-8bh8qc is already active. Inspect .agentic/sessions/work/0001/work-1797178042965-8bh8qc/package.json and task ownership before submitting its result. A released task needs an explicit claim first.\n",
         "claimed": true,
         "baselines": 1,
         "active": 1,
@@ -208,7 +208,7 @@
       "mode": "link",
       "injected": true,
       "failed": 1,
-      "error": "synthetic link failure Inspect task provenance for work-1797177702846-hp45n6. If inactive, correct the cause and retry apk work with the same owner, target, resource, level and --role implement. An existing claim is retained.\n",
+      "error": "synthetic link failure Inspect task provenance for work-1797178044080-yqdrs2. If inactive, correct the cause and retry apk work with the same owner, target, resource, level and --role implement. An existing claim is retained.\n",
       "initial": {
         "claimed": true,
         "baselines": 1,
@@ -225,7 +225,7 @@
       },
       "repeat": {
         "exit": 1,
-        "error": "Worker run work-1797177703408-suax7n is already active. Inspect .agentic/sessions/work/0001/work-1797177703408-suax7n/package.json and task ownership before submitting its result. A released task needs an explicit claim first.\n",
+        "error": "Worker run work-1797178044700-2eef0c is already active. Inspect .agentic/sessions/work/0001/work-1797178044700-2eef0c/package.json and task ownership before submitting its result. A released task needs an explicit claim first.\n",
         "claimed": true,
         "baselines": 1,
         "active": 1,
@@ -236,7 +236,7 @@
       "mode": "lost",
       "injected": true,
       "failed": 1,
-      "error": "synthetic lost failure Inspect task provenance for work-1797177704503-qay408. If inactive, correct the cause and retry apk work with the same owner, target, resource, level and --role implement. An existing claim is retained.\n",
+      "error": "synthetic lost failure Inspect task provenance for work-1797178045900-yqh2z9. If inactive, correct the cause and retry apk work with the same owner, target, resource, level and --role implement. An existing claim is retained.\n",
       "initial": {
         "claimed": true,
         "baselines": 1,
@@ -245,7 +245,7 @@
       },
       "retry": {
         "exit": 1,
-        "error": "Worker run work-1797177704503-qay408 is already active. Inspect .agentic/sessions/work/0001/work-1797177704503-qay408/package.json and task ownership before submitting its result. A released task needs an explicit claim first.\n",
+        "error": "Worker run work-1797178045900-yqh2z9 is already active. Inspect .agentic/sessions/work/0001/work-1797178045900-yqh2z9/package.json and task ownership before submitting its result. A released task needs an explicit claim first.\n",
         "claimed": true,
         "baselines": 1,
         "active": 1,
@@ -253,7 +253,7 @@
       },
       "repeat": {
         "exit": 1,
-        "error": "Worker run work-1797177704503-qay408 is already active. Inspect .agentic/sessions/work/0001/work-1797177704503-qay408/package.json and task ownership before submitting its result. A released task needs an explicit claim first.\n",
+        "error": "Worker run work-1797178045900-yqh2z9 is already active. Inspect .agentic/sessions/work/0001/work-1797178045900-yqh2z9/package.json and task ownership before submitting its result. A released task needs an explicit claim first.\n",
         "claimed": true,
         "baselines": 1,
         "active": 1,
@@ -264,7 +264,7 @@
       "mode": "cleanup",
       "injected": true,
       "failed": 1,
-      "error": "synthetic cleanup failure Inspect task provenance for work-1797177706041-eeypfr. If inactive, correct the cause and retry apk work with the same owner, target, resource, level and --role implement. An existing claim is retained.\n",
+      "error": "synthetic cleanup failure Inspect task provenance for work-1797178047553-h7tj5r. If inactive, correct the cause and retry apk work with the same owner, target, resource, level and --role implement. An existing claim is retained.\n",
       "initial": {
         "claimed": true,
         "baselines": 1,
@@ -273,7 +273,7 @@
       },
       "retry": {
         "exit": 1,
-        "error": "Worker run work-1797177706041-eeypfr is already active. Inspect .agentic/sessions/work/0001/work-1797177706041-eeypfr/package.json and task ownership before submitting its result. A released task needs an explicit claim first.\n",
+        "error": "Worker run work-1797178047553-h7tj5r is already active. Inspect .agentic/sessions/work/0001/work-1797178047553-h7tj5r/package.json and task ownership before submitting its result. A released task needs an explicit claim first.\n",
         "claimed": true,
         "baselines": 1,
         "active": 1,
@@ -281,7 +281,7 @@
       },
       "repeat": {
         "exit": 1,
-        "error": "Worker run work-1797177706041-eeypfr is already active. Inspect .agentic/sessions/work/0001/work-1797177706041-eeypfr/package.json and task ownership before submitting its result. A released task needs an explicit claim first.\n",
+        "error": "Worker run work-1797178047553-h7tj5r is already active. Inspect .agentic/sessions/work/0001/work-1797178047553-h7tj5r/package.json and task ownership before submitting its result. A released task needs an explicit claim first.\n",
         "claimed": true,
         "baselines": 1,
         "active": 1,
@@ -296,7 +296,7 @@
       "retry": 0,
       "repeat": "Frontier run budget exhausted for task 0001; no additional scarce-frontier run may be issued.\n",
       "active": 1,
-      "run": "work-1797177740512-whlfaa",
+      "run": "work-1797178079220-z501y7",
       "terminal": 0,
       "budget": "Review budget: max=8; used=1; granted=0; effective=8; exhausted=false; frontier=1/1 passes, 1/1 runs"
     },
@@ -306,7 +306,7 @@
       "retry": 1,
       "repeat": "Frontier run budget exhausted for task 0001; no additional scarce-frontier run may be issued.\n",
       "active": 1,
-      "run": "work-1797177744291-qgdwzc",
+      "run": "work-1797178082815-ldf7sg",
       "terminal": 0,
       "budget": "Review budget: max=8; used=1; granted=0; effective=8; exhausted=false; frontier=1/1 passes, 1/1 runs"
     },
@@ -316,7 +316,7 @@
       "retry": 0,
       "repeat": "Frontier run budget exhausted for task 0001; no additional scarce-frontier run may be issued.\n",
       "active": 1,
-      "run": "work-1797177749200-plzlq2",
+      "run": "work-1797178087342-410gdh",
       "terminal": 0,
       "budget": "Review budget: max=8; used=1; granted=0; effective=8; exhausted=false; frontier=1/1 passes, 1/1 runs"
     },
@@ -326,7 +326,7 @@
       "retry": 1,
       "repeat": "Frontier run budget exhausted for task 0001; no additional scarce-frontier run may be issued.\n",
       "active": 1,
-      "run": "work-1797177753106-blfr0k",
+      "run": "work-1797178091140-andpfi",
       "terminal": 0,
       "budget": "Review budget: max=8; used=1; granted=0; effective=8; exhausted=false; frontier=1/1 passes, 1/1 runs"
     }
@@ -334,21 +334,21 @@
   "compatibility": [
     {
       "issuedBy": "13de98a",
-      "legacy": "work-1797177708418-fxz33z",
+      "legacy": "work-1797178049607-w6c42s",
       "result": 0,
       "unchanged": {
-        "package.json": "5b56d1d208b4a1ca25d12a0c9b12d609acc4df13c5c275c1f8127471ed5ea8ce",
-        "activation.json": "745cb5fa59a319e819daf819f7030580a8a2daadff8b86b25caacd7a6714c79a",
-        "metadata.json": "67ec386c243c10fa0e04bca6ccbcb0ad68df64dfd70bd8bde9936ce12aa92e5c"
+        "package.json": "6c9dada806029eb2daaa6d1cafaa7e16d88197f0c1cfe6df612fa9b018806ff2",
+        "activation.json": "30e5390ef4726893a131d0593f1465cce586d41bfc898490ece8bd8f6f78eaf9",
+        "metadata.json": "abdfcc62af686b1363390edf8fb38fca09837d3f25283cbb7cdc69baf31444fd"
       },
-      "successor": "work-1797177709381-izjkys",
+      "successor": "work-1797178050586-fgd437",
       "statuses": [
         [
-          "work-1797177708418-fxz33z",
+          "work-1797178049607-w6c42s",
           "completed"
         ],
         [
-          "work-1797177709381-izjkys",
+          "work-1797178050586-fgd437",
           "pending"
         ]
       ]
@@ -360,8 +360,8 @@
       "diagnostic": "Task 0001 is owned by owner, not other.\n",
       "unchanged": {
         "0001-fixture.md": "6ce86a503413586e957b73d252fe94e42b95c27b5c5f5a64fb2006581f5039b5",
-        "task-baselines.jsonl": "37f0f1579a35f4b1ea49cb86381b87abab97ac848996258ddee46134e95b20ec",
-        "0001.json": "34b0b078190c283f8dca6ed7afc78915d28320a1619acd85ef1bebdd8a96ab87"
+        "task-baselines.jsonl": "5e18e0913b547447b32e4a4d991c8c9f056ebb92337258b4516a85ed61ec4697",
+        "0001.json": "b318ee169a342bfe0b3e6d418bfb8ec7dde8d26281d56db4f4e799fe74c18ff9"
       }
     },
     {
@@ -371,27 +371,27 @@
       "diagnostic": "Unsupported prompt agent: no-target. Expected one of: agents, claude, codex, gemini, opencode, cursor.\n",
       "unchanged": {
         "0001-fixture.md": "6ce86a503413586e957b73d252fe94e42b95c27b5c5f5a64fb2006581f5039b5",
-        "task-baselines.jsonl": "37f0f1579a35f4b1ea49cb86381b87abab97ac848996258ddee46134e95b20ec",
-        "0001.json": "34b0b078190c283f8dca6ed7afc78915d28320a1619acd85ef1bebdd8a96ab87"
+        "task-baselines.jsonl": "5e18e0913b547447b32e4a4d991c8c9f056ebb92337258b4516a85ed61ec4697",
+        "0001.json": "b318ee169a342bfe0b3e6d418bfb8ec7dde8d26281d56db4f4e799fe74c18ff9"
       }
     },
     {
       "parallel": 3,
       "states": [
-        1,
         0,
+        1,
         1
       ],
       "unchanged": {
         "0001-fixture.md": "6ce86a503413586e957b73d252fe94e42b95c27b5c5f5a64fb2006581f5039b5",
-        "task-baselines.jsonl": "37f0f1579a35f4b1ea49cb86381b87abab97ac848996258ddee46134e95b20ec",
-        "0001.json": "34b0b078190c283f8dca6ed7afc78915d28320a1619acd85ef1bebdd8a96ab87"
+        "task-baselines.jsonl": "5e18e0913b547447b32e4a4d991c8c9f056ebb92337258b4516a85ed61ec4697",
+        "0001.json": "b318ee169a342bfe0b3e6d418bfb8ec7dde8d26281d56db4f4e799fe74c18ff9"
       },
       "active": 1,
       "errors": [
-        "Worker run work-1797177711690-j3ffz3 is already active. Inspect .agentic/sessions/work/0001/work-1797177711690-j3ffz3/pa",
         "",
-        "Worker run work-1797177711690-j3ffz3 is already active. Inspect .agentic/sessions/work/0001/work-1797177711690-j3ffz3/pa"
+        "Worker run work-1797178053353-5lpa4q is already active. Inspect .agentic/sessions/work/0001/work-1797178053353-5lpa4q/pa",
+        "Worker run work-1797178053353-5lpa4q is already active. Inspect .agentic/sessions/work/0001/work-1797178053353-5lpa4q/pa"
       ]
     }
   ],
@@ -731,6 +731,71 @@
       "work 0001 --owner fixture --targ 1 Worker run work-1797177633370-mecv7g is already active. Inspect .agentic/sessions/work/0001/work-1797177633370-mecv7g/package.json and task ownership before submitting its result. A released task needs an explicit claim first.",
       "STATE ['State: todo', 'Owner: none'] baselines 2 activations 1",
       "[('package.json', {'runId': 'work-1797177633370-mecv7g', 'repository': 'git', 'headSha': '6dae6d05c6483fd4a24dc748471363d11f79318d', 'baselineId': 'baseline:b97c9e2d5f49f803f3a5df4debaba5718dfb0860aca33b191066783ef87bb033', 'candidateId': 'candidate:229afde9a39c1130ea1342a0310e93151c28e1c4eacdc603010056b1432faba7', 'worktreeId': 'worktree:928dbebd30b9a312379784884a9cdd1741b6228cf74b87837cad435783db4888'})]"
+    ],
+    "dogfood": [
+      "160",
+      "git init -q 0 ",
+      "git config user.name Audit 0 ",
+      "git config user.email audit@exam 0 ",
+      "git add /home/nodecall/projects/ 0 ",
+      "git commit -qm init 0 ",
+      "agent register --id fixture --pl 0 Registered agent: fixture",
+      "task dogfood start t111111111111 0 Task: t1111111111111111111111111111111111111111111111111111111111111111111111111",
+      "STATE ['State: doing', 'Owner: fixture'] baselines 1 activations 0",
+      "task dogfood result t11111111111 0 Task: t1111111111111111111111111111111111111111111111111111111111111111111111111",
+      "161",
+      "git init -q 0 ",
+      "git config user.name Audit 0 ",
+      "git config user.email audit@exam 0 ",
+      "git add /home/nodecall/projects/ 0 ",
+      "git commit -qm init 0 ",
+      "agent register --id fixture --pl 0 Registered agent: fixture",
+      "task dogfood start t111111111111 1 dogfood evidence task id must be at most 160 characters.",
+      "STATE ['State: todo', 'Owner: none'] baselines 0 activations 0"
+    ],
+    "family": [
+      "161",
+      "git init -q 0 ",
+      "git config user.name Audit 0 ",
+      "git config user.email audit@exam 0 ",
+      "git add .agentic/config.json 0 ",
+      "git add .tasks/0001-task.md 0 ",
+      "git commit -qm init 0 ",
+      "agent register --id fixture --pl 0 Registered agent: fixture",
+      "agent register --id reviewer --p 0 Registered agent: reviewer",
+      "claim 0001 --owner fixture 0 Claim preflight: Declare at least one evidence category in verification checks. Declare a real required check with environment \"ci\" or \"live\", profile \"report\", type \"manual\", evidenceType \"benchmark\", or an artifact/evidence reference before implementation; do not weaken the completion policy.",
+      "task verify 0001 --owner fixture 0 Task: 0001",
+      "Run: verify-1797178000550-j4jbxs",
+      "Changed files: 0",
+      "File scope: pass",
+      "Sc",
+      "work 0001 --owner reviewer --tar 1 worker package.provenance.resourceFamily must be at most 160 characters.",
+      "STATE ['State: doing', 'Owner: fixture'] baselines 1 activations 0",
+      "160",
+      "git init -q 0 ",
+      "git config user.name Audit 0 ",
+      "git config user.email audit@exam 0 ",
+      "git add .agentic/config.json 0 ",
+      "git add .tasks/0001-task.md 0 ",
+      "git commit -qm init 0 ",
+      "agent register --id fixture --pl 0 Registered agent: fixture",
+      "agent register --id reviewer --p 0 Registered agent: reviewer",
+      "claim 0001 --owner fixture 0 Claim preflight: Declare at least one evidence category in verification checks. Declare a real required check with environment \"ci\" or \"live\", profile \"report\", type \"manual\", evidenceType \"benchmark\", or an artifact/evidence reference before implementation; do not weaken the completion policy.",
+      "task verify 0001 --owner fixture 0 Task: 0001",
+      "Run: verify-1797178002297-rhcz2s",
+      "Changed files: 0",
+      "File scope: pass",
+      "Sc",
+      "work 0001 --owner reviewer --tar 0 {",
+      "  \"task\": \"0001\",",
+      "  \"runId\": \"work-1797178002807-77dsqj\",",
+      "  \"workerPackage\": {",
+      "STATE ['State: review', 'Owner: fixture'] baselines 1 activations 1",
+      "work result 0001 --owner reviewe 0 Task: 0001",
+      "Run: work-1797178002807-77dsqj",
+      "Worker role: review",
+      "Outcome: completed",
+      "work 0001 --owner reviewer --tar 1 Frontier run budget exhausted for task 0001; no additional scarce-frontier run may be issued."
     ]
   }
 }

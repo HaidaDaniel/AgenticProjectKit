@@ -3406,6 +3406,9 @@ test("worker material round trip preserves typed checks, large lists and the ful
   const task = parseTaskMarkdown(markdown);
   task.notes = ["n".repeat(110_000)];
   const context = { taskId: task.id, level: 3 as const, files: Array.from({ length: 70 }, (_, i) => `docs/${i}/${"x".repeat(330)}`) };
+  assert.throws(() => createWorkerPackage(task, context, {
+    role: "review", runId: "review", resourceId: "frontier", resourceFamily: "a".repeat(161),
+  }), /resourceFamily must be at most 160/);
   const pkg = parseWorkerPackage(serializeWorkerPackage(createWorkerPackage(task, context, { role: "implement", runId: "test" })));
   assert.equal(pkg.contractSnapshot, taskContractSnapshot(task));
   assert.ok(pkg.contractSnapshot);
@@ -3473,6 +3476,13 @@ test("worker and dogfood deterministic refusals preserve todo and an existing cl
     assert.equal((await runCli(["agent", "register", "--id", "none", "--platform", "generic", "--model", "fixture"], directory)).exitCode, 0);
     const work = ["work", "0001", "--owner", "owner", "--target", "codex", "--role", "implement"];
     const dogfood = ["task", "dogfood", "start", "0001", "--owner", "owner", "--tool", "fixture", "--scenario", "fixture"];
+    const oversizedId = "t".repeat(161);
+    const longTask = join(directory, ".tasks", `${oversizedId}-task.md`);
+    await writeFile(longTask, buildTaskMarkdown(oversizedId, "Dogfood", "todo"));
+    const refused = await runCli(dogfood.map((arg) => arg === "0001" ? oversizedId : arg), directory);
+    assert.equal(refused.exitCode, 1);
+    assert.match(refused.stderr, /evidence task id must be at most 160/);
+    assert.equal(parseTaskMarkdown(await readFile(longTask, "utf8")).state, "todo");
     const commands = [
       [...work, "--resource", ""],
       work.map((arg) => arg === "owner" ? "none" : arg),
@@ -3726,7 +3736,7 @@ test("CLI work coordinates implementation, review, fixer, and gate roles", async
     await writeFile(join(directory, ".agentic", "config.json"), JSON.stringify({
       schemaVersion: 2,
       resources: {
-        models: [{ id: "review-model", roles: ["review"] }],
+        models: [{ id: "review-model", family: "pinned-family", roles: ["review"] }],
         harnesses: [{ id: "review-harness", workerProtocols: ["apk-worker-v1"] }],
         workers: [{
           id: "frontier-review",
@@ -4093,9 +4103,11 @@ test("CLI work coordinates implementation, review, fixer, and gate roles", async
         runId: string;
         resourceId?: string;
         resourceCostClass?: string;
+        resourceFamily?: string;
       }).find((record) => record.runId === finalReviewRunId);
     assert.equal(finalReviewEvidence?.resourceId, "frontier-review");
     assert.equal(finalReviewEvidence?.resourceCostClass, "scarce-frontier");
+    assert.equal(finalReviewEvidence?.resourceFamily, "pinned-family");
     const gate = await runCli(["task", "gate", "0001"], directory);
     assert.equal(gate.exitCode, 0, `${gate.stdout}${gate.stderr}`);
     assert.match(gate.stdout, /Gate: pass/);

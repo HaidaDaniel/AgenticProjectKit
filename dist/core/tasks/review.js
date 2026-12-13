@@ -336,6 +336,7 @@ export async function recordTaskReview(options) {
 }
 async function recordTaskReviewAdmitted(options) {
     let resourceId = options.resourceId;
+    let resourceFamily = options.resourceFamily;
     let resourceCostClass = options.resourceCostClass;
     let prepared;
     if (options.reviewRunId) {
@@ -367,6 +368,9 @@ async function recordTaskReviewAdmitted(options) {
             // unknown for the gate's fail-closed accounting.
             resourceId = activeSession.workerPackage.provenance.resourceId;
             resourceCostClass = activeSession.workerPackage.provenance.resourceCostClass;
+            // Both result entrypoints use the package. Never backfill a missing
+            // historical family from a later registry.
+            resourceFamily = activeSession.workerPackage.provenance.resourceFamily;
         }
         else {
             resourceCostClass = await resolveReviewResourceCostClass(options);
@@ -453,7 +457,7 @@ async function recordTaskReviewAdmitted(options) {
         assuranceLevel: options.assuranceLevel ?? resolveTaskPolicy(prepared.task).requirements.assurance,
         resourceId,
         resourceCostClass,
-        resourceFamily: options.resourceFamily,
+        resourceFamily,
         findings,
         summary: reviewSummary(options.outcome, findings),
     }, {

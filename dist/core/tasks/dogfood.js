@@ -195,6 +195,8 @@ async function startAdmittedDogfoodSession(options) {
     if (task.state !== "todo" && ((task.state !== "doing" && task.state !== "review") || task.owner !== options.owner)) {
         throw new Error(`Task ${task.id} is ${task.state} owned by ${task.owner}; expected todo or task owned by ${options.owner}.`);
     }
+    // The dogfood result carries both the task and its subject as evidence.
+    requireSingleLine(task.id, "dogfood evidence task id", 160);
     const expectedContract = taskContractSnapshot(task);
     parseTaskContractSnapshot(expectedContract);
     const tool = requireSingleLine(options.tool, "tool", 120);
