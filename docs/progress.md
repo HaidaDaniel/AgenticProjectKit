@@ -8,7 +8,7 @@ Local fixtures passed the original event revision, exact PR head, mismatched
 SHA, malformed SHA and missing head SHA cases. The actual hosted run for the
 integrated candidate belongs to 0361.
 
-Task 0382 selects the exact release-candidate Quality job by the repository variable `APK_RELEASE_CANDIDATE_BRANCH`, merges coverage incrementally so `pnpm quality:ci` fits the default Node heap, and raises the Quality job timeout to 45 minutes. The hosted run on the integrated candidate stays with 0361 and needs the operator to set the variable. See the [C6 qualification](audits/v066-c6-hosted-quality-qualification.md).
+Task 0382 selects the exact release-candidate Quality job by the repository variable `APK_RELEASE_CANDIDATE_BRANCH`, merges coverage incrementally so `pnpm quality:ci` fits the default Node heap, and raises the Quality job timeout to 45 minutes (canonical runs took 19 to 26 minutes locally). The hosted run on the integrated candidate stays with 0361 and needs the operator to set the variable. See the [C6 qualification](audits/v066-c6-hosted-quality-qualification.md).
 
 Task 0381 carries complete acceptance criteria, verification entries and file rules in worker packages (audit A06). Before the fix, 38 of 381 APK task contracts could not issue a package because one of those items was longer than 320 characters or multiline; after it, all 381 issue packages whose constraints equal the parsed task. See the [C5 qualification](audits/v066-c5-worker-package-qualification.md).
 

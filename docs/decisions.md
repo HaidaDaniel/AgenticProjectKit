@@ -2989,6 +2989,6 @@ reporters, include and exclude sets and the test list are unchanged. Raising the
 Node heap was rejected: it hides growth and depends on host memory.
 
 Both Quality jobs time out after 45 minutes. Canonical `pnpm quality:ci` took
-19 to 21 minutes locally, which left no margin under the former 20-minute
+19 to 26 minutes locally, which left no margin under the former 20-minute
 limit. The measurements are in the
 [C6 qualification](audits/v066-c6-hosted-quality-qualification.md).

@@ -4,7 +4,7 @@
 
 - On a 7 GB Linux host, `pnpm test:coverage` passed every test, then aborted with exit 134 while c8 merged about 3.5 GB of V8 coverage on the default Node heap. The 0378 canonical runs needed `NODE_OPTIONS=--max-old-space-size=6144`. With that heap, the synchronous merge peaked at 5.1 GB resident on `bfb438a`'s source.
 - The release-candidate job from 0380 selected the pull request by the hard-coded head ref `feat/v066-lifecycle-integrity-completion`. Evaluated against fixture events, the committed condition before the change selected a same-repository pull request from that branch even with no release variable. Every later release would have needed a workflow edit.
-- Canonical `pnpm quality:ci` took 19 to 21 minutes locally (APK verify runs `verify-1797136654820-nao8vj`, `verify-1797139101441-5xaz9n`, `verify-1797141347277-c5zaee`), and both Quality jobs had a 20-minute timeout.
+- Canonical `pnpm quality:ci` took 19 to 21 minutes locally with the synchronous merge and the 6 GB heap (APK verify runs `verify-1797136654820-nao8vj`, `verify-1797139101441-5xaz9n`, `verify-1797141347277-c5zaee`), and both Quality jobs had a 20-minute timeout.
 
 ## Change
 
@@ -46,5 +46,6 @@ The ordinary `quality` job is unaffected: it still runs for every pull request a
 ## Operator inputs and limitations
 
 - The hosted run on the integrated candidate belongs to 0361. It needs the operator to set the repository variable `APK_RELEASE_CANDIDATE_BRANCH` to the candidate branch and to open the candidate pull request; clearing the variable afterwards disables the job.
-- Hosted runner duration and memory are not measured here. The 45-minute timeout assumes hosted runners are not more than about twice as slow as this host.
+- The first canonical run of the changed command inside `apk task verify`, on the default heap, passed in 25.9 minutes (`verify-1797146385673-5beb71`), slower than the direct 19-minute runs above; the cause was not isolated. The 45-minute timeout leaves a margin of about 1.7 times that run.
+- Hosted runner duration and memory are not measured here.
 - Raw logs, the three coverage summaries and the reproducer live in the corrective handoff package outside the repository.
