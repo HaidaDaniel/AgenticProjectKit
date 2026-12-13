@@ -23,7 +23,7 @@ export const TASK_REVIEW_SESSIONS_PATH = ".agentic/reviews";
 /** Serialize review-budget consumption with scarce worker issuance per task. */
 export async function withTaskReviewBudgetLock(rootDirectory, taskId, run) {
     return withLocalMutationLock({
-        path: join(rootDirectory, TASK_REVIEW_SESSIONS_PATH, ".budget-locks", `${taskId}.lock`),
+        path: await resolveContainedAgenticPath(rootDirectory, `${TASK_REVIEW_SESSIONS_PATH}/.budget-locks/${taskId}.lock`),
         kind: "task-review-budget",
         command: "task review budget",
         taskId,
@@ -329,7 +329,9 @@ function asTaskReviewRecord(record) {
     };
 }
 export async function recordTaskReview(options) {
-    return withLifecycleAdmission(options.rootDirectory, () => withCommonTaskLock(options.rootDirectory, options.taskId, "review result", () => recordTaskReviewAdmitted(options)));
+    // Issuance can transition doing to review while holding this same budget.
+    // Both paths must acquire the budget before common task coordination.
+    return withLifecycleAdmission(options.rootDirectory, () => withTaskReviewBudgetLock(options.rootDirectory, options.taskId, () => withCommonTaskLock(options.rootDirectory, options.taskId, "review result", () => recordTaskReviewAdmitted(options))));
 }
 async function recordTaskReviewAdmitted(options) {
     let resourceId = options.resourceId;
@@ -428,36 +430,34 @@ async function recordTaskReviewAdmitted(options) {
     }
     const runId = prepared.reviewRunId;
     const findings = normalizedFindings(options.findings);
-    const evidence = await withTaskReviewBudgetLock(options.rootDirectory, prepared.task.id, async () => {
-        await assertReviewBudgetAllowsRecord({
-            rootDirectory: options.rootDirectory,
-            taskDirectory: options.taskDirectory,
-            taskId: prepared.task.id,
-            resourceCostClass,
-        });
-        return appendTaskEvidence(options.rootDirectory, {
-            taskId: prepared.task.id,
-            runId,
-            agent: prepared.reviewer,
-            type: "review",
-            result: options.outcome,
-            gateEligible: true,
-            subject: prepared.subject,
-            reviewer: prepared.reviewer,
-            implementationRunId: options.implementationRunId,
-            workerProtocol: options.workerProtocol,
-            workerRole: options.workerRole,
-            workerStatus: options.workerStatus,
-            assuranceLevel: options.assuranceLevel ?? resolveTaskPolicy(prepared.task).requirements.assurance,
-            resourceId,
-            resourceCostClass,
-            resourceFamily: options.resourceFamily,
-            findings,
-            summary: reviewSummary(options.outcome, findings),
-        }, {
-            conflictsWith: (record) => record.type === "review" && record.runId === runId,
-            conflictMessage: `Review run already has a result: ${runId}.`,
-        });
+    await assertReviewBudgetAllowsRecord({
+        rootDirectory: options.rootDirectory,
+        taskDirectory: options.taskDirectory,
+        taskId: prepared.task.id,
+        resourceCostClass,
+    });
+    const evidence = await appendTaskEvidence(options.rootDirectory, {
+        taskId: prepared.task.id,
+        runId,
+        agent: prepared.reviewer,
+        type: "review",
+        result: options.outcome,
+        gateEligible: true,
+        subject: prepared.subject,
+        reviewer: prepared.reviewer,
+        implementationRunId: options.implementationRunId,
+        workerProtocol: options.workerProtocol,
+        workerRole: options.workerRole,
+        workerStatus: options.workerStatus,
+        assuranceLevel: options.assuranceLevel ?? resolveTaskPolicy(prepared.task).requirements.assurance,
+        resourceId,
+        resourceCostClass,
+        resourceFamily: options.resourceFamily,
+        findings,
+        summary: reviewSummary(options.outcome, findings),
+    }, {
+        conflictsWith: (record) => record.type === "review" && record.runId === runId,
+        conflictMessage: `Review run already has a result: ${runId}.`,
     });
     const reviewRecord = asTaskReviewRecord(evidence);
     if (!reviewRecord) {
