@@ -1,6 +1,7 @@
 import type { TaskContextSelection } from "../docs/context.js";
 import type { ProjectTask } from "../tasks/index.js";
 import type { ResourceCostClass } from "../resources/index.js";
+import { TASK_INSPECTION_LIMITS } from "../config/compatibility.js";
 
 export const WORKER_PROTOCOL = "apk-worker-v1" as const;
 
@@ -151,6 +152,54 @@ function boundedList(value: unknown, label: string, maxItems = 64, maxItemLength
   return value.map((item, index) => text(item, `${label}[${index}]`, maxItemLength));
 }
 
+/**
+ * Authority-bearing constraints (file rules, acceptance criteria, verification
+ * commands and instructions) are carried exactly as the task contract states
+ * them: multiline text is allowed and nothing is shortened. Their only bound is
+ * the one every worker-discoverable task contract already satisfies, the
+ * per-file task inspection limit, applied to their combined UTF-8 size.
+ * Presentation fields keep the single-line WORKER_TEXT_LIMIT envelope.
+ */
+const WORKER_AUTHORITY_ITEMS = 1024;
+
+/** Read at call time: config/compatibility and this module are in an import cycle. */
+export function workerAuthorityBytes(): number {
+  return TASK_INSPECTION_LIMITS.bytesPerFile;
+}
+
+function authorityList(value: unknown, label: string): string[] {
+  if (!Array.isArray(value)) {
+    throw new WorkerContractError(`${label} must be an array.`);
+  }
+  if (value.length > WORKER_AUTHORITY_ITEMS) {
+    throw new WorkerContractError(`${label} must contain at most ${WORKER_AUTHORITY_ITEMS} items.`);
+  }
+  return value.map((item, index) => {
+    if (typeof item !== "string" || item.trim().length === 0) {
+      throw new WorkerContractError(`${label}[${index}] must be a non-empty string.`);
+    }
+    if (item.includes("\0")) {
+      throw new WorkerContractError(`${label}[${index}] must not contain NUL characters.`);
+    }
+    return item;
+  });
+}
+
+function authorityConstraints(constraints: Record<string, unknown>): WorkerPackage["constraints"] {
+  const parsed = {
+    allowedFiles: authorityList(constraints.allowedFiles, "worker package.constraints.allowedFiles"),
+    forbiddenFiles: authorityList(constraints.forbiddenFiles, "worker package.constraints.forbiddenFiles"),
+    acceptanceCriteria: authorityList(constraints.acceptanceCriteria, "worker package.constraints.acceptanceCriteria"),
+    verification: authorityList(constraints.verification, "worker package.constraints.verification"),
+  };
+  const bytes = Object.values(parsed).flat().reduce((total, item) => total + Buffer.byteLength(item, "utf8"), 0);
+  const limit = workerAuthorityBytes();
+  if (bytes > limit) {
+    throw new WorkerContractError(`worker package.constraints must total at most ${limit} UTF-8 bytes (the task inspection limit); found ${bytes}.`);
+  }
+  return parsed;
+}
+
 function optionalBoundedList(value: unknown, label: string, maxItems = 64, maxItemLength = 320): string[] | undefined {
   return value === undefined ? undefined : boundedList(value, label, maxItems, maxItemLength);
 }
@@ -215,12 +264,7 @@ function parsePackage(value: unknown): WorkerPackage {
       ...(optionalNumber(context.estimatedUnits, "worker package.context.estimatedUnits") === undefined ? {} : { estimatedUnits: context.estimatedUnits as number }),
       ...(diagnostics === undefined ? {} : { diagnostics }),
     },
-    constraints: {
-      allowedFiles: boundedList(constraints.allowedFiles, "worker package.constraints.allowedFiles"),
-      forbiddenFiles: boundedList(constraints.forbiddenFiles, "worker package.constraints.forbiddenFiles"),
-      acceptanceCriteria: boundedList(constraints.acceptanceCriteria, "worker package.constraints.acceptanceCriteria"),
-      verification: boundedList(constraints.verification, "worker package.constraints.verification"),
-    },
+    constraints: authorityConstraints(constraints),
     outputExpectations: {
       requiredFields: boundedList(expectations.requiredFields, "worker package.outputExpectations.requiredFields", 16, 120),
       evidence: boundedList(expectations.evidence, "worker package.outputExpectations.evidence", 16),

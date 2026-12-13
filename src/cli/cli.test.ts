@@ -11,7 +11,7 @@ import ts from "typescript";
 import { readCliVersion } from "./version.js";
 import { DEFAULT_AGENT_POLICY, renderLegacyAgentExportFile } from "../core/exporters/index.js";
 import { startWork } from "../core/work/index.js";
-import { WORKER_ROLES } from "../core/work/contract.js";
+import { parseWorkerPackage, WORKER_ROLES, workerAuthorityBytes } from "../core/work/contract.js";
 import { EXECUTION_ROLES } from "../core/execution/index.js";
 import {
   assessWorkspaceRun,
@@ -3323,6 +3323,65 @@ test("F09 CLI work issues bounded worker summaries for multiline task goals", as
       assert.ok((await readFile(join(directory, issued.session.prompt), "utf8")).includes(canonicalGoal));
     });
   }
+});
+
+test("C5 CLI work carries complete acceptance criteria and verification entries", async () => {
+  const boundary = "x".repeat(319);
+  const cases = [
+    { criterion: "It works.", command: "pnpm test" },
+    { criterion: `Long criterion ${"y".repeat(2_000)} end.`, command: `pnpm test -- ${"z".repeat(1_000)}` },
+    { criterion: "First line of the criterion\n  continued second line", command: "pnpm test" },
+    { criterion: "First line of the criterion\r\n  continued second line", command: "pnpm test" },
+    { criterion: `${boundary}😀 Grenzwert prüfen ✓`, command: `${boundary}😀` },
+  ];
+  for (const { criterion, command } of cases) {
+    await withTempDirectory(async (directory) => {
+      await mkdir(join(directory, ".tasks"), { recursive: true });
+      const taskPath = join(directory, ".tasks", "0001-task.md");
+      await writeFile(taskPath, buildTaskMarkdown("0001", "Worker constraints", "todo")
+        .replace("- It works.", `- ${criterion}`)
+        .replace("- pnpm test", `- ${command}`));
+      const registration = await runCli(["agent", "register", "--id", "codex-a", "--platform", "codex", "--model", "gpt"], directory);
+      assert.equal(registration.exitCode, 0, registration.stderr);
+
+      const result = await runCli(["work", "0001", "--owner", "codex-a", "--target", "codex", "--write-session", "--json"], directory);
+      assert.equal(result.exitCode, 0, result.stderr);
+      const issued = JSON.parse(result.stdout);
+      const canonical = parseTaskMarkdown(await readFile(taskPath, "utf8"));
+      assert.deepEqual(issued.workerPackage.constraints.acceptanceCriteria, canonical.acceptanceCriteria);
+      assert.deepEqual(issued.workerPackage.constraints.verification, canonical.verificationCommands);
+      assert.deepEqual(issued.workerPackage.constraints.allowedFiles, canonical.allowedFiles);
+      assert.deepEqual(issued.workerPackage.constraints.forbiddenFiles, canonical.forbiddenFiles);
+      assert.ok(!issued.workerPackage.task.title.includes("\n"));
+      assert.deepEqual(JSON.parse(await readFile(join(directory, issued.session.package), "utf8")), issued.workerPackage);
+      assert.deepEqual(parseWorkerPackage(JSON.stringify(issued.workerPackage)), issued.workerPackage);
+    });
+  }
+});
+
+test("C5 worker package validation keeps presentation bounds and bounds authority content", () => {
+  const base = {
+    protocol: "apk-worker-v1",
+    task: { id: "0001", title: "Title", goal: "Goal" },
+    role: "implement",
+    context: { level: 2, files: ["AGENTS.md"] },
+    constraints: { allowedFiles: ["src/**"], forbiddenFiles: [], acceptanceCriteria: ["It works."], verification: ["pnpm test"] },
+    outputExpectations: { requiredFields: ["taskId"], evidence: ["evidence"], reviewFindings: false, reason: false },
+    provenance: { runId: "work-1-abc123" },
+  };
+  const withConstraints = (constraints: Record<string, unknown>) => ({ ...base, constraints: { ...base.constraints, ...constraints } });
+  assert.deepEqual(parseWorkerPackage(base).constraints, base.constraints);
+  assert.equal(parseWorkerPackage(withConstraints({ acceptanceCriteria: ["a\nb"] })).constraints.acceptanceCriteria[0], "a\nb");
+  const fitting = Math.floor((workerAuthorityBytes() - Buffer.byteLength("src/**pnpm test")) / 2);
+  assert.equal(parseWorkerPackage(withConstraints({ acceptanceCriteria: ["é".repeat(fitting)] })).constraints.acceptanceCriteria.length, 1);
+  assert.throws(() => parseWorkerPackage(withConstraints({ acceptanceCriteria: ["é".repeat(fitting + 1)] })), /must total at most \d+ UTF-8 bytes/);
+  assert.throws(() => parseWorkerPackage(withConstraints({ verification: [" "] })), /verification\[0\] must be a non-empty string/);
+  assert.throws(() => parseWorkerPackage(withConstraints({ allowedFiles: ["src/\0x"] })), /must not contain NUL/);
+  assert.throws(() => parseWorkerPackage(withConstraints({ acceptanceCriteria: "It works." })), /must be an array/);
+  assert.throws(() => parseWorkerPackage(withConstraints({ acceptanceCriteria: Array.from({ length: 1025 }, () => "a") })), /at most 1024 items/);
+  assert.throws(() => parseWorkerPackage({ ...base, task: { ...base.task, title: "a\nb" } }), /title must be single-line/);
+  assert.throws(() => parseWorkerPackage({ ...base, task: { ...base.task, goal: "g".repeat(321) } }), /goal must be at most 320/);
+  assert.throws(() => parseWorkerPackage({ ...base, outputExpectations: { ...base.outputExpectations, evidence: ["a\nb"] } }), /single-line/);
 });
 
 test("CLI work persists the exact issued worker package and metadata", async () => {
