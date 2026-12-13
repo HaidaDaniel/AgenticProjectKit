@@ -108,12 +108,16 @@ measurements, and final APK qualification remain open.
 ## Corrective checkpoint after the independent audit
 
 The operator approved the 0378 amendment (digest `d934841589194465ecf156c9c4666230f2cbeaf262b0e81204315d1859c81460`, recomputed in this checkout) for audit findings A01–A05, A07–A10, A12 and A13.
-All runs below used disposable repositories and a frozen copy of the CLI built from `5b0cc7b` (built CLI digest `27826d5b7b855a6a0ff6f1f3102a70e1d1edbde4b825c3cd53a73ab833d288f3`). The fixture logs print the same digest. Raw logs live in the corrective handoff package outside the repository.
+All runs below used disposable repositories and a frozen copy of the CLI built from `efe03a2` (built CLI digest `6c968e147a5308edd834f5aeee5068b2065bf43d1dcce29bd757259861fa5436`). The fixture logs print the same digest. Raw logs live in the corrective handoff package outside the repository.
+`efe03a2` includes the changes requested by the first independent review (review run `review-1797128203792-j7ifq5`).
 
 | Scenario | `ada152b` | Corrective candidate |
 | --- | --- | --- |
-| Partial native removal (chmod 555 tracked directory) | Repository-wide seal; registration and claim in unrelated checkouts refused; rollback refused; no supported exit | Only the target checkout is fenced; unrelated register and claim succeed; attention shows P1 `native-interrupted`; retry while the cause persists gives an actionable refusal; after the cause is removed, cleanup resumes from proof, keeps the original historical proof and clears the intent |
+| Partial native removal (chmod 555 tracked directory) | Repository-wide seal; registration and claim in unrelated checkouts refused; rollback refused; no supported exit | Only the target checkout is fenced; unrelated register and claim succeed; attention shows P1 `native-interrupted`; retry while the cause persists gives an actionable refusal and leaves the residue at the checkout path; after the cause is removed, cleanup resumes from proof, keeps the original historical proof and clears the intent |
+| Removal whose native process cannot be proven stopped (lost boot ID, or no Linux guardian) | Not applicable | Stays fenced, and other cleanups wait, until an operator passes `--attest-native-stopped`; resume then still requires the receipt, generation and residue proof, the blocked cleanup completes afterwards, and the historical Gate passes |
 | Resume against a different directory at the sealed path | Not applicable | Refused (generation mismatch) |
+| Residue that is not tracked content or receipt bytes | Not applicable | Listed and refused; residue is verified and deleted inside a contained `.removing-<id>` directory and moved back when refused |
+| Archived-task writer holding its lock when the seal is attempted | Not applicable | The seal waits for that lock and times out without publishing (test "C1 the removal seal waits for an archived-task writer") |
 | Slow native removal (41 s) | Killed at the 30 s guardian deadline | Completes; the guardian lifetime is bound to the APK process |
 | Register or claim during a 12 s removal | Failed after about 5.2 s | 0.2–0.3 s |
 | Register during a slow `done` | Failed after about 5.9 s | 0.2 s |
@@ -123,25 +127,47 @@ All runs below used disposable repositories and a frozen copy of the CLI built f
 | 31, 32, 33, 62 and 127 worktrees | Cleanup refused above 32; no exit | Cleanup preview and apply work up to the 128-source recovery bound; `prepare` refuses past 32; status warns from 28; `verify` and `done` still fail closed above 32 |
 | Relocated repository or unknown writer marker | Generic refusal | Status and refusals name the original path or the marker and the supported action |
 
-8 live worktrees plus the primary checkout, 100 archived receipts, registration every second across the live checkouts, `status` every 2 s and four claim/verify/done cycles in the primary checkout, measured for 30 s each:
+### Comparison with v0.6.5, `467ad44` and `ada152b`
 
-| Measurement | `ada152b`, no cleanup | `ada152b`, pending 60 s removal | Candidate, no cleanup | Candidate, pending 60 s removal |
-| --- | --- | --- | --- | --- |
-| Guard wait p50 / p95 / max | not instrumented | not instrumented | 10.7 / 14.1 / 16.3 ms | 10.2 / 15.1 / 16.4 ms |
-| Guard hold p50 / p95 / max | not instrumented | not instrumented | 5.7 / 62.8 / 69.9 ms | 6.8 / 66.4 / 86.6 ms |
-| `register` in live checkouts | 25 runs, 0 failed, p50 195 ms | 6 runs, 5 failed after about 5.2 s | 26 runs, 0 failed, p50 197 ms | 25 runs, 0 failed, p50 202 ms |
-| `claim` | 3 of 4 failed | 4 of 4 failed after about 5.2 s | 0 of 4 failed, p50 384 ms | 0 of 4 failed, p50 376 ms |
-| `verify` | 0 of 4 failed, p50 574 ms | 4 of 4 failed after about 5.3 s | 0 of 4 failed, p50 1,260 ms | 0 of 4 failed, p50 1,233 ms |
-| `done` | 4 of 4 failed | 4 of 4 failed | 0 of 4 failed, p50 2,133 ms | 0 of 4 failed, p50 2,220 ms |
-| Pending cleanup | n/a | Failed (30 s deadline) | n/a | Completed |
+Each build ran the same harness on its own fixture: 8 live worktrees plus the primary checkout, registration every second across the live checkouts, `status` every 2 s and four claim/verify/done cycles in the primary checkout, 30 s per phase.
+v0.6.5 cannot build an archive (it refuses to remove a workspace that holds lifecycle files), and `467ad44` fails `verify` past 31 archived receipts, so the comparable sizes are 0 and 24 receipts. The p50 covers all runs, failed ones included; this harness does not record why a command failed.
 
-On `ada152b`, the failed `claim` and `done` runs mean their successful latencies are not comparable; the candidate's `verify` and `done` now complete the full ownership and Gate work they previously abandoned.
+No cleanup running:
 
-Publication guard on the small contention fixture (three concurrent writers every 2 s, 40 s): wait p50 10.2 ms, p95 36.3 ms, max 144.6 ms; hold p50 4.4 ms, p95 106.6 ms, max 147.7 ms.
+| Build | Archived receipts | `claim` | `verify` | `done` | Guard wait; hold (p50 / p95 / max) |
+| --- | --- | --- | --- | --- | --- |
+| v0.6.5 | 0 | 0/4 failed, p50 234 ms | 0/4 failed, p50 368 ms | 0/4 failed, p50 534 ms | not instrumented |
+| `467ad44` | 0 | 0/4 failed, p50 242 ms | 0/4 failed, p50 474 ms | 0/4 failed, p50 650 ms | not instrumented |
+| `ada152b` | 0 | 3/4 failed, p50 246 ms | 0/4 failed, p50 413 ms | 4/4 failed | not instrumented |
+| candidate | 0 | 0/4 failed, p50 282 ms | 0/4 failed, p50 627 ms | 0/4 failed, p50 820 ms | 7.3 / 11.8 / 31.5 ms; 4.7 / 17.7 / 24.8 ms |
+| `467ad44` | 24 | 3/4 failed, p50 259 ms | 1/4 failed, p50 391 ms | 4/4 failed | not instrumented |
+| `ada152b` | 24 | 3/4 failed, p50 314 ms | 0/4 failed, p50 458 ms | 4/4 failed | not instrumented |
+| candidate | 24 | 0/4 failed, p50 292 ms | 0/4 failed, p50 587 ms | 0/4 failed, p50 928 ms | 6.7 / 10.5 / 13.3 ms; 4.7 / 27.3 / 30.6 ms |
+
+Pending 60 s removal:
+
+| Build | Archived receipts | `claim` | `verify` | `done` | Guard wait; hold (p50 / p95 / max) | Pending cleanup |
+| --- | --- | --- | --- | --- | --- | --- |
+| v0.6.5 | 0 | 3/4 failed, p50 254 ms | 1/4 failed, p50 319 ms | 4/4 failed | not instrumented | refused |
+| `467ad44` | 0 | 3/4 failed, p50 263 ms | 1/4 failed, p50 424 ms | 4/4 failed | not instrumented | completed |
+| `ada152b` | 0 | 4/4 failed | 4/4 failed | 4/4 failed | not instrumented | refused |
+| candidate | 0 | 0/4 failed, p50 288 ms | 0/4 failed, p50 582 ms | 0/4 failed, p50 847 ms | 7.9 / 12.6 / 25.5 ms; 5.3 / 20.7 / 25.2 ms | completed |
+| `467ad44` | 24 | 4/4 failed | 0/4 failed, p50 454 ms | 4/4 failed | not instrumented | completed |
+| `ada152b` | 24 | 4/4 failed | 4/4 failed | 4/4 failed | not instrumented | refused |
+| candidate | 24 | 0/4 failed, p50 307 ms | 0/4 failed, p50 928 ms | 0/4 failed, p50 1,200 ms | 8.8 / 14.9 / 30.1 ms; 5.5 / 27.7 / 32.9 ms | completed |
+
+At 100 archived receipts the candidate measured: no cleanup running, guard wait 9.1 / 14.3 / 45.6 ms and hold 4.9 / 54.2 / 77.5 ms, `claim` p50 389 ms, `verify` 1,153 ms, `done` 1,920 ms, all runs succeeded; with a pending 60 s removal, wait 9.4 / 15.4 / 16.4 ms and hold 5.4 / 59.2 / 77.2 ms, `claim` 375 ms, `verify` 1,305 ms, `done` 2,026 ms, all runs succeeded and the removal completed.
+On the same harness `ada152b` failed 3 of 4 `claim` and 4 of 4 `done` runs with no cleanup running, and with a pending removal every `register`, `claim`, `verify` and `done` failed after about 5.2 s and the removal itself was killed by the 30 s deadline.
+
+The candidate is the only build where every command succeeded in every phase, but its successful mutating commands are slower: `verify` 627 ms against 368 ms on v0.6.5 and 474 ms on `467ad44` at 0 receipts, and `done` 820 ms against 534 ms and 650 ms.
+The older builds' failed `claim` runs also make their later `verify` and `done` latencies incomparable. This is the A10 regression class, for which the operator approved diagnostics only; no optimisation was attempted.
+
+Small-repository medians (seven runs, no concurrency) for v0.6.5, `467ad44`, `ada152b` and the 0378 candidate at `3ee93b8`: `claim` 195, 205, 237 and 244 ms; `verify` 331, 436, 507 and 504 ms; `done` 484, 551, 609 and 623 ms; `status` 495, 539, 432 and 459 ms.
+
+Publication guard on the small contention fixture (three concurrent writers every 2 s, 40 s, build `5b0cc7b`): wait p50 10.2 ms, p95 36.3 ms, max 144.6 ms; hold p50 4.4 ms, p95 106.6 ms, max 147.7 ms.
 `ada152b` held the guard for whole task mutations, so it had no comparable span.
-Small-repository medians (seven runs) changed from 237 to 244 ms for `claim`, 507 to 504 ms for `verify` and 609 to 623 ms for `done`; `status` and `attention` stayed between 429 and 461 ms.
 
-Under sustained churn some snapshot-owned reads still refuse with "inputs changed during capture": with three writers every 2 s, about half of `status` runs and occasionally historical `done` and cleanup; with registration every second on the 100-receipt workload, 8 of 11 `status` runs on the candidate and 6 of 10 on `ada152b`.
+Under sustained churn some snapshot-owned reads still refuse with "inputs changed during capture": with three writers every 2 s, about half of `status` runs and occasionally historical `done` and cleanup; with registration every second, 6 to 9 of 11–12 `status` runs on the candidate at 0, 24 and 100 receipts, 8 of 11 on `ada152b` and 2 of 11 on v0.6.5 and `467ad44` at 0 receipts.
 This is the pre-existing A18 class, which the operator deferred to v0.6.7. Each refusal fails closed and names the retry.
 One `register` exited non-zero once in about 150 paced invocations with no diagnostic line, and did not reproduce in about 84 more.
 
