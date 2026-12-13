@@ -4,10 +4,15 @@ import concurrent.futures as cf
 import argparse,hashlib,json,math,os,random,re,subprocess,sys,tempfile,time
 from pathlib import Path
 sys.path[:0]=['docs/research/v066-lifecycle/prototypes','docs/research/v066-roadmap/repro']
-from fixture import APK,NODE,seed,cli,git,commit,prepare,merge,REGISTER,AUTO
+from fixture import APK,NODE,seed,cli,git,commit,prepare,merge,REGISTER,AUTO,task_text
 from qualification_io import historical_proof,artifact_digest,refuse_git_redirects
 parser=argparse.ArgumentParser()
 ref,n,s,profile=sys.argv[1:]
+admitted=profile=="pending-admitted"
+if admitted:profile="pending"
+offset=0
+detail=profile=="history-detail"
+if detail:profile="history"
 refuse_git_redirects(parser)
 n,s=int(n),int(s)
 sha=lambda x:hashlib.sha256(x).hexdigest()
@@ -15,7 +20,7 @@ hook=str(Path(__file__).resolve().with_name("a18-observe.cjs"))
 clock=time.monotonic
 stress=profile in ('stress','pending')
 count=4 if s%2 else 2
-duration={'typical':120,'smoke':15,'stress':30,'pending':30,'idle':30,'history':0}[profile]
+duration={'typical':120,'smoke':15,'stress':30,'pending':30,'idle':30,'history':0,'recovery':0}[profile]
 out=dict(ref=ref,archives=n,seed=s,profile=profile,artifact=artifact_digest(APK),revision=git('.', 'rev-parse',ref+'^{commit}'),events=[])
 def scrub(msg):
  return msg.replace(str(tmp),'<fixture>').replace(str(Path.cwd()),'<repo>').replace(str(Path.home()),'<home>')[-800:]
@@ -62,12 +67,12 @@ def setup():
   for i in range(6,14):live.append(prepare(root,f'{i:04}')[1])
   return pending
  for a in actors.values():cli(root,*REGISTER,'--id',a)
-def wait(t):time.sleep(max(0,start+t-clock()))
-def timed(cwd,*args,env=None,timeout=45):
+def wait(t):time.sleep(max(0,start+offset+t-clock()))
+def timed(cwd,*args,env=None,timeout=45,preload=None):
  t=clock()
  record=dict(cmd=' '.join(args),at=round(t-start,3))
  diagnostic=args[0] in ('status','attention')
- observe=['--require',hook] if diagnostic else []
+ observe=['--require',hook] if diagnostic else ['--require',preload] if preload else []
  if profile!='history':timeout=min(timeout,max(0.001,180-(clock()-start)))
  try:
   p=subprocess.run([NODE,*observe,str(APK),*args],cwd=cwd,env=env,text=True,capture_output=True,timeout=timeout)
@@ -107,7 +112,7 @@ def poll(cmd,phase):
   for _ in range(20):timed(root,cmd,'--json')
   return
  for t in range(phase,duration,2):
-  if clock()-start>t+1.99:continue
+  if clock()-start-offset>t+1.99:continue
   wait(t)
   timed(root,cmd,'--json')
 def writer(task):
@@ -126,6 +131,25 @@ def writer(task):
   elif step=='verify':
    if not timed(co,'task','verify',task,'--owner',owner):return
   else:timed(co,'done',task,'--owner',owner)
+def recovery_control(pool):
+ assert list(actors)==['0002','0003']
+ for task,owner in actors.items():
+  p=timed(root,'workspaces','prepare','--task',task,'--owner',owner,'--json')
+  co=Path(json.loads(p.stdout)['workspace']['worktreePath'])
+  attempts[task]=(co,owner)
+  (co/f'src/{task}.txt').write_text(f'actor {task}\n')
+  commit(co,[f'src/{task}.txt'],'work')
+ marker=tmp/'held'
+ holder=pool.submit(timed,attempts['0002'][0],'task','verify','0002','--owner',actors['0002'],
+                    env=dict(os.environ,FIXTURE_APPEND=str(marker)),preload=str(Path(hook).with_name('a18-recovery.cjs')))
+ try:
+  while not marker.is_file() and clock()-start<15:time.sleep(.02)
+  assert marker.is_file(),'holder failed to reach publication'
+  assert not timed(attempts['0003'][0],'task','verify','0003','--owner',actors['0003'])
+  assert 'apk-lifecycle-publication.lock' in out['events'][-1]['reason']
+ finally:marker.with_suffix('.resume').touch()
+ assert holder.result()
+ assert timed(attempts['0002'][0],'done','0002','--owner',actors['0002'])
 def registrations():
  for i in range(30):
   wait(i)
@@ -155,9 +179,16 @@ def reservations():
  return [json.loads(f.read_text()) for f in (root/'.git/apk-reservations').glob('*.json')]
 def run():
  pending=setup()
+ if detail:
+  data=json.loads(cli(root,'status','--json').stdout)
+  out['profile']='history-detail'
+  out['projection']=dict(coverage=data.get('coverage'),warnings=data.get('warnings'),tasks=[
+    dict(id=t.get('id'),diagnostics=t.get('diagnostics',[])) for t in data.get('activeTasks',[])])
+  out['stableProof']=out['proof']==proof(root)
+  return
  before=archives()
  out['membership']=sha(json.dumps(before).encode())
- global start
+ global start,offset
  start=clock()
  with cf.ThreadPoolExecutor(8) as pool:
   jobs=[]
@@ -166,6 +197,12 @@ def run():
    wrapper.write_text('#!/bin/sh\ncase " $* " in *" worktree remove "*) date +%s >"'+str(tmp/'native')+'"; sleep 60;; esac\nexec /usr/bin/git "$@"\n')
    wrapper.chmod(0o700)
    jobs.append(pool.submit(timed,root,'workspaces','cleanup',pending,'--apply',env=dict(os.environ,PATH=str(tmp)+':'+os.environ['PATH']),timeout=110))
+   if admitted:
+    out['profile']='pending-admitted'
+    while not (tmp/'native').is_file() and clock()-start<30 and not jobs[0].done():time.sleep(.02)
+    assert (tmp/'native').is_file(),'native effect never started'
+    offset=out['nativeAt']=round(clock()-start,3)
+  if profile=='recovery':recovery_control(pool)
   if stress:jobs.extend([pool.submit(registrations),pool.submit(cycles)])
   elif profile in ('typical','smoke'):jobs.extend(pool.submit(writer,t) for t in actors)
   if profile=='history':poll('status',0);poll('attention',0)
@@ -176,12 +213,19 @@ def run():
  for task,(co,owner) in sorted(attempts.items()):
   check=out['checks'][task]=inspect(task,co,owner)
   # Never retry by exit alone. Only resume an uncompleted owned task with a passing fresh gate.
-  if check['state']=='doing' and check['owner'] and check['ownReservation'] and check['completions']==0 and check['ids'] and profile in ('typical','smoke'):
+  if check['state']=='doing' and check['owner'] and check['ownReservation'] and check['completions']==0:
    gate=timed(co,'task','gate',task)
-   if not gate and any(r['cmd'].startswith('task verify '+task+' ') and 'Commands: none' in r.get('reason','') and 'not-run check' in r['reason'] for r in out['events']):
-    # Only the fixture's pure true check, proved not started, on the same owned candidate.
+   previous=[r for r in out['events'] if r['cmd']==f'task verify {task} --owner {owner}']
+   expected=task_text(task,AUTO).replace('State: todo','State: doing').replace('Owner: none','Owner: '+owner)
+   content='stress\n' if stress else f'actor {task}\n'
+   # Only the known idempotent true fixture after the first process has exited.
+   # Do not replay a timed-out process, foreign task or arbitrary verification.
+   if (not gate and len(previous)==1 and previous[0]['exit']==1
+       and (co/f'.tasks/{task}-fixture.md').read_text()==expected
+       and (co/f'src/{task}.txt').read_text()==content and git(co,'show',f'HEAD:src/{task}.txt')==content.strip()):
+    check['pureReverification']=True
     if timed(co,'task','verify',task,'--owner',owner):gate=timed(co,'task','gate',task)
-   if gate and 'Gate: pass' in gate.stdout:
+   if gate and 'Gate: pass' in gate.stdout and out['events'][-1].get('proof'):
     out.setdefault('recovery',{})[task]=check
     timed(co,'done',task,'--owner',owner)
     check=out['checks'][task]=inspect(task,co,owner)
