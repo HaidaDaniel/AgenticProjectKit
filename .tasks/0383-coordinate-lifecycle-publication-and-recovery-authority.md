@@ -1,6 +1,6 @@
 # Task 0383 - Coordinate lifecycle publication and recovery authority
 
-State: doing
+State: done
 Owner: codex-v066-final-corrective
 Mode: maintenance
 Lane: implementation
