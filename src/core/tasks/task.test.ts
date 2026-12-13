@@ -15830,9 +15830,15 @@ async function initClaimRepo(directory: string): Promise<{ taskPath: string }> {
   return { taskPath };
 }
 
-async function setupCanonicalCleanupFixture(directory: string): Promise<{ created: Awaited<ReturnType<typeof createWorkspace>>; linked: string }> {
+async function setupCanonicalCleanupFixture(directory: string, options: { trackedArchive?: boolean } = {}): Promise<{ created: Awaited<ReturnType<typeof createWorkspace>>; linked: string }> {
   const { taskPath } = await initClaimRepo(directory);
   await execFileAsync("git", ["rm", "--cached", relative(directory, taskPath)], { cwd: directory });
+  if (options.trackedArchive) {
+    await mkdir(join(directory, ".tasks", "archive"), { recursive: true });
+    await writeFile(join(directory, ".tasks", "archive", ".keep"), "");
+    await appendFile(join(directory, ".gitignore"), "\n.tasks/archive/.apk.lock\n");
+    await execFileAsync("git", ["add", ".gitignore", ".tasks/archive/.keep"], { cwd: directory });
+  }
   await execFileAsync("git", ["commit", "--quiet", "-m", "remove task from the workspace baseline"], { cwd: directory });
   await registerAgent(directory, { id: "owner-a", platform: "generic", model: "fixture" });
   const { task } = await loadTaskFile(taskPath);
@@ -16438,14 +16444,18 @@ test("C1 a failed native removal fences only its checkout and resumes from proof
       assert.equal(status.pendingRemoval?.state, "native-interrupted");
       assert.match(status.pendingRemoval?.next ?? "", new RegExp(`cleanup ${created.record.id} --apply`));
       await assert.rejects(removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true, rollback: true }), /Rollback requires the original checkout/);
-      // Still failing cause: actionable, still scoped, intent retained.
-      await assert.rejects(removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true }), /could not be deleted \(EACCES\)/);
+      // Still failing cause: actionable, still scoped, intent retained; the
+      // residue now sits in the named quarantine.
+      await assert.rejects(removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true }), /could not be deleted \(EACCES\); the verified residue is in .*\.removing-/);
       assert.ok(await readLifecycleRemovalIntent(common));
     } finally {
       await chmod(locked, 0o755).catch(() => undefined);
     }
-    // Residue that is neither tracked content nor receipt bytes is never deleted.
-    await writeFile(join(workspace, "operator-notes.txt"), "keep me\n");
+    const quarantine = join(dirname(workspace), `.removing-${created.record.id}`);
+    await chmod(join(quarantine, relative(workspace, locked)), 0o755);
+    // Residue that is neither tracked content nor receipt bytes is never
+    // deleted; the refused residue returns to the checkout path.
+    await writeFile(join(quarantine, "operator-notes.txt"), "keep me\n");
     await assert.rejects(removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true }), /neither tracked content .* nor preserved lifecycle bytes \(operator-notes\.txt\)/);
     assert.equal(await readFile(join(workspace, "operator-notes.txt"), "utf8"), "keep me\n");
     await rm(join(workspace, "operator-notes.txt"));
@@ -16455,6 +16465,45 @@ test("C1 a failed native removal fences only its checkout and resumes from proof
     assert.equal((await readAllWorkspaceRecords(directory)).records.length, 0);
     assert.equal((await summarizeStatus(directory)).pendingRemoval, undefined);
     await assert.rejects(removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true }), /Workspace record not found/);
+  });
+});
+
+test("C1 an unverifiable native removal resumes only on explicit operator attestation", { timeout: 60_000, skip: process.platform !== "linux" || process.getuid?.() === 0 }, async () => {
+  await withTempDirectory(async (directory) => {
+    const { created } = await setupCanonicalCleanupFixture(directory);
+    const workspace = created.record.worktreePath;
+    const common = await gitCommonDirectory(directory);
+    const locked = await trackedDirectory(workspace);
+    await chmod(locked, 0o555);
+    try {
+      await assert.rejects(removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true }), /native worktree removal returned an error/);
+    } finally {
+      await chmod(locked, 0o755).catch(() => undefined);
+    }
+    const interrupted = await readLifecycleRemovalIntent(common);
+    assert.ok(interrupted?.nativeAttempt);
+    // The attestation is refused where proof exists.
+    await assert.rejects(removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true, attestNativeStopped: true }), /applies only to a native-unverifiable removal/);
+    await assert.rejects(removeWorkspace({ rootDirectory: directory, id: created.record.id, attestNativeStopped: true }), /requires --apply/);
+    // Without a guardian identity (no Linux guardian, or a lost boot) quiescence cannot be proven.
+    const unverifiable = { ...interrupted! };
+    delete unverifiable.nativeAttempt;
+    await publishLifecycleRemovalIntent(common, unverifiable);
+    const status = await summarizeStatus(directory);
+    assert.equal(status.pendingRemoval?.state, "native-unverifiable");
+    assert.match(status.pendingRemoval?.next ?? "", /--attest-native-stopped/);
+    await assert.rejects(removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true }), /unsettled.*No additional Git operation was started/s);
+    assert.ok(await readLifecycleRemovalIntent(common));
+    // Attestation replaces only the quiescence proof: unexplained residue still refuses.
+    await writeFile(join(workspace, "operator-notes.txt"), "keep me\n");
+    await assert.rejects(removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true, attestNativeStopped: true }), /neither tracked content .* \(operator-notes\.txt\)/);
+    assert.equal(await readFile(join(workspace, "operator-notes.txt"), "utf8"), "keep me\n");
+    await rm(join(workspace, "operator-notes.txt"));
+    const resumed = await removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true, attestNativeStopped: true });
+    assert.equal(resumed.removed, true);
+    assert.equal(await readLifecycleRemovalIntent(common), undefined);
+    assert.equal((await readAllWorkspaceRecords(directory)).records.length, 0);
+    assert.deepEqual((await readdir(dirname(workspace))).filter((name) => name.startsWith(".removing-")), []);
   });
 });
 
@@ -16480,6 +16529,45 @@ test("C1 a sealed checkout refuses its own writers while other checkouts publish
     assert.equal(rolledBack.removed, false);
     assert.equal(await readLifecycleRemovalIntent(common), undefined);
     await withLifecyclePublication(workspace, "fixture writer", async () => undefined);
+  });
+});
+
+test("C1 the removal seal waits for an archived-task writer in the target checkout", { timeout: 60_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    const { created } = await setupCanonicalCleanupFixture(directory, { trackedArchive: true });
+    const workspace = created.record.worktreePath;
+    const common = await gitCommonDirectory(directory);
+    const hold = (path: string) => {
+      let release!: () => void;
+      let acquired!: () => void;
+      const ready = new Promise<void>((resolveReady) => { acquired = resolveReady; });
+      const done = withLocalMutationLock({ path, kind: "task-mutation", command: "fixture writer", timeoutMs: 20_000, retryMs: 10 }, async () => {
+        acquired();
+        await new Promise<void>((resolveHeld) => { release = resolveHeld; });
+      });
+      return { ready, done, release: () => release() };
+    };
+    // Hold the active-task lock so cleanup passes its eligibility checks and
+    // then waits at the seal; an archived-task writer is admitted meanwhile.
+    const active = hold(join(workspace, ".tasks", ".apk.lock"));
+    await active.ready;
+    const cleanup = removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true }).then(
+      () => undefined, (error: Error) => error);
+    await new Promise((resolveWait) => setTimeout(resolveWait, 1_500));
+    const archived = hold(join(workspace, ".tasks", "archive", ".apk.lock"));
+    await archived.ready;
+    active.release();
+    await active.done;
+    const refusal = await cleanup;
+    archived.release();
+    await archived.done;
+    // The seal never published while the archived writer held its lock.
+    assert.ok(refusal instanceof Error);
+    assert.doesNotMatch(refusal.message, /Complete Git status|changed before it could be sealed/);
+    assert.equal(await readLifecycleRemovalIntent(common), undefined);
+    assert.ok(await stat(workspace));
+    const removed = await removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true });
+    assert.equal(removed.removed, true);
   });
 });
 

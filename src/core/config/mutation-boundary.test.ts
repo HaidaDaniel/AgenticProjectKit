@@ -7,7 +7,7 @@ import test from "node:test";
 
 import { resolveContainedAgenticPath, resolveContainedDeleteBatch, resolveContainedWriteBatch } from "./paths.js";
 
-const EXPECTED_CALL_SITE_FINGERPRINT = "a504a2d25fd30e56ecddcadbcbd5004451d2cbe1d92e73162b4a6bc4d6aacd3a";
+const EXPECTED_CALL_SITE_FINGERPRINT = "36d2eb7538f9df974a0e4c4d1a9198e91f973fc86db6e74d9495957f19f6da03";
 
 const SITE_BOUNDARIES: Record<string, string> = {
   "src/core/agents/index.ts::migrateAgentLogs::rm": "repository-contained",
@@ -124,6 +124,7 @@ const SITE_BOUNDARIES: Record<string, string> = {
   "src/core/workspaces/index.ts::createWorkspaceLocked::mkdir": "external-owned",
   "src/core/workspaces/index.ts::createWorkspaceLocked::writeFile": "external-owned",
   "src/core/workspaces/index.ts::resumePendingRemoval::rm": "external-owned",
+  "src/core/workspaces/index.ts::resumePendingRemoval::rename": "external-owned",
   "src/core/workspaces/index.ts::retireWorkspaceRecord::rm": "repository-contained",
   "src/core/workspaces/index.ts::retireWorktreeAdministration::rm": "external-owned",
   "src/core/tasks/claim-recovery.ts::appendRecoveryRecord::mkdir": "repository-contained",

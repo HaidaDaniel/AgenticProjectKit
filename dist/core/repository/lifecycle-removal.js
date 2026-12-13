@@ -141,7 +141,7 @@ export async function classifyLifecycleRemoval(intent) {
     if (/still (running|occupies|carries)/.test(uncertainty)) {
         return { intent, state: "native-running", detail: uncertainty, next: "wait for the running removal to finish, then inspect again" };
     }
-    return { intent, state: "native-unverifiable", detail: uncertainty, next: `retry ${resume} on the host that started it; the intent stays fenced until the native attempt is proven quiescent` };
+    return { intent, state: "native-unverifiable", detail: uncertainty, next: `retry ${resume} on the host that started it; if that host rebooted or the removal ran without the Linux guardian, an operator who has confirmed no removal is still running may use ${resume} --attest-native-stopped (or add --rollback while the checkout is intact)` };
 }
 /**
  * Reuse the 0357 GO handshake, with an argv command and common-dir receipt.

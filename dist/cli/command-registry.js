@@ -339,7 +339,7 @@ export const PUBLIC_COMMANDS = [
             { usage: "workspaces status [--json]", description: "inspect one or all managed workspace states." },
             { usage: "workspaces inventory [--json] [--paths]", description: "read-only view of native Git common-store worktree registrations and proved APK ownership." },
             { usage: "workspaces adopt <workspace-id> --task <task-id> --owner <agent-id> --actor <operator-id> [--authorization <sha256>] [--apply] [--json]", description: "preview or register exact in-base ownership only with independently verifiable operator proof." },
-            { usage: "workspaces cleanup <workspace-id> [--apply [--rollback]] [--target <local-branch>] [--json]", description: "read-only preview by default; apply removes only an integrated, settled APK-owned worktree, or resumes a pending removal; --rollback abandons a pending removal while the original checkout is intact." },
+            { usage: "workspaces cleanup <workspace-id> [--apply [--rollback] [--attest-native-stopped]] [--target <local-branch>] [--json]", description: "read-only preview by default; apply removes only an integrated, settled APK-owned worktree, or resumes a pending removal; --rollback abandons a pending removal while the original checkout is intact; --attest-native-stopped is an operator assertion that an unverifiable native removal is no longer running on any host and still requires every other recovery proof." },
         ],
     },
 ];

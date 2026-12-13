@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { lstat, mkdir, readFile, readdir, readlink, realpath, rm, stat, unlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, readdir, readlink, realpath, rename, rm, stat, unlink, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { readAuthoritativeRunLog } from "../agents/index.js";
 import { readAgenticConfigFile } from "../config/index.js";
@@ -2388,6 +2388,8 @@ export async function removeWorkspace(options) {
     // directory, acquire a mutation lock, or touch Git administration.
     if (options.rollback && !options.apply)
         throw new WorkspaceSafetyError("Cleanup rollback requires --apply.");
+    if (options.attestNativeStopped && !options.apply)
+        throw new WorkspaceSafetyError("--attest-native-stopped requires --apply.");
     return withLifecycleRecoveryBudget(() => removeWorkspaceBudgeted(options));
 }
 async function removeWorkspaceBudgeted(options) {
@@ -2482,7 +2484,16 @@ async function sealWorkspaceRemoval(context, intent) {
     const config = await readAgenticConfigFile(record.worktreePath).catch(() => undefined);
     const taskDirectory = config?.taskDirectory ?? ".tasks";
     const lockPath = await resolveContainedRepositoryPath(record.worktreePath, join(taskDirectory, ".apk.lock"), "file");
-    await withLocalMutationLock({ path: lockPath, kind: "task-mutation", command: "workspace cleanup seal", taskId: record.taskId, timeoutMs: 5_000, retryMs: 10 }, () => (withLifecyclePublication(canonical.primaryRoot, "workspace cleanup seal", async () => {
+    // Archived-task writers hold their own task lock; the seal waits for both,
+    // so no writer admitted before the seal can append after it.
+    const archiveLock = await lstat(join(record.worktreePath, taskDirectory, "archive")).then((entry) => entry.isDirectory(), () => false)
+        ? await resolveContainedRepositoryPath(record.worktreePath, join(taskDirectory, "archive", ".apk.lock"), "file")
+        : undefined;
+    const lockOptions = { kind: "task-mutation", command: "workspace cleanup seal", taskId: record.taskId, timeoutMs: 5_000, retryMs: 10 };
+    const underArchiveLock = (run) => archiveLock
+        ? withLocalMutationLock({ path: archiveLock, ...lockOptions }, run)
+        : run();
+    await withLocalMutationLock({ path: lockPath, ...lockOptions }, () => underArchiveLock(() => (withLifecyclePublication(canonical.primaryRoot, "workspace cleanup seal", async () => {
         if (await readLifecycleRemovalIntent(canonical.commonDir))
             throw new WorkspaceSafetyError("Another workspace removal became pending; retry after it settles.");
         const checkout = await lstat(record.worktreePath, { bigint: true });
@@ -2492,7 +2503,7 @@ async function sealWorkspaceRemoval(context, intent) {
             throw new WorkspaceSafetyError(`Workspace ${record.id} checkout changed before it could be sealed; retry preview.`);
         }
         await publishLifecycleRemovalIntent(canonical.commonDir, intent);
-    })));
+    }))));
 }
 async function retireWorkspaceRecord(recordsRoot, id) {
     const path = workspaceRecordPath(recordsRoot, id);
@@ -2519,14 +2530,29 @@ async function resumePendingRemoval(context, pending) {
     if (!options.apply) {
         return { applied: false, removed: false, state: "active", reason: `pending removal (${classification.state}): ${classification.detail}; next: ${classification.next}`, record };
     }
-    if (classification.state === "native-running" || classification.state === "native-unverifiable") {
+    if (classification.state === "native-running"
+        || (classification.state === "native-unverifiable" && !options.attestNativeStopped)) {
         throw new WorkspaceSafetyError(`Native removal of ${record.id} is unsettled: ${classification.detail}. No additional Git operation was started; next: ${classification.next}.`);
+    }
+    if (options.attestNativeStopped && classification.state !== "native-unverifiable") {
+        throw new WorkspaceSafetyError(`--attest-native-stopped applies only to a native-unverifiable removal; ${record.id} is ${classification.state}.`);
+    }
+    const quarantine = await removalQuarantinePath(canonical.primaryRoot, record);
+    const quarantined = pending.nativeStarted ? await lstat(quarantine, { bigint: true }).catch((error) => {
+        if (error.code === "ENOENT")
+            return undefined;
+        throw error;
+    }) : undefined;
+    if (quarantined && `${quarantined.dev}:${quarantined.ino}` !== pending.generation) {
+        throw new WorkspaceSafetyError(`${quarantine} does not hold the sealed checkout; inspect and remove it deliberately before resuming.`);
     }
     const checkout = await lstat(record.worktreePath, { bigint: true }).catch((error) => {
         if (error.code === "ENOENT")
             return undefined;
         throw error;
     });
+    if (checkout && quarantined)
+        throw new WorkspaceSafetyError(`Both ${record.worktreePath} and its removal quarantine exist; inspect them before resuming.`);
     const registration = findWorktreeEntry(canonical.worktrees, record.worktreePath);
     const generation = checkout && `${checkout.dev}:${checkout.ino}`;
     if (checkout && generation !== pending.generation) {
@@ -2537,7 +2563,7 @@ async function resumePendingRemoval(context, pending) {
         throw new WorkspaceSafetyError(`Workspace ${record.id} registration moved to ${registration.head ?? "an unknown head"} after sealing; refusing to resume.`);
     }
     if (options.rollback) {
-        if (!checkout || !intactRegistration) {
+        if (!checkout || !intactRegistration || quarantined) {
             throw new WorkspaceSafetyError("Rollback requires the original checkout and Git registration; native removal already changed them, so resume cleanup instead.");
         }
         if (pending.phase === "preserved") {
@@ -2566,21 +2592,27 @@ async function resumePendingRemoval(context, pending) {
     // original seal identity, the verified receipt, the original directory
     // generation and a residue made solely of tracked content at the sealed
     // head plus receipt-identical lifecycle bytes.
-    if (checkout) {
-        const unexplained = await unexplainedRemovalResidue(canonical, pending, files);
+    if (checkout || quarantined) {
+        // Move the residue out of its working path first, so verification and
+        // deletion address one contained directory that no process reaches by
+        // the checkout path any more.
+        await resolveContainedWorkspaceBase(canonical.primaryRoot);
+        if (checkout)
+            await rename(record.worktreePath, quarantine);
+        const moved = await lstat(quarantine, { bigint: true });
+        if (`${moved.dev}:${moved.ino}` !== pending.generation)
+            throw new WorkspaceSafetyError("Workspace directory changed while it was quarantined.");
+        const unexplained = await unexplainedRemovalResidue(canonical, pending, files, quarantine);
         if (unexplained.length > 0) {
+            await rename(quarantine, record.worktreePath).catch(() => undefined);
             throw new WorkspaceSafetyError(`Workspace ${record.id} residue contains ${unexplained.length} path(s) that are neither tracked content at ${pending.head.slice(0, 12)} nor preserved lifecycle bytes (${unexplained.slice(0, 8).join(", ")}). Move or delete them deliberately, then resume.`);
         }
-        await resolveContainedWorkspaceBase(canonical.primaryRoot);
-        const recheck = await lstat(record.worktreePath, { bigint: true });
-        if (`${recheck.dev}:${recheck.ino}` !== pending.generation)
-            throw new WorkspaceSafetyError("Workspace directory changed during residue verification.");
         try {
-            await rm(record.worktreePath, { recursive: true, force: false });
+            await rm(quarantine, { recursive: true, force: false });
         }
         catch (error) {
             const code = error && typeof error === "object" && "code" in error ? String(error.code) : "unknown";
-            throw new WorkspaceSafetyError(`Workspace ${record.id} residue could not be deleted (${code}); the verified residue was partially removed and only this checkout stays fenced. Fix the cause, then resume with apk workspaces cleanup ${record.id} --apply.`);
+            throw new WorkspaceSafetyError(`Workspace ${record.id} residue could not be deleted (${code}); the verified residue is in ${quarantine}, was partially removed, and only this checkout stays fenced. Fix the cause there, then resume with apk workspaces cleanup ${record.id} --apply.`);
         }
     }
     await retireWorktreeAdministration(canonical.commonDir, [record.worktreePath, pending.worktreePath]);
@@ -2696,8 +2728,16 @@ const MAX_RESIDUE_ENTRIES = 1_000_000;
  * receipt files. Residual equality of tracked files alone never suffices: the
  * caller has already proven the seal identity, receipt and quiescent attempt.
  */
-async function unexplainedRemovalResidue(canonical, intent, receipt) {
-    const root = intent.worktreePath;
+/** A sibling of the checkout inside the contained workspace base (same filesystem, so rename keeps the generation). */
+async function removalQuarantinePath(primaryRoot, record) {
+    const base = await resolveContainedWorkspaceBase(primaryRoot);
+    const parent = dirname(resolve(record.worktreePath));
+    if (!isContainedWithin(base, parent) && normalizePathCase(parent) !== normalizePathCase(base)) {
+        throw new WorkspaceSafetyError(`Workspace ${record.id} is outside the contained workspace base; resume is refused.`);
+    }
+    return join(parent, `.removing-${record.id}`);
+}
+async function unexplainedRemovalResidue(canonical, intent, receipt, root) {
     const format = (await git(canonical.primaryRoot, ["rev-parse", "--show-object-format"])).trim() === "sha256" ? "sha256" : "sha1";
     const tree = new Map();
     for (const entry of (await git(canonical.primaryRoot, ["ls-tree", "-r", "-z", "--full-tree", intent.head])).split("\0").filter(Boolean)) {
