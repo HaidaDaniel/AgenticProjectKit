@@ -16548,6 +16548,35 @@ test("C1 a failed native removal fences only its checkout and resumes from proof
     } finally {
       await rename(parked, linked);
     }
+    // Replace the quarantine after its contents were verified, while the
+    // final publication guard is being acquired. Neither tree may be retired.
+    const quarantine = join(dirname(workspace), `.removing-${created.record.id}`);
+    const parkedResidue = `${quarantine}-original`;
+    const originalLink = fsPromises.link;
+    let replaced = false;
+    fsPromises.link = async (from, to) => {
+      if (!replaced && String(to).endsWith("apk-lifecycle-publication.lock")
+        && JSON.parse(await readFile(String(from), "utf8")).command === "workspace recovery removal") {
+        await rename(quarantine, parkedResidue);
+        await mkdir(quarantine);
+        await writeFile(join(quarantine, "new-fixture"), "keep");
+        replaced = true;
+      }
+      return originalLink(from, to);
+    };
+    syncBuiltinESMExports();
+    try {
+      await assert.rejects(removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true }), /Cannot restore the original workspace safely/);
+    } finally {
+      fsPromises.link = originalLink;
+      syncBuiltinESMExports();
+    }
+    assert.equal(replaced, true);
+    assert.equal(await readFile(join(quarantine, "new-fixture"), "utf8"), "keep");
+    assert.equal((await stat(parkedResidue, { bigint: true })).ino, sealedGeneration);
+    assert.deepEqual(await readLifecycleRemovalIntent(commonDirectory), sealed);
+    await rename(quarantine, join(directory, "retained-fixture"));
+    await rename(parkedResidue, quarantine);
     const resumed = await removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true });
     assert.equal(resumed.removed, true);
     assert.equal(await readLifecycleRemovalIntent(await gitCommonDirectory(directory)), undefined);
