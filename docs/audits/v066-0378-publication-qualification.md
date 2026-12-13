@@ -108,8 +108,8 @@ measurements, and final APK qualification remain open.
 ## Corrective checkpoint after the independent audit
 
 The operator approved the 0378 amendment (digest `d934841589194465ecf156c9c4666230f2cbeaf262b0e81204315d1859c81460`, recomputed in this checkout) for audit findings A01–A05, A07–A10, A12 and A13.
-All runs below used disposable repositories and a frozen copy of the CLI built from `efe03a2` (built CLI digest `6c968e147a5308edd834f5aeee5068b2065bf43d1dcce29bd757259861fa5436`). The fixture logs print the same digest. Raw logs live in the corrective handoff package outside the repository.
-`efe03a2` includes the changes requested by the first independent review (review run `review-1797128203792-j7ifq5`).
+All runs below used disposable repositories and a frozen copy of the CLI built from `5031e16` (built CLI digest `f7c0a07335ca9ff19edba48cb6c6f7e98c2da6e8b5bd53aa6bbd1496060e950e`). The fixture logs print the same digest. Raw logs live in the corrective handoff package outside the repository.
+`5031e16` includes the changes requested by the first independent review (review run `review-1797128203792-j7ifq5`) and the two corrections noted by the second (`review-1797132902192-jary0w`).
 
 | Scenario | `ada152b` | Corrective candidate |
 | --- | --- | --- |
@@ -131,44 +131,57 @@ All runs below used disposable repositories and a frozen copy of the CLI built f
 ### Comparison with v0.6.5, `467ad44` and `ada152b`
 
 Each build ran the same harness on its own fixture: 8 live worktrees plus the primary checkout, registration every second across the live checkouts, `status` every 2 s and four claim/verify/done cycles in the primary checkout, 30 s per phase.
-v0.6.5 cannot build an archive (it refuses to remove a workspace that holds lifecycle files), and `467ad44` fails `verify` past 31 archived receipts, so the comparable sizes are 0 and 24 receipts. The p50 covers all runs, failed ones included; this harness does not record why a command failed.
+A refused `done` releases its task, so each cycle is measured independently. The p50 covers all runs, refused ones included.
+v0.6.5 cannot build an archive (it refuses to remove a workspace that holds lifecycle files), so it appears only at 0 receipts.
 
 No cleanup running:
 
-| Build | Archived receipts | `claim` | `verify` | `done` | Guard wait; hold (p50 / p95 / max) |
-| --- | --- | --- | --- | --- | --- |
-| v0.6.5 | 0 | 0/4 failed, p50 234 ms | 0/4 failed, p50 368 ms | 0/4 failed, p50 534 ms | not instrumented |
-| `467ad44` | 0 | 0/4 failed, p50 242 ms | 0/4 failed, p50 474 ms | 0/4 failed, p50 650 ms | not instrumented |
-| `ada152b` | 0 | 3/4 failed, p50 246 ms | 0/4 failed, p50 413 ms | 4/4 failed | not instrumented |
-| candidate | 0 | 0/4 failed, p50 282 ms | 0/4 failed, p50 627 ms | 0/4 failed, p50 820 ms | 7.3 / 11.8 / 31.5 ms; 4.7 / 17.7 / 24.8 ms |
-| `467ad44` | 24 | 3/4 failed, p50 259 ms | 1/4 failed, p50 391 ms | 4/4 failed | not instrumented |
-| `ada152b` | 24 | 3/4 failed, p50 314 ms | 0/4 failed, p50 458 ms | 4/4 failed | not instrumented |
-| candidate | 24 | 0/4 failed, p50 292 ms | 0/4 failed, p50 587 ms | 0/4 failed, p50 928 ms | 6.7 / 10.5 / 13.3 ms; 4.7 / 27.3 / 30.6 ms |
+| Build | Archived receipts | `register` | `claim` | `verify` | `done` | `status` refused | Guard wait; hold (p50 / p95 / max) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| v0.6.5 | 0 | 0/26 refused, p50 174 ms | 0/4 refused, p50 275 ms | 0/4 refused, p50 424 ms | 1/4 refused, p50 641 ms | 2/11 | not instrumented |
+| `467ad44` | 0 | 0/26 refused, p50 177 ms | 0/4 refused, p50 240 ms | 0/4 refused, p50 478 ms | 0/4 refused, p50 634 ms | 2/11 | not instrumented |
+| `ada152b` | 0 | 0/25 refused, p50 203 ms | 0/4 refused, p50 257 ms | 0/4 refused, p50 512 ms | 2/4 refused, p50 665 ms | 7/12 | not instrumented |
+| candidate | 0 | 0/25 refused, p50 205 ms | 0/4 refused, p50 271 ms | 0/4 refused, p50 515 ms | 0/4 refused, p50 737 ms | 6/12 | 7.1 / 11.4 / 18.3 ms; 4.7 / 17.8 / 21.6 ms |
+| `467ad44` | 24 | 0/26 refused, p50 177 ms | 0/4 refused, p50 263 ms | 4/4 refused, p50 391 ms | 4/4 refused, p50 444 ms | 2/11 | not instrumented |
+| `ada152b` | 24 | 0/25 refused, p50 202 ms | 0/4 refused, p50 282 ms | 0/4 refused, p50 572 ms | 2/4 refused, p50 885 ms | 6/12 | not instrumented |
+| candidate | 24 | 0/25 refused, p50 204 ms | 0/4 refused, p50 307 ms | 0/4 refused, p50 616 ms | 0/4 refused, p50 958 ms | 6/12 | 7.8 / 11.4 / 46.0 ms; 4.5 / 26.8 / 84.9 ms |
+| `ada152b` | 100 | 0/23 refused, p50 214 ms | 0/4 refused, p50 316 ms | 0/4 refused, p50 871 ms | 4/4 refused, p50 1,442 ms | 8/11 | not instrumented |
+| candidate | 100 | 0/25 refused, p50 206 ms | 0/4 refused, p50 398 ms | 1/4 refused, p50 829 ms | 1/4 refused, p50 1,859 ms | 7/11 | 9.2 / 14.0 / 27.5 ms; 4.8 / 56.8 / 108.9 ms |
 
 Pending 60 s removal:
 
-| Build | Archived receipts | `claim` | `verify` | `done` | Guard wait; hold (p50 / p95 / max) | Pending cleanup |
-| --- | --- | --- | --- | --- | --- | --- |
-| v0.6.5 | 0 | 3/4 failed, p50 254 ms | 1/4 failed, p50 319 ms | 4/4 failed | not instrumented | refused |
-| `467ad44` | 0 | 3/4 failed, p50 263 ms | 1/4 failed, p50 424 ms | 4/4 failed | not instrumented | completed |
-| `ada152b` | 0 | 4/4 failed | 4/4 failed | 4/4 failed | not instrumented | refused |
-| candidate | 0 | 0/4 failed, p50 288 ms | 0/4 failed, p50 582 ms | 0/4 failed, p50 847 ms | 7.9 / 12.6 / 25.5 ms; 5.3 / 20.7 / 25.2 ms | completed |
-| `467ad44` | 24 | 4/4 failed | 0/4 failed, p50 454 ms | 4/4 failed | not instrumented | completed |
-| `ada152b` | 24 | 4/4 failed | 4/4 failed | 4/4 failed | not instrumented | refused |
-| candidate | 24 | 0/4 failed, p50 307 ms | 0/4 failed, p50 928 ms | 0/4 failed, p50 1,200 ms | 8.8 / 14.9 / 30.1 ms; 5.5 / 27.7 / 32.9 ms | completed |
+| Build | Archived receipts | `register` | `claim` | `verify` | `done` | `status` refused | Guard wait; hold (p50 / p95 / max) | Pending cleanup |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| v0.6.5 | 0 | 0/26 refused, p50 172 ms | 0/4 refused, p50 258 ms | 0/4 refused, p50 436 ms | 0/4 refused, p50 658 ms | 2/11 | not instrumented | exit 1 |
+| `467ad44` | 0 | 0/26 refused, p50 179 ms | 0/4 refused, p50 260 ms | 1/4 refused, p50 520 ms | 1/4 refused, p50 750 ms | 3/11 | not instrumented | completed |
+| `ada152b` | 0 | 5/6 refused, p50 5,186 ms | 4/4 refused, p50 5,215 ms | 4/4 refused, p50 2,811 ms | 4/4 refused, p50 183 ms | 12/12 | not instrumented | exit 1 |
+| candidate | 0 | 0/25 refused, p50 205 ms | 0/4 refused, p50 284 ms | 0/4 refused, p50 808 ms | 0/4 refused, p50 844 ms | 7/12 | 8.1 / 11.9 / 13.2 ms; 5.3 / 21.4 / 26.1 ms | completed |
+| `467ad44` | 24 | 0/26 refused, p50 180 ms | 0/4 refused, p50 278 ms | 4/4 refused, p50 434 ms | 4/4 refused, p50 532 ms | 2/10 | not instrumented | completed |
+| `ada152b` | 24 | 5/6 refused, p50 5,187 ms | 4/4 refused, p50 5,212 ms | 4/4 refused, p50 2,912 ms | 4/4 refused, p50 183 ms | 12/12 | not instrumented | exit 1 |
+| candidate | 24 | 0/25 refused, p50 205 ms | 0/4 refused, p50 307 ms | 0/4 refused, p50 663 ms | 3/4 refused, p50 933 ms | 6/12 | 8.5 / 16.6 / 31.4 ms; 5.1 / 31.1 / 37.3 ms | completed |
+| `ada152b` | 100 | 5/6 refused, p50 5,183 ms | 4/4 refused, p50 5,224 ms | 4/4 refused, p50 3,180 ms | 4/4 refused, p50 185 ms | 11/11 | not instrumented | exit 1 |
+| candidate | 100 | 0/25 refused, p50 210 ms | 0/4 refused, p50 413 ms | 0/4 refused, p50 1,161 ms | 0/4 refused, p50 1,987 ms | 8/11 | 9.8 / 16.7 / 46.5 ms; 5.2 / 64.4 / 79.0 ms | completed |
 
-At 100 archived receipts the candidate measured: no cleanup running, guard wait 9.1 / 14.3 / 45.6 ms and hold 4.9 / 54.2 / 77.5 ms, `claim` p50 389 ms, `verify` 1,153 ms, `done` 1,920 ms, all runs succeeded; with a pending 60 s removal, wait 9.4 / 15.4 / 16.4 ms and hold 5.4 / 59.2 / 77.2 ms, `claim` 375 ms, `verify` 1,305 ms, `done` 2,026 ms, all runs succeeded and the removal completed.
-On the same harness (run during the `5b0cc7b` measurements; the `ada152b` build is unchanged) `ada152b` failed 3 of 4 `claim` and 4 of 4 `done` runs with no cleanup running. With a pending removal, 5 of 6 `register` runs and every `claim` and `verify` failed after about 5.2 s, every `done` failed (p50 about 3.1 s), and the removal exited with status 1; this harness does not record why. In the separate slow-removal fixture, `ada152b`'s guardian killed a 41 s removal at its 30 s deadline.
+Refusal reasons recorded by the harness:
 
-The candidate is the only build where every command succeeded in every phase, but its successful mutating commands are slower: `verify` 627 ms against 368 ms on v0.6.5 and 474 ms on `467ad44` at 0 receipts, and `done` 820 ms against 534 ms and 650 ms.
-The older builds' failed `claim` runs also make their later `verify` and `done` latencies incomparable. This is the A10 regression class, for which the operator approved diagnostics only; no optimisation was attempted.
+- Every `done` refusal on the candidate, and the attributed ones on v0.6.5 and `ada152b`, is the A18 class: "Lifecycle journal inputs changed during the ownership read", including from historical reconciliation, while other checkouts register every second. The bounded re-read of 0378 covers only direct ownership reads, not command snapshots. The operator deferred A18 to v0.6.7.
+- `467ad44` refuses `verify` and `done` at 24 receipts: "Baseline-aware Git comparison could not be established".
+- With a pending removal, `ada152b` refuses every writer after about 5.2 s (seal and guard wait), and its removal exits 1. In the separate slow-removal fixture, `ada152b`'s guardian killed a 41 s removal at its 30 s deadline.
+- v0.6.5 refuses the pending removal itself, because it cannot remove a workspace that holds lifecycle files.
+
+With a pending removal, the candidate is the only build whose removal completed and whose writers kept working at every archive size.
+Its successful mutating commands are slower: at 0 receipts and no cleanup, `verify` p50 515 ms against 424 ms on v0.6.5 and 478 ms on `467ad44`, and `done` 737 ms against 641 ms and 634 ms; at 100 receipts, `done` is 1,859 ms against 1,442 ms on `ada152b`.
+With no cleanup running, `status` refuses more often under this churn on `ada152b` and the candidate (6–8 of 11–12) than on v0.6.5 and `467ad44` (2 of 11).
+These are the A10 and A18 classes, for which the operator approved diagnostics only or deferral.
+
+A first run of the same harness on `efe03a2` did not release a task after a refused `done`, so one A18 refusal turned every later claim in that checkout into a refusal; those files are kept under `efe03a2/` in the handoff package and are not used here.
 
 Small-repository medians (seven runs, no concurrency) for v0.6.5, `467ad44`, `ada152b` and the 0378 candidate at `3ee93b8`: `claim` 195, 205, 237 and 244 ms; `verify` 331, 436, 507 and 504 ms; `done` 484, 551, 609 and 623 ms; `status` 495, 539, 432 and 459 ms.
 
 Publication guard on the small contention fixture (three concurrent writers every 2 s, 40 s, build `5b0cc7b`): wait p50 10.2 ms, p95 36.3 ms, max 144.6 ms; hold p50 4.4 ms, p95 106.6 ms, max 147.7 ms.
 `ada152b` held the guard for whole task mutations, so it had no comparable span.
 
-Under sustained churn some snapshot-owned reads still refuse with "inputs changed during capture": with three writers every 2 s, about half of `status` runs and occasionally historical `done` and cleanup; with registration every second, 6 to 9 of 11–12 `status` runs on the candidate at 0, 24 and 100 receipts, 8 of 11 on `ada152b` and 2 of 11 on v0.6.5 and `467ad44` at 0 receipts.
+Under sustained churn some snapshot-owned reads still refuse with "inputs changed during capture" or "changed during the ownership read": with three writers every 2 s, about half of `status` runs and occasionally historical `done` and cleanup; with registration every second, see the comparison tables.
 This is the pre-existing A18 class, which the operator deferred to v0.6.7. Each refusal fails closed and names the retry.
 One `register` exited non-zero once in about 150 paced invocations with no diagnostic line, and did not reproduce in about 84 more.
 
