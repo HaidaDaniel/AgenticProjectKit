@@ -24,7 +24,7 @@ import {
   type TaskReviewPreparation,
 } from "../tasks/review.js";
 import { claimTask, reviewTask } from "../tasks/workflow.js";
-import { findTaskFile, loadTaskFile, type ProjectTask } from "../tasks/index.js";
+import { findTaskFile, loadTaskFile, withTaskMutationLock, type ProjectTask } from "../tasks/index.js";
 import type { TaskEvidenceCandidateSubject } from "../tasks/evidence.js";
 import {
   assertWorkerConstraintsFit,
@@ -190,6 +190,7 @@ function pathExists(path: string): Promise<boolean> {
 
 async function persistIssuedWorkerRun(options: {
   rootDirectory: string;
+  taskDirectory: string;
   taskId: string;
   runId: string;
   owner: string;
@@ -226,7 +227,7 @@ async function persistIssuedWorkerRun(options: {
     }, options.workerPackage.provenance.resourceId),
   };
   const metadataContent = `${JSON.stringify(metadata)}\n`;
-  return withLifecyclePublication(options.rootDirectory, "worker session publication", async () => {
+  return withTaskMutationLock(options.rootDirectory, options.taskDirectory, "worker session staging", options.taskId, async () => {
     validateWorkerRunId(options.runId);
     const directory = issuedSessionDirectory(options.rootDirectory, options.taskId, options.runId);
     const parent = join(options.rootDirectory, WORK_SESSION_DIRECTORY, options.taskId);
@@ -250,7 +251,11 @@ async function persistIssuedWorkerRun(options: {
         await writeFile(promptPath, options.writePrompt, { encoding: "utf8", flag: "wx" });
       }
       try {
-        await rename(temporaryDirectory, directory);
+        await withLifecyclePublication(options.rootDirectory, "worker session publication", async () => {
+          await resolveContainedAgenticPath(options.rootDirectory, relative(options.rootDirectory, parent).replace(/\\/g, "/"), "directory");
+          if (await pathExists(directory)) throw new Error(`Worker run collision: issued run ${options.runId} already exists; existing session is immutable.`);
+          await rename(temporaryDirectory, directory);
+        });
         temporaryCreated = false;
       } catch (error: unknown) {
         if (await pathExists(directory)) {
@@ -811,6 +816,7 @@ async function startWorkUnlocked(options: WorkOptions): Promise<WorkResult> {
   const issuedAt = new Date().toISOString();
   const persisted = await persistIssuedWorkerRun({
     rootDirectory: options.rootDirectory,
+    taskDirectory: config.taskDirectory,
     taskId: task.id,
     runId,
     owner: options.owner,

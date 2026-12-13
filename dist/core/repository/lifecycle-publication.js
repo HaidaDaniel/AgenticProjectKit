@@ -1,14 +1,32 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { constants } from "node:fs";
-import { open, realpath, stat } from "node:fs/promises";
-import { resolve } from "node:path";
+import { lstat, open, realpath, stat } from "node:fs/promises";
+import { join, resolve } from "node:path";
 import { resolveContainedRepositoryPath } from "../config/paths.js";
-import { withPerfSpan } from "../perf/index.js";
+import { observedExecFile, withPerfSpan } from "../perf/index.js";
 import { withLocalMutationLock } from "../tasks/lock.js";
 import { resolveReservationContext } from "../workspaces/reservations.js";
 import { readLifecycleRemovalIntent, requireLifecycleWriterProtocol } from "./lifecycle-removal.js";
+import { lifecycleGitArgs, lifecycleGitEnvironment, rejectGitAuthorityOverrides } from "./lifecycle-sources.js";
 const currentAdmission = new AsyncLocalStorage();
 const currentPublication = new AsyncLocalStorage();
+async function gitAuthorityVersion(path) {
+    const info = await lstat(path, { bigint: true }).catch((error) => {
+        if (error.code === "ENOENT")
+            return undefined;
+        throw error;
+    });
+    if (!info)
+        return "missing";
+    const identity = [info.dev, info.ino, info.mode];
+    return (info.isDirectory() ? identity : [...identity, info.size, info.mtimeNs, info.ctimeNs]).join(":");
+}
+async function checkoutGitDirectory(root) {
+    const { stdout } = await observedExecFile("git", lifecycleGitArgs(["rev-parse", "--absolute-git-dir"]), {
+        cwd: root, env: lifecycleGitEnvironment(), windowsHide: true, maxBuffer: 64 * 1024,
+    });
+    return realpath(stdout.replace(/\r?\n$/, ""));
+}
 /** Pin the checkout generation without holding a mutation lock. */
 export async function withLifecycleAdmission(rootDirectory, run) {
     const root = resolve(rootDirectory);
@@ -21,7 +39,21 @@ export async function withLifecycleAdmission(rootDirectory, run) {
     try {
         const { dev, ino } = await checkout.stat({ bigint: true });
         const context = await resolveReservationContext(root);
-        const admission = { root, dev, ino, context, active: true };
+        const gitWitness = new Map();
+        if (context) {
+            const admin = await checkoutGitDirectory(root);
+            const paths = new Set([
+                join(root, ".git"), admin, join(admin, "commondir"), join(admin, "gitdir"),
+                join(admin, "config.worktree"), context.commonDir, join(context.commonDir, "config"),
+            ]);
+            for (const path of paths)
+                gitWitness.set(path, await gitAuthorityVersion(path));
+            const current = await resolveReservationContext(root);
+            if (current?.commonId !== context.commonId || await checkoutGitDirectory(root) !== admin) {
+                throw new Error("Checkout common directory changed before lifecycle publication.");
+            }
+        }
+        const admission = { root, dev, ino, context, gitWitness, active: true };
         await assertAdmission(admission);
         try {
             return await currentAdmission.run(admission, run);
@@ -35,14 +67,18 @@ export async function withLifecycleAdmission(rootDirectory, run) {
     }
 }
 async function assertAdmission(admission) {
-    const { root, dev, ino, context } = admission;
+    const { root, dev, ino, context, gitWitness } = admission;
+    rejectGitAuthorityOverrides();
     const current = await stat(root, { bigint: true }).catch(() => undefined);
     if (!current || current.dev !== dev || current.ino !== ino) {
         throw new Error("Checkout generation changed or was removed before lifecycle publication.");
     }
-    const currentContext = await resolveReservationContext(root);
-    if (currentContext?.commonId !== context?.commonId) {
+    if (!context && await resolveReservationContext(root)) {
         throw new Error("Checkout common directory changed before lifecycle publication.");
+    }
+    for (const [path, version] of gitWitness) {
+        if (await gitAuthorityVersion(path) !== version)
+            throw new Error("Checkout Git authority changed before lifecycle publication.");
     }
 }
 function targetsCheckout(intent, admission, real) {
@@ -56,7 +92,7 @@ async function assertRemovalScope(admission, resumableRemoval) {
         return;
     const real = await realpath(admission.root).catch(() => admission.root);
     if (targetsCheckout(pending, admission, real)) {
-        throw new Error(`This checkout is being removed as workspace ${pending.workspaceId}; lifecycle writes here are fenced. Inspect with \`apk workspaces list\` and finish or roll back that cleanup.`);
+        throw new Error(`This checkout is being removed as workspace ${pending.workspaceId}; lifecycle writes here are fenced. Inspect with \`apk workspaces list\` for the current recovery state.`);
     }
 }
 /**
@@ -101,16 +137,16 @@ export async function withLifecyclePublication(rootDirectory, command, publish, 
             command,
             timeoutMs: 5_000,
             retryMs: 10,
-        }, async () => {
+        }, () => withPerfSpan("apk-internal", "lifecycle-publication-hold", async () => {
             await assertAdmission(admission);
             await assertRemovalScope(admission, resumableRemoval);
             const publication = { root, active: true };
             try {
-                return await withPerfSpan("apk-internal", "lifecycle-publication-hold", () => currentPublication.run(publication, publish));
+                return await currentPublication.run(publication, publish);
             }
             finally {
                 publication.active = false;
             }
-        }));
+        })));
     });
 }

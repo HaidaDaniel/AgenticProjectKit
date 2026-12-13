@@ -647,7 +647,7 @@ async function resolveCleanupTaskState(rootDirectory, taskId) {
  * exact native removal can proceed without a force flag. Anything else still
  * refuses cleanup.
  */
-async function clearPreservedUntrackedRuntime(worktreePath, preservedFiles) {
+async function clearPreservedUntrackedRuntime(worktreePath, preservedFiles, authorize) {
     const raw = await git(worktreePath, [
         "status", "--porcelain=v1", "--untracked-files=all", "--ignored=matching", "-z",
     ]);
@@ -676,6 +676,11 @@ async function clearPreservedUntrackedRuntime(worktreePath, preservedFiles) {
                 || before.mtimeNs !== after.mtimeNs || before.ctimeNs !== after.ctimeNs
                 || offset !== expected.length || !actual.subarray(0, offset).equals(expected)) {
                 throw new WorkspaceSafetyError(`Untracked lifecycle file ${relativePath} differs from the verified receipt; recovery is refused.`);
+            }
+            await authorize();
+            const current = await lstat(path, { bigint: true });
+            if (current.dev !== before.dev || current.ino !== before.ino || current.ctimeNs !== before.ctimeNs) {
+                throw new WorkspaceSafetyError(`Untracked lifecycle file ${relativePath} changed before removal.`);
             }
             await unlink(path);
         }
@@ -2302,6 +2307,7 @@ async function assertRemovalSettlementAuthority(root, selected) {
         throw new WorkspaceSafetyError("Cannot prove complete lifecycle source inventory for removal.");
     await validateRemovalSources(root, selected, discovery);
     await assertLifecycleSourceInventory(root, discovery, true);
+    return discovery;
 }
 async function preserveWorkspaceLifecycleUnlocked(options, apply, manual = false) {
     const canonical = await canonicalContext(options.rootDirectory);
@@ -2486,9 +2492,13 @@ async function removeWorkspaceLocked(options, expectedTaskId) {
     const registration = findWorktreeEntry(canonical.worktrees, record.worktreePath);
     if (!registration?.head)
         throw new WorkspaceSafetyError("Native workspace identity is unavailable.");
+    const admin = await findRemovalAdministration(canonical.commonDir, record, record.worktreePath);
+    if (!admin.path)
+        throw new WorkspaceSafetyError("Original Git administration is unavailable before sealing.");
     const intent = {
         version: 1, workspaceId: record.id, worktreePath: await realpath(record.worktreePath), binding,
         generation: `${checkout.dev}:${checkout.ino}`, head: registration.head,
+        registration: admin,
         phase: "sealed", receipt: null, nativeStarted: false,
     };
     await sealWorkspaceRemoval(context, intent);
@@ -2623,6 +2633,9 @@ async function resumePendingRemoval(context, pending) {
             reason: "Rolled back the pending removal. Original checkout, receipt, and reservation were preserved.", record };
     }
     if (!pending.nativeStarted) {
+        if (!pending.registration) {
+            throw new WorkspaceSafetyError("Removal intent lacks the original registration witness; destructive resume is refused.");
+        }
         if (!checkout || !intactRegistration) {
             throw new WorkspaceSafetyError(`Workspace ${record.id} changed outside APK before native removal started; inspect it manually.`);
         }
@@ -2715,12 +2728,20 @@ async function continueRemoval(context, sealed) {
         await publishLifecycleRemovalIntent(canonical.commonDir, intent);
     }
     const preservedFiles = await receiptFiles(context, intent);
-    await proveNativeRemovalAdmission(context, intent, preservedFiles);
-    await clearPreservedUntrackedRuntime(record.worktreePath, preservedFiles);
+    const authority = await proveNativeRemovalAdmission(context, intent, preservedFiles);
+    await clearPreservedUntrackedRuntime(record.worktreePath, preservedFiles, async () => {
+        await assertLifecycleInputVersions(authority);
+        if (!sameRemovalAdministration(intent, await findRemovalAdministration(canonical.commonDir, record, intent.worktreePath))) {
+            throw new WorkspaceSafetyError("Original Git administration changed before runtime retirement.");
+        }
+        if (JSON.stringify(await readLifecycleRemovalIntent(canonical.commonDir)) !== JSON.stringify(intent)) {
+            throw new WorkspaceSafetyError("Removal intent changed before runtime retirement.");
+        }
+    });
     await resolveContainedWorkspaceBase(canonical.primaryRoot);
     try {
         const args = ["worktree", "remove", record.worktreePath];
-        intent = await runGuardedNativeRemoval(canonical.commonDir, intent, canonical.primaryRoot, lifecycleGitArgs(args), lifecycleGitEnvironment(), () => proveNativeRemovalAdmission(context, intent, preservedFiles));
+        intent = await runGuardedNativeRemoval(canonical.commonDir, intent, canonical.primaryRoot, lifecycleGitArgs(args), lifecycleGitEnvironment(), async () => { await proveNativeRemovalAdmission(context, intent, preservedFiles); });
     }
     catch (error) {
         if (error instanceof WorkspaceSafetyError)
@@ -2742,7 +2763,7 @@ async function proveNativeRemovalAdmission({ canonical, record }, intent, preser
         || JSON.stringify(await readLifecycleRemovalIntent(canonical.commonDir)) !== JSON.stringify(intent)) {
         throw new WorkspaceSafetyError("Workspace registration, checkout generation or removal intent changed before native removal.");
     }
-    if (!(await findRemovalAdministration(canonical.commonDir, record, intent.worktreePath)).path) {
+    if (!sameRemovalAdministration(intent, await findRemovalAdministration(canonical.commonDir, record, intent.worktreePath))) {
         throw new WorkspaceSafetyError("Original Git administration is unavailable before native removal.");
     }
     const contents = await inspectWorktreeContents(record.worktreePath);
@@ -2752,7 +2773,7 @@ async function proveNativeRemovalAdmission({ canonical, record }, intent, preser
     if (live.files.some((file) => preservedFiles.get(file.path) !== file.content)) {
         throw new WorkspaceSafetyError("Live lifecycle files changed after preservation; native removal is refused.");
     }
-    await assertRemovalSettlementAuthority(canonical.primaryRoot, intent.worktreePath);
+    return assertRemovalSettlementAuthority(canonical.primaryRoot, intent.worktreePath);
 }
 function requireNativeRemovalGuardian() {
     if (process.platform !== "linux") {
@@ -2909,6 +2930,10 @@ async function unexplainedRemovalResidue(canonical, intent, receipt, root, admin
 function gitBlobId(format, bytes) {
     return createHash(format).update(`blob ${bytes.length}\0`).update(bytes).digest("hex");
 }
+function sameRemovalAdministration(intent, observed) {
+    return Boolean(observed.path && intent.registration?.path === observed.path
+        && intent.registration.generation === observed.generation);
+}
 async function proveRemovalRecoveryAuthority(context, intent, expectedAdmin) {
     const { canonical, record } = context;
     await assertRemovalSettlementAuthority(canonical.primaryRoot, intent.worktreePath);
@@ -2920,6 +2945,9 @@ async function proveRemovalRecoveryAuthority(context, intent, expectedAdmin) {
         throw new WorkspaceSafetyError("Removal intent, workspace binding or native quiescence changed before recovery.");
     }
     const admin = await findRemovalAdministration(canonical.commonDir, record, intent.worktreePath);
+    if (!intent.registration || (admin.path && !sameRemovalAdministration(intent, admin))) {
+        throw new WorkspaceSafetyError("Recovery requires the original sealed Git administration witness.");
+    }
     const current = await canonicalContext(canonical.primaryRoot);
     const registration = findWorktreeEntry(current.worktrees, record.worktreePath);
     if (current.commonDir !== canonical.commonDir || Boolean(registration) !== Boolean(admin.path)
@@ -2961,8 +2989,8 @@ async function findRemovalAdministration(commonDir, record, sealedPath) {
         || marker.runId !== record.runId || marker.resourceId !== record.resourceId) {
         throw new WorkspaceSafetyError("Git worktree administration no longer has the original APK ownership marker.");
     }
-    const { dev, ino } = await lstat(admin, { bigint: true });
-    return { path: admin, generation: `${dev}:${ino}` };
+    const { dev, ino, birthtimeNs } = await lstat(admin, { bigint: true });
+    return { path: admin, generation: `${dev}:${ino}:${birthtimeNs}` };
 }
 export function renderWorkspaceStatuses(entries, json = false) {
     if (json) {

@@ -355,14 +355,7 @@ export async function registerAgent(
     throw new Error("Model must not be empty.");
   }
 
-  return withLifecyclePublication(rootDirectory, "agent register", async () => {
-    const shardedExisting = await readShardedAgents(rootDirectory);
-    const legacyExisting = (await readLegacyAgents(rootDirectory))
-      .filter((agent) => !shardedExisting.some((candidate) => candidate.id === agent.id));
-    if ([...shardedExisting, ...legacyExisting].some((agent) => agent.id === input.id)) {
-      throw new Error(`Agent already registered: ${input.id}`);
-    }
-
+  return withLifecycleAdmission(rootDirectory, async () => {
     const agent: RegisteredAgent = {
       id: input.id,
       developer: await detectDeveloperId(rootDirectory, input.developer),
@@ -371,16 +364,33 @@ export async function registerAgent(
       label: input.label?.trim() || input.id,
       created: input.created ?? new Date().toISOString(),
     };
-
-    await writeAgentShard(rootDirectory, agent, false);
-    await appendRunLog(rootDirectory, {
-      event: "register",
-      agent,
-      outcome: "ok",
-    });
-
-    return agent;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const legacy = await logFileWitness(rootDirectory, AGENTS_PATH);
+      const directory = await agentShardDirectoryVersion(rootDirectory);
+      const [sharded, records] = await Promise.all([readShardedAgents(rootDirectory), readLegacyAgents(rootDirectory)]);
+      if ([...sharded, ...records].some((record) => record.id === input.id)) {
+        throw new Error(`Agent already registered: ${input.id}`);
+      }
+      const published = await withLifecyclePublication(rootDirectory, "agent register", async () => {
+        if (await logFileWitness(rootDirectory, AGENTS_PATH) !== legacy
+          || await agentShardDirectoryVersion(rootDirectory) !== directory) return false;
+        await writeAgentShard(rootDirectory, agent, false);
+        await appendRunLog(rootDirectory, { event: "register", agent, outcome: "ok" });
+        return true;
+      });
+      if (published) return agent;
+    }
+    throw new Error("Agent registration inventory kept changing before publication. Retry registration.");
   });
+}
+
+async function agentShardDirectoryVersion(rootDirectory: string): Promise<string | undefined> {
+  const path = await resolveContainedAgenticPath(rootDirectory, AGENTS_DIRECTORY, "directory");
+  const info = await lstat(path, { bigint: true }).catch((error: unknown) => {
+    if (isMissingFileError(error)) return undefined;
+    throw error;
+  });
+  return info && `${info.dev}:${info.ino}:${info.mtimeNs}:${info.ctimeNs}`;
 }
 
 async function readShardedRunLog(

@@ -16453,6 +16453,11 @@ test("C1 a failed native removal fences only its checkout and resumes from proof
   await withTempDirectory(async (directory) => {
     const { created, linked } = await setupCanonicalCleanupFixture(directory);
     const workspace = created.record.worktreePath;
+    const commonDirectory = await gitCommonDirectory(directory);
+    const beforeRemovalAdmin = (await execFileAsync("git", ["rev-parse", "--absolute-git-dir"], { cwd: workspace })).stdout.trim();
+    assert.ok(beforeRemovalAdmin);
+    const backupAdmin = join(commonDirectory, "fixture-administration-backup");
+    await fsPromises.cp(beforeRemovalAdmin, backupAdmin, { recursive: true });
     const locked = await trackedDirectory(workspace);
     await chmod(locked, 0o555);
     try {
@@ -16485,6 +16490,22 @@ test("C1 a failed native removal fences only its checkout and resumes from proof
     await assert.rejects(removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true }), /neither tracked content .* nor preserved lifecycle bytes \(operator-notes\.txt\)/);
     assert.equal(await readFile(join(workspace, "operator-notes.txt"), "utf8"), "keep me\n");
     await rm(join(workspace, "operator-notes.txt"));
+    const sealed = await readLifecycleRemovalIntent(await gitCommonDirectory(directory));
+    assert.ok(sealed?.registration);
+    const originalAdmin = sealed.registration.path;
+    const parkedAdmin = join(commonDirectory, "fixture-original-administration");
+    const adminSurvived = await rename(originalAdmin, parkedAdmin).then(() => true, (error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return false;
+      throw error;
+    });
+    try {
+      await fsPromises.cp(backupAdmin, originalAdmin, { recursive: true });
+      await assert.rejects(removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true }), /original sealed Git administration witness/);
+      assert.ok(await stat(locked));
+    } finally {
+      await rm(originalAdmin, { recursive: true, force: true });
+      if (adminSurvived) await rename(parkedAdmin, originalAdmin);
+    }
     const conflicting = join(linked, ".agentic", "evidence.jsonl");
     const original = await appendTaskEvidence(directory, {
       id: "late-conflict",

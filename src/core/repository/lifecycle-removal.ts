@@ -19,6 +19,7 @@ export interface LifecycleRemovalIntent {
   worktreePath: string;
   binding: string;
   generation: string;
+  registration?: { path: string; generation: string };
   head: string;
   phase: "sealed" | "preserved";
   receipt: string | null;
@@ -60,6 +61,11 @@ export async function readLifecycleRemovalIntent(common: string): Promise<Lifecy
       || typeof identity.namespace !== "string" || !/^pid:\[\d+\]$/.test(identity.namespace)) {
       throw new Error("Lifecycle removal intent has an invalid native supervisor identity.");
     }
+  }
+  if (value.registration !== undefined && (typeof value.registration?.path !== "string"
+    || !isAbsolute(value.registration.path) || value.registration.path.includes("\0")
+    || typeof value.registration.generation !== "string" || !/^\d+:\d+:\d+$/.test(value.registration.generation))) {
+    throw new Error("Lifecycle removal intent has an invalid registration witness.");
   }
   return value as LifecycleRemovalIntent;
 }
@@ -160,13 +166,16 @@ export async function classifyLifecycleRemoval(intent: LifecycleRemovalIntent): 
       detail: intent.phase === "sealed"
         ? "writers in the target checkout are fenced; no lifecycle bytes were preserved yet"
         : "lifecycle bytes are preserved; native Git removal has not started",
-      next: intent.phase === "sealed" ? `${resume} (resume) or ${resume} --rollback if the original checkout and registration remain intact`
+      next: !intent.registration ? `the original registration witness is missing; ${resume} --rollback is available only if the original checkout, registration and lifecycle bytes remain intact`
+        : intent.phase === "sealed" ? `${resume} (resume) or ${resume} --rollback if the original checkout and registration remain intact`
         : `${resume} (resume); rollback requires intact original checkout, registration and lifecycle bytes`,
     };
   }
   const uncertainty = await inspectNativeRemoval(intent);
   if (!uncertainty) {
-    return { intent, state: "native-interrupted", detail: "the supervised native removal is no longer running", next: `${resume} (verifies residue, then completes)` };
+    return { intent, state: "native-interrupted", detail: "the supervised native removal is no longer running",
+      next: intent.registration ? `${resume} (verifies residue, then completes)`
+        : "retain the intent, receipt and any residue; destructive recovery requires the original registration witness" };
   }
   if (/still (running|occupies|carries)/.test(uncertainty)) {
     return { intent, state: "native-running", detail: uncertainty, next: "wait for the running removal to finish, then inspect again" };

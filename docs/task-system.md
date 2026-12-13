@@ -988,6 +988,12 @@ resume. It never trusts residual file equality on its own:
 | `native-interrupted` (attempt proven quiescent) | Require the original seal binding, the verified receipt, the original directory generation (a different directory at the path is refused) and a registration that, if present, still names the sealed head. Every residual entry must be tracked content at the sealed head (byte-identical blob or symlink target), byte-identical receipt content or the checkout's verified original Git pointer. Any other entry is listed and refused; move or delete it deliberately. APK proves complete current source authority before moving the checkout to a contained `.removing-<workspace-id>` sibling and rechecks authority after verifying the residue there, before deleting it. On verification failure APK attempts to restore the checkout path and reports where the residue remains. APK checks source authority before retiring the matching unlocked Git administration entry and again before settlement. |
 | `native-unverifiable` (missing identity, other boot or PID namespace, inspection failure) | Keep the checkout, intent and receipt. Resume requires technical proof that the original guardian and its native operation have stopped. If that proof is permanently unavailable, destructive recovery stays unsupported. |
 
+The seal records the original Git administration directory identity. A
+replacement at the same path cannot authorize removal. Pending intents from
+older builds can lack that witness. An intact pre-native checkout can use
+the guarded rollback path. A native-started intent without the witness
+stays fenced with no supported destructive recovery.
+
 If residue deletion itself fails (for example a read-only directory), the
 fence stays scoped to that checkout, the partial residue is moved back to the checkout path and the error names the cause. Fix it and
 resume; repeated resumes are idempotent. After settlement the workspace
@@ -1012,8 +1018,8 @@ that would exceed 32. If a repository exceeds the bound anyway (for example
 through `git worktree add`), Gate, verification and completion fail closed
 until it is reduced, but `apk workspaces list`, `preserve` and `cleanup`
 run under a recovery bound of 128 sources with the same byte budgets and
-complete coverage, so the supported reduction path always remains. Remove
-non-APK worktrees with `git worktree remove`.
+complete coverage. Above that ceiling, reduce excess non-APK registrations
+through their owning workflows before retrying cleanup.
 
 ### Repository relocation, backup and restore
 
