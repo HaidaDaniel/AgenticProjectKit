@@ -1,0 +1,2077 @@
+{
+  "implementation": "e135628b5a18db7902bb9735df1c4212bb225928",
+  "srcTree": "59a04a0cbf59a746b2d1b662714ff27859a1e045",
+  "distTree": "4112d44ec66b783922e847a9e999be52ebe9134b",
+  "writerMatrix": [
+    {
+      "entry": "prepare",
+      "results": [
+        {
+          "mode": "replace",
+          "exit": 1,
+          "events": [
+            {
+              "lock": "W"
+            },
+            {
+              "acquire": 0.044630999999981213,
+              "command": "workspace prepare"
+            },
+            {
+              "hold": 2.11517299999997
+            }
+          ],
+          "changes": [],
+          "refusal": "Checkout generation changed"
+        },
+        {
+          "mode": "interrupt",
+          "exit": 1,
+          "events": [
+            {
+              "lock": "W"
+            }
+          ],
+          "changes": [],
+          "refusal": "fixture interrupted"
+        },
+        {
+          "mode": "marker",
+          "exit": 1,
+          "events": [
+            {
+              "lock": "W"
+            },
+            {
+              "acquire": 0.0383510000000058,
+              "command": "workspace prepare"
+            },
+            {
+              "hold": 2.329968000000008
+            }
+          ],
+          "changes": [],
+          "refusal": "Unsupported lifecycle writer protocol"
+        },
+        {
+          "mode": "sibling",
+          "exit": 0,
+          "events": [
+            {
+              "lock": "W"
+            },
+            {
+              "sibling": "published"
+            },
+            {
+              "acquire": 0.03838100000001532,
+              "command": "workspace prepare"
+            },
+            {
+              "hold": 3.1692449999999894
+            },
+            {
+              "acquire": 0.02825099999995473,
+              "command": "run log append"
+            },
+            {
+              "hold": 2.5408519999999726
+            }
+          ],
+          "changes": [
+            ".agentic/workspaces/ws-mxlv6gm1-6ab49b62.json",
+            ".git/apk-reservations/0001.json",
+            ".git/apk-reservations/branch-d28d89bf100d94bbd721b6b8706aa545c7ddb26c3f1b8bde30e34ffd1b6b603c.json"
+          ],
+          "retry": false
+        }
+      ]
+    },
+    {
+      "entry": "register",
+      "results": [
+        {
+          "mode": "replace",
+          "exit": 1,
+          "events": [
+            {
+              "lock": "P"
+            },
+            {
+              "acquire": 0.1034919999999886,
+              "command": "agent register"
+            },
+            {
+              "hold": 3.1375440000000197
+            }
+          ],
+          "changes": [],
+          "refusal": "Checkout generation changed"
+        },
+        {
+          "mode": "interrupt",
+          "exit": 1,
+          "events": [
+            {
+              "lock": "P"
+            }
+          ],
+          "changes": [],
+          "refusal": "fixture interrupted"
+        },
+        {
+          "mode": "marker",
+          "exit": 1,
+          "events": [
+            {
+              "lock": "P"
+            },
+            {
+              "acquire": 0.09553200000001993,
+              "command": "agent register"
+            },
+            {
+              "hold": 3.7097559999999987
+            }
+          ],
+          "changes": [],
+          "refusal": "Unsupported lifecycle writer protocol"
+        },
+        {
+          "mode": "seal",
+          "exit": 1,
+          "events": [
+            {
+              "lock": "P"
+            },
+            {
+              "acquire": 0.07904099999998948,
+              "command": "agent register"
+            },
+            {
+              "hold": 4.577645000000018
+            }
+          ],
+          "changes": [],
+          "refusal": "lifecycle writes here are fenced"
+        },
+        {
+          "mode": "sibling",
+          "exit": 0,
+          "events": [
+            {
+              "lock": "P"
+            },
+            {
+              "sibling": "published"
+            },
+            {
+              "acquire": 0.15634299999999257,
+              "command": "agent register"
+            },
+            {
+              "hold": 7.431533000000002
+            }
+          ],
+          "changes": [
+            ".apk-workspaces/prepare-0001/.agentic/agents/another.json",
+            ".apk-workspaces/prepare-0001/.agentic/runs/2026-12-13_fixture-example-invalid_another.jsonl"
+          ],
+          "retry": false
+        }
+      ]
+    },
+    {
+      "entry": "migrate",
+      "results": [
+        {
+          "mode": "replace",
+          "exit": 1,
+          "events": [
+            {
+              "lock": "P"
+            },
+            {
+              "acquire": 0.11616200000000276,
+              "command": "agent migrate-logs admission"
+            },
+            {
+              "hold": 2.1711150000000146
+            }
+          ],
+          "changes": [],
+          "refusal": "Checkout generation changed"
+        },
+        {
+          "mode": "interrupt",
+          "exit": 1,
+          "events": [
+            {
+              "lock": "P"
+            }
+          ],
+          "changes": [],
+          "refusal": "fixture interrupted"
+        },
+        {
+          "mode": "marker",
+          "exit": 1,
+          "events": [
+            {
+              "lock": "P"
+            },
+            {
+              "acquire": 0.2036939999999845,
+              "command": "agent migrate-logs admission"
+            },
+            {
+              "hold": 10.775791999999996
+            }
+          ],
+          "changes": [],
+          "refusal": "Unsupported lifecycle writer protocol"
+        },
+        {
+          "mode": "seal",
+          "exit": 1,
+          "events": [
+            {
+              "lock": "P"
+            },
+            {
+              "acquire": 0.09162200000000098,
+              "command": "agent migrate-logs admission"
+            },
+            {
+              "hold": 3.9801720000000103
+            }
+          ],
+          "changes": [],
+          "refusal": "lifecycle writes here are fenced"
+        },
+        {
+          "mode": "sibling",
+          "exit": 0,
+          "events": [
+            {
+              "lock": "P"
+            },
+            {
+              "sibling": "published"
+            },
+            {
+              "acquire": 0.1387529999999515,
+              "command": "agent migrate-logs admission"
+            },
+            {
+              "hold": 9.098307000000034
+            },
+            {
+              "acquire": 0.07073100000002341,
+              "command": "agent migrate-logs registration"
+            },
+            {
+              "hold": 5.052024000000017
+            },
+            {
+              "acquire": 0.059581000000036966,
+              "command": "run log append"
+            },
+            {
+              "hold": 8.525875999999982
+            },
+            {
+              "acquire": 0.08816200000001118,
+              "command": "agent migrate-logs retirement"
+            },
+            {
+              "hold": 5.433500999999978
+            }
+          ],
+          "changes": [
+            ".apk-workspaces/prepare-0001/.agentic/agents.jsonl",
+            ".apk-workspaces/prepare-0001/.agentic/agents/legacy.json",
+            ".apk-workspaces/prepare-0001/.agentic/runs.jsonl",
+            ".apk-workspaces/prepare-0001/.agentic/runs/2026-12-01_unknown_legacy.jsonl"
+          ],
+          "retry": false
+        }
+      ]
+    },
+    {
+      "entry": "epoch",
+      "results": [
+        {
+          "mode": "replace",
+          "exit": 1,
+          "events": [
+            {
+              "lock": "T"
+            }
+          ],
+          "changes": [],
+          "refusal": "Checkout generation changed"
+        },
+        {
+          "mode": "interrupt",
+          "exit": 1,
+          "events": [
+            {
+              "lock": "T"
+            }
+          ],
+          "changes": [],
+          "refusal": "fixture interrupted"
+        },
+        {
+          "mode": "marker",
+          "exit": 1,
+          "events": [
+            {
+              "lock": "T"
+            }
+          ],
+          "changes": [],
+          "refusal": "Unsupported lifecycle writer protocol"
+        },
+        {
+          "mode": "seal",
+          "exit": 1,
+          "events": [
+            {
+              "lock": "T"
+            }
+          ],
+          "changes": [],
+          "refusal": "lifecycle writes here are fenced"
+        },
+        {
+          "mode": "sibling",
+          "exit": 0,
+          "events": [
+            {
+              "lock": "T"
+            },
+            {
+              "sibling": "published"
+            }
+          ],
+          "changes": [
+            ".apk-workspaces/prepare-0001/.agentic/task-baselines.jsonl"
+          ],
+          "retry": false
+        }
+      ]
+    },
+    {
+      "entry": "verify",
+      "results": [
+        {
+          "mode": "replace",
+          "exit": 1,
+          "events": [
+            {
+              "lock": "P"
+            },
+            {
+              "acquire": 0.08696099999997386,
+              "command": "task verify journal append"
+            },
+            {
+              "hold": 2.17020500000001
+            }
+          ],
+          "changes": [],
+          "refusal": "Checkout generation changed"
+        },
+        {
+          "mode": "interrupt",
+          "exit": 1,
+          "events": [
+            {
+              "lock": "P"
+            }
+          ],
+          "changes": [],
+          "refusal": "fixture interrupted"
+        },
+        {
+          "mode": "marker",
+          "exit": 1,
+          "events": [
+            {
+              "lock": "P"
+            },
+            {
+              "acquire": 0.09326199999998153,
+              "command": "task verify journal append"
+            },
+            {
+              "hold": 4.667915999999991
+            }
+          ],
+          "changes": [],
+          "refusal": "Unsupported lifecycle writer protocol"
+        },
+        {
+          "mode": "seal",
+          "exit": 1,
+          "events": [
+            {
+              "lock": "P"
+            },
+            {
+              "acquire": 0.13917300000002797,
+              "command": "task verify journal append"
+            },
+            {
+              "hold": 3.514451999999949
+            }
+          ],
+          "changes": [],
+          "refusal": "lifecycle writes here are fenced"
+        },
+        {
+          "mode": "sibling",
+          "exit": 0,
+          "events": [
+            {
+              "lock": "P"
+            },
+            {
+              "sibling": "published"
+            },
+            {
+              "acquire": 0.08812199999999848,
+              "command": "task verify journal append"
+            },
+            {
+              "hold": 29.388824
+            },
+            {
+              "acquire": 0.03084999999998672,
+              "command": "task evidence append"
+            },
+            {
+              "hold": 2.1268740000000435
+            },
+            {
+              "acquire": 0.031660999999985506,
+              "command": "task evidence append"
+            },
+            {
+              "hold": 1.5824119999999766
+            },
+            {
+              "acquire": 0.02476000000001477,
+              "command": "task verify journal append"
+            },
+            {
+              "hold": 1.3331680000000006
+            },
+            {
+              "acquire": 0.028479999999944994,
+              "command": "run log append"
+            },
+            {
+              "hold": 1.3873989999999594
+            }
+          ],
+          "changes": [
+            ".apk-workspaces/prepare-0001/.agentic/evidence.jsonl",
+            ".apk-workspaces/prepare-0001/.agentic/runs/2026-12-13_fixture-example-invalid_owner.jsonl",
+            ".apk-workspaces/prepare-0001/.agentic/runs/verification-processes/956da9d5fd2dc4ab0f5b65543d2deb45ea313422cde026fe40a911f584c2319d.jsonl",
+            ".apk-workspaces/prepare-0001/.agentic/verification-runs.jsonl"
+          ],
+          "retry": false
+        }
+      ]
+    },
+    {
+      "entry": "manual",
+      "results": [
+        {
+          "mode": "replace",
+          "exit": 1,
+          "events": [
+            {
+              "lock": "P"
+            },
+            {
+              "acquire": 0.07780199999996285,
+              "command": "task evidence append"
+            },
+            {
+              "hold": 2.033082000000036
+            }
+          ],
+          "changes": [],
+          "refusal": "Checkout generation changed"
+        },
+        {
+          "mode": "interrupt",
+          "exit": 1,
+          "events": [
+            {
+              "lock": "P"
+            }
+          ],
+          "changes": [],
+          "refusal": "fixture interrupted"
+        },
+        {
+          "mode": "marker",
+          "exit": 1,
+          "events": [
+            {
+              "lock": "P"
+            },
+            {
+              "acquire": 0.09786200000002054,
+              "command": "task evidence append"
+            },
+            {
+              "hold": 5.1894269999999665
+            }
+          ],
+          "changes": [],
+          "refusal": "Unsupported lifecycle writer protocol"
+        },
+        {
+          "mode": "seal",
+          "exit": 1,
+          "events": [
+            {
+              "lock": "P"
+            },
+            {
+              "acquire": 0.04391099999998005,
+              "command": "task evidence append"
+            },
+            {
+              "hold": 3.5746730000000184
+            }
+          ],
+          "changes": [],
+          "refusal": "lifecycle writes here are fenced"
+        },
+        {
+          "mode": "sibling",
+          "exit": 0,
+          "events": [
+            {
+              "lock": "P"
+            },
+            {
+              "sibling": "published"
+            },
+            {
+              "acquire": 0.08048199999996086,
+              "command": "task evidence append"
+            },
+            {
+              "hold": 3.3669190000000526
+            },
+            {
+              "acquire": 0.03504099999997834,
+              "command": "run log append"
+            },
+            {
+              "hold": 4.19993599999998
+            }
+          ],
+          "changes": [
+            ".apk-workspaces/prepare-0001/.agentic/evidence.jsonl",
+            ".apk-workspaces/prepare-0001/.agentic/runs/2026-12-13_fixture-example-invalid_owner.jsonl"
+          ],
+          "retry": false
+        }
+      ]
+    },
+    {
+      "entry": "review prepare",
+      "results": [
+        {
+          "mode": "replace",
+          "exit": 1,
+          "events": [
+            {
+              "lock": "P"
+            },
+            {
+              "acquire": 0.04806100000001834,
+              "command": "review preparation publication"
+            },
+            {
+              "hold": 1.3568480000000136
+            }
+          ],
+          "changes": [],
+          "refusal": "Checkout generation changed"
+        },
+        {
+          "mode": "interrupt",
+          "exit": 1,
+          "events": [
+            {
+              "lock": "P"
+            }
+          ],
+          "changes": [],
+          "refusal": "fixture interrupted"
+        },
+        {
+          "mode": "marker",
+          "exit": 1,
+          "events": [
+            {
+              "lock": "P"
+            },
+            {
+              "acquire": 0.0692409999999768,
+              "command": "review preparation publication"
+            },
+            {
+              "hold": 3.574764000000016
+            }
+          ],
+          "changes": [],
+          "refusal": "Unsupported lifecycle writer protocol"
+        },
+        {
+          "mode": "seal",
+          "exit": 1,
+          "events": [
+            {
+              "lock": "P"
+            },
+            {
+              "acquire": 0.035861000000011245,
+              "command": "review preparation publication"
+            },
+            {
+              "hold": 2.194104999999979
+            }
+          ],
+          "changes": [],
+          "refusal": "lifecycle writes here are fenced"
+        },
+        {
+          "mode": "sibling",
+          "exit": 0,
+          "events": [
+            {
+              "lock": "P"
+            },
+            {
+              "sibling": "published"
+            },
+            {
+              "acquire": 0.08572099999992133,
+              "command": "review preparation publication"
+            },
+            {
+              "hold": 4.000712000000021
+            }
+          ],
+          "changes": [
+            ".apk-workspaces/prepare-0001/.agentic/reviews/0001/review-1797167597166-zo7wzc.json"
+          ],
+          "retry": false
+        }
+      ]
+    },
+    {
+      "entry": "review result",
+      "results": [
+        {
+          "mode": "replace",
+          "exit": 1,
+          "events": [
+            {
+              "lock": "P"
+            },
+            {
+              "acquire": 0.07078100000001086,
+              "command": "task evidence append"
+            },
+            {
+              "hold": 1.6285239999999703
+            }
+          ],
+          "changes": [],
+          "refusal": "Checkout generation changed"
+        },
+        {
+          "mode": "interrupt",
+          "exit": 1,
+          "events": [
+            {
+              "lock": "P"
+            }
+          ],
+          "changes": [],
+          "refusal": "fixture interrupted"
+        },
+        {
+          "mode": "marker",
+          "exit": 1,
+          "events": [
+            {
+              "lock": "P"
+            },
+            {
+              "acquire": 0.04346099999997932,
+              "command": "task evidence append"
+            },
+            {
+              "hold": 2.021180999999956
+            }
+          ],
+          "changes": [],
+          "refusal": "Unsupported lifecycle writer protocol"
+        },
+        {
+          "mode": "seal",
+          "exit": 1,
+          "events": [
+            {
+              "lock": "P"
+            },
+            {
+              "acquire": 0.04958099999998922,
+              "command": "task evidence append"
+            },
+            {
+              "hold": 2.965141000000017
+            }
+          ],
+          "changes": [],
+          "refusal": "lifecycle writes here are fenced"
+        },
+        {
+          "mode": "sibling",
+          "exit": 0,
+          "events": [
+            {
+              "lock": "P"
+            },
+            {
+              "sibling": "published"
+            },
+            {
+              "acquire": 0.10802200000000539,
+              "command": "task evidence append"
+            },
+            {
+              "hold": 4.282627000000048
+            },
+            {
+              "acquire": 0.04550100000005841,
+              "command": "run log append"
+            },
+            {
+              "hold": 2.538881999999944
+            }
+          ],
+          "changes": [
+            ".apk-workspaces/prepare-0001/.agentic/evidence.jsonl",
+            ".apk-workspaces/prepare-0001/.agentic/runs/2026-12-13_review-team_reviewer.jsonl"
+          ],
+          "retry": false
+        }
+      ]
+    },
+    {
+      "entry": "work",
+      "results": [
+        {
+          "mode": "replace",
+          "exit": 1,
+          "events": [
+            {
+              "lock": "T"
+            }
+          ],
+          "changes": [],
+          "refusal": "Checkout generation changed"
+        },
+        {
+          "mode": "interrupt",
+          "exit": 1,
+          "events": [
+            {
+              "lock": "T"
+            }
+          ],
+          "changes": [],
+          "refusal": "fixture interrupted"
+        },
+        {
+          "mode": "marker",
+          "exit": 1,
+          "events": [
+            {
+              "lock": "T"
+            }
+          ],
+          "changes": [],
+          "refusal": "Unsupported lifecycle writer protocol"
+        },
+        {
+          "mode": "seal",
+          "exit": 1,
+          "events": [
+            {
+              "lock": "T"
+            }
+          ],
+          "changes": [],
+          "refusal": "lifecycle writes here are fenced"
+        },
+        {
+          "mode": "sibling",
+          "exit": 0,
+          "events": [
+            {
+              "lock": "T"
+            },
+            {
+              "sibling": "published"
+            },
+            {
+              "acquire": 0.0636819999999716,
+              "command": "worker session publication"
+            },
+            {
+              "hold": 3.7204659999999876
+            },
+            {
+              "acquire": 0.03572099999996681,
+              "command": "run log append"
+            },
+            {
+              "hold": 2.2594760000000633
+            },
+            {
+              "acquire": 0.04032099999994898,
+              "command": "worker activation publication"
+            },
+            {
+              "hold": 2.0340509999999767
+            }
+          ],
+          "changes": [
+            ".apk-workspaces/prepare-0001/.agentic/runs/2026-12-13_fixture-example-invalid_owner.jsonl",
+            ".apk-workspaces/prepare-0001/.agentic/sessions/work/0001/work-1797167602742-jquoto/activation.json",
+            ".apk-workspaces/prepare-0001/.agentic/sessions/work/0001/work-1797167602742-jquoto/metadata.json",
+            ".apk-workspaces/prepare-0001/.agentic/sessions/work/0001/work-1797167602742-jquoto/package.json"
+          ],
+          "retry": false
+        }
+      ]
+    },
+    {
+      "entry": "worker result",
+      "results": [
+        {
+          "mode": "replace",
+          "exit": 1,
+          "events": [
+            {
+              "lock": "P"
+            },
+            {
+              "acquire": 0.08142100000003438,
+              "command": "task evidence append"
+            },
+            {
+              "hold": 2.489960999999994
+            }
+          ],
+          "changes": [],
+          "refusal": "Checkout generation changed"
+        },
+        {
+          "mode": "interrupt",
+          "exit": 1,
+          "events": [
+            {
+              "lock": "P"
+            }
+          ],
+          "changes": [],
+          "refusal": "fixture interrupted"
+        },
+        {
+          "mode": "marker",
+          "exit": 1,
+          "events": [
+            {
+              "lock": "P"
+            },
+            {
+              "acquire": 0.03708999999997786,
+              "command": "task evidence append"
+            },
+            {
+              "hold": 2.5771030000000223
+            }
+          ],
+          "changes": [],
+          "refusal": "Unsupported lifecycle writer protocol"
+        },
+        {
+          "mode": "seal",
+          "exit": 1,
+          "events": [
+            {
+              "lock": "P"
+            },
+            {
+              "acquire": 0.09456199999999626,
+              "command": "task evidence append"
+            },
+            {
+              "hold": 3.213235999999995
+            }
+          ],
+          "changes": [],
+          "refusal": "lifecycle writes here are fenced"
+        },
+        {
+          "mode": "sibling",
+          "exit": 0,
+          "events": [
+            {
+              "lock": "P"
+            },
+            {
+              "sibling": "published"
+            },
+            {
+              "acquire": 0.38929799999993975,
+              "command": "task evidence append"
+            },
+            {
+              "hold": 12.550367000000051
+            },
+            {
+              "acquire": 0.06807099999991806,
+              "command": "run log append"
+            },
+            {
+              "hold": 6.279178999999999
+            }
+          ],
+          "changes": [
+            ".apk-workspaces/prepare-0001/.agentic/evidence.jsonl",
+            ".apk-workspaces/prepare-0001/.agentic/runs/2026-12-13_fixture-example-invalid_owner.jsonl"
+          ],
+          "retry": false
+        }
+      ]
+    },
+    {
+      "entry": "decision",
+      "results": [
+        {
+          "mode": "replace",
+          "exit": 1,
+          "events": [
+            {
+              "lock": "P"
+            },
+            {
+              "acquire": 0.13977299999999104,
+              "command": "task evidence append"
+            },
+            {
+              "hold": 16.824703999999997
+            }
+          ],
+          "changes": [],
+          "refusal": "Checkout generation changed"
+        },
+        {
+          "mode": "interrupt",
+          "exit": 1,
+          "events": [
+            {
+              "lock": "P"
+            }
+          ],
+          "changes": [],
+          "refusal": "fixture interrupted"
+        },
+        {
+          "mode": "marker",
+          "exit": 1,
+          "events": [
+            {
+              "lock": "P"
+            },
+            {
+              "acquire": 0.06940100000002758,
+              "command": "task evidence append"
+            },
+            {
+              "hold": 10.320740999999998
+            }
+          ],
+          "changes": [],
+          "refusal": "Unsupported lifecycle writer protocol"
+        },
+        {
+          "mode": "seal",
+          "exit": 1,
+          "events": [
+            {
+              "lock": "P"
+            },
+            {
+              "acquire": 0.060901000000001204,
+              "command": "task evidence append"
+            },
+            {
+              "hold": 3.0061619999999607
+            }
+          ],
+          "changes": [],
+          "refusal": "lifecycle writes here are fenced"
+        },
+        {
+          "mode": "sibling",
+          "exit": 0,
+          "events": [
+            {
+              "lock": "P"
+            },
+            {
+              "sibling": "published"
+            },
+            {
+              "acquire": 0.12163299999997434,
+              "command": "task evidence append"
+            },
+            {
+              "hold": 6.0930040000000645
+            },
+            {
+              "acquire": 0.07090200000004643,
+              "command": "run log append"
+            },
+            {
+              "hold": 13.641228999999953
+            }
+          ],
+          "changes": [
+            ".apk-workspaces/prepare-0001/.agentic/evidence.jsonl",
+            ".apk-workspaces/prepare-0001/.agentic/runs/2026-12-13_fixture-example-invalid_owner.jsonl"
+          ],
+          "retry": false
+        }
+      ]
+    },
+    {
+      "entry": "preserve",
+      "results": [
+        {
+          "mode": "replace",
+          "exit": 1,
+          "events": [
+            {
+              "lock": "W"
+            },
+            {
+              "acquire": 49.07373399999997,
+              "command": "workspace preserve"
+            },
+            {
+              "hold": 2.8483080000000314
+            }
+          ],
+          "changes": [],
+          "refusal": "Checkout generation changed"
+        },
+        {
+          "mode": "interrupt",
+          "exit": 1,
+          "events": [
+            {
+              "lock": "W"
+            }
+          ],
+          "changes": [],
+          "refusal": "fixture interrupted"
+        },
+        {
+          "mode": "marker",
+          "exit": 1,
+          "events": [
+            {
+              "lock": "W"
+            },
+            {
+              "acquire": 0.03802100000001474,
+              "command": "workspace preserve"
+            },
+            {
+              "hold": 2.6418140000000108
+            }
+          ],
+          "changes": [],
+          "refusal": "Unsupported lifecycle writer protocol"
+        },
+        {
+          "mode": "sibling",
+          "exit": 0,
+          "events": [
+            {
+              "lock": "W"
+            },
+            {
+              "sibling": "published"
+            },
+            {
+              "acquire": 0.045111000000019885,
+              "command": "workspace preserve"
+            },
+            {
+              "hold": 3.5058109999999942
+            },
+            {
+              "acquire": 0.0529109999999946,
+              "command": "workspace preserve"
+            },
+            {
+              "hold": 6.477061999999933
+            }
+          ],
+          "changes": [
+            ".git/apk-lifecycle-preservation/53c0f47884efdabef37bf39cdbdb1d8019243b71da0881d775123073a7c30f4d.json"
+          ],
+          "retry": false
+        }
+      ]
+    },
+    {
+      "entry": "recover",
+      "results": [
+        {
+          "mode": "replace",
+          "exit": 1,
+          "events": [
+            {
+              "lock": "T"
+            }
+          ],
+          "changes": [],
+          "refusal": "Checkout generation changed"
+        },
+        {
+          "mode": "interrupt",
+          "exit": 1,
+          "events": [
+            {
+              "lock": "T"
+            }
+          ],
+          "changes": [],
+          "refusal": "fixture interrupted"
+        },
+        {
+          "mode": "marker",
+          "exit": 1,
+          "events": [
+            {
+              "lock": "T"
+            }
+          ],
+          "changes": [],
+          "refusal": "Unsupported lifecycle writer protocol"
+        },
+        {
+          "mode": "seal",
+          "exit": 1,
+          "events": [
+            {
+              "lock": "T"
+            }
+          ],
+          "changes": [],
+          "refusal": "lifecycle writes here are fenced"
+        },
+        {
+          "mode": "sibling",
+          "exit": 0,
+          "events": [
+            {
+              "lock": "T"
+            },
+            {
+              "sibling": "published"
+            },
+            {
+              "acquire": 0.044301000000018576,
+              "command": "task recovery journal append"
+            },
+            {
+              "hold": 3.3781289999999444
+            },
+            {
+              "acquire": 0.038111000000071726,
+              "command": "task recovery journal append"
+            },
+            {
+              "hold": 1.8531379999999444
+            },
+            {
+              "acquire": 0.0388709999999719,
+              "command": "run log append"
+            },
+            {
+              "hold": 3.1778249999999844
+            }
+          ],
+          "changes": [
+            ".apk-workspaces/prepare-0001/.agentic/runs/2026-12-13_fixture-example-invalid_owner.jsonl",
+            ".apk-workspaces/prepare-0001/.agentic/task-baselines.jsonl",
+            ".apk-workspaces/prepare-0001/.agentic/task-recoveries.jsonl",
+            ".apk-workspaces/prepare-0001/.tasks/0001-fixture.md",
+            ".git/apk-reservations/0001.json"
+          ],
+          "retry": false
+        }
+      ]
+    },
+    {
+      "entry": "reconcile",
+      "results": [
+        {
+          "mode": "replace",
+          "exit": 1,
+          "events": [
+            {
+              "lock": "T"
+            }
+          ],
+          "changes": [],
+          "refusal": "Checkout generation changed"
+        },
+        {
+          "mode": "interrupt",
+          "exit": 1,
+          "events": [
+            {
+              "lock": "T"
+            }
+          ],
+          "changes": [],
+          "refusal": "fixture interrupted"
+        },
+        {
+          "mode": "marker",
+          "exit": 1,
+          "events": [
+            {
+              "lock": "T"
+            }
+          ],
+          "changes": [],
+          "refusal": "Unsupported lifecycle writer protocol"
+        },
+        {
+          "mode": "seal",
+          "exit": 1,
+          "events": [
+            {
+              "lock": "T"
+            }
+          ],
+          "changes": [],
+          "refusal": "lifecycle writes here are fenced"
+        },
+        {
+          "mode": "sibling",
+          "exit": 0,
+          "events": [
+            {
+              "lock": "T"
+            },
+            {
+              "sibling": "published"
+            }
+          ],
+          "changes": [
+            ".apk-workspaces/prepare-0001/.agentic/task-reconciliations.jsonl"
+          ],
+          "retry": false
+        }
+      ]
+    },
+    {
+      "entry": "claim",
+      "results": [
+        {
+          "mode": "replace",
+          "exit": 1,
+          "events": [
+            {
+              "lock": "T"
+            }
+          ],
+          "changes": [],
+          "refusal": "Checkout generation changed"
+        },
+        {
+          "mode": "interrupt",
+          "exit": 1,
+          "events": [
+            {
+              "lock": "T"
+            }
+          ],
+          "changes": [],
+          "refusal": "fixture interrupted"
+        },
+        {
+          "mode": "marker",
+          "exit": 1,
+          "events": [
+            {
+              "lock": "T"
+            }
+          ],
+          "changes": [],
+          "refusal": "Unsupported lifecycle writer protocol"
+        },
+        {
+          "mode": "seal",
+          "exit": 1,
+          "events": [
+            {
+              "lock": "T"
+            }
+          ],
+          "changes": [],
+          "refusal": "lifecycle writes here are fenced"
+        },
+        {
+          "mode": "sibling",
+          "exit": 0,
+          "events": [
+            {
+              "lock": "T"
+            },
+            {
+              "sibling": "published"
+            },
+            {
+              "acquire": 0.03808100000003378,
+              "command": "run log append"
+            },
+            {
+              "hold": 11.38605199999995
+            }
+          ],
+          "changes": [
+            ".apk-workspaces/prepare-0001/.agentic/runs/2026-12-13_fixture-example-invalid_owner.jsonl",
+            ".apk-workspaces/prepare-0001/.agentic/task-baselines.jsonl",
+            ".apk-workspaces/prepare-0001/.tasks/0002-fixture.md",
+            ".git/apk-reservations/0002.json"
+          ],
+          "retry": false
+        }
+      ]
+    },
+    {
+      "entry": "cleanup",
+      "results": [
+        {
+          "mode": "replace",
+          "exit": 1,
+          "events": [
+            {
+              "lock": "W"
+            },
+            {
+              "acquire": 0.04031100000000265,
+              "command": "workspace cleanup"
+            },
+            {
+              "hold": 2.6128929999999855
+            }
+          ],
+          "changes": [],
+          "refusal": "Checkout generation changed"
+        },
+        {
+          "mode": "interrupt",
+          "exit": 1,
+          "events": [
+            {
+              "lock": "W"
+            }
+          ],
+          "changes": [],
+          "refusal": "fixture interrupted"
+        },
+        {
+          "mode": "marker",
+          "exit": 1,
+          "events": [
+            {
+              "lock": "W"
+            },
+            {
+              "acquire": 0.07805099999998788,
+              "command": "workspace cleanup"
+            },
+            {
+              "hold": 10.071816000000013
+            }
+          ],
+          "changes": [],
+          "refusal": "Unsupported lifecycle writer protocol"
+        },
+        {
+          "mode": "sibling",
+          "exit": 0,
+          "events": [
+            {
+              "lock": "W"
+            },
+            {
+              "sibling": "published"
+            },
+            {
+              "acquire": 0.03841099999999642,
+              "command": "workspace cleanup"
+            },
+            {
+              "hold": 3.621133000000043
+            },
+            {
+              "acquire": 0.9016479999999092,
+              "command": "workspace cleanup seal"
+            },
+            {
+              "hold": 44.94326600000011
+            },
+            {
+              "acquire": 0.08533199999965291,
+              "command": "workspace native admission"
+            },
+            {
+              "hold": 3.6502840000002834
+            },
+            {
+              "acquire": 0.029760999999780324,
+              "command": "workspace removal settlement"
+            },
+            {
+              "hold": 29.634704000000056
+            }
+          ],
+          "changes": [
+            ".agentic/workspaces/ws-mxlv74cf-650a4590.json",
+            ".git/apk-lifecycle-preservation/4d68426eba9d0f702fb292eb921de42a394729b0bdc5324a9125b2c3cf34bdf5.json",
+            ".git/apk-reservations/branch-74af361ba5e40bdff69111d3fba1036203b516f2be1879b3ee9686e7c7a10ebe.json"
+          ],
+          "retry": false
+        }
+      ]
+    }
+  ],
+  "lateTelemetryFailures": [
+    {
+      "command": "manual",
+      "exit": 1,
+      "locks": [
+        "task-coordination",
+        "evidence-append",
+        "lifecycle-publication",
+        "lifecycle-publication"
+      ],
+      "type": "report",
+      "run": "record-1797167583155-jmkzfu",
+      "gateEligible": true,
+      "replay": "inspect before retry"
+    },
+    {
+      "command": "review",
+      "exit": 1,
+      "locks": [
+        "task-review-budget",
+        "task-coordination",
+        "evidence-append",
+        "lifecycle-publication",
+        "lifecycle-publication"
+      ],
+      "type": "review",
+      "run": "review-1797167582200-j0f0hc",
+      "gateEligible": true,
+      "replay": "duplicate refused"
+    },
+    {
+      "command": "worker",
+      "exit": 1,
+      "locks": [
+        "evidence-append",
+        "lifecycle-publication",
+        "lifecycle-publication"
+      ],
+      "type": "report",
+      "run": "work-1797167582421-5naqzu",
+      "gateEligible": false,
+      "replay": "duplicate refused"
+    },
+    {
+      "command": "decision",
+      "exit": 1,
+      "locks": [
+        "task-coordination",
+        "evidence-append",
+        "lifecycle-publication",
+        "lifecycle-publication"
+      ],
+      "type": "human-decision",
+      "run": "decision-1797167585671-3t0toy",
+      "gateEligible": true,
+      "replay": "inspect before retry"
+    }
+  ],
+  "workspaceImplementation": "ed1fe7d4710dd6d5a9ee5e3e72ca7fca993f479a",
+  "workspaceProbes": {
+    "stall": {
+      "phase": "preflight",
+      "independentExit": 0,
+      "independentElapsedMs": 192.19,
+      "targetExit": 0
+    },
+    "writer": {
+      "buildDigest": "3db12a22cad4f61a75916b1f8d4f688a2668fd7517efa38e087b11c2b0dd9c70",
+      "acknowledged": false,
+      "removed": true,
+      "retained": false,
+      "surviving": false,
+      "writerEntered": true,
+      "writerStatus": 1,
+      "cleanupStatus": 0
+    },
+    "conflict": {
+      "buildDigest": "3db12a22cad4f61a75916b1f8d4f688a2668fd7517efa38e087b11c2b0dd9c70",
+      "gateBefore": 1,
+      "cleanupStatus": 1,
+      "removed": false
+    },
+    "interleaved-retirement": {
+      "exit": 1,
+      "diagnostic": "Lifecycle journal inputs changed during the ownership read.",
+      "firstRemoved": true,
+      "secondSurvives": true,
+      "conflictInjected": true,
+      "intentRetained": true
+    },
+    "migration-interruption": {
+      "interruptedExit": 1,
+      "resumedExit": 0,
+      "runCount": 1,
+      "legacyRetired": true
+    },
+    "receipt-alias": {
+      "interruptedExit": 73,
+      "refusedWhileDoubleLinked": 1,
+      "receiptDigest": "5cfcab7a720123e9de9cdc576a59876a4cd133226522a34bde7845777f3e62b5",
+      "onlyVerifiedAliasRetired": true,
+      "resumedReuse": true
+    },
+    "sealed-writer-probe": {
+      "cases": [
+        {
+          "writer": "agent registration",
+          "exit": 1,
+          "diagnostic": "This checkout is being removed as workspace ws-mxlv553z-dfbf40e8; lifecycle writes here are fenced. Inspect with `apk workspaces list` for the current recovery state."
+        },
+        {
+          "writer": "legacy migration",
+          "exit": 1,
+          "diagnostic": "This checkout is being removed as workspace ws-mxlv553z-dfbf40e8; lifecycle writes here are fenced. Inspect with `apk workspaces list` for the current recovery state."
+        },
+        {
+          "writer": "verification journal",
+          "exit": 1,
+          "diagnostic": "This checkout is being removed as workspace ws-mxlv553z-dfbf40e8; lifecycle writes here are fenced. Inspect with `apk workspaces list` for the current recovery state."
+        },
+        {
+          "writer": "manual evidence",
+          "exit": 1,
+          "diagnostic": "This checkout is being removed as workspace ws-mxlv553z-dfbf40e8; lifecycle writes here are fenced. Inspect with `apk workspaces list` for the current recovery state."
+        },
+        {
+          "writer": "baseline epoch",
+          "exit": 1,
+          "diagnostic": "This checkout is being removed as workspace ws-mxlv553z-dfbf40e8; lifecycle writes here are fenced. Inspect with `apk workspaces list` for the current recovery state."
+        },
+        {
+          "writer": "claim recovery",
+          "exit": 1,
+          "diagnostic": "This checkout is being removed as workspace ws-mxlv553z-dfbf40e8; lifecycle writes here are fenced. Inspect with `apk workspaces list` for the current recovery state."
+        },
+        {
+          "writer": "task creation",
+          "exit": 1,
+          "diagnostic": "This checkout is being removed as workspace ws-mxlv553z-dfbf40e8; lifecycle writes here are fenced. Inspect with `apk workspaces list` for the current recovery state."
+        },
+        {
+          "writer": "review preparation",
+          "exit": 1,
+          "diagnostic": "This checkout is being removed as workspace ws-mxlv553z-dfbf40e8; lifecycle writes here are fenced. Inspect with `apk workspaces list` for the current recovery state."
+        },
+        {
+          "writer": "human decision",
+          "exit": 1,
+          "diagnostic": "This checkout is being removed as workspace ws-mxlv553z-dfbf40e8; lifecycle writes here are fenced. Inspect with `apk workspaces list` for the current recovery state."
+        },
+        {
+          "writer": "worker issuance",
+          "exit": 1,
+          "diagnostic": "This checkout is being removed as workspace ws-mxlv553z-dfbf40e8; lifecycle writes here are fenced. Inspect with `apk workspaces list` for the current recovery state."
+        },
+        {
+          "writer": "reservation admission",
+          "exit": 1,
+          "diagnostic": "This checkout is being removed as workspace ws-mxlv553z-dfbf40e8; lifecycle writes here are fenced. Inspect with `apk workspaces list` for the current recovery state."
+        },
+        {
+          "writer": "workspace records",
+          "exit": 0,
+          "diagnostic": "Independent checkout prepared; second cleanup refused while removal intent was pending."
+        },
+        {
+          "writer": "preservation receipts",
+          "exit": 1,
+          "diagnostic": "A workspace removal is pending; resolve it before manual preservation."
+        },
+        {
+          "writer": "lifecycle protocol",
+          "exit": 1,
+          "diagnostic": "Workspace ws-mxlv553z-dfbf40e8 has a pending removal (sealed); next: the original registration witness is missing; apk workspaces cleanup ws-mxlv553z-dfbf40e8 --apply --rollback is available only if the original checkout, registration and lifecycle bytes remain intact. Cleanups run one at a time."
+        }
+      ],
+      "unknownMarker": [
+        {
+          "writer": "agent registration",
+          "exit": 1
+        },
+        {
+          "writer": "legacy migration",
+          "exit": 1
+        },
+        {
+          "writer": "verification journal",
+          "exit": 1
+        },
+        {
+          "writer": "manual evidence",
+          "exit": 1
+        },
+        {
+          "writer": "baseline epoch",
+          "exit": 1
+        },
+        {
+          "writer": "claim recovery",
+          "exit": 1
+        },
+        {
+          "writer": "task creation",
+          "exit": 1
+        },
+        {
+          "writer": "review preparation",
+          "exit": 1
+        },
+        {
+          "writer": "human decision",
+          "exit": 1
+        },
+        {
+          "writer": "worker issuance",
+          "exit": 1
+        },
+        {
+          "writer": "reservation admission",
+          "exit": 1
+        }
+      ],
+      "independentCheckout": "published",
+      "rollbackThenMigration": "published"
+    },
+    "pair": {
+      "archiveReceipts": 0,
+      "liveWorktrees": 9,
+      "archiveBuildSeconds": 0.0,
+      "idle": {
+        "phase": "idle",
+        "pendingCleanupExit": null,
+        "verifySpanMeanMs": [],
+        "guard": {
+          "n": 37,
+          "rawWaitMs": [
+            5.802804,
+            2.3663079999999965,
+            1.162799,
+            1.2303999999999997,
+            1.200511,
+            1.9220519999999999,
+            1.313571,
+            1.944902,
+            5.244475999999999,
+            1.2546210000000002,
+            5.9206769999999995,
+            1.173829,
+            3.405546,
+            1.572076,
+            2.208157,
+            1.3058319999999999,
+            1.115348,
+            1.110398,
+            1.6679680000000001,
+            1.3599420000000002,
+            9.183060000000001,
+            2.3285979999999995,
+            1.258531,
+            0.991346,
+            1.5839059999999998,
+            1.908931,
+            1.509845,
+            6.016199,
+            5.648372,
+            4.711627999999999,
+            4.785228000000001,
+            5.3546380000000005,
+            4.27209,
+            4.0797170000000005,
+            5.185625,
+            5.315047,
+            5.202756
+          ],
+          "rawHoldMs": [
+            2.752856,
+            48.342005,
+            1.129389,
+            1.141069,
+            0.844143,
+            4.452133,
+            0.969516,
+            1.370073,
+            45.598809,
+            2.43946,
+            0.878095,
+            0.922376,
+            1.479254,
+            1.822,
+            31.371465,
+            1.010346,
+            0.820394,
+            0.868394,
+            2.199636,
+            0.863374,
+            2.532212,
+            40.432535,
+            1.037337,
+            0.723782,
+            0.918155,
+            2.377299,
+            1.307882,
+            4.88636,
+            8.560761,
+            5.664303,
+            5.277257,
+            4.305851,
+            5.022582,
+            5.225576,
+            10.664685,
+            4.185069,
+            6.510507
+          ],
+          "wait_ms": {
+            "p50": 1.9,
+            "p95": 5.9,
+            "max": 9.2
+          },
+          "hold_ms": {
+            "p50": 2.4,
+            "p95": 40.4,
+            "max": 48.3
+          }
+        },
+        "latency_ms": {
+          "register(live)": {
+            "n": 10,
+            "p50": 208.8,
+            "p95": 298.5,
+            "max": 298.5,
+            "failed": 0
+          },
+          "claim": {
+            "n": 4,
+            "p50": 338.1,
+            "p95": 419.1,
+            "max": 419.1,
+            "failed": 0
+          },
+          "status(primary)": {
+            "n": 5,
+            "p50": 772.1,
+            "p95": 1076.9,
+            "max": 1076.9,
+            "failed": 3
+          },
+          "verify": {
+            "n": 4,
+            "p50": 669.2,
+            "p95": 702.9,
+            "max": 702.9,
+            "failed": 0
+          },
+          "done": {
+            "n": 4,
+            "p50": 1052.7,
+            "p95": 1101.3,
+            "max": 1101.3,
+            "failed": 1
+          }
+        },
+        "failureReasons": {
+          "done": [
+            "Lifecycle journal inputs changed during the ownership read."
+          ]
+        }
+      },
+      "pendingCleanup": {
+        "phase": "pending",
+        "pendingCleanupExit": 0,
+        "verifySpanMeanMs": [],
+        "guard": {
+          "n": 42,
+          "rawWaitMs": [
+            2.005233,
+            2.5978729999999928,
+            2.190286,
+            1.273472,
+            1.172249,
+            1.8707410000000002,
+            1.2367700000000004,
+            2.0579649999999994,
+            3.862903000000003,
+            2.162346,
+            6.865373000000001,
+            1.6635269999999998,
+            2.5962520000000002,
+            2.284148,
+            1.719068,
+            2.340668000000001,
+            3.603889,
+            1.8260100000000001,
+            6.231021999999999,
+            1.738928,
+            1.4427940000000001,
+            7.491153000000001,
+            2.8297269999999983,
+            1.776669,
+            2.009203,
+            2.136305,
+            1.761189,
+            1.2421110000000002,
+            5.083273,
+            1.9599430000000027,
+            3.7517430000000003,
+            3.2705330000000004,
+            11.568480000000001,
+            6.984135,
+            4.757719000000001,
+            4.257431,
+            5.200375,
+            8.227974999999999,
+            6.4879370000000005,
+            4.580585,
+            4.83053,
+            5.521581000000001
+          ],
+          "rawHoldMs": [
+            3.543448,
+            452.736324,
+            1.299442,
+            1.010236,
+            1.113338,
+            2.149745,
+            0.897245,
+            5.285166,
+            35.87902,
+            3.204502,
+            7.836989,
+            2.43754,
+            2.507792,
+            0.897765,
+            3.208463,
+            26.089799,
+            1.84374,
+            1.480944,
+            3.098941,
+            2.229957,
+            1.032426,
+            7.624865,
+            17.715471,
+            4.794929,
+            3.951165,
+            4.151518,
+            2.143015,
+            0.911195,
+            2.565193,
+            17.697521,
+            7.034785,
+            11.885356,
+            8.009462,
+            14.0126,
+            5.711624,
+            6.163591,
+            6.138101,
+            12.018108,
+            11.208864,
+            7.022246,
+            5.091413,
+            7.650656
+          ],
+          "wait_ms": {
+            "p50": 2.6,
+            "p95": 7.5,
+            "max": 11.6
+          },
+          "hold_ms": {
+            "p50": 4.8,
+            "p95": 26.1,
+            "max": 452.7
+          }
+        },
+        "latency_ms": {
+          "register(live)": {
+            "n": 10,
+            "p50": 240.9,
+            "p95": 310.3,
+            "max": 310.3,
+            "failed": 0
+          },
+          "status(primary)": {
+            "n": 5,
+            "p50": 961.0,
+            "p95": 1034.6,
+            "max": 1034.6,
+            "failed": 5
+          },
+          "claim": {
+            "n": 4,
+            "p50": 348.5,
+            "p95": 547.1,
+            "max": 547.1,
+            "failed": 0
+          },
+          "verify": {
+            "n": 4,
+            "p50": 774.0,
+            "p95": 1441.3,
+            "max": 1441.3,
+            "failed": 0
+          },
+          "done": {
+            "n": 4,
+            "p50": 1392.9,
+            "p95": 1498.6,
+            "max": 1498.6,
+            "failed": 0
+          }
+        },
+        "failureReasons": {}
+      }
+    }
+  },
+  "preGo": [
+    {
+      "test": "rollback with replacement administration",
+      "exit": 1,
+      "diagnostic": "Rollback requires the original sealed Git administration witness.",
+      "intentRetained": true,
+      "adminBefore": "2050:2366199:1797167516467821679",
+      "adminReplacement": "2050:2527097:1797167517959841367"
+    },
+    {
+      "test": "late cross-source conflict before native guardian control gate",
+      "exit": 1,
+      "diagnostic": "Cannot preserve evidence journal: conflicting or ambiguous records.",
+      "conflictInjected": true,
+      "checkoutExists": true,
+      "intentRetained": true
+    },
+    {
+      "test": "pre-GO refusal rollback",
+      "nativeStarted": false,
+      "exit": 0,
+      "diagnostic": "",
+      "checkoutExists": true,
+      "intentRetained": false
+    }
+  ],
+  "focusedTests": {
+    "new-source": [
+      "ok 1 - workspace cleanup publishes preserved lifecycle before removing the worktree",
+      "ok 2 - legacy migration observes the writer protocol before copying or removing journals",
+      "ok 3 - C1 a failed native removal fences only its checkout and resumes from proof",
+      "ok 4 - C1 an unverifiable native removal stays fenced without technical quiescence",
+      "ok 5 - C1 a sealed checkout refuses its own writers while other checkouts publish, until rollback",
+      "ok 6 - C1 the removal seal waits for an archived-task writer in the target checkout",
+      "ok 7 - C1 resume refuses a different directory at the sealed workspace path",
+      "# pass 7",
+      "# fail 0"
+    ],
+    "review-order": [
+      "ok 1 - worker review lifecycle locks stay inside a contained .agentic directory",
+      "ok 2 - prepared review rejects a mixed revision and keeps the reviewed subject immutable",
+      "ok 3 - concurrent prepared review results append exactly one terminal outcome",
+      "ok 4 - done task gate re-proves historical completion after accept-current on an exhausted review budget",
+      "ok 5 - the gate blocks a current pass recorded after the total review budget overrun",
+      "# pass 5",
+      "# fail 0"
+    ],
+    "c08700f-f08": [
+      "ok 1 - src/core/tasks/lifecycle-worktree.test.ts",
+      "ok 2 - ownership proof refuses a conflicting agent used by a done event",
+      "ok 3 - done task gate re-proves historical completion after later task commits",
+      "ok 4 - a malformed preserved receipt fails historical completion closed instead of being ignored",
+      "ok 5 - done task gate re-proves historical completion for symlink candidates",
+      "ok 6 - done task gate re-proves historical completion for nested repository candidates",
+      "ok 7 - F08 historical Gate refuses a completion whose pinned ownership trail no longer matches",
+      "ok 8 - F08 ownership proof refuses a wrong pinned digest and disagreeing chains",
+      "ok 9 - done task gate re-proves historical completion after accept-current on an exhausted review budget",
+      "ok 10 - a changes-required decision appended during done cannot diverge the completion snapshot from the gate inputs",
+      "ok 11 - historical completion format does not turn missing or incomplete evidence into proof",
+      "ok 12 - F08 completion ownership: direct",
+      "ok 13 - F08 completion ownership: release",
+      "ok 14 - F08 completion ownership: blocked-todo",
+      "ok 15 - F08 completion ownership: multiple",
+      "ok 16 - F08 completion ownership: recovery",
+      "ok 17 - F08 completion ownership: epoch",
+      "ok 18 - F08 completion ownership: unproven",
+      "ok 19 - F08 completion ownership: pending",
+      "ok 20 - F08 completion ownership: pre-mutation-intent",
+      "ok 21 - F08 completion ownership: abandoned-intent",
+      "ok 22 - F08 completion ownership: missing-recovery",
+      "ok 23 - F08 completion ownership: unrelated-recovery",
+      "ok 24 - F08 completion ownership: malformed-recovery",
+      "ok 25 - F08 completion ownership: preserved",
+      "# pass 25",
+      "# fail 0"
+    ]
+  }
+}
