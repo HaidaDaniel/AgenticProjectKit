@@ -659,5 +659,172 @@
         "failureReasons": {}
       }
     }
+  },
+  "successorExperiments": {
+    "parent": "d915dba6f741dfd35d61bb36f83381d573148e76",
+    "sealedWriters": {
+      "cases": [
+        {
+          "writer": "agent registration",
+          "exit": 1,
+          "diagnostic": "This checkout is being removed as workspace ws-mxlu0gj1-0f619c8b; lifecycle writes here are fenced. Inspect with `apk workspaces list` for the current recovery state."
+        },
+        {
+          "writer": "legacy migration",
+          "exit": 1,
+          "diagnostic": "This checkout is being removed as workspace ws-mxlu0gj1-0f619c8b; lifecycle writes here are fenced. Inspect with `apk workspaces list` for the current recovery state."
+        },
+        {
+          "writer": "verification journal",
+          "exit": 1,
+          "diagnostic": "This checkout is being removed as workspace ws-mxlu0gj1-0f619c8b; lifecycle writes here are fenced. Inspect with `apk workspaces list` for the current recovery state."
+        },
+        {
+          "writer": "manual evidence",
+          "exit": 1,
+          "diagnostic": "This checkout is being removed as workspace ws-mxlu0gj1-0f619c8b; lifecycle writes here are fenced. Inspect with `apk workspaces list` for the current recovery state."
+        },
+        {
+          "writer": "baseline epoch",
+          "exit": 1,
+          "diagnostic": "This checkout is being removed as workspace ws-mxlu0gj1-0f619c8b; lifecycle writes here are fenced. Inspect with `apk workspaces list` for the current recovery state."
+        },
+        {
+          "writer": "claim recovery",
+          "exit": 1,
+          "diagnostic": "This checkout is being removed as workspace ws-mxlu0gj1-0f619c8b; lifecycle writes here are fenced. Inspect with `apk workspaces list` for the current recovery state."
+        },
+        {
+          "writer": "task creation",
+          "exit": 1,
+          "diagnostic": "This checkout is being removed as workspace ws-mxlu0gj1-0f619c8b; lifecycle writes here are fenced. Inspect with `apk workspaces list` for the current recovery state."
+        },
+        {
+          "writer": "review preparation",
+          "exit": 1,
+          "diagnostic": "This checkout is being removed as workspace ws-mxlu0gj1-0f619c8b; lifecycle writes here are fenced. Inspect with `apk workspaces list` for the current recovery state."
+        },
+        {
+          "writer": "human decision",
+          "exit": 1,
+          "diagnostic": "This checkout is being removed as workspace ws-mxlu0gj1-0f619c8b; lifecycle writes here are fenced. Inspect with `apk workspaces list` for the current recovery state."
+        },
+        {
+          "writer": "worker issuance",
+          "exit": 1,
+          "diagnostic": "This checkout is being removed as workspace ws-mxlu0gj1-0f619c8b; lifecycle writes here are fenced. Inspect with `apk workspaces list` for the current recovery state."
+        },
+        {
+          "writer": "reservation admission",
+          "exit": 1,
+          "diagnostic": "This checkout is being removed as workspace ws-mxlu0gj1-0f619c8b; lifecycle writes here are fenced. Inspect with `apk workspaces list` for the current recovery state."
+        },
+        {
+          "writer": "workspace records",
+          "exit": 0,
+          "diagnostic": "Independent checkout prepared; second cleanup refused while removal intent was pending."
+        },
+        {
+          "writer": "preservation receipts",
+          "exit": 1,
+          "diagnostic": "A workspace removal is pending; resolve it before manual preservation."
+        },
+        {
+          "writer": "lifecycle protocol",
+          "exit": 1,
+          "diagnostic": "Workspace ws-mxlu0gj1-0f619c8b has a pending removal (sealed); next: the original registration witness is missing; apk workspaces cleanup ws-mxlu0gj1-0f619c8b --apply --rollback is available only if the original checkout, registration and lifecycle bytes remain intact. Cleanups run one at a time."
+        }
+      ],
+      "unknownMarker": [
+        {
+          "writer": "agent registration",
+          "exit": 1
+        },
+        {
+          "writer": "legacy migration",
+          "exit": 1
+        },
+        {
+          "writer": "verification journal",
+          "exit": 1
+        },
+        {
+          "writer": "manual evidence",
+          "exit": 1
+        },
+        {
+          "writer": "baseline epoch",
+          "exit": 1
+        },
+        {
+          "writer": "claim recovery",
+          "exit": 1
+        },
+        {
+          "writer": "task creation",
+          "exit": 1
+        },
+        {
+          "writer": "review preparation",
+          "exit": 1
+        },
+        {
+          "writer": "human decision",
+          "exit": 1
+        },
+        {
+          "writer": "worker issuance",
+          "exit": 1
+        },
+        {
+          "writer": "reservation admission",
+          "exit": 1
+        }
+      ],
+      "independentCheckout": "published",
+      "rollbackThenMigration": "published"
+    },
+    "independentRegressionReplay": [
+      {
+        "test": "rollback with replacement administration",
+        "exit": 1,
+        "diagnostic": "Rollback requires the original sealed Git administration witness.",
+        "intentRetained": true,
+        "adminBefore": "2050:2527156:1797165345869882505",
+        "adminReplacement": "2050:2527220:1797165347661910382"
+      },
+      {
+        "test": "late cross-source conflict before native guardian control gate",
+        "exit": 1,
+        "diagnostic": "Cannot preserve evidence journal: conflicting or ambiguous records.",
+        "conflictInjected": true,
+        "checkoutExists": true,
+        "intentRetained": true
+      }
+    ],
+    "F08Focused": {
+      "implementation": "c08700f50fbef7f890553c37c044a5f3d8383348",
+      "passed": 25,
+      "failed": 0
+    },
+    "migrationRetirementInterruption": {
+      "interruptedExit": 1,
+      "resumedExit": 0,
+      "runCount": 1,
+      "legacyRetired": true
+    },
+    "focusedSource": {
+      "passed": 15,
+      "failed": 0,
+      "includes": [
+        "C1",
+        "dogfood",
+        "claim recovery",
+        "historical reconciliation",
+        "duplicate completion",
+        "completion decision race",
+        "migration"
+      ]
+    }
   }
 }

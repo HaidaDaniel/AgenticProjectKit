@@ -16581,12 +16581,15 @@ test("C1 a sealed checkout refuses its own writers while other checkouts publish
     const workspace = created.record.worktreePath;
     const common = await gitCommonDirectory(directory);
     const { stdout: head } = await execFileAsync("git", ["rev-parse", "HEAD"], { cwd: workspace });
+    const admin = (await execFileAsync("git", ["rev-parse", "--absolute-git-dir"], { cwd: workspace })).stdout.trim();
+    const adminInfo = await stat(admin, { bigint: true });
     const info = await stat(workspace, { bigint: true });
     const record = (await readAllWorkspaceRecords(directory)).records.find((entry) => entry.id === created.record.id)!;
     await publishLifecycleRemovalIntent(common, {
       version: 1, workspaceId: record.id, worktreePath: await fsPromises.realpath(workspace),
       binding: createHash("sha256").update(JSON.stringify(record)).digest("hex"),
       generation: `${info.dev}:${info.ino}`, head: head.trim(), phase: "sealed", receipt: null, nativeStarted: false,
+      registration: { path: admin, generation: `${adminInfo.dev}:${adminInfo.ino}:${adminInfo.birthtimeNs}` },
     });
     await assert.rejects(withLifecyclePublication(workspace, "fixture writer", async () => assert.fail("sealed checkout published")), /lifecycle writes here are fenced/);
     const legacy = join(workspace, ".agentic", "agents.jsonl");
@@ -16600,12 +16603,28 @@ test("C1 a sealed checkout refuses its own writers while other checkouts publish
     await registerAgent(directory, { id: "bystander", platform: "generic", model: "fixture" });
     const preview = await removeWorkspace({ rootDirectory: directory, id: record.id });
     assert.match(preview.reason, /pending removal \(sealed\)/);
+    const parkedAdmin = join(common, "fixture-original-administration");
+    await rename(admin, parkedAdmin);
+    try {
+      await fsPromises.cp(parkedAdmin, admin, { recursive: true });
+      await assert.rejects(removeWorkspace({ rootDirectory: directory, id: record.id, apply: true, rollback: true }),
+        /original sealed Git administration witness/);
+      assert.ok(await readLifecycleRemovalIntent(common));
+    } finally {
+      await rm(admin, { recursive: true, force: true });
+      await rename(parkedAdmin, admin);
+    }
     const rolledBack = await removeWorkspace({ rootDirectory: directory, id: record.id, apply: true, rollback: true });
     assert.equal(rolledBack.removed, false);
     assert.equal(await readLifecycleRemovalIntent(common), undefined);
     assert.deepEqual((await migrateAgentLogs(workspace, { removeLegacy: true })).agentsWritten, ["sealed-legacy"]);
     await assert.rejects(stat(legacy), { code: "ENOENT" });
     await withLifecyclePublication(workspace, "fixture writer", async () => undefined);
+    await writeFile(join(common, "apk-lifecycle-removal.json"), "{\n", { flag: "wx", mode: 0o600 });
+    const unresolved = (await listWorkspaceStatuses(directory)).find((entry) => entry.id === record.id);
+    assert.equal(unresolved?.safeToCleanup, false);
+    assert.match(unresolved?.reason ?? "", /pending removal intent can be read/);
+    assert.equal((await summarizeStatus(directory)).pendingRemoval?.state, "unreadable");
   });
 });
 

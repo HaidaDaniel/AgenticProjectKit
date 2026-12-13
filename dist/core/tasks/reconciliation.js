@@ -1,3 +1,4 @@
+import { withLifecycleAdmission } from "../repository/lifecycle-publication.js";
 import { createHash } from "node:crypto";
 import { appendFile, mkdir, unlink, writeFile } from "node:fs/promises";
 import { hostname } from "node:os";
@@ -429,6 +430,9 @@ async function acquireReconciliationLock(rootDirectory, taskId) {
     return async () => { await unlink(path).catch(() => undefined); };
 }
 export async function applyHistoricalReconciliation(options) {
+    return withLifecycleAdmission(options.rootDirectory, () => applyAdmittedReconciliation(options));
+}
+async function applyAdmittedReconciliation(options) {
     await requireCompleteGitHistory(options.rootDirectory);
     const taskPath = await findTaskFile(options.rootDirectory, options.taskId, options.taskDirectory);
     const directory = dirname(taskPath);

@@ -191,7 +191,7 @@ export async function classifyLifecycleRemoval(intent: LifecycleRemovalIntent): 
  */
 export async function runGuardedNativeRemoval(
   common: string, intent: LifecycleRemovalIntent, root: string, args: readonly string[], env: NodeJS.ProcessEnv,
-  authorize: () => Promise<void>,
+  authorize: (admitted: LifecycleRemovalIntent) => Promise<void>,
 ): Promise<LifecycleRemovalIntent> {
   const id = randomUUID();
   const guardian = spawnVerificationGuardian(["git", ...args], root, 1000, env, id);
@@ -213,9 +213,12 @@ export async function runGuardedNativeRemoval(
       guardian.once("error", reject);
     });
     const identity = await captureGuardianIdentity(guardian.pid!);
-    await authorize();
     const admitted = { ...intent, nativeStarted: true, nativeAttempt: { id, identity } };
     await publishLifecycleRemovalIntent(common, admitted);
+    // The guardian cannot start Git until this final check passes. Publishing
+    // the attempt first also prevents an intervening journal publication from
+    // hiding behind the intent write.
+    await authorize(admitted);
     guardian.stdin?.write("G");
     await closed;
     const unsettled = await inspectNativeRemoval(admitted);

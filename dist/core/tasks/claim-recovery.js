@@ -1,4 +1,4 @@
-import { withLifecyclePublication } from "../repository/lifecycle-publication.js";
+import { withLifecycleAdmission, withLifecyclePublication } from "../repository/lifecycle-publication.js";
 import { createHash } from "node:crypto";
 import { appendFile, lstat, mkdir } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
@@ -526,6 +526,9 @@ async function recoverTerminalReservation(options, inspection) {
     }, { timeoutMs: 0 });
 }
 export async function recoverTaskClaim(options) {
+    return withLifecycleAdmission(options.rootDirectory, () => recoverAdmittedTaskClaim(options));
+}
+async function recoverAdmittedTaskClaim(options) {
     if (options.actor.trim().length === 0)
         throw new TaskClaimRecoveryError(["An explicit operator --actor is required."]);
     if (options.reason.trim().length === 0)
@@ -841,6 +844,9 @@ export async function recoverTaskClaim(options) {
  * classification is a permanent operator decision.
  */
 export async function classifyDuplicateTaskCompletions(options) {
+    return withLifecycleAdmission(options.rootDirectory, () => classifyAdmittedDuplicateCompletions(options));
+}
+async function classifyAdmittedDuplicateCompletions(options) {
     if (options.actor.trim().length === 0)
         throw new TaskClaimRecoveryError(["An explicit operator --actor is required."]);
     if (options.reason.trim().length === 0)

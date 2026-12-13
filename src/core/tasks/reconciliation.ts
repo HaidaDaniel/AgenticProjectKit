@@ -1,3 +1,4 @@
+import { withLifecycleAdmission } from "../repository/lifecycle-publication.js";
 import type { TaskDiagnosticSnapshot } from "./diagnostics.js";
 import { createHash } from "node:crypto";
 import { appendFile, mkdir, unlink, writeFile } from "node:fs/promises";
@@ -553,6 +554,12 @@ async function acquireReconciliationLock(rootDirectory: string, taskId: string):
 }
 
 export async function applyHistoricalReconciliation(
+  options: PreviewHistoricalReconciliationOptions,
+): Promise<TaskReconciliationPreview> {
+  return withLifecycleAdmission(options.rootDirectory, () => applyAdmittedReconciliation(options));
+}
+
+async function applyAdmittedReconciliation(
   options: PreviewHistoricalReconciliationOptions,
 ): Promise<TaskReconciliationPreview> {
   await requireCompleteGitHistory(options.rootDirectory);

@@ -13,6 +13,7 @@ import {
   type RunEventType,
 } from "../agents/index.js";
 import { acquireTaskReservationDetailed, currentTaskCheckoutId, forceReleaseTaskReservation, legacyTaskCheckoutId, readTaskReservation, releaseTaskReservation, reservationCheckoutBinding, resolveReservationContext, TaskReservationError } from "../workspaces/reservations.js";
+import { withLifecycleAdmission } from "../repository/lifecycle-publication.js";
 import { withCommonTaskLock, type TaskCoordinationOptions } from "./common-lock.js";
 import { appendTaskEvidence, readTaskEvidence, type TaskEvidenceRecord } from "./evidence.js";
 import {
@@ -333,18 +334,16 @@ async function transition(
   event: RunEventType,
   update: (task: ProjectTask, agent: RegisteredAgent) => Promise<ProjectTask> | ProjectTask,
 ): Promise<ProjectTask> {
-  await requireLifecycleCheckoutRoot(options.rootDirectory, { allowNonGit: true });
-  return withCommonTaskLock(
+  return withLifecycleAdmission(options.rootDirectory, () => withCommonTaskLock(
     options.rootDirectory,
     options.taskId,
     event,
     () => transitionLocked(options, event, update),
     options.coordination,
-  );
+  ));
 }
 
 export async function claimTask(options: TaskTransitionOptions): Promise<ProjectTask> {
-  await requireLifecycleCheckoutRoot(options.rootDirectory, { allowNonGit: true });
   // Acquire the reservation after checkout admission while holding the task
   // coordination and checkout mutation locks.
   let reserved = false;
@@ -391,13 +390,14 @@ export async function claimTask(options: TaskTransitionOptions): Promise<Project
       throw error;
     }
   };
-  if (options.coordinationHeld) return run();
-  return withCommonTaskLock(options.rootDirectory, options.taskId, "claim", run, options.coordination);
+  return withLifecycleAdmission(options.rootDirectory, () => options.coordinationHeld
+    ? run()
+    : withCommonTaskLock(options.rootDirectory, options.taskId, "claim", run, options.coordination));
 }
 
 export async function startTaskEpoch(options: TaskEpochOptions): Promise<TaskClaimBaseline> {
   await requireLifecycleCheckoutRoot(options.rootDirectory);
-  return withCommonTaskLock(options.rootDirectory, options.taskId, "epoch", () => withTaskLock(options.rootDirectory, options.taskDirectory, "epoch", options.taskId, async () => {
+  return withLifecycleAdmission(options.rootDirectory, () => withCommonTaskLock(options.rootDirectory, options.taskId, "epoch", () => withTaskLock(options.rootDirectory, options.taskDirectory, "epoch", options.taskId, async () => {
     const agent = await requireAgent(options.rootDirectory, options.owner);
     const taskPath = await findTaskFile(
       options.rootDirectory,
@@ -418,7 +418,7 @@ export async function startTaskEpoch(options: TaskEpochOptions): Promise<TaskCla
       reason: options.reason,
       ...(options.contractAmendment ? { contractAmendment: options.contractAmendment } : {}),
     });
-  }), options.coordination);
+  }), options.coordination));
 }
 
 export async function releaseTask(options: TaskTransitionOptions): Promise<ProjectTask> {
@@ -640,8 +640,7 @@ async function resumeDoneTask(
 }
 
 export async function doneTask(options: TaskTransitionOptions): Promise<ProjectTask> {
-  await requireLifecycleCheckoutRoot(options.rootDirectory, { allowNonGit: true });
-  return withCommonTaskLock(options.rootDirectory, options.taskId, "done", () => withTaskLock(options.rootDirectory, options.taskDirectory, "done", options.taskId, async () => {
+  return withLifecycleAdmission(options.rootDirectory, () => withCommonTaskLock(options.rootDirectory, options.taskId, "done", () => withTaskLock(options.rootDirectory, options.taskDirectory, "done", options.taskId, async () => {
     const agent = await requireAgent(options.rootDirectory, options.owner);
     const taskPath = await findTaskFile(
       options.rootDirectory,
@@ -865,7 +864,7 @@ export async function doneTask(options: TaskTransitionOptions): Promise<ProjectT
       );
     }
     return nextTask;
-  }), options.coordination);
+  }), options.coordination));
 }
 
 export async function cancelTask(options: TaskTransitionOptions): Promise<ProjectTask> {

@@ -1,4 +1,4 @@
-import { withLifecyclePublication } from "../repository/lifecycle-publication.js";
+import { withLifecycleAdmission, withLifecyclePublication } from "../repository/lifecycle-publication.js";
 import type { TaskDiagnosticSnapshot } from "./diagnostics.js";
 import { createHash } from "node:crypto";
 import { appendFile, lstat, mkdir } from "node:fs/promises";
@@ -693,6 +693,10 @@ async function recoverTerminalReservation(
 }
 
 export async function recoverTaskClaim(options: RecoverTaskClaimOptions): Promise<TaskClaimRecoveryResult> {
+  return withLifecycleAdmission(options.rootDirectory, () => recoverAdmittedTaskClaim(options));
+}
+
+async function recoverAdmittedTaskClaim(options: RecoverTaskClaimOptions): Promise<TaskClaimRecoveryResult> {
   if (options.actor.trim().length === 0) throw new TaskClaimRecoveryError(["An explicit operator --actor is required."]);
   if (options.reason.trim().length === 0) throw new TaskClaimRecoveryError(["An explicit --reason is required so the recovery stays auditable."]);
   const inspection = await inspectTaskClaim(options);
@@ -1085,6 +1089,12 @@ export interface DuplicateCompletionClassificationResult {
  * classification is a permanent operator decision.
  */
 export async function classifyDuplicateTaskCompletions(
+  options: ClassifyDuplicateTaskCompletionsOptions,
+): Promise<DuplicateCompletionClassificationResult> {
+  return withLifecycleAdmission(options.rootDirectory, () => classifyAdmittedDuplicateCompletions(options));
+}
+
+async function classifyAdmittedDuplicateCompletions(
   options: ClassifyDuplicateTaskCompletionsOptions,
 ): Promise<DuplicateCompletionClassificationResult> {
   if (options.actor.trim().length === 0) throw new TaskClaimRecoveryError(["An explicit operator --actor is required."]);

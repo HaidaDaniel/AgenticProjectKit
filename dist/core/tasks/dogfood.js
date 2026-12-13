@@ -2,8 +2,10 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { appendRunLog, requireAgent, } from "../agents/index.js";
 import { resolveContainedAgenticPath } from "../config/paths.js";
+import { withLifecycleAdmission } from "../repository/lifecycle-publication.js";
+import { withCommonTaskLock } from "./common-lock.js";
 import { appendTaskEvidence, readTaskEvidence, } from "./evidence.js";
-import { captureTaskEvidenceSubject, captureTaskScope, findTaskFile, loadTaskFile, readTaskBaseline, } from "./index.js";
+import { captureTaskEvidenceSubject, captureTaskScope, findTaskFile, loadTaskFile, readTaskBaseline, withTaskMutationLock, } from "./index.js";
 import { claimTask } from "./workflow.js";
 export const DOGFOOD_SESSION_DIRECTORY = ".agentic/sessions/dogfood";
 export const DOGFOOD_PROTOCOL_VERSION = "dogfood-v1";
@@ -183,6 +185,9 @@ function sessionFromStored(rootDirectory, stored, prompt) {
     };
 }
 export async function startDogfoodSession(options) {
+    return withLifecycleAdmission(options.rootDirectory, () => startAdmittedDogfoodSession(options));
+}
+async function startAdmittedDogfoodSession(options) {
     const agent = await requireAgent(options.rootDirectory, options.owner);
     let taskFile = await findTaskFile(options.rootDirectory, options.taskId, options.taskDirectory);
     let { task } = await loadTaskFile(taskFile);
@@ -216,26 +221,28 @@ export async function startDogfoodSession(options) {
         startedAt,
         status: "started",
     };
-    await requireNewSession(options.rootDirectory, task.id, sessionId);
-    const directory = sessionDirectory(options.rootDirectory, task.id, sessionId);
-    const promptFile = promptPath(options.rootDirectory, task.id, sessionId);
-    const metadataFile = metadataPath(options.rootDirectory, task.id, sessionId);
-    await resolveContainedAgenticPath(options.rootDirectory, relative(options.rootDirectory, directory).replace(/\\/g, "/"), "directory");
-    await resolveContainedAgenticPath(options.rootDirectory, relative(options.rootDirectory, promptFile).replace(/\\/g, "/"), "file");
-    await resolveContainedAgenticPath(options.rootDirectory, relative(options.rootDirectory, metadataFile).replace(/\\/g, "/"), "file");
-    await mkdir(directory, { recursive: true });
-    await writeFile(promptFile, prompt, "utf8");
-    await writeFile(metadataFile, `${JSON.stringify(stored, null, 2)}\n`, "utf8");
-    await appendRunLog(options.rootDirectory, {
-        event: "work",
-        agent,
-        task: task.id,
-        state: task.state,
-        outcome: "ok",
-        reason: `dogfood session started (${sessionId})`,
-        runId: sessionId,
+    return withTaskMutationLock(options.rootDirectory, options.taskDirectory, "dogfood session", task.id, async () => {
+        await requireNewSession(options.rootDirectory, task.id, sessionId);
+        const directory = sessionDirectory(options.rootDirectory, task.id, sessionId);
+        const promptFile = promptPath(options.rootDirectory, task.id, sessionId);
+        const metadataFile = metadataPath(options.rootDirectory, task.id, sessionId);
+        await resolveContainedAgenticPath(options.rootDirectory, relative(options.rootDirectory, directory).replace(/\\/g, "/"), "directory");
+        await resolveContainedAgenticPath(options.rootDirectory, relative(options.rootDirectory, promptFile).replace(/\\/g, "/"), "file");
+        await resolveContainedAgenticPath(options.rootDirectory, relative(options.rootDirectory, metadataFile).replace(/\\/g, "/"), "file");
+        await mkdir(directory, { recursive: true });
+        await writeFile(promptFile, prompt, "utf8");
+        await writeFile(metadataFile, `${JSON.stringify(stored, null, 2)}\n`, "utf8");
+        await appendRunLog(options.rootDirectory, {
+            event: "work",
+            agent,
+            task: task.id,
+            state: task.state,
+            outcome: "ok",
+            reason: `dogfood session started (${sessionId})`,
+            runId: sessionId,
+        });
+        return sessionFromStored(options.rootDirectory, stored, prompt);
     });
-    return sessionFromStored(options.rootDirectory, stored, prompt);
 }
 async function dogfoodSubject(rootDirectory, task, taskPath) {
     const baseline = await readTaskBaseline(rootDirectory, task.id);
@@ -250,6 +257,9 @@ async function dogfoodSubject(rootDirectory, task, taskPath) {
     };
 }
 export async function recordDogfoodResult(options) {
+    return withLifecycleAdmission(options.rootDirectory, () => withCommonTaskLock(options.rootDirectory, options.taskId, "dogfood result", () => withTaskMutationLock(options.rootDirectory, options.taskDirectory, "dogfood result", options.taskId, () => recordAdmittedDogfoodResult(options))));
+}
+async function recordAdmittedDogfoodResult(options) {
     const agent = await requireAgent(options.rootDirectory, options.owner);
     const sessionId = requireSessionId(options.sessionId);
     const stored = await loadStoredSession(options.rootDirectory, options.taskId, sessionId);
