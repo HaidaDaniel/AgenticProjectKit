@@ -12,7 +12,7 @@ const MAX_WITNESS_ENTRIES = 50_000;
 type WitnessMode = boolean | "ancestor";
 
 export class DiagnosticSnapshotError extends Error {
-  constructor(message: string, readonly transient = false) {
+  constructor(message: string, readonly transient = false, readonly publicationDirectory?: string) {
     super(`Diagnostic snapshot unavailable: ${message}.${transient ? " Retry with a new invocation." : ""}`);
     this.name = "DiagnosticSnapshotError";
   }
@@ -456,7 +456,8 @@ export class TaskDiagnosticSnapshot {
     const detail = state !== this.gitIdentity ? "Git state"
       : journalsChanged ? "lifecycle ownership journals"
       : relative(this.rootDirectory, changes[0]).slice(0, 160) || "repository root";
-    throw new DiagnosticSnapshotError(`inputs changed during capture (${detail})`, transient);
+    const common = this.lifecycleInventories.values().next().value?.commonDirectory;
+    throw new DiagnosticSnapshotError(`inputs changed during capture (${detail})`, transient, common);
   }
 
   static async run<T>(

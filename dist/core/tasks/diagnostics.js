@@ -7,9 +7,11 @@ import { LifecycleInputChanged, assertLifecycleCheckoutRoot, assertLifecycleSour
 const MAX_WITNESS_ENTRIES = 50_000;
 export class DiagnosticSnapshotError extends Error {
     transient;
-    constructor(message, transient = false) {
+    publicationDirectory;
+    constructor(message, transient = false, publicationDirectory) {
         super(`Diagnostic snapshot unavailable: ${message}.${transient ? " Retry with a new invocation." : ""}`);
         this.transient = transient;
+        this.publicationDirectory = publicationDirectory;
         this.name = "DiagnosticSnapshotError";
     }
 }
@@ -501,7 +503,8 @@ export class TaskDiagnosticSnapshot {
         const detail = state !== this.gitIdentity ? "Git state"
             : journalsChanged ? "lifecycle ownership journals"
                 : relative(this.rootDirectory, changes[0]).slice(0, 160) || "repository root";
-        throw new DiagnosticSnapshotError(`inputs changed during capture (${detail})`, transient);
+        const common = this.lifecycleInventories.values().next().value?.commonDirectory;
+        throw new DiagnosticSnapshotError(`inputs changed during capture (${detail})`, transient, common);
     }
     static async run(root, taskDirectory, project, options = {}) {
         const configPath = join(root, ".agentic/config.json");

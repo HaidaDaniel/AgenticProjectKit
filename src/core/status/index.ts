@@ -1,8 +1,9 @@
 import { countLiveWorktreeRegistrations, LIFECYCLE_WORKTREE_WARNING, MAX_LIFECYCLE_RECOVERY_WORKTREES, MAX_LIFECYCLE_WORKTREES, readLifecycleWriterProtocolWarning, readPendingLifecycleRemoval, type PendingLifecycleRemovalView } from "../repository/lifecycle-sources.js";
 import { DiagnosticSnapshotError, withDiagnosticSnapshot, type TaskDiagnosticSnapshot } from "../tasks/diagnostics.js";
 import { constants } from "node:fs";
-import { open, opendir } from "node:fs/promises";
+import { lstat, open, opendir } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 
 import { readRunLog, REASON_DISPLAY_LIMIT, summarizeReasonText, type RunLogEvent } from "../agents/index.js";
 import { syncAgentExports } from "../sync/index.js";
@@ -499,7 +500,23 @@ export async function readStatusSnapshot<T>(
   try {
     return await withDiagnosticSnapshot(rootDirectory, taskDirectory, project);
   } catch (error) {
-    if (!(error instanceof DiagnosticSnapshotError && error.transient) || performance.now() - started >= 5_000) throw error;
+    if (!(error instanceof DiagnosticSnapshotError && error.transient)) throw error;
+    // One verification publishes several times. An immediate second read
+    // often collides with its next write. Directory activity is a scheduling
+    // hint only. Never use it to validate or reuse the prior projection.
+    const common = error.publicationDirectory;
+    if (common) {
+      let previous = (await lstat(common, { bigint: true })).ctimeNs;
+      let quietSince = performance.now();
+      for (let probe = 0; probe < 16 && performance.now() - started < 4_500; probe++) {
+        await delay(200);
+        const current = (await lstat(common, { bigint: true })).ctimeNs;
+        if (current !== previous) quietSince = performance.now();
+        else if (performance.now() - quietSince >= 800) break;
+        previous = current;
+      }
+    }
+    if (performance.now() - started >= 5_000) throw error;
     return withDiagnosticSnapshot(rootDirectory, taskDirectory, project);
   }
 }
