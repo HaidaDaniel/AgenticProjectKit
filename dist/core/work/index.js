@@ -1,6 +1,6 @@
 import { withLifecycleAdmission, withLifecyclePublication } from "../repository/lifecycle-publication.js";
-import { createHash } from "node:crypto";
-import { mkdir, readFile, readdir, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import { createHash, randomUUID } from "node:crypto";
+import { link, mkdir, open, readFile, readdir, realpath, rename, rm, stat, unlink, writeFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { appendRunLog, requireAgent } from "../agents/index.js";
 import { readAgenticConfigFile } from "../config/index.js";
@@ -154,27 +154,44 @@ async function persistIssuedWorkerRun(options) {
     });
 }
 async function activateIssuedWorkerRun(options) {
-    return withLifecyclePublication(options.rootDirectory, "worker activation publication", async () => {
-        validateWorkerRunId(options.runId);
-        const path = issuedActivationPath(options.rootDirectory, options.taskId, options.runId);
-        await resolveContainedAgenticPath(options.rootDirectory, relative(options.rootDirectory, path).replace(/\\/g, "/"), "file");
-        const activation = {
-            protocol: WORKER_PROTOCOL,
-            taskId: options.taskId,
-            runId: options.runId,
-            packageHash: options.packageHash,
-            activatedAt: new Date().toISOString(),
-        };
+    const { rootDirectory, taskDirectory, taskId, runId, packageHash } = options;
+    validateWorkerRunId(runId);
+    const marker = `${WORK_SESSION_DIRECTORY}/${taskId}/${runId}/activation.json`;
+    const temporary = `${marker}.${randomUUID()}.tmp`;
+    const activation = {
+        protocol: WORKER_PROTOCOL, taskId, runId, packageHash, activatedAt: new Date().toISOString(),
+    };
+    // T fences checkout removal while the private file is prepared. Only the
+    // exclusive link publishes an active session, including on a lost response.
+    return withTaskMutationLock(rootDirectory, taskDirectory, "worker activation", taskId, async () => {
+        const stage = await resolveContainedAgenticPath(rootDirectory, temporary, "file");
+        const fd = await open(stage, "wx", 0o600);
         try {
-            await writeFile(path, `${JSON.stringify(activation)}\n`, { encoding: "utf8", flag: "wx" });
-        }
-        catch (error) {
-            if (error && typeof error === "object" && "code" in error && error.code === "EEXIST") {
-                throw new Error(`Worker run ${options.runId} is already activated; issued sessions are immutable.`);
+            try {
+                await fd.writeFile(`${JSON.stringify(activation)}\n`);
+                await fd.sync();
             }
-            throw error;
+            finally {
+                await fd.close();
+            }
+            await withLifecyclePublication(rootDirectory, "worker activation publication", async () => {
+                const path = await resolveContainedAgenticPath(rootDirectory, marker, "file");
+                await resolveContainedAgenticPath(rootDirectory, temporary, "file");
+                await link(stage, path).catch((error) => {
+                    if (error.code !== "EEXIST")
+                        throw error;
+                    throw new Error(`Worker run ${runId} is already activated; issued sessions are immutable.`);
+                });
+            });
+            return marker;
         }
-        return relative(options.rootDirectory, path).replace(/\\/g, "/");
+        finally {
+            await resolveContainedAgenticPath(rootDirectory, temporary, "file");
+            await unlink(stage).catch((error) => {
+                if (error.code !== "ENOENT")
+                    throw error;
+            });
+        }
     });
 }
 async function readIssuedWorkerRun(rootDirectory, taskId, runId) {
@@ -549,10 +566,8 @@ async function issueCoordinatedWork(options, budgetHeld) {
         throw new Error("Worker role or cost changed during admission. Retry with the current configuration.");
     }
     requireWorkRole(task, options.owner, options.target, role);
-    if (selectedResource && (!selectedResource.capabilities.workerProtocols.includes(WORKER_PROTOCOL)
-        || (selectedResource.capabilities.roles.length && !selectedResource.capabilities.roles.includes(role)))) {
-        throw new Error(`Resource ${selectedResource.id} does not support ${role} with ${WORKER_PROTOCOL}.`);
-    }
+    // The registry validates protocol support. Role aliases and availability
+    // belong to execution routing, not the explicit resource identity binding.
     const claimed = task.state === "todo";
     const projected = claimed ? { ...task, state: "doing", owner: options.owner } : task;
     const promptInput = buildTaskPromptInput(options.target, projected, resolveLevel(task, options.level), {
@@ -722,6 +737,7 @@ async function issueCoordinatedWork(options, budgetHeld) {
         }
         const activate = () => activateIssuedWorkerRun({
             rootDirectory: options.rootDirectory,
+            taskDirectory: config.taskDirectory,
             taskId: task.id,
             runId,
             packageHash: persisted.packageHash,

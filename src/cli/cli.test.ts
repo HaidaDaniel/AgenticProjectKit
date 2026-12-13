@@ -3420,6 +3420,49 @@ test("worker material round trip preserves typed checks, large lists and the ful
   assert.throws(() => parseWorkerPackage({ ...pkg, constraints: { ...pkg.constraints, verification: ["builtin"] } }), /projection conflicts/);
 });
 
+test("worker activation publishes complete bytes and retries keep the original claim", async () => {
+  await withTempDirectory(async (directory) => {
+    await mkdir(join(directory, ".tasks"));
+    const task = join(directory, ".tasks/0001-task.md");
+    await writeFile(task, buildTaskMarkdown("0001", "Activation", "todo"));
+    assert.equal((await runCli(["agent", "register", "--id", "owner", "--platform", "generic", "--model", "fixture"], directory)).exitCode, 0);
+    const args = ["work", "0001", "--owner", "owner", "--target", "codex", "--role", "implement", "--json"];
+    const hook = join(directory, "partial.cjs");
+    await writeFile(hook, `
+      const fs = require("node:fs/promises");
+      const open = fs.open;
+      fs.open = async (path, ...args) => {
+        const fd = await open(path, ...args);
+        if (String(path).includes("activation.json.")) {
+          fd.writeFile = async () => {
+            await fd.write('{"protocol":');
+            throw new Error("interrupted activation bytes");
+          };
+        }
+        return fd;
+      };
+      require("node:module").syncBuiltinESMExports();
+    `);
+    const first = await runCli(args, directory, { ...process.env, NODE_OPTIONS: '--require="' + hook + '"' });
+    assert.equal(first.exitCode, 1);
+    assert.match(first.stderr, /interrupted activation bytes.*--role implement/);
+    const sessions = join(directory, ".agentic/sessions/work/0001");
+    const [interrupted] = await readdir(sessions);
+    assert.deepEqual((await readdir(join(sessions, interrupted))).sort(), ["metadata.json", "package.json"]);
+    const claimed = await readFile(task, "utf8");
+    assert.equal(parseTaskMarkdown(claimed).owner, "owner");
+    const retry = await runCli(args, directory);
+    assert.equal(retry.exitCode, 0, retry.stderr);
+    const issued = JSON.parse(retry.stdout) as { runId: string };
+    const repeat = await runCli(args, directory);
+    assert.equal(repeat.exitCode, 1);
+    assert.ok(repeat.stderr.includes(`Worker run ${issued.runId} is already active`), repeat.stderr);
+    assert.equal(await readFile(task, "utf8"), claimed);
+    assert.equal((await readdir(sessions)).length, 2);
+    assert.equal(JSON.parse(await readFile(join(sessions, issued.runId, "activation.json"), "utf8")).runId, issued.runId);
+  });
+});
+
 test("worker and dogfood deterministic refusals preserve todo and an existing claim", async () => {
   await withTempDirectory(async (directory) => {
     await mkdir(join(directory, ".tasks"));

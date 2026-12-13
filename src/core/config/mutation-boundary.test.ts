@@ -7,7 +7,7 @@ import test from "node:test";
 
 import { resolveContainedAgenticPath, resolveContainedDeleteBatch, resolveContainedWriteBatch } from "./paths.js";
 
-const EXPECTED_CALL_SITE_FINGERPRINT = "a0ef8d766a8fa46b565bafdb9141a9c89fcdc1171a9039335558c15568df4b8d";
+const EXPECTED_CALL_SITE_FINGERPRINT = "839a807c1cd6f9c2825e588b856f4995c6faf6eb65fb05edfbd998539e2c3d33";
 
 const SITE_BOUNDARIES: Record<string, string> = {
   "src/core/agents/index.ts::migrateAdmittedAgentLogs::rm": "repository-contained",
@@ -110,6 +110,8 @@ const SITE_BOUNDARIES: Record<string, string> = {
   "src/core/tasks/verification-runs.ts::appendVerificationRunRecordUnlocked::mkdir": "repository-contained",
   "src/core/tasks/workflow.ts::createStaleTaskLock::mkdir": "repository-contained",
   "src/core/tasks/workflow.ts::createStaleTaskLock::writeFile": "repository-contained",
+  "src/core/work/index.ts::activateIssuedWorkerRun::link": "repository-contained",
+  "src/core/work/index.ts::activateIssuedWorkerRun::unlink": "repository-contained",
   "src/core/work/index.ts::activateIssuedWorkerRun::writeFile": "repository-contained",
   "src/core/work/index.ts::persistIssuedWorkerRun::mkdir": "repository-contained",
   "src/core/work/index.ts::persistIssuedWorkerRun::rename": "repository-contained",
@@ -185,7 +187,7 @@ const MUTATION_DECISIONS: Record<string, MutationDecision> = {
   "src/core/tasks/review.ts": { category: "repository-contained", reason: "Review sessions are written under the contained .agentic/reviews directory." },
   "src/core/tasks/verification-runs.ts": { category: "repository-contained", reason: "Verification run journal appends are resolved through the contained .agentic path guard and published under the dedicated journal append lock." },
   "src/core/tasks/workflow.ts": { category: "repository-contained", reason: "Stale-lock markers are written under the contained task directory." },
-  "src/core/work/index.ts": { category: "repository-contained", reason: "Worker packages are staged in a temporary directory and published into the contained session directory." },
+  "src/core/work/index.ts": { category: "repository-contained", reason: "Packages are staged and renamed into contained session directories. Activation writes an exclusive private file inside the run directory, links it without overwriting the contained marker and unlinks only its own staging name." },
   "src/core/work/session.ts": { category: "repository-contained", reason: "Work session locks live under the contained .agentic runtime directory." },
   "src/core/workspaces/index.ts": { category: "external-owned", reason: "Managed checkout cleanup requires ownership, containment and clean-state proof. Runtime unlink requires receipt-identical single-link bytes, current authority and a matching file identity at submission. Resuming an interrupted removal deletes only a contained checkout whose original directory generation, seal, receipt and quiescent native attempt are proven and whose every residual entry is tracked content at the sealed head or receipt-identical lifecycle bytes, then retires exactly the one unlocked Git administration entry pointing at it." },
   "src/core/tasks/claim-recovery.ts": { category: "repository-contained", reason: "Recovery audit records are written under the contained .agentic runtime directory; shared coordination locks are published by the common-lock helper." },

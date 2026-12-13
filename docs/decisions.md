@@ -2992,3 +2992,9 @@ Both Quality jobs time out after 45 minutes. Canonical `pnpm quality:ci` took
 19 to 26 minutes locally, which left no margin under the former 20-minute
 limit. The measurements are in the
 [C6 qualification](audits/v066-c6-hosted-quality-qualification.md).
+
+## ADR-0147 - Bind worker issuance to the material task and exclusive activation
+
+The owner can claim a todo task through worker issuance. Validating a subset of constraint lengths before that transition left independent deterministic rejection paths in target selection and package parsing. The producer now constructs a consumer-validated draft with the same material snapshot used by claims. Claim checks it again under the checkout task lock. The full snapshot preserves typed verification and approval requirements while legacy v1 packages keep their original hash.
+
+The existing review budget lock precedes common task coordination when needed. Common coordination serializes claim, candidate binding, duplicate checks, package publication and activation with ownership changes and results. The checkout task lock fences staging against removal. The review lifecycle lock also protects review activation against orphan cleanup. The common publication guard covers only short publications. A synced private activation file becomes visible by exclusive link. Retrying an inactive issuance reuses the claim and creates a new run. Successful activation is the durable authorization and budget boundary. An existing unresolved activation for the same assignment and candidate prevents duplicate issuance. The recovery instructions and limitations are in [the task system](task-system.md#interrupted-worker-issuance).

@@ -1,0 +1,617 @@
+{
+  "files": {
+    "dist/core/work/contract.js": "dbb405fde45899ea742ab3f8a755952ec71b05c8448a853c9e49199d0b31437d",
+    "dist/core/work/session.js": "89426ec648a725fbe19f23604120814181a665c82e01c6ba3f2cc4d11a3d4667",
+    "dist/core/work/index.js": "1e410382eddf6c5e8fdce9b8f07f3ac21559f8349321453564f2c52ee478a257",
+    "dist/core/tasks/index.js": "189da4bd4cc230d71c742bf9d3c6361a8cf2853cd7389206c4676282a872da28",
+    "dist/core/tasks/workflow.js": "e01a81a5582a43274b936fd8165a792547883176e277b3a7caa973ab3010c883",
+    "dist/core/tasks/dogfood.js": "098f3663def099ee56b3d9fd3364d36ebde0f7be6f65a5005247fd0134da4699"
+  },
+  "recovery": [
+    {
+      "mode": "claim-log",
+      "injected": true,
+      "failed": 1,
+      "error": "synthetic claim-log failure Inspect task provenance for work-1797177135380-1nsdzu. If inactive, correct the cause and retry apk work with the same owner, target, resource, level and --role implement. An existing claim is retained.\n",
+      "initial": {
+        "claimed": true,
+        "baselines": 1,
+        "active": 0,
+        "markers": 0
+      },
+      "retry": {
+        "exit": 0,
+        "error": "",
+        "claimed": true,
+        "baselines": 1,
+        "active": 1,
+        "markers": 1
+      },
+      "repeat": {
+        "exit": 1,
+        "error": "Worker run work-1797177135611-f0harl is already active. Use .agentic/sessions/work/0001/work-1797177135611-f0harl/package.json and submit its result before reissuing.\n",
+        "claimed": true,
+        "baselines": 1,
+        "active": 1,
+        "markers": 1
+      }
+    },
+    {
+      "mode": "binding",
+      "injected": true,
+      "failed": 1,
+      "error": "synthetic binding failure Inspect task provenance for work-1797177136662-w3lu4f. If inactive, correct the cause and retry apk work with the same owner, target, resource, level and --role implement. An existing claim is retained.\n",
+      "initial": {
+        "claimed": true,
+        "baselines": 1,
+        "active": 0,
+        "markers": 0
+      },
+      "retry": {
+        "exit": 0,
+        "error": "",
+        "claimed": true,
+        "baselines": 1,
+        "active": 1,
+        "markers": 1
+      },
+      "repeat": {
+        "exit": 1,
+        "error": "Worker run work-1797177137007-mhcs86 is already active. Use .agentic/sessions/work/0001/work-1797177137007-mhcs86/package.json and submit its result before reissuing.\n",
+        "claimed": true,
+        "baselines": 1,
+        "active": 1,
+        "markers": 1
+      }
+    },
+    {
+      "mode": "publication",
+      "injected": true,
+      "failed": 1,
+      "error": "synthetic publication failure Inspect task provenance for work-1797177138196-41sq17. If inactive, correct the cause and retry apk work with the same owner, target, resource, level and --role implement. An existing claim is retained.\n",
+      "initial": {
+        "claimed": true,
+        "baselines": 1,
+        "active": 0,
+        "markers": 0
+      },
+      "retry": {
+        "exit": 0,
+        "error": "",
+        "claimed": true,
+        "baselines": 1,
+        "active": 1,
+        "markers": 1
+      },
+      "repeat": {
+        "exit": 1,
+        "error": "Worker run work-1797177138556-zvglmy is already active. Use .agentic/sessions/work/0001/work-1797177138556-zvglmy/package.json and submit its result before reissuing.\n",
+        "claimed": true,
+        "baselines": 1,
+        "active": 1,
+        "markers": 1
+      }
+    },
+    {
+      "mode": "work-log",
+      "injected": true,
+      "failed": 1,
+      "error": "synthetic work-log failure Inspect task provenance for work-1797177139706-6lipee. If inactive, correct the cause and retry apk work with the same owner, target, resource, level and --role implement. An existing claim is retained.\n",
+      "initial": {
+        "claimed": true,
+        "baselines": 1,
+        "active": 0,
+        "markers": 0
+      },
+      "retry": {
+        "exit": 0,
+        "error": "",
+        "claimed": true,
+        "baselines": 1,
+        "active": 1,
+        "markers": 1
+      },
+      "repeat": {
+        "exit": 1,
+        "error": "Worker run work-1797177140064-ipx5d1 is already active. Use .agentic/sessions/work/0001/work-1797177140064-ipx5d1/package.json and submit its result before reissuing.\n",
+        "claimed": true,
+        "baselines": 1,
+        "active": 1,
+        "markers": 1
+      }
+    },
+    {
+      "mode": "activation",
+      "injected": true,
+      "failed": 1,
+      "error": "synthetic activation failure Inspect task provenance for work-1797177141170-wkpebj. If inactive, correct the cause and retry apk work with the same owner, target, resource, level and --role implement. An existing claim is retained.\n",
+      "initial": {
+        "claimed": true,
+        "baselines": 1,
+        "active": 0,
+        "markers": 0
+      },
+      "retry": {
+        "exit": 0,
+        "error": "",
+        "claimed": true,
+        "baselines": 1,
+        "active": 1,
+        "markers": 1
+      },
+      "repeat": {
+        "exit": 1,
+        "error": "Worker run work-1797177141730-mqhakg is already active. Use .agentic/sessions/work/0001/work-1797177141730-mqhakg/package.json and submit its result before reissuing.\n",
+        "claimed": true,
+        "baselines": 1,
+        "active": 1,
+        "markers": 1
+      }
+    },
+    {
+      "mode": "partial",
+      "injected": true,
+      "failed": 1,
+      "error": "synthetic partial failure Inspect task provenance for work-1797177142796-0sc2y8. If inactive, correct the cause and retry apk work with the same owner, target, resource, level and --role implement. An existing claim is retained.\n",
+      "initial": {
+        "claimed": true,
+        "baselines": 1,
+        "active": 0,
+        "markers": 0
+      },
+      "retry": {
+        "exit": 0,
+        "error": "",
+        "claimed": true,
+        "baselines": 1,
+        "active": 1,
+        "markers": 1
+      },
+      "repeat": {
+        "exit": 1,
+        "error": "Worker run work-1797177143350-qgj240 is already active. Use .agentic/sessions/work/0001/work-1797177143350-qgj240/package.json and submit its result before reissuing.\n",
+        "claimed": true,
+        "baselines": 1,
+        "active": 1,
+        "markers": 1
+      }
+    },
+    {
+      "mode": "sync",
+      "injected": true,
+      "failed": 1,
+      "error": "synthetic sync failure Inspect task provenance for work-1797177144334-6okwtf. If inactive, correct the cause and retry apk work with the same owner, target, resource, level and --role implement. An existing claim is retained.\n",
+      "initial": {
+        "claimed": true,
+        "baselines": 1,
+        "active": 0,
+        "markers": 0
+      },
+      "retry": {
+        "exit": 0,
+        "error": "",
+        "claimed": true,
+        "baselines": 1,
+        "active": 1,
+        "markers": 1
+      },
+      "repeat": {
+        "exit": 1,
+        "error": "Worker run work-1797177144822-iyb6x2 is already active. Use .agentic/sessions/work/0001/work-1797177144822-iyb6x2/package.json and submit its result before reissuing.\n",
+        "claimed": true,
+        "baselines": 1,
+        "active": 1,
+        "markers": 1
+      }
+    },
+    {
+      "mode": "link",
+      "injected": true,
+      "failed": 1,
+      "error": "synthetic link failure Inspect task provenance for work-1797177145760-g77bb7. If inactive, correct the cause and retry apk work with the same owner, target, resource, level and --role implement. An existing claim is retained.\n",
+      "initial": {
+        "claimed": true,
+        "baselines": 1,
+        "active": 0,
+        "markers": 0
+      },
+      "retry": {
+        "exit": 0,
+        "error": "",
+        "claimed": true,
+        "baselines": 1,
+        "active": 1,
+        "markers": 1
+      },
+      "repeat": {
+        "exit": 1,
+        "error": "Worker run work-1797177146251-fvrb3y is already active. Use .agentic/sessions/work/0001/work-1797177146251-fvrb3y/package.json and submit its result before reissuing.\n",
+        "claimed": true,
+        "baselines": 1,
+        "active": 1,
+        "markers": 1
+      }
+    },
+    {
+      "mode": "lost",
+      "injected": true,
+      "failed": 1,
+      "error": "synthetic lost failure Inspect task provenance for work-1797177147192-kshllp. If inactive, correct the cause and retry apk work with the same owner, target, resource, level and --role implement. An existing claim is retained.\n",
+      "initial": {
+        "claimed": true,
+        "baselines": 1,
+        "active": 1,
+        "markers": 1
+      },
+      "retry": {
+        "exit": 1,
+        "error": "Worker run work-1797177147192-kshllp is already active. Use .agentic/sessions/work/0001/work-1797177147192-kshllp/package.json and submit its result before reissuing.\n",
+        "claimed": true,
+        "baselines": 1,
+        "active": 1,
+        "markers": 1
+      },
+      "repeat": {
+        "exit": 1,
+        "error": "Worker run work-1797177147192-kshllp is already active. Use .agentic/sessions/work/0001/work-1797177147192-kshllp/package.json and submit its result before reissuing.\n",
+        "claimed": true,
+        "baselines": 1,
+        "active": 1,
+        "markers": 1
+      }
+    },
+    {
+      "mode": "cleanup",
+      "injected": true,
+      "failed": 1,
+      "error": "synthetic cleanup failure Inspect task provenance for work-1797177148423-uu55d6. If inactive, correct the cause and retry apk work with the same owner, target, resource, level and --role implement. An existing claim is retained.\n",
+      "initial": {
+        "claimed": true,
+        "baselines": 1,
+        "active": 1,
+        "markers": 1
+      },
+      "retry": {
+        "exit": 1,
+        "error": "Worker run work-1797177148423-uu55d6 is already active. Use .agentic/sessions/work/0001/work-1797177148423-uu55d6/package.json and submit its result before reissuing.\n",
+        "claimed": true,
+        "baselines": 1,
+        "active": 1,
+        "markers": 1
+      },
+      "repeat": {
+        "exit": 1,
+        "error": "Worker run work-1797177148423-uu55d6 is already active. Use .agentic/sessions/work/0001/work-1797177148423-uu55d6/package.json and submit its result before reissuing.\n",
+        "claimed": true,
+        "baselines": 1,
+        "active": 1,
+        "markers": 1
+      }
+    }
+  ],
+  "reviews": [
+    {
+      "mode": "partial",
+      "initial": 0,
+      "retry": 0,
+      "repeat": "Frontier run budget exhausted for task 0001; no additional scarce-frontier run may be issued.\n",
+      "active": 1,
+      "run": "work-1797177263019-rd89e0",
+      "terminal": 0,
+      "budget": "Review budget: max=8; used=1; granted=0; effective=8; exhausted=false; frontier=1/1 passes, 1/1 runs"
+    },
+    {
+      "mode": "lost",
+      "initial": 1,
+      "retry": 1,
+      "repeat": "Frontier run budget exhausted for task 0001; no additional scarce-frontier run may be issued.\n",
+      "active": 1,
+      "run": "work-1797177268197-1qkaji",
+      "terminal": 0,
+      "budget": "Review budget: max=8; used=1; granted=0; effective=8; exhausted=false; frontier=1/1 passes, 1/1 runs"
+    },
+    {
+      "mode": "link",
+      "initial": 0,
+      "retry": 0,
+      "repeat": "Frontier run budget exhausted for task 0001; no additional scarce-frontier run may be issued.\n",
+      "active": 1,
+      "run": "work-1797177275453-ax6t5e",
+      "terminal": 0,
+      "budget": "Review budget: max=8; used=1; granted=0; effective=8; exhausted=false; frontier=1/1 passes, 1/1 runs"
+    },
+    {
+      "mode": "cleanup",
+      "initial": 1,
+      "retry": 1,
+      "repeat": "Frontier run budget exhausted for task 0001; no additional scarce-frontier run may be issued.\n",
+      "active": 1,
+      "run": "work-1797177279864-f33ij2",
+      "terminal": 0,
+      "budget": "Review budget: max=8; used=1; granted=0; effective=8; exhausted=false; frontier=1/1 passes, 1/1 runs"
+    }
+  ],
+  "compatibility": [
+    {
+      "issuedBy": "13de98a",
+      "legacy": "work-1797177149816-ybvnv0",
+      "result": 0,
+      "unchanged": {
+        "package.json": "5b049c6edce8e88019914dea31ada33acb0af97fe19ead7138a2dac5db1bfc2e",
+        "activation.json": "5575e1335ac54723808c0d008342976311d0cb5cae16b97a9a7953d42c2f3415",
+        "metadata.json": "3a1fe9dc9e2b955efbd7cb86a1c24e2e2dff721430fbd9af806f7864b31b9172"
+      },
+      "successor": "work-1797177150637-cg8v5r",
+      "statuses": [
+        [
+          "work-1797177149816-ybvnv0",
+          "completed"
+        ],
+        [
+          "work-1797177150637-cg8v5r",
+          "pending"
+        ]
+      ]
+    },
+    {
+      "owner": "other",
+      "target": "codex",
+      "exit": 1,
+      "diagnostic": "Task 0001 is owned by owner, not other.\n",
+      "unchanged": {
+        "0001-fixture.md": "6ce86a503413586e957b73d252fe94e42b95c27b5c5f5a64fb2006581f5039b5",
+        "task-baselines.jsonl": "c8d3f2a56d1b01a8d409967cb5fb56f74a12313c29dd13be886a185b48ff2180",
+        "0001.json": "86ee4d2c38cfe901c86f81cf5442e553097bbc80cab44b7804e6d0d253adee5e"
+      }
+    },
+    {
+      "owner": "owner",
+      "target": "no-target",
+      "exit": 1,
+      "diagnostic": "Unsupported prompt agent: no-target. Expected one of: agents, claude, codex, gemini, opencode, cursor.\n",
+      "unchanged": {
+        "0001-fixture.md": "6ce86a503413586e957b73d252fe94e42b95c27b5c5f5a64fb2006581f5039b5",
+        "task-baselines.jsonl": "c8d3f2a56d1b01a8d409967cb5fb56f74a12313c29dd13be886a185b48ff2180",
+        "0001.json": "86ee4d2c38cfe901c86f81cf5442e553097bbc80cab44b7804e6d0d253adee5e"
+      }
+    },
+    {
+      "parallel": 3,
+      "states": [
+        1,
+        0,
+        1
+      ],
+      "unchanged": {
+        "0001-fixture.md": "6ce86a503413586e957b73d252fe94e42b95c27b5c5f5a64fb2006581f5039b5",
+        "task-baselines.jsonl": "c8d3f2a56d1b01a8d409967cb5fb56f74a12313c29dd13be886a185b48ff2180",
+        "0001.json": "86ee4d2c38cfe901c86f81cf5442e553097bbc80cab44b7804e6d0d253adee5e"
+      },
+      "active": 1,
+      "errors": [
+        "Worker run work-1797177152514-z7fi8d is already active. Use .agentic/sessions/work/0001/work-1797177152514-z7fi8d/packag",
+        "",
+        "Worker run work-1797177152514-z7fi8d is already active. Use .agentic/sessions/work/0001/work-1797177152514-z7fi8d/packag"
+      ]
+    }
+  ],
+  "dots": [
+    {
+      "dimension": "task-id",
+      "length": 120,
+      "materialUTF16": null,
+      "workExit": 0,
+      "state": "doing",
+      "activationCount": 1,
+      "error": ""
+    },
+    {
+      "dimension": "task-id",
+      "length": 121,
+      "materialUTF16": null,
+      "workExit": 1,
+      "state": "todo",
+      "activationCount": 0,
+      "error": "worker package.task.id must be at most 120 characters."
+    },
+    {
+      "dimension": "resource-id",
+      "length": 160,
+      "materialUTF16": null,
+      "workExit": 0,
+      "state": "doing",
+      "activationCount": 1,
+      "error": ""
+    },
+    {
+      "dimension": "resource-id",
+      "length": 161,
+      "materialUTF16": null,
+      "workExit": 1,
+      "state": "todo",
+      "activationCount": 0,
+      "error": "worker package.provenance.resourceId must be at most 160 characters."
+    },
+    {
+      "dimension": "target",
+      "length": 6,
+      "materialUTF16": null,
+      "workExit": 0,
+      "state": "doing",
+      "activationCount": 1,
+      "error": ""
+    },
+    {
+      "dimension": "target",
+      "length": 9,
+      "materialUTF16": null,
+      "workExit": 1,
+      "state": "todo",
+      "activationCount": 0,
+      "error": "Unsupported prompt agent: no-target. Expected one of: agents, claude, codex, gemini, opencode, cursor."
+    },
+    {
+      "dimension": "title",
+      "length": 320,
+      "materialUTF16": null,
+      "workExit": 0,
+      "state": "doing",
+      "activationCount": 1,
+      "error": ""
+    },
+    {
+      "dimension": "title",
+      "length": 321,
+      "materialUTF16": null,
+      "workExit": 0,
+      "state": "doing",
+      "activationCount": 1,
+      "error": ""
+    },
+    {
+      "dimension": "allowed-files",
+      "length": 1024,
+      "materialUTF16": null,
+      "workExit": 0,
+      "state": "doing",
+      "activationCount": 1,
+      "error": ""
+    },
+    {
+      "dimension": "allowed-files",
+      "length": 1025,
+      "materialUTF16": null,
+      "workExit": 0,
+      "state": "doing",
+      "activationCount": 1,
+      "error": ""
+    },
+    {
+      "dimension": "forbidden-files",
+      "length": 1024,
+      "materialUTF16": null,
+      "workExit": 0,
+      "state": "doing",
+      "activationCount": 1,
+      "error": ""
+    },
+    {
+      "dimension": "forbidden-files",
+      "length": 1025,
+      "materialUTF16": null,
+      "workExit": 0,
+      "state": "doing",
+      "activationCount": 1,
+      "error": ""
+    },
+    {
+      "dimension": "criteria",
+      "length": 1024,
+      "materialUTF16": null,
+      "workExit": 0,
+      "state": "doing",
+      "activationCount": 1,
+      "error": ""
+    },
+    {
+      "dimension": "criteria",
+      "length": 1025,
+      "materialUTF16": null,
+      "workExit": 0,
+      "state": "doing",
+      "activationCount": 1,
+      "error": ""
+    },
+    {
+      "dimension": "verification",
+      "length": 1024,
+      "materialUTF16": null,
+      "workExit": 0,
+      "state": "doing",
+      "activationCount": 1,
+      "error": ""
+    },
+    {
+      "dimension": "verification",
+      "length": 1025,
+      "materialUTF16": null,
+      "workExit": 0,
+      "state": "doing",
+      "activationCount": 1,
+      "error": ""
+    },
+    {
+      "dimension": "context-count",
+      "length": 10,
+      "materialUTF16": null,
+      "workExit": 0,
+      "state": "doing",
+      "activationCount": 1,
+      "error": ""
+    },
+    {
+      "dimension": "context-count",
+      "length": 70,
+      "materialUTF16": null,
+      "workExit": 0,
+      "state": "doing",
+      "activationCount": 1,
+      "error": ""
+    },
+    {
+      "dimension": "context-path",
+      "length": 320,
+      "materialUTF16": null,
+      "workExit": 0,
+      "state": "doing",
+      "activationCount": 1,
+      "error": ""
+    },
+    {
+      "dimension": "context-path",
+      "length": 321,
+      "materialUTF16": null,
+      "workExit": 0,
+      "state": "doing",
+      "activationCount": 1,
+      "error": ""
+    },
+    {
+      "dimension": "material",
+      "length": 99999,
+      "materialUTF16": 99999,
+      "workExit": 0,
+      "state": "doing",
+      "activationCount": 1,
+      "error": ""
+    },
+    {
+      "dimension": "material",
+      "length": 100000,
+      "materialUTF16": 100000,
+      "workExit": 0,
+      "state": "doing",
+      "activationCount": 1,
+      "error": ""
+    },
+    {
+      "dimension": "material",
+      "length": 100001,
+      "materialUTF16": 100001,
+      "workExit": 1,
+      "state": "todo",
+      "activationCount": 0,
+      "error": "Task contract snapshot exceeds the 100000-character safety bound."
+    }
+  ],
+  "contracts": 385,
+  "inventoryDifferences": [
+    {
+      "file": ".tasks/0384-unify-worker-issuance-and-claim-consistency.md",
+      "units": 2557,
+      "typed": true,
+      "checks": 3,
+      "pass": true
+    }
+  ]
+}

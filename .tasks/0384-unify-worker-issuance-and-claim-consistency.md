@@ -30,6 +30,8 @@ Unify worker issuance and claim consistency for the final v0.6.6 corrective spri
 - docs/progress.md
 - docs/decisions.md
 - src/core/tasks/task.test.ts
+- src/core/config/mutation-boundary.test.ts
+- docs/task-system.md
 - src/cli/cli.test.ts
 - dist/**
 - src/core/work/**
