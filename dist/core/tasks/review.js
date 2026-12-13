@@ -40,12 +40,13 @@ function validateReviewRunId(value) {
     return value;
 }
 async function writePreparedReview(rootDirectory, preparation) {
+    const content = `${JSON.stringify(preparation)}\n`;
     return withLifecyclePublication(rootDirectory, "review preparation publication", async () => {
         const path = reviewSessionPath(rootDirectory, preparation.taskId, preparation.reviewRunId);
         await resolveContainedAgenticPath(rootDirectory, relative(rootDirectory, path).replace(/\\/g, "/"), "file");
         await mkdir(join(rootDirectory, TASK_REVIEW_SESSIONS_PATH, preparation.taskId), { recursive: true });
         try {
-            await writeFile(path, `${JSON.stringify(preparation)}\n`, { encoding: "utf8", flag: "wx" });
+            await writeFile(path, content, { encoding: "utf8", flag: "wx" });
         }
         catch (error) {
             if (error && typeof error === "object" && "code" in error && error.code === "EEXIST") {

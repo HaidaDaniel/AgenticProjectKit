@@ -263,45 +263,11 @@ async function readLegacyAgents(rootDirectory: string): Promise<RegisteredAgent[
     .map((agent) => canonicalAgent(agent));
 }
 
-async function writeAgentShard(
-  rootDirectory: string,
-  agent: RegisteredAgent,
-  allowIdenticalExisting: boolean,
-): Promise<"written" | "skipped"> {
-  const path = agentPath(rootDirectory, agent.id);
-  const content = stableAgentJson(agent);
-
-  await resolveContainedAgenticPath(
-    rootDirectory,
-    relative(rootDirectory, path).replace(/\\/g, "/"),
-    "file",
-  );
+async function writeAgentShard(rootDirectory: string, id: string, content: string): Promise<void> {
+  const path = agentPath(rootDirectory, id);
+  await resolveContainedAgenticPath(rootDirectory, relative(rootDirectory, path).replace(/\\/g, "/"), "file");
   await mkdir(dirname(path), { recursive: true });
-
-  try {
-    await writeFile(path, content, {
-      encoding: "utf8",
-      flag: "wx",
-    });
-    return "written";
-  } catch (error: unknown) {
-    if (
-      error &&
-      typeof error === "object" &&
-      "code" in error &&
-      error.code === "EEXIST" &&
-      allowIdenticalExisting
-    ) {
-      const existing = canonicalAgent(JSON.parse(await readFile(path, "utf8")) as Partial<RegisteredAgent>);
-      if (stableAgentJson(existing) === content) {
-        return "skipped";
-      }
-
-      throw new Error(`Agent shard conflict: ${agent.id}`);
-    }
-
-    throw error;
-  }
+  await writeFile(path, content, { encoding: "utf8", flag: "wx" });
 }
 
 export async function listAgents(rootDirectory: string, diagnosticSnapshot?: TaskDiagnosticSnapshot): Promise<RegisteredAgent[]> {
@@ -364,6 +330,7 @@ export async function registerAgent(
       label: input.label?.trim() || input.id,
       created: input.created ?? new Date().toISOString(),
     };
+    const content = stableAgentJson(agent);
     for (let attempt = 0; attempt < 3; attempt += 1) {
       const legacy = await logFileWitness(rootDirectory, AGENTS_PATH);
       const directory = await agentShardDirectoryVersion(rootDirectory);
@@ -374,7 +341,7 @@ export async function registerAgent(
       const published = await withLifecyclePublication(rootDirectory, "agent register", async () => {
         if (await logFileWitness(rootDirectory, AGENTS_PATH) !== legacy
           || await agentShardDirectoryVersion(rootDirectory) !== directory) return false;
-        await writeAgentShard(rootDirectory, agent, false);
+        await writeAgentShard(rootDirectory, agent.id, content);
         await appendRunLog(rootDirectory, { event: "register", agent, outcome: "ok" });
         return true;
       });
@@ -613,13 +580,21 @@ async function migrateAdmittedAgentLogs(rootDirectory: string, removeLegacy: boo
   let runEventsSkipped = 0;
 
   for (const agent of legacyAgents) {
-    const result = await withLifecyclePublication(rootDirectory, "agent migrate-logs registration", () =>
-      writeAgentShard(rootDirectory, agent, true));
-    if (result === "written") {
-      agentsWritten.push(agent.id);
-    } else {
-      agentsSkipped.push(agent.id);
+    const path = agentPath(rootDirectory, agent.id);
+    const relativePath = relative(rootDirectory, path).replace(/\\/g, "/");
+    const content = stableAgentJson(agent);
+    const witness = await logFileWitness(rootDirectory, relativePath);
+    if (witness) {
+      const existing = canonicalAgent(JSON.parse(await readFile(path, "utf8")) as Partial<RegisteredAgent>);
+      if (stableAgentJson(existing) !== content) throw new Error(`Agent shard conflict: ${agent.id}`);
     }
+    await withLifecyclePublication(rootDirectory, "agent migrate-logs registration", async () => {
+      if (await logFileWitness(rootDirectory, relativePath) !== witness) {
+        throw new Error("Agent shard changed during migration; legacy journals are retained. Retry migration.");
+      }
+      if (!witness) await writeAgentShard(rootDirectory, agent.id, content);
+    });
+    (witness ? agentsSkipped : agentsWritten).push(agent.id);
   }
 
   for (const event of legacyEvents) {

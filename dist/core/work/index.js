@@ -38,9 +38,6 @@ function issuedSessionDirectory(rootDirectory, taskId, runId) {
 function issuedActivationPath(rootDirectory, taskId, runId) {
     return join(issuedSessionDirectory(rootDirectory, taskId, runId), "activation.json");
 }
-function packageHash(workerPackage) {
-    return hashText(serializeWorkerPackage(workerPackage));
-}
 function provenanceForSubject(subject, resourceId) {
     return {
         ...(resourceId ? { resourceId } : {}),
@@ -74,7 +71,7 @@ function pathExists(path) {
     });
 }
 async function persistIssuedWorkerRun(options) {
-    const packageContent = `${serializeWorkerPackage(options.workerPackage)}\n`;
+    const packageContent = serializeWorkerPackage(options.workerPackage);
     const metadata = {
         protocol: WORKER_PROTOCOL,
         taskId: options.taskId,
@@ -89,7 +86,7 @@ async function persistIssuedWorkerRun(options) {
         ...(options.workerPackage.provenance.worktreeId ? { worktreeId: options.workerPackage.provenance.worktreeId } : {}),
         comparisonKnown: options.comparisonKnown,
         worktreeLocationId: options.worktreeLocationId,
-        packageHash: packageHash(options.workerPackage),
+        packageHash: hashText(packageContent),
         issuedSubject: provenanceForSubject({
             taskId: options.taskId,
             repository: options.workerPackage.provenance.repository ?? "none",
@@ -116,7 +113,7 @@ async function persistIssuedWorkerRun(options) {
             temporaryCreated = true;
             const packagePath = join(temporaryDirectory, "package.json");
             const metadataPath = join(temporaryDirectory, "metadata.json");
-            await writeFile(packagePath, packageContent, { encoding: "utf8", flag: "wx" });
+            await writeFile(packagePath, `${packageContent}\n`, { encoding: "utf8", flag: "wx" });
             await writeFile(metadataPath, metadataContent, { encoding: "utf8", flag: "wx" });
             let promptPath;
             if (options.writePrompt !== undefined) {
@@ -142,6 +139,7 @@ async function persistIssuedWorkerRun(options) {
             const finalMetadataPath = join(directory, "metadata.json");
             const finalPromptPath = options.writePrompt === undefined ? undefined : join(directory, "prompt.md");
             return {
+                packageHash: metadata.packageHash,
                 packagePath: relative(options.rootDirectory, finalPackagePath).replace(/\\/g, "/"),
                 metadataPath: relative(options.rootDirectory, finalMetadataPath).replace(/\\/g, "/"),
                 ...(finalPromptPath ? { promptPath: relative(options.rootDirectory, finalPromptPath).replace(/\\/g, "/") } : {}),
@@ -164,7 +162,7 @@ async function activateIssuedWorkerRun(options) {
             protocol: WORKER_PROTOCOL,
             taskId: options.taskId,
             runId: options.runId,
-            packageHash: packageHash(options.workerPackage),
+            packageHash: options.packageHash,
             activatedAt: new Date().toISOString(),
         };
         try {
@@ -239,7 +237,7 @@ async function readIssuedWorkerRun(rootDirectory, taskId, runId) {
         issuedSubject.worktreeId !== (workerPackage.provenance.worktreeId ?? "unknown")) {
         throw new Error(`Issued worker run metadata subject mismatch: ${runId}.`);
     }
-    if (raw.packageHash !== packageHash(workerPackage)) {
+    if (raw.packageHash !== hashText(serializeWorkerPackage(workerPackage))) {
         throw new Error(`Issued worker package hash mismatch: ${runId}.`);
     }
     if (activation.packageHash !== raw.packageHash) {
@@ -683,7 +681,7 @@ async function startWorkUnlocked(options) {
             rootDirectory: options.rootDirectory,
             taskId: task.id,
             runId,
-            workerPackage,
+            packageHash: persisted.packageHash,
         });
         const activationPath = role === "review"
             ? await withWorkerReviewLifecycleLock(options.rootDirectory, task.id, runId, activate)

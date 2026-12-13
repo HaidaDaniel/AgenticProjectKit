@@ -961,7 +961,7 @@ checkout's task lock and, for that instant only, the repository-wide
 publication guard. From then on supported writers inside that checkout are
 refused; writers in every other checkout continue. Cleanups run one at a time.
 `apk status`, `apk attention` and `apk workspaces list` report a pending
-removal with its state and the exact next command.
+removal with its state and any supported next action.
 
 The intent moves through two phases. In `sealed`, the checkout's live
 journals stay authoritative and nothing has been preserved yet. In
@@ -973,9 +973,9 @@ invalidates that read.
 
 Native removal reuses the verification process guardian. On Linux, cleanup
 records the guardian's PID, start ticks, boot ID, PID namespace and an attempt
-token before Git starts. The guardian lives exactly as long as the cleanup
-process: interrupting cleanup ends the removal, and a running removal is never
-cut short by a wall-clock deadline, so large or slow checkouts complete.
+token before Git starts. The guardian monitors the cleanup process through a control pipe.
+An interruption requests termination. Recovery still has to prove quiescence.
+A running removal has no fixed wall-clock deadline.
 
 Rerun `apk workspaces cleanup <id> --apply` from the primary checkout to
 resume. It never trusts residual file equality on its own:
@@ -994,20 +994,25 @@ older builds can lack that witness. An intact pre-native checkout can use
 the guarded rollback path. A native-started intent without the witness
 stays fenced with no supported destructive recovery.
 
-If residue deletion itself fails (for example a read-only directory), the
-fence stays scoped to that checkout, the partial residue is moved back to the checkout path and the error names the cause. Fix it and
-resume; repeated resumes are idempotent. After settlement the workspace
-record is retired and repeating cleanup reports the missing record.
+If verification or deletion fails after quarantine, APK attempts to restore
+the remaining files to the original checkout path. Restoration can fail.
+Inspect the reported location, including the contained
+`.removing-<workspace-id>` directory if it remains. Keep the receipt and the
+intent. After resolving the cause, a supported retry verifies the remaining
+files again. After settlement, repeating cleanup reports the missing record.
 
 `apk workspaces cleanup <id> --apply --rollback` abandons a `sealed` or
 `preserved` removal while the original checkout and registration are intact
-and, for `preserved`, the live lifecycle bytes still equal the receipt. Once
-native removal has started, rollback refuses even if the directory and
-registration survive, because tracked content may already be gone; resume
-instead. On
-platforms without the Linux guardian, an interrupted native removal cannot be
-proven quiescent and stays fenced for that checkout until an operator attests that it stopped. While any removal is pending, other cleanups wait, so settle or roll it back first. Never delete the
-intent or prune registrations by hand to bypass a refusal.
+and, for `preserved`, the live lifecycle bytes still equal the receipt.
+Rollback is unavailable once native removal may have started, even if the
+directory and registration survive. Tracked content may already be gone.
+
+Fresh destructive cleanup requires the Linux guardian. An interrupted
+attempt can stay fenced indefinitely after a reboot, a PID namespace change
+or loss of access to the original guardian identity. There is no operator
+override for missing technical proof. Other cleanups cannot start while the
+intent is pending. Preserve the original state for inspection. Never delete
+the intent or prune registrations by hand to bypass a refusal.
 
 ### Live worktree bound
 
