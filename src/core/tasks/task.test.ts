@@ -16443,7 +16443,7 @@ test("C1 a failed native removal fences only its checkout and resumes from proof
       const status = await summarizeStatus(directory);
       assert.equal(status.pendingRemoval?.state, "native-interrupted");
       assert.match(status.pendingRemoval?.next ?? "", new RegExp(`cleanup ${created.record.id} --apply`));
-      await assert.rejects(removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true, rollback: true }), /Rollback requires the original checkout/);
+      await assert.rejects(removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true, rollback: true }), /Rollback is refused once native removal .* has started/);
       // Still failing cause: actionable, still scoped, intent retained; the
       // partial residue is back at the checkout path.
       await assert.rejects(removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true }), /could not be deleted \(EACCES\); the verified residue was partially removed and remains at /);

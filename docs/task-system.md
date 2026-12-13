@@ -984,7 +984,7 @@ resume. It never trusts residual file equality on its own:
 | `preserved`, native removal not started | Require the original directory generation and registration, then continue; or `--rollback` if the live lifecycle bytes still equal the receipt. |
 | `native-running` (guardian or supervised descendant present) | Keep the fence. Retry after it finishes. |
 | `native-interrupted` (attempt proven quiescent) | Require the original seal binding, the verified receipt, the original directory generation (a different directory at the path is refused) and a registration that, if present, still names the sealed head. Every residual entry must be tracked content at the sealed head (byte-identical blob or symlink target), byte-identical receipt content, the checkout's Git pointer, or an APK lock file. Any other entry is listed and refused; move or delete it deliberately. Then APK moves the checkout to a contained `.removing-<workspace-id>` sibling, verifies the residue there and deletes it, so verification and deletion address one directory that is no longer reachable by the checkout path. If verification fails, the directory is moved back. Then APK retires exactly the one unlocked Git administration entry that points at the checkout, re-proves complete source authority and settles. |
-| `native-unverifiable` (missing identity, other boot or PID namespace, inspection failure) | Keep the fence. Retry from the host that started the removal. If that host rebooted, or the removal ran without the Linux guardian, an operator who has confirmed that no removal is running on any host may add `--attest-native-stopped`. It replaces only the quiescence proof: resume still needs every `native-interrupted` requirement, and `--rollback` still needs the intact checkout, registration and receipt-identical lifecycle bytes. APK never adds it on its own, and an agent must not use it without an explicit operator instruction. A detected running removal is never overridden. |
+| `native-unverifiable` (missing identity, other boot or PID namespace, inspection failure) | Keep the fence. Retry from the host that started the removal. If that host rebooted, or the removal ran without the Linux guardian, an operator who has confirmed that no removal is running on any host may add `--attest-native-stopped`. It replaces only the quiescence proof: resume still needs every `native-interrupted` requirement. APK never adds it on its own, and an agent must not use it without an explicit operator instruction. A detected running removal is never overridden. |
 
 If residue deletion itself fails (for example a read-only directory), the
 fence stays scoped to that checkout, the partial residue is moved back to the checkout path and the error names the cause. Fix it and
@@ -994,7 +994,9 @@ record is retired and repeating cleanup reports the missing record.
 `apk workspaces cleanup <id> --apply --rollback` abandons a `sealed` or
 `preserved` removal while the original checkout and registration are intact
 and, for `preserved`, the live lifecycle bytes still equal the receipt. Once
-native removal has changed the checkout, rollback refuses; resume instead. On
+native removal has started, rollback refuses even if the directory and
+registration survive, because tracked content may already be gone; resume
+instead. On
 platforms without the Linux guardian, an interrupted native removal cannot be
 proven quiescent and stays fenced for that checkout until an operator attests that it stopped. While any removal is pending, other cleanups wait, so settle or roll it back first. Never delete the
 intent or prune registrations by hand to bypass a refusal.

@@ -2944,6 +2944,12 @@ async function resumePendingRemoval(context: RemovalContext, pending: LifecycleR
   }
 
   if (options.rollback) {
+    // Native removal may already have deleted tracked content while the
+    // directory and registration survive; abandoning would leave a damaged
+    // checkout, so only resume is supported once it started.
+    if (pending.nativeStarted) {
+      throw new WorkspaceSafetyError(`Rollback is refused once native removal of ${record.id} has started; it may already have deleted checkout content. Resume with apk workspaces cleanup ${record.id} --apply instead.`);
+    }
     if (!checkout || !intactRegistration || quarantined) {
       throw new WorkspaceSafetyError("Rollback requires the original checkout and Git registration; native removal already changed them, so resume cleanup instead.");
     }
