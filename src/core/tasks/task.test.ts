@@ -14467,6 +14467,31 @@ test("status recapture discards stale bytes and never repeats mixed or incomplet
   });
 });
 
+test("status and attention report incomplete authority and never discard known damage on lock churn", async () => {
+  for (const bad of [".git/apk-lifecycle-removal.json", ".git/apk-lifecycle-preservation/invalid.json", ".agentic/evidence.jsonl"]) {
+    await withTempDirectory(async (directory) => {
+      await setupDiagnosticRepo(directory, 1);
+      const path = join(directory, bad);
+      await mkdir(dirname(path), { recursive: true });
+      await writeFile(path, "{", { mode: 0o600 });
+      const warning = bad.startsWith(".git") ? /Lifecycle source discovery is incomplete/ : /gate unavailable/;
+      assert.match((await summarizeStatus(directory)).warnings.join(" "), warning);
+      assert.match((await buildAttentionView(directory, ".tasks")).diagnostics.join(" "), warning);
+      let calls = 0;
+      await assert.rejects(readStatusSnapshot(directory, ".tasks", async (snapshot) => {
+        calls++;
+        const summary = await summarizeStatus(directory, snapshot);
+        await unlink(path);
+        const lock = join(directory, ".tasks/.apk.lock");
+        await writeFile(lock, "");
+        await unlink(lock);
+        return summary;
+      }), /Diagnostic snapshot unavailable/);
+      assert.equal(calls, 1, bad);
+    });
+  }
+});
+
 test("diagnostic snapshots share inventory journals registry and candidate without changing gate or provenance", async () => {
   await withTempDirectory(async (directory) => {
     const fixture = await setupDiagnosticRepo(directory);

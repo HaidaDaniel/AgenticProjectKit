@@ -168,6 +168,12 @@ async function git(root: string, args: string[]): Promise<string> {
 /** Only withDiagnosticSnapshot creates instances; no instance survives its callback. */
 export class TaskDiagnosticSnapshot {
   private active = true;
+  private complete = true;
+
+  /** A projected warning can still be a terminal failure for recapture. */
+  markIncomplete(): void {
+    this.complete = false;
+  }
   private readonly values = new Map<string, Promise<unknown>>();
   private readonly bytes = new Map<string, Promise<Buffer>>();
   private readonly subjects = new Map<string, string>();
@@ -212,7 +218,12 @@ export class TaskDiagnosticSnapshot {
     if (!value) {
       value = Promise.resolve().then(load).then((captured) => {
         this.assertLocation(root);
+        if (captured && typeof captured === "object" && "complete" in captured && captured.complete === false) this.markIncomplete();
         return freeze(captured);
+      }, (error: unknown) => {
+        // A filesystem-only projection can probe Git and receive its expected absence.
+        if (this.gitIdentity !== "no-git") this.markIncomplete();
+        throw error;
       });
       this.values.set(key, value);
     }
@@ -434,7 +445,7 @@ export class TaskDiagnosticSnapshot {
     // Check every change before permitting recapture. A journal write must
     // not mask a concurrent configuration, index or symlink replacement.
     const taskRoot = resolve(this.rootDirectory, this.taskDirectory);
-    const transient = state === this.gitIdentity && changes.every((path) => {
+    const transient = this.complete && state === this.gitIdentity && changes.every((path) => {
       if ([this.versions.get(path), after.get(path)].some((value) => value?.startsWith("[["))) return false;
       const name = relative(this.rootDirectory, path);
       if (name === join(".agentic", "config.json")) return false;

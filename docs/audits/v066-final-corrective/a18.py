@@ -11,6 +11,7 @@ ref,n,s,profile=sys.argv[1:]
 refuse_git_redirects(parser)
 n,s=int(n),int(s)
 sha=lambda x:hashlib.sha256(x).hexdigest()
+hook=str(Path(__file__).resolve().with_name("a18-observe.cjs"))
 clock=time.monotonic
 stress=profile in ('stress','pending')
 count=4 if s%2 else 2
@@ -65,18 +66,40 @@ def wait(t):time.sleep(max(0,start+t-clock()))
 def timed(cwd,*args,env=None,timeout=45):
  t=clock()
  record=dict(cmd=' '.join(args),at=round(t-start,3))
+ diagnostic=args[0] in ('status','attention')
+ observe=['--require',hook] if diagnostic else []
+ if profile!='history':timeout=min(timeout,max(0.001,180-(clock()-start)))
  try:
-  p=subprocess.run([NODE,str(APK),*args],cwd=cwd,env=env,text=True,capture_output=True,timeout=timeout)
+  p=subprocess.run([NODE,*observe,str(APK),*args],cwd=cwd,env=env,text=True,capture_output=True,timeout=timeout)
  except subprocess.TimeoutExpired:
   record.update(exit=124,reason='timeout',ms=round(1000*(clock()-t)))
   out['events'].append(record)
   return None
  record.update(exit=p.returncode,ms=round(1000*(clock()-t)))
+ if diagnostic:
+  match=re.search(r'A18-captures=(\d+)',p.stderr)
+  record['captures']=int(match[1]) if match else None
+  p.stderr=re.sub(r'A18-captures=\d+\n','',p.stderr)
  if p.returncode:record['reason']=scrub(p.stderr+'\n'+p.stdout)
- elif args[0] in ('status','attention'):
+ elif diagnostic:
   data=json.loads(p.stdout)
-  errors=[x for x in data.get('diagnostics',[])+data.get('warnings',[]) if re.search(r'incomplete|unreadable|truncat|conflict|cannot be proven|inputs changed|task parse warning|inventory warning|workspace status warning',x,re.I)]
+  signals=data.get('diagnostics',[])+data.get('warnings',[])
+  coverage=data.get('coverage',{})
+  gates=[]
+  for task in data.get('activeTasks',[])+data.get('items',[]):
+   gate=task.get('gate',{})
+   gates.append(gate.get('status','item'))
+   signals+=task.get('diagnostics',[])+gate.get('blockers',[])+task.get('blockers',[])
+  if coverage.get('inventoryComplete') is False or coverage.get('omittedActionable',0)>0:signals.append('incomplete task inventory')
+  if 'unavailable' in gates:signals.append('gate unavailable')
+  errors=[x for x in signals if not x.startswith(('No declared resource registry','active task status truncated at')) and re.search(r'incomplete|unreadable|truncat|conflict|cannot be proven|changed during|task parse warning|inventory warning|workspace status warning|unavailable|invalid |refused|not a regular file|symbolic link|stopped at|safety bound|task status warning|task provenance warning',x,re.I)]
+  record['gates']={g:gates.count(g) for g in set(gates)}
   if errors:record['warnings']=scrub(str(errors))
+ elif args[:2]==('task','verify'):
+  match=re.search(r'^Run: (.+)$',p.stdout,re.M)
+  record['verificationRun']=match[1] if match else None
+ elif args[:2]==('task','gate'):
+  record['proof']=sha(json.dumps(historical_proof(p)).encode()) if 'Evidence set: none' not in p.stdout and 'Gate: pass' in p.stdout else None
  out['events'].append(record)
  return p if not p.returncode else None
 def poll(cmd,phase):
@@ -125,7 +148,9 @@ def inspect(task,co,owner):
  ids=[r['id'] for r in rows if r['taskId']==task]
  completed=sum(r['taskId']==task and r['type']=='completion' for r in rows)
  reserved=[r for r in reservations() if r['taskId']==task]
- return dict(state=state,owner=('Owner: '+owner+'\n') in text,ids=ids,completions=completed,reservations=len(reserved),ownReservation=len(reserved)==1 and reserved[0]['owner']==owner)
+ ack=[r.get('verificationRun') for r in out['events'] if r['cmd'].startswith('task verify '+task+' ') and not r['exit']]
+ durable=[r['runId'] for r in rows if r['taskId']==task and r.get('gateEligible') and r.get('result')=='pass']
+ return dict(state=state,acknowledged=all(k in durable for k in ack),owner=('Owner: '+owner+'\n') in text,ids=ids,completions=completed,reservations=len(reserved),ownReservation=len(reserved)==1 and reserved[0]['owner']==owner)
 def reservations():
  return [json.loads(f.read_text()) for f in (root/'.git/apk-reservations').glob('*.json')]
 def run():
@@ -161,12 +186,14 @@ def run():
     timed(co,'done',task,'--owner',owner)
     check=out['checks'][task]=inspect(task,co,owner)
   if check['state']=='done':
-   check['historical']=bool(timed(co,'task','gate',task))
+   gate=timed(co,'task','gate',task)
+   check['historical']=bool(gate and out['events'][-1].get('proof'))
  out['remainingReservations']=[r['taskId'] for r in reservations() if not r['taskId'].startswith('branch-')]
  out['workspaceBranches']=sum(r['taskId'].startswith('branch-') for r in reservations())
  out['stableMembership']=before.items()<=archives().items() and (profile=='pending' or len(archives())==n)
  out['stableProof']=out['proof']==proof(root)
  out['elapsed']=round(clock()-start,3)
+ if profile!='history' and out['elapsed']>180:out['error']='watchdog exceeded'
 with tempfile.TemporaryDirectory(dir=Path('tmp/apk').resolve()) as w:
  tmp=Path(w);root=tmp/'repo';receipts=root/'.git/apk-lifecycle-preservation'
  home=tmp/"home";home.mkdir();os.environ["HOME"]=str(home)

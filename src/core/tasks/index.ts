@@ -32,7 +32,7 @@ import {
 } from "./apk-verification.js";
 import { taskEvidenceCategoryBlockers, taskEvidenceCategoryRemediation } from "./policy.js";
 import {
-  assertLifecycleCheckoutRoot, assertLifecycleSourceInventory, lifecycleGitArgs, lifecycleGitEnvironment,
+  LifecycleInputChanged, assertLifecycleCheckoutRoot, assertLifecycleSourceInventory, lifecycleGitArgs, lifecycleGitEnvironment,
   listLifecycleSources, readLifecycleTextFiles, rejectGitAuthorityOverrides, requireCompleteGitHistory,
   requireLifecycleCheckoutRoot, type LifecycleSourceDiscovery,
 } from "../repository/lifecycle-sources.js";
@@ -6133,7 +6133,6 @@ type TaskBaselineLineage = Pick<TaskClaimBaseline, "lineageStatus" | "lineageDia
 };
 
 const LINEAGE_READ_ATTEMPTS = 4;
-const CONCURRENT_JOURNAL_CHANGE = /^Lifecycle journal (inputs changed during (the ownership read|discovery)|source inventory changed or is incomplete)\.$/;
 
 /**
  * The ownership read is read-only and witnessed: an attempt that observes a
@@ -6148,14 +6147,17 @@ async function resolveTaskBaselineLineage(
   diagnosticSnapshot?: TaskDiagnosticSnapshot,
   historical?: { headSha: string; dirtyPaths: string[]; task: ProjectTask; targetTask: ProjectTask; approvals: readonly TaskClaimBaseline[] },
 ): Promise<TaskBaselineLineage> {
-  let result = await resolveTaskBaselineLineageOnce(rootDirectory, authoritative, taskRecords, diagnosticSnapshot, historical);
-  // Command snapshots own their retry policy; only direct mutator reads retry.
-  for (let attempt = 1; !diagnosticSnapshot && attempt < LINEAGE_READ_ATTEMPTS
-    && result.lineageStatus === "unresolved" && CONCURRENT_JOURNAL_CHANGE.test(result.lineageDiagnostic ?? ""); attempt += 1) {
-    await new Promise((resolveDelay) => setTimeout(resolveDelay, 100 * 2 ** (attempt - 1) + Math.floor(Math.random() * 100)));
-    result = await resolveTaskBaselineLineageOnce(rootDirectory, authoritative, taskRecords, diagnosticSnapshot, historical);
+  // Only repeat this witnessed read, never a mutating command. Diagnostic
+  // snapshots manage their own capture and cannot reuse a failed attempt.
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await resolveTaskBaselineLineageOnce(rootDirectory, authoritative, taskRecords, diagnosticSnapshot, historical);
+    } catch (error) {
+      if (!(error instanceof LifecycleInputChanged)) throw error;
+      if (diagnosticSnapshot || attempt >= LINEAGE_READ_ATTEMPTS) return lineageFailure(error.message, "unresolved");
+      await new Promise((resolveDelay) => setTimeout(resolveDelay, 100 * 2 ** (attempt - 1) + Math.floor(Math.random() * 100)));
+    }
   }
-  return result;
 }
 
 async function resolveTaskBaselineLineageOnce(
@@ -6217,6 +6219,7 @@ async function resolveTaskBaselineLineageOnce(
       taskFiles = taskFiles.map((entry) => entry.task.id === authoritative.taskId ? { ...entry, ...historicalTask } : entry);
     }
   } catch (error: unknown) {
+    if (error instanceof LifecycleInputChanged) throw error;
     return lineageFailure(`Canonical task attribution evidence is unreadable (${error instanceof Error ? error.message : String(error)}).`, "unresolved");
   }
 
@@ -6888,6 +6891,7 @@ async function resolveTaskBaselineLineageOnce(
       if (diagnosticSnapshot) diagnosticSnapshot.witnessLifecycleInventory(discovery);
       else await assertLifecycleSourceInventory(rootDirectory, discovery);
     } catch (error: unknown) {
+      if (error instanceof LifecycleInputChanged) throw error;
       return lineageFailure(error instanceof Error ? error.message : String(error), "unresolved");
     }
   }

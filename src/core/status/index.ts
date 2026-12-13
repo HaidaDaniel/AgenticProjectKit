@@ -373,6 +373,7 @@ async function summarizeActiveTask(
     });
   } catch (error: unknown) {
     const message = capStatusText(error instanceof Error ? error.message.split("\n")[0] : String(error));
+    diagnosticSnapshot?.markIncomplete();
     warnings.push(`task status warning: ${file.task.id}: gate unavailable: ${message}`);
     return {
       id: file.task.id,
@@ -413,6 +414,7 @@ async function summarizeActiveTask(
       provenance = await buildTaskProvenance(rootDirectory, taskDirectory, file.task.id, diagnosticSnapshot);
     } catch (error: unknown) {
       const message = capStatusText(error instanceof Error ? error.message.split("\n")[0] : String(error));
+      diagnosticSnapshot?.markIncomplete();
       warnings.push(`task provenance warning: ${file.task.id}: ${message}`);
     }
   }
@@ -620,11 +622,17 @@ async function summarizeCapturedStatus(rootDirectory: string, diagnosticSnapshot
       warnings.push(`active task status truncated at ${MAX_ACTIVE_TASKS} tasks; detailed projection incomplete; omitted=${coverage.omitted}; omitted actionable=${coverage.omittedActionable}${inventory.complete ? "" : " (parsed inventory only)"}`);
     }
   } catch (error: unknown) {
+    diagnosticSnapshot?.markIncomplete();
     warnings.push(`task parse warning: ${error instanceof Error ? error.message.split("\n")[0] : String(error)}`);
   }
 
   warnings.push(...workspaceWarnings);
   const runs = await readRunLog(rootDirectory, diagnosticSnapshot);
+  const sources = await diagnosticSnapshot.lifecycleSources(rootDirectory);
+  if (!sources.complete) {
+    warnings.push("Lifecycle source discovery is incomplete. Historical authority cannot be established.");
+    for (const detail of sources.diagnostics.slice(0, 3)) warnings.push(capStatusText(detail));
+  }
 
   return {
     mode: config.defaultMode,
