@@ -8,7 +8,9 @@ Local fixtures passed the original event revision, exact PR head, mismatched
 SHA, malformed SHA and missing head SHA cases. The actual hosted run for the
 integrated candidate belongs to 0361.
 
-Task 0378 is in progress under the operator-approved corrective amendment after the independent audit of `ada152b`. Removal now seals only its target checkout, preserved receipts replace a removed checkout's live journals for readers, interrupted native removals resume from proof, the repository-wide publication guard covers only individual writes, and cleanup stays available past the 32-worktree operating bound. See the [publication qualification](audits/v066-0378-publication-qualification.md).
+Task 0381 carries complete acceptance criteria, verification entries and file rules in worker packages (audit A06). Before the fix, 38 of 381 APK task contracts could not issue a package because one of those items was longer than 320 characters or multiline; after it, all 381 issue packages whose constraints equal the parsed task. See the [C5 qualification](audits/v066-c5-worker-package-qualification.md).
+
+Task 0378 is done under the operator-approved corrective amendment after the independent audit of `ada152b`. Removal now seals only its target checkout, preserved receipts replace a removed checkout's live journals for readers, interrupted native removals resume from proof, the repository-wide publication guard covers only individual writes, and cleanup stays available past the 32-worktree operating bound. See the [publication qualification](audits/v066-0378-publication-qualification.md).
 
 Task 0377 is done. It separates live and archived source budgets and shares validated archive inputs during read-only commands. See the [coverage and measurement report](audits/v066-0377-authority-qualification.md).
 
