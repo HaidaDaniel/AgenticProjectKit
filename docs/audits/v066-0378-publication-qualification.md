@@ -145,3 +145,8 @@ Under sustained churn some snapshot-owned reads still refuse with "inputs change
 This is the pre-existing A18 class, which the operator deferred to v0.6.7. Each refusal fails closed and names the retry.
 One `register` exited non-zero once in about 150 paced invocations with no diagnostic line, and did not reproduce in about 84 more.
 
+Canonical verification notes. With the default Node heap on a 7 GB Linux host, `pnpm test:coverage` passes all 1,300 tests and then aborts with exit 134 while c8 merges about 3.5 GB of V8 coverage data (peak resident size about 5 GB).
+The canonical run therefore used `NODE_OPTIONS=--max-old-space-size=6144`. Tests, thresholds and coverage inputs are unchanged, and the thresholds pass with margin (statements 91.43%, branches 82.75%, functions 98.19%, lines 91.43%).
+The heap setting belongs in repository tooling outside this task's allowlist and is recorded as a follow-up.
+Inside `apk task verify`, the pre-existing test "CLI SIGINT aborts the active verification process group" twice missed its 10 s window for the nested command to start under full coverage load. `task verify` start-up itself is unchanged from `ada152b` (0.44 s in a fresh fixture on both builds). The start window is now 30 s; the signal and process-group assertions are unchanged.
+

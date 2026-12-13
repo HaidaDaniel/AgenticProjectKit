@@ -4393,7 +4393,7 @@ test("CLI task verify --help shows usage", async () => {
   assert.match(result.stdout, /per-check evidence/);
 });
 
-test("CLI SIGINT aborts the active verification process group", { skip: process.platform === "win32", timeout: 30_000 }, async () => {
+test("CLI SIGINT aborts the active verification process group", { skip: process.platform === "win32", timeout: 60_000 }, async () => {
   await withTempDirectory(async (directory) => {
     await mkdir(join(directory, ".tasks"), { recursive: true });
     await mkdir(join(directory, ".agentic"), { recursive: true });
@@ -4426,6 +4426,8 @@ test("CLI SIGINT aborts the active verification process group", { skip: process.
       }
       return false;
     };
+    // Startup is not what this test proves; a loaded coverage run can take
+    // well over 10 s to reach the command, so allow for that before SIGINT.
     const pidReady = await waitFor(async () => {
       try {
         await readFile(pidFile);
@@ -4433,7 +4435,7 @@ test("CLI SIGINT aborts the active verification process group", { skip: process.
       } catch {
         return false;
       }
-    }, 10_000);
+    }, 30_000);
     assert.equal(pidReady, true, `verification descendant never started: ${stderr}`);
 
     const descendantPid = Number((await readFile(pidFile, "utf8")).trim());
