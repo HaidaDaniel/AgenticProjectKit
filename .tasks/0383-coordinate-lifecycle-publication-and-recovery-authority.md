@@ -30,6 +30,7 @@ Coordinate lifecycle publication and recovery authority for the final v0.6.6 cor
 - docs/progress.md
 - docs/decisions.md
 - src/core/tasks/task.test.ts
+- src/core/config/mutation-boundary.test.ts
 - src/cli/cli.test.ts
 - dist/**
 - src/core/repository/lifecycle-*.ts

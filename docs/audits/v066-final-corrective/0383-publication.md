@@ -102,3 +102,16 @@ The [worker result replay](0383-result-order.json) includes the failed automated
 * Four of eight concurrent result pairs produced an ownership input refusal instead of the duplicate diagnosis. Each pair still had one terminal report. Other results now use the same task coordination domain as review results and completion. Twelve of twelve fresh pairs produced one report and one explicit duplicate refusal. A failed worker outcome can itself have a nonzero CLI exit. The oracle reads the report and competing diagnostic.
 * Discovery at 33 sources must state the conditional 128-source recovery limit. The fixture still requires incomplete ordinary discovery, successful complete recovery discovery and an unchanged normal limit afterward.
 * The mutation-site inventory requires an approved contract amendment before its per-site mappings and fingerprint can be updated. The complete suite, independent review and both gates must still qualify the successor.
+
+## Mutation inventory review
+
+APK applied the [approved one-path addition](0383-mutation-amendment.diff) at epoch `847cff3677d2dbec51dddaff0bf06ed45c88ae44186d20f716adadd89eb62a3c` after byte comparison with the [original preview](0383-mutation-amendment-preview.txt). Both preview files had SHA-256 `c624808ab02cae6f07aefa98594adbf8bbb399832ab31370f5e9dc277670f713`.
+
+The comparison of production TypeScript at `13de98a` and `330883b` found 134 distinct file/function/operation keys in each tree, with 151 and 150 syntactic calls respectively. The fingerprint counts static occurrences, including repeated operations within a function.
+
+* Two journal removals became one loop over two fixed contained paths, runs first. Both file witnesses are rechecked before retirement.
+* The admitted dogfood start and result functions retain one mkdir and three writes to checked session paths. The admitted reconciliation function retains one mkdir and one append after preview under lock.
+* The extra preservation unlink is the error cleanup for the same private stage in the Git common directory. Publication removes the temporary link before read-back.
+* Recovery has two rename sites for quarantine and conditional restoration. One recursive removal function serves two proven destinations. The new runtime unlink is external-owned and checks the managed checkout's receipt and file identity before submission.
+
+All four inventory and containment tests passed with fingerprint `a0ef8d766a8fa46b565bafdb9141a9c89fcdc1171a9039335558c15568df4b8d`. Discovery, assertions and the deliberate uncontained fixture are unchanged.
