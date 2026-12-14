@@ -1,0 +1,8 @@
+# Permanent independent APK audit workflow
+
+- Use `HaidaDaniel/AgenticProjectKit`, branch `dots/audit`. No separate repository is required.
+- Exchange evidence through GitHub. For each candidate, developers publish handoffs, manifests, log exports and precise references under `audits/<release-version>/<candidate-short-sha>/development/`. Independently reviewed output lives under sibling `review/`. Prefer a manifest with the exact candidate SHA and individually downloadable files so ZIP size limits do not block review.
+- Record full audited SHA, coverage ledger, findings, reproducible synthetic controls, safe verification logs, performance and architectural notes, roadmap, operator decisions and exact verdict. Verify provenance and hashes before treating development evidence as corroborated. Keep its claims separate from independent probes.
+- This repository is public. Do not commit credentials, private journals, owner details, host paths or confidential raw data. Publish safe exports, exact hashes and limitations when originals cannot be public. A redacted export does not establish authoritative live state.
+- Fetch the latest remote tip before writing. Add review files with a fast-forward only; do not overwrite past reports. Update `audits/INDEX.md` as a new commit when a verdict changes. Preserve developer files, main, development branches, source, contracts, agent ownership, history and release state. Never force-push or merge this audit branch into another branch.
+- After each completed review, send the full audited SHA, audit commit SHA, report URL, verdict, remaining release blockers and outstanding operator decisions. Neither a green audit nor a GitHub publication authorizes a tag, release, change to 0361 or an ownership action.
