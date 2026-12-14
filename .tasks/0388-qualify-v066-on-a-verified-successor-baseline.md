@@ -1,6 +1,6 @@
 # Task 0388 - Qualify v0.6.6 on a verified successor baseline
 
-State: doing
+State: done
 Owner: codex-v066-release-preview
 Mode: production
 Lane: release
