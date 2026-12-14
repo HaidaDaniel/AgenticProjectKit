@@ -19,3 +19,5 @@ R08 does not recommend destructive compaction for v0.6.8. Profile per-receipt fr
 R10: prefer explicit preflight and existing resume over a general run cache. No cross-SHA, hosted/local or reviewer substitutions.
 
 R11 splits developer wait, independent checks and avoidable work; consolidated v0.6.8 before beginning delegation research.
+
+The [v0.6.8 synthesis](v0.6.8/IMPLEMENTATION-RECOMMENDATION.md) is published. Next R12 contract options; R15/R14 before dynamic routing, R16 before R17, R18 after integration/safety prerequisites. Publish consolidated v0.7.0 only once all topics have a research disposition.

@@ -49,4 +49,6 @@
 
 | R11 | `51019449393cf337a1e673926853df79176ae186` | Measure verified critical path, reduce ordering/representation costs without collapsing operator authority | [Report history](https://github.com/HaidaDaniel/AgenticProjectKit/commits/dots/audit/research/v0.6.8/workflow-overhead/RESEARCH.md) | Consolidated v0.6.8 |
 
+**v0.6.8:** [Consolidated implementation recommendation](v0.6.8/IMPLEMENTATION-RECOMMENDATION.md). Next research: R12, then R15/R14 and other tracks according to the dependency graph.
+
 Queued entries have no analyzed SHA or recommendation. Apply a delta review when a later exact tree touches any source, test, contract or measurement input; mark STALE where a conclusion no longer has current evidence. Git path history is the authoritative pointer to the publication commit, avoiding a self-referential SHA inside the same commit.
