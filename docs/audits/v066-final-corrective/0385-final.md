@@ -1,6 +1,6 @@
-# 0385 requalification after independent review
+# Intermediate requalification before ownership review
 
-The production revision is `37feb6878872141e46a698343ba65f4596579496`, source tree `45f7cea0cbcec4e0151dfa982f941ba320587587`, dist tree `0e2ca604d0c0ebd15e5311d9b472fb75ea232637`. The artifact digest under qualification_io.py is `70df101f793bd964e3f07a4569561566f18be472644097e5af4f9f5df2d68659`. The subsequent evidence and completion commits must preserve both trees. See [the integrated delta](delta-review.md) for the single disposition matrix.
+The production revision is `37feb6878872141e46a698343ba65f4596579496`, source tree `45f7cea0cbcec4e0151dfa982f941ba320587587`, dist tree `0e2ca604d0c0ebd15e5311d9b472fb75ea232637`. The artifact digest under qualification_io.py is `70df101f793bd964e3f07a4569561566f18be472644097e5af4f9f5df2d68659`. Review of 4a81106 found incomplete live ownership checks. The [replacement series](0385-owner.md) supersedes these results. See [the integrated delta](delta-review.md) for the single disposition matrix.
 
 ## Final availability series
 
