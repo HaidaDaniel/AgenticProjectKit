@@ -6,15 +6,17 @@ source, and separate validation record without copying their details here.
 
 ## Current validated release
 
-[v0.6.5](docs/releases/v0.6.5.md) is the latest validated installable release. The
+[v0.6.6](docs/releases/v0.6.6.md) is the latest validated installable release. The
 release index records that validated version separately from the current package/candidate
 version. During pre-tag work, the package may advance while this entry continues to identify
 the previous validated release. See the [release index](docs/releases/index.md) for the
 canonical version marker and promotion chronology.
 
-## Candidate under qualification
+## v0.6.6
 
-The [v0.6.6 candidate](docs/releases/v0.6.6.md) covers task history, interrupted verification, workspace removal and worker issuance. Publication is pending.
+The [release note](docs/releases/v0.6.6.md) covers task history, interrupted verification,
+workspace removal and worker issuance. See the [post-tag checks](docs/delivery/workflow-v0.6.6-post-release.md)
+for the exact commit and installation results.
 
 ## Unreleased work
 

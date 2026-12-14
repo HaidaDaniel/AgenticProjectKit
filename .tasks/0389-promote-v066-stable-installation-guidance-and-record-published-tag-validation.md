@@ -1,7 +1,7 @@
 # Task 0389 - Promote v0.6.6 stable installation guidance and record published tag validation
 
-State: todo
-Owner: none
+State: doing
+Owner: codex-v066-release-docs
 Mode: production
 Lane: documentation
 Type: docs

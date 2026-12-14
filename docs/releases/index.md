@@ -1,15 +1,14 @@
 # Release index
 
-<!-- APK_VALIDATED_RELEASE: v0.6.5 -->
+<!-- APK_VALIDATED_RELEASE: v0.6.6 -->
 
 The current package/candidate version is `0.6.6`.
-The [v0.6.6 candidate note](v0.6.6.md) covers the pre-tag changes.
-The latest validated tagged release is [v0.6.5](v0.6.5.md), with the separate
-[post-tag validation record](../delivery/workflow-v0.6.5-post-release.md).
-Its annotated tag object is `69cdbdfd4478181b6ac0210954e5b15cbc9c4166` and peels to candidate
-`6b38ac307ddd8f067558b1d0700720c4be3c5604`.
-The prior v0.6.4, v0.6.3, v0.6.2, v0.6.1, v0.6.0, v0.5.2, v0.5.1, v0.5.0
-and v0.4.9 releases remain immutable historical evidence.
+The latest validated tagged release is [v0.6.6](v0.6.6.md). Its
+[post-tag validation record](../delivery/workflow-v0.6.6-post-release.md)
+covers the published Git tag, cold installation, upgrade and self-adoption.
+The annotated tag object `36660a86664778b1e54621bb91d0f921e0a475d9` peels to
+`51019449393cf337a1e673926853df79176ae186`. The release note preserves
+the pre-tag wording of the qualified candidate.
 
 This index lists tags and committed release documentation; the documentation consistency
 checker does not query GitHub, the network, or repository tags. Its validated-release
@@ -29,6 +28,7 @@ post-tag results.
 
 | Tag | Tagged source | Canonical detailed note or retained historical detail | Additional delivery/evidence record |
 | --- | --- | --- | --- |
+| `v0.6.6` | [source](https://github.com/HaidaDaniel/AgenticProjectKit/tree/v0.6.6) | [v0.6.6 release note](v0.6.6.md) | [post-tag validation](../delivery/workflow-v0.6.6-post-release.md) |
 | `v0.6.5` | [source](https://github.com/HaidaDaniel/AgenticProjectKit/tree/v0.6.5) | [v0.6.5 release note](v0.6.5.md) | [post-tag validation](../delivery/workflow-v0.6.5-post-release.md) |
 | `v0.6.4` | [source](https://github.com/HaidaDaniel/AgenticProjectKit/tree/v0.6.4) | [v0.6.4 release note](v0.6.4.md) | [post-tag validation](../delivery/workflow-v0.6.4-post-release.md) |
 | `v0.6.3` | [source](https://github.com/HaidaDaniel/AgenticProjectKit/tree/v0.6.3) | [v0.6.3 release note](v0.6.3.md) | [post-tag validation](../delivery/workflow-v0.6.3-post-release.md) |
@@ -53,6 +53,6 @@ post-tag results.
 | `v0.2.0` | [tagged source](https://github.com/HaidaDaniel/AgenticProjectKit/tree/v0.2.0) | No per-version narrative note or validation report is retained; the source tag is the release artifact. See the [historical milestone record](../delivery/milestones.md) for planning context. | No separate versioned delivery record is retained. |
 | `v0.1.0` | [tagged source](https://github.com/HaidaDaniel/AgenticProjectKit/tree/v0.1.0) | No per-version narrative note or validation report is retained; the source tag is the release artifact. See the [historical milestone record](../delivery/milestones.md) for planning context. | No separate versioned delivery record is retained. |
 
-The rows reflect repository tags observed on 2026-11-21. Before each release, recheck
+The table retains the historical inventory from 2026-11-21 and subsequent releases. Before each release, recheck
 `package.json`, existing local and remote tags, and the exact candidate; do not infer a next
 version from this historical list.

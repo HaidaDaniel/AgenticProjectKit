@@ -1,8 +1,16 @@
 # Progress
 
-Task 0388 is in qualification on baseline `4a6deea7` under the existing release owner. Integration `0aaf1bbc` retains both parents and has the same tree as completed 0387 except for the blocked 0361 card. The [candidate note](releases/v0.6.6.md) describes the pre-tag changes. No new attribution was granted to 0221.
+## v0.6.6 publication
 
-Task 0361 is blocked at integration `cb6bec25`. Its owner recorded the handoff in `1ba5bf1`. The two approved amendments and the original attribution refusals remain in force. Task 0387 passed both Gates on candidate `2562db52`, with completion in `479f4ecc`. The operator authorized Task 0388 to qualify the integrated tree on a separate claim. The release hold remains in force.
+Task 0388 completed at `91b225d` after the operator authorized publication, the annotated tag
+resolved to `51019449393cf337a1e673926853df79176ae186` and the consumer checks passed.
+Historical Gate reselected the original evidence. Task 0389 updates the stable installation
+guidance and records [post-tag validation](delivery/workflow-v0.6.6-post-release.md).
+The release hold is lifted. Task 0361 remains blocked and no ownership decision was inferred for 0221.
+
+## Earlier qualification history
+
+Task 0361 is blocked at integration `cb6bec25`. Its owner recorded the handoff in `1ba5bf1`. The two approved amendments and the original attribution refusals remain in force. Task 0387 passed both Gates on candidate `2562db52`, with completion in `479f4ecc`. The operator authorized Task 0388 to qualify the integrated tree on a separate claim. The hold remained in force during that qualification.
 
 Task 0387 checks pinned competing scope for the 0361 integration at `cb6bec25`. Live attribution found 18 proven commits and 93 file entries, exceeding the 16-commit bound. Merged recovery inspected 79 commits and two merges. The 0221 task file was absent at its claim anchor `cc58a395`. Its blocked card at the integration target matches the recorded contract hash. The journal has no closing handoff, so all three files in `904482cc3d37` remain compatible with that claim. Recovery refuses ambiguous ownership. Task 0221 stays blocked and the 0361 release hold continues.
 
@@ -151,7 +159,7 @@ Task 0232 is done at candidate `46be644`: the operator approved exact attributio
 
 Task 0239 is done at candidate `0f6a308`: seven automated checks, the observed long-goal report, fresh independent review `evidence-1792824910132-r40epr`, and completion gate passed. The producer emits a marked bounded goal summary while retaining the full contract and prompt; 56 command tests and 14 reviewer counterexamples cover boundaries, Unicode and strict external parsing. Short multiline rejection is unchanged; grapheme clusters were not assessed. Task 0232 can now issue its worker package without amending its contract.
 
-Agentic Project Kit remains the current product identity. The latest validated, installable release is [v0.6.5](releases/v0.6.5.md); its exact tag, candidate, hosted CI result, pinned cold install, CLI smoke, merged-lineage recovery smoke, and upgrade checks are recorded in the [post-release validation record](delivery/workflow-v0.6.5-post-release.md).
+Agentic Project Kit remains the current product identity. The latest validated, installable release is [v0.6.6](releases/v0.6.6.md). Its [post-release validation record](delivery/workflow-v0.6.6-post-release.md) covers the Git tag, hosted CI, pinned installation, CLI checks and upgrade from v0.6.5.
 
 Task 0306 published v0.6.1 as an immutable annotated tag (object `afc6f0f82058af1235918a9a1f2926736655aa2b`, peeled candidate `2892d70c646a4cb2a5fc00967733b7f2993eab3a`) after clean-checkout `pnpm release:check`, exact-SHA hosted [Quality 44892547471](https://github.com/HaidaDaniel/AgenticProjectKit/actions/runs/44892547471), independent review by `release-reviewer-0306`, and a passing APK gate. Post-tag validation installed the actual tag in a fresh store, exercised all three aliases and the CLI smoke matrix, confirmed fail-closed write containment, and installed into disposable clones of translator-agent (`3efa338`), media-core (`7682926`) and context-forge (`9ff7c12`) without modifying production downstream trees. The tagged note was not backfilled; this bookkeeping change promotes the validated sentinel and stable install guidance.
 
