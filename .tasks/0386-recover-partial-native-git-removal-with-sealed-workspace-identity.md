@@ -1,6 +1,6 @@
 # Task 0386 - Recover partial native Git removal with sealed workspace identity
 
-State: doing
+State: done
 Owner: codex-0386-n1
 Mode: maintenance
 Lane: implementation
