@@ -25,3 +25,5 @@ The [v0.6.8 synthesis](v0.6.8/IMPLEMENTATION-RECOMMENDATION.md) is published. Ne
 R12: first delegation spike stays outside production APK; manual approved amend-free bounded packet → restricted worker → verified patch for primary. Existing canonical work/issue/review not bypassed. R15 and R14 qualify isolation and adapters next.
 
 R15: qualified protocol with one APK Task, disposable copy and OS-restricted trusted mock; do not generalize the mock sandbox to arbitrary harnesses. R14 next.
+
+R14: actual OpenCode 2.5.1 transport works with mock; real OpenCode containment/tool apply and Qwen/Go remain DEV qualification. Store attempt+session+store, not session ID alone.

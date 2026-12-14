@@ -17,7 +17,7 @@
 | [R11](v0.6.8/workflow-overhead/RESEARCH.md) · Workflow overhead | v0.6.8 | P1 | READY_FOR_IMPLEMENTATION_PLANNING (phase ledger/preflight) | Release case traceable; representative costs unmeasured | R09, R10 |
 | [R12](v0.7.0/agent-delegation/RESEARCH.md) · Delegation model | v0.7.0 | P2 | PROTOTYPE_REQUIRED | Current APK issuance tested; runtime/cost gain untested | – |
 | R13 · Static / dynamic delegation | v0.7.0 | P2 | QUEUED | – | R12, R15 |
-| R14 · Harness adapters | v0.7.0 | P2 | QUEUED | – | R12 |
+| [R14](v0.7.0/harness-adapters/RESEARCH.md) · Harness adapters | v0.7.0 | P2 | OPEN_CODE_MOCK_TRANSPORT_PASS; DEV real provider pending | High on pinned CLI transport; actual model untested | R12 |
 | [R15](v0.7.0/workspace-isolation/RESEARCH.md) · Worker authority / isolation | v0.7.0 | P2 | MOCK_E2E_PASS; real harness isolation PROTOTYPE_REQUIRED | High for mock; no real sandbox/LLM extrapolation | R01, R12 |
 | R16 · Onboarding / identity | v0.7.0 | P2 | QUEUED | – | – |
 | R17 · Publication branches | v0.7.0 | P2 | QUEUED | – | R16 |
@@ -54,5 +54,7 @@
 | R12 | `51019449393cf337a1e673926853df79176ae186` | One canonical Task, bounded packet and disposable workspace; no extra task/ref per attempt | [Report history](https://github.com/HaidaDaniel/AgenticProjectKit/commits/dots/audit/research/v0.7.0/agent-delegation/RESEARCH.md) | R15/R14, then R13; R16 independently before R17 |
 
 | R15 | `51019449393cf337a1e673926853df79176ae186` | Disposable existing-Task workflow: 5/5 mock controls, no child Task/worktree | [Report history](https://github.com/HaidaDaniel/AgenticProjectKit/commits/dots/audit/research/v0.7.0/workspace-isolation/RESEARCH.md) | R14 |
+
+| R14 | `51019449393cf337a1e673926853df79176ae186` | Actual OpenCode 2.5.1 with loopback mock: result, resume, capability deny, cancellation observations | [Report history](https://github.com/HaidaDaniel/AgenticProjectKit/commits/dots/audit/research/v0.7.0/harness-adapters/RESEARCH.md) | R13 |
 
 Queued entries have no analyzed SHA or recommendation. Apply a delta review when a later exact tree touches any source, test, contract or measurement input; mark STALE where a conclusion no longer has current evidence. Git path history is the authoritative pointer to the publication commit, avoiding a self-referential SHA inside the same commit.
