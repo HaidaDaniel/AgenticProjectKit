@@ -1,0 +1,20 @@
+Task: 0389
+Run: verify-1797267874620-irfwpb
+Changed files: 12
+File scope: pass
+Scope attribution: baseline=baseline:2d33eee32d1db8d890e37405831c8ac5f85a48a451b98b6d459a7cf353186f27 lineage=clean
+Diagnostics:
+  - Verification evidence appended without a terminal run event: evidence-1797267256748-jar5ta (run verify-1797267250740-g70ena), evidence-1797267256752-6dvddl (run verify-1797267250740-g70ena); the records remain bound to their recorded candidate, and recovery run verify-1797267874620-irfwpb settles the owning runs as interrupted when process liveness is proven.
+  - Verification run verify-1797267250740-g70ena classified interrupted: verification process PID 1726470 (start 2026-12-14T16:54:09.691Z) is no longer running.
+Commands:
+  - pass pnpm test:docs duration=2828ms
+  - pass node scripts/check-docs-consistency.mjs duration=472ms
+  - pass test "$(git rev-parse v0.6.6 v0.6.6^{})" = "$(printf '%s\n' 36660a86664778b1e54621bb91d0f921e0a475d9 51019449393cf337a1e673926853df79176ae186)" && git diff --quiet v0.6.6 HEAD -- docs/releases/v0.6.6.md dist src package.json pnpm-lock.yaml duration=33ms
+Checks:
+  - pass docs-tests (required)
+  - pass docs-consistency (required)
+  - pass release-binding (required)
+Evidence: 3 record(s)
+Result: pass
+Next: pnpm exec apk review 0389 --owner codex-v066-release-docs
+

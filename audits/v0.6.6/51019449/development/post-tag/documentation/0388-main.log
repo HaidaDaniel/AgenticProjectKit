@@ -1,0 +1,18 @@
+Task: 0388
+Gate: pass
+Subject: baseline=baseline:d8109f6fe24ec9e928024cb4fed8c102216d41193e4393508f383f36f59a0f8f candidate=candidate:db7b1a668a36fd90941222fb8ec6c0e1bee42f98633ba6f7a2fbb92d76a560c8 worktree=worktree:45ae28c7a8308c5f3767b4291bbc87662332833f6d1c1e160715cb5d1550a608
+Changed files: 4
+Dependencies: 0354,0355,0356,0357,0358,0359,0360,0362,0363,0364,0365,0366,0367,0368,0369,0370,0371,0372,0373,0374,0375,0376,0377,0378,0379,0380,0381,0382,0383,0384,0385,0386,0387
+Policy blockers: 0
+Verification:
+  - release-check: pass (current) evidence=evidence-1797256265580-7xqygi
+  - dist-parity: pass (current) evidence=evidence-1797256265602-wvi3gj
+  - candidate-install: pass (current) evidence=evidence-1797256278415-ms4ukm
+  - independent-review: pass (current) evidence=evidence-1797256370243-if9eex
+  - hosted-quality: pass (current) evidence=evidence-1797266759030-bqqa04
+Review: current independent review passed evidence=evidence-1797256343280-3k8xnn
+Review budget: max=8; used=1; granted=0; effective=8; exhausted=false; frontier=0/1 passes, 0/1 runs
+Evidence set: evidence-1797256265580-7xqygi,evidence-1797256265602-wvi3gj,evidence-1797256278415-ms4ukm,evidence-1797256370243-if9eex,evidence-1797266759030-bqqa04,evidence-1797256343280-3k8xnn
+Diagnostics:
+  - Lifecycle metadata was read from 12 linked Git worktrees; task identity remained bound to its canonical worktree, baseline, and candidate.
+

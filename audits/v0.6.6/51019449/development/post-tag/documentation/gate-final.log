@@ -1,0 +1,16 @@
+Task: 0389
+Gate: pass
+Subject: baseline=baseline:2d33eee32d1db8d890e37405831c8ac5f85a48a451b98b6d459a7cf353186f27 candidate=candidate:956c6aa45417bbedbfd9e54c5112c85f56b24d3bc825a51defef6ca1e3e833f5 worktree=worktree:342acc0ff64adca905c512c76f0845c7345443fad7797c922dee98be9863004d
+Changed files: 12
+Scope attribution: baseline=baseline:2d33eee32d1db8d890e37405831c8ac5f85a48a451b98b6d459a7cf353186f27 lineage=clean
+Dependencies: 0388
+Policy blockers: 0
+Verification:
+  - docs-tests: pass (current) evidence=evidence-1797267878769-uajx3x
+  - docs-consistency: pass (current) evidence=evidence-1797267878773-bx9n2t
+  - release-binding: pass (current) evidence=evidence-1797267878776-juhlll
+Review: independent review is not required
+Evidence set: evidence-1797267878769-uajx3x,evidence-1797267878773-bx9n2t,evidence-1797267878776-juhlll
+Diagnostics:
+  - Lifecycle metadata was read from 12 linked Git worktrees; task identity remained bound to its canonical worktree, baseline, and candidate.
+

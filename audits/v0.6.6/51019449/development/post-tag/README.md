@@ -26,3 +26,5 @@ fi
 ```
 
 [Redactions](redactions.txt) lists SHA-256 hashes of source logs where disposable absolute paths were replaced. The completion export contains selected fields and a line hash. No private journals are included. Live downstream projects were untouched. The distribution verified here is the public Git tag. No npm publication is claimed.
+
+[Stable installation guidance and main verification](documentation/README.md) were completed separately after the immutable tag checks.
