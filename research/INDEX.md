@@ -27,7 +27,7 @@
 |---|---|---|---|---|
 | R01 | `51019449393cf337a1e673926853df79176ae186` | [Results](v0.6.7/worktree-lifecycle/EVIDENCE.md): expose current capacity and preview routes; no auto-cleanup or higher operating cap | [Commit history for the report](https://github.com/HaidaDaniel/AgenticProjectKit/commits/dots/audit/research/v0.6.7/worktree-lifecycle/RESEARCH.md) | R04 on the 16-commit projection; then R06 and R05 |
 
-| R04 | `51019449393cf337a1e673926853df79176ae186` | Separate proof from bounded diagnostics in a parity prototype; keep safety ceilings until measured | [Report history](https://github.com/HaidaDaniel/AgenticProjectKit/commits/dots/audit/research/v0.6.7/attribution-scaling/RESEARCH.md) | R06, then R05 |
+| R04 | `51019449393cf337a1e673926853df79176ae186` | [Executed standalone model and integrated prototype plan](v0.6.7/attribution-scaling/PROTOTYPE.md); keep safety ceilings until integrated parity and load are measured | [Report history](https://github.com/HaidaDaniel/AgenticProjectKit/commits/dots/audit/research/v0.6.7/attribution-scaling/RESEARCH.md) | R06, then R05 |
 
 | R06 | `51019449393cf337a1e673926853df79176ae186` | Preserve unresolved claims; provide read-only missing-witness triage | [Report history](https://github.com/HaidaDaniel/AgenticProjectKit/commits/dots/audit/research/v0.6.7/historical-provenance/RESEARCH.md) | R05 |
 

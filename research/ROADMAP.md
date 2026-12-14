@@ -9,3 +9,5 @@
 No active tasks created. High-priority work: collect evidence without touching active checkouts. If original local journals are unavailable, label the gap and move to the next independent question.
 
 After all v0.6.7 topics (R01–R07) receive a disposition, publish a standalone consolidated implementation recommendation with required controls, dependency order and deferred risks before starting v0.6.8. Do not create implementation tasks.
+
+R04 now has a five-case isolated proof/view model and a concrete integrated prototype plan. This is not an APK behavior change or evidence that long-task production availability improved.
