@@ -1,7 +1,7 @@
 # Task 0361 - Qualify the lifecycle sprint externally and release v0.6.6
 
-State: doing
-Owner: codex-v066-release-preview
+State: blocked
+Owner: none
 Mode: production
 Lane: release
 Type: release
@@ -83,14 +83,12 @@ Qualify the integrated v0.6.6 release candidate on its exact SHA. Report readine
 ## Required evidence
 
 - For dependency 0386 retain exact release SHA, Git and filesystem versions, unmodified C1 and N1 results, raw logs of refusal, EACCES retry and successful settlement, ordinary removal and sibling publication controls, and before/after receipt, Historical Gate subject and evidence set comparisons.
-
 - Retain the Dots FINAL-VERDICT.md reference, release SHA and tree, exact hosted job URL and checked head, full-sprint review, release matrix results, limitations and the separate operator decisions.
 - For each legacy case require exactly one matching original completion. Hash original JSON bytes excluding LF and the entire completed task Markdown after completion bookkeeping. Use the completed card from the bookkeeping commit. The earlier subject.headSha predates that card. Retain the single snapshot refusal and separate release-SHA regression results.
 - 0354 evidence `evidence-1796687849326-qk2hhw`, line SHA-256 `96b77d17619031b328d8144b62b51b250fc348a24c8d2cb930b847c7c247995d`, task SHA-256 `7214fc4e7caff5eeda53a3cd2f042d5bf62824da74e5603db8d9667e986f9f07`.
 - 0355 evidence `evidence-1796694963704-6exz4u`, line SHA-256 `28c424b1e65d9baab615d91ca54c6613eb6abb1cdbb2edac0fe8e51d71089e9e`, task SHA-256 `21569b679ad42cdfb29315e6cea16681e941931552de802fa092b85a8d4776cb`.
 - 0356 evidence `evidence-1796719685692-0xmn3o`, line SHA-256 `475e89d7e684b411db198edafb4414f6c7211d6e26ee68f8cdf8cbd23414e9ce`, task SHA-256 `8ca8774bc953a0dbf918d3913c56da2abd9287e55856506f70ce844cf71c2e97`.
 - 0362 evidence `evidence-1796735809522-d0c1e9`, line SHA-256 `8d084f0114c515f6d559476caae6a836a6f173112edca7e83f148190f4c0ae27`, task SHA-256 `ce398c2fff16638aba9b647d7e3ac02f5b95b81dd65f6f42e1a08ac0cfab221c`.
-
 - Pre-tag criteria observed against the actual release candidate SHA, exact-SHA hosted CI, annotated tag peel to that SHA, and a distinct post-tag cold-install/released-consumer record.
 
 ## Review questions
@@ -123,3 +121,4 @@ Qualify the integrated v0.6.6 release candidate on its exact SHA. Report readine
 - Select runnable host-repository checks with --verification-json; template shell commands are examples. Prefer focused feedback and a non-overlapping final set; do not repeat a suite through test, coverage, quality, and release aggregates. Report checks must execute the relevant tests and produce the declared artifact in one host command. Preserve required domain evidence.
 - Release hold continues through readiness reporting. Independent delta acceptance, amendment approval, qualification and final release authorization are distinct decisions.
 - Exact-SHA hosted Quality CI is mandatory before publication. A local PASS or a run on another SHA does not substitute. Research completion is not release authorization. Any post-research change to this contract uses the supported claim/amendment workflow, not a direct task-file edit.
+- block: Operator selected bounded successor 0388 for v0.6.6 qualification. At cb6bec25 live attribution found 18 proven commits over the 16 limit. Even with 0387, historical replay cannot exclude the unresolved 0221 claim for 904482cc3d37. Preserve both amendments, every refusal and the audit chain. No completion or attribution granted. Evidence dots/audit 93ee7f237a91db05d441b38740725a39124b129b.
