@@ -39,4 +39,6 @@
 
 | R07 | `51019449393cf337a1e673926853df79176ae186` | Preserve typed recapture; confirm one anomalous environment-sensitive test in neutral host; quantify before broader retry | [Report history](https://github.com/HaidaDaniel/AgenticProjectKit/commits/dots/audit/research/v0.6.7/process-churn/RESEARCH.md) | v0.6.7 recommendation, then R09 |
 
+**v0.6.7 synthesis:** [Implementation recommendation](v0.6.7/IMPLEMENTATION-RECOMMENDATION.md). R07 retains a neutral-environment evidence gap; research disposition does not unlock an implementation or release gate. Next: R09 → R08 → R10 → R11.
+
 Queued entries have no analyzed SHA or recommendation. Apply a delta review when a later exact tree touches any source, test, contract or measurement input; mark STALE where a conclusion no longer has current evidence. Git path history is the authoritative pointer to the publication commit, avoiding a self-referential SHA inside the same commit.
