@@ -1,0 +1,8 @@
+{
+  "receipts": 100,
+  "sources": 1,
+  "complete": false,
+  "diagnostics": [
+    "Preserved lifecycle receipt count exceeds the 32-snapshot bound."
+  ]
+}

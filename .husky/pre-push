@@ -9,14 +9,18 @@ pnpm lint
 
 git diff --check
 
-if [ -n "$(git status --porcelain --untracked-files=all --ignored=matching -- dist)" ]; then
+dist_status="$(git status --porcelain --untracked-files=all --ignored=matching -- dist)" || exit 1
+if [ -n "$dist_status" ]; then
   echo "pre-push failed: committed dist/ is stale or the build left unexpected dist output"
-  git status --porcelain --untracked-files=all --ignored=matching -- dist
+  printf '%s\n' "$dist_status"
   exit 1
 fi
 
-if [ -z "$initial_status" ] && [ -n "$(git status --short --untracked-files=all)" ]; then
-  echo "pre-push failed: quality checks produced tracked or untracked working-tree drift"
-  git status --short --untracked-files=all
-  exit 1
+if [ -z "$initial_status" ]; then
+  final_status="$(git status --short --untracked-files=all)" || exit 1
+  if [ -n "$final_status" ]; then
+    echo "pre-push failed: quality checks produced tracked or untracked working-tree drift"
+    printf '%s\n' "$final_status"
+    exit 1
+  fi
 fi

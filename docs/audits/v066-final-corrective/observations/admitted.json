@@ -1,0 +1,477 @@
+[
+  {
+    "ref": "13de98a",
+    "profile": "pending-admitted",
+    "archives": 0,
+    "trials": 1,
+    "status": {
+      "success": 2,
+      "calls": 15,
+      "percent": 13.333,
+      "exitZero": 2,
+      "exitZeroP50Ms": 623,
+      "exitZeroP95Ms": 628,
+      "p50Ms": 623,
+      "p95Ms": 628,
+      "captures": {
+        "1": 15
+      },
+      "refusals": {
+        "capture changed": 13
+      }
+    },
+    "attention": {
+      "success": 9,
+      "calls": 15,
+      "percent": 60.0,
+      "exitZero": 9,
+      "exitZeroP50Ms": 630,
+      "exitZeroP95Ms": 804,
+      "p50Ms": 630,
+      "p95Ms": 804,
+      "captures": {
+        "1": 15
+      },
+      "refusals": {
+        "capture changed": 6
+      }
+    },
+    "setupOrTrialErrors": [],
+    "proofFailures": 0,
+    "actors": 4,
+    "done": 4,
+    "recovered": 0,
+    "missingAcknowledgements": 0,
+    "openOwnedClaims": 0,
+    "taskReservations": [],
+    "terminalFailures": 0,
+    "nativeObserved": 1,
+    "refusals": {}
+  },
+  {
+    "ref": "13de98a",
+    "profile": "pending-admitted",
+    "archives": 24,
+    "trials": 1,
+    "status": {
+      "success": 4,
+      "calls": 15,
+      "percent": 26.667,
+      "exitZero": 4,
+      "exitZeroP50Ms": 650,
+      "exitZeroP95Ms": 654,
+      "p50Ms": 650,
+      "p95Ms": 654,
+      "captures": {
+        "1": 15
+      },
+      "refusals": {
+        "capture changed": 11
+      }
+    },
+    "attention": {
+      "success": 1,
+      "calls": 15,
+      "percent": 6.667,
+      "exitZero": 1,
+      "exitZeroP50Ms": 650,
+      "exitZeroP95Ms": 650,
+      "p50Ms": 650,
+      "p95Ms": 650,
+      "captures": {
+        "1": 15
+      },
+      "refusals": {
+        "capture changed": 14
+      }
+    },
+    "setupOrTrialErrors": [],
+    "proofFailures": 0,
+    "actors": 4,
+    "done": 4,
+    "recovered": 0,
+    "missingAcknowledgements": 0,
+    "openOwnedClaims": 0,
+    "taskReservations": [],
+    "terminalFailures": 0,
+    "nativeObserved": 1,
+    "refusals": {}
+  },
+  {
+    "ref": "13de98a",
+    "profile": "pending-admitted",
+    "archives": 100,
+    "trials": 1,
+    "status": {
+      "success": 3,
+      "calls": 15,
+      "percent": 20.0,
+      "exitZero": 3,
+      "exitZeroP50Ms": 891,
+      "exitZeroP95Ms": 900,
+      "p50Ms": 891,
+      "p95Ms": 900,
+      "captures": {
+        "1": 15
+      },
+      "refusals": {
+        "capture changed": 12
+      }
+    },
+    "attention": {
+      "success": 7,
+      "calls": 15,
+      "percent": 46.667,
+      "exitZero": 7,
+      "exitZeroP50Ms": 890,
+      "exitZeroP95Ms": 916,
+      "p50Ms": 890,
+      "p95Ms": 916,
+      "captures": {
+        "1": 15
+      },
+      "refusals": {
+        "capture changed": 8
+      }
+    },
+    "setupOrTrialErrors": [],
+    "proofFailures": 0,
+    "actors": 3,
+    "done": 3,
+    "recovered": 1,
+    "missingAcknowledgements": 0,
+    "openOwnedClaims": 0,
+    "taskReservations": [],
+    "terminalFailures": 0,
+    "nativeObserved": 1,
+    "refusals": {
+      "done 0004": 1,
+      "claim 0005": 1
+    }
+  },
+  {
+    "ref": "ada152b",
+    "profile": "pending-admitted",
+    "archives": 0,
+    "trials": 1,
+    "status": {
+      "success": 0,
+      "calls": 15,
+      "percent": 0.0,
+      "exitZero": 0,
+      "exitZeroP50Ms": null,
+      "exitZeroP95Ms": null,
+      "p50Ms": null,
+      "p95Ms": null,
+      "captures": {
+        "1": 15
+      },
+      "refusals": {
+        "capture changed": 15
+      }
+    },
+    "attention": {
+      "success": 0,
+      "calls": 15,
+      "percent": 0.0,
+      "exitZero": 0,
+      "exitZeroP50Ms": null,
+      "exitZeroP95Ms": null,
+      "p50Ms": null,
+      "p95Ms": null,
+      "captures": {
+        "1": 15
+      },
+      "refusals": {
+        "capture changed": 15
+      }
+    },
+    "setupOrTrialErrors": [],
+    "proofFailures": 0,
+    "actors": 0,
+    "done": 0,
+    "recovered": 0,
+    "missingAcknowledgements": 0,
+    "openOwnedClaims": 0,
+    "taskReservations": [],
+    "terminalFailures": 0,
+    "nativeObserved": 1,
+    "refusals": {
+      "agent register": 30,
+      "claim 0002": 1,
+      "claim 0003": 1,
+      "claim 0004": 1,
+      "claim 0005": 1,
+      "workspaces cleanup ws-mxme4myk-cdd8b99f": 1
+    }
+  },
+  {
+    "ref": "ada152b",
+    "profile": "pending-admitted",
+    "archives": 24,
+    "trials": 1,
+    "status": {
+      "success": 0,
+      "calls": 15,
+      "percent": 0.0,
+      "exitZero": 0,
+      "exitZeroP50Ms": null,
+      "exitZeroP95Ms": null,
+      "p50Ms": null,
+      "p95Ms": null,
+      "captures": {
+        "1": 15
+      },
+      "refusals": {
+        "capture changed": 15
+      }
+    },
+    "attention": {
+      "success": 0,
+      "calls": 15,
+      "percent": 0.0,
+      "exitZero": 0,
+      "exitZeroP50Ms": null,
+      "exitZeroP95Ms": null,
+      "p50Ms": null,
+      "p95Ms": null,
+      "captures": {
+        "1": 15
+      },
+      "refusals": {
+        "capture changed": 15
+      }
+    },
+    "setupOrTrialErrors": [],
+    "proofFailures": 0,
+    "actors": 0,
+    "done": 0,
+    "recovered": 0,
+    "missingAcknowledgements": 0,
+    "openOwnedClaims": 0,
+    "taskReservations": [],
+    "terminalFailures": 0,
+    "nativeObserved": 1,
+    "refusals": {
+      "agent register": 30,
+      "claim 0002": 1,
+      "claim 0003": 1,
+      "claim 0004": 1,
+      "claim 0005": 1,
+      "workspaces cleanup ws-mxme8jns-a8a3ad6e": 1
+    }
+  },
+  {
+    "ref": "ada152b",
+    "profile": "pending-admitted",
+    "archives": 100,
+    "trials": 1,
+    "status": {
+      "success": 0,
+      "calls": 15,
+      "percent": 0.0,
+      "exitZero": 0,
+      "exitZeroP50Ms": null,
+      "exitZeroP95Ms": null,
+      "p50Ms": null,
+      "p95Ms": null,
+      "captures": {
+        "1": 15
+      },
+      "refusals": {
+        "capture changed": 15
+      }
+    },
+    "attention": {
+      "success": 0,
+      "calls": 15,
+      "percent": 0.0,
+      "exitZero": 0,
+      "exitZeroP50Ms": null,
+      "exitZeroP95Ms": null,
+      "p50Ms": null,
+      "p95Ms": null,
+      "captures": {
+        "1": 15
+      },
+      "refusals": {
+        "capture changed": 15
+      }
+    },
+    "setupOrTrialErrors": [],
+    "proofFailures": 0,
+    "actors": 0,
+    "done": 0,
+    "recovered": 0,
+    "missingAcknowledgements": 0,
+    "openOwnedClaims": 0,
+    "taskReservations": [],
+    "terminalFailures": 0,
+    "nativeObserved": 1,
+    "refusals": {
+      "agent register": 30,
+      "claim 0002": 1,
+      "claim 0003": 1,
+      "claim 0004": 1,
+      "claim 0005": 1,
+      "workspaces cleanup ws-mxmecjc7-a672ce5d": 1
+    }
+  },
+  {
+    "ref": "c2abc26",
+    "profile": "pending-admitted",
+    "archives": 0,
+    "trials": 1,
+    "status": {
+      "success": 8,
+      "calls": 14,
+      "percent": 57.143,
+      "exitZero": 8,
+      "exitZeroP50Ms": 576,
+      "exitZeroP95Ms": 4107,
+      "p50Ms": 576,
+      "p95Ms": 4107,
+      "captures": {
+        "1": 9,
+        "2": 5
+      },
+      "refusals": {
+        "capture changed": 6
+      }
+    },
+    "attention": {
+      "success": 9,
+      "calls": 14,
+      "percent": 64.286,
+      "exitZero": 9,
+      "exitZeroP50Ms": 585,
+      "exitZeroP95Ms": 2505,
+      "p50Ms": 585,
+      "p95Ms": 2505,
+      "captures": {
+        "1": 7,
+        "2": 7
+      },
+      "refusals": {
+        "capture changed": 5
+      }
+    },
+    "setupOrTrialErrors": [],
+    "proofFailures": 0,
+    "actors": 4,
+    "done": 4,
+    "recovered": 0,
+    "missingAcknowledgements": 0,
+    "openOwnedClaims": 0,
+    "taskReservations": [],
+    "terminalFailures": 0,
+    "nativeObserved": 1,
+    "refusals": {}
+  },
+  {
+    "ref": "c2abc26",
+    "profile": "pending-admitted",
+    "archives": 24,
+    "trials": 1,
+    "status": {
+      "success": 7,
+      "calls": 14,
+      "percent": 50.0,
+      "exitZero": 7,
+      "exitZeroP50Ms": 635,
+      "exitZeroP95Ms": 4164,
+      "p50Ms": 635,
+      "p95Ms": 4164,
+      "captures": {
+        "1": 10,
+        "2": 4
+      },
+      "refusals": {
+        "capture changed": 7
+      }
+    },
+    "attention": {
+      "success": 7,
+      "calls": 14,
+      "percent": 50.0,
+      "exitZero": 7,
+      "exitZeroP50Ms": 596,
+      "exitZeroP95Ms": 3631,
+      "p50Ms": 596,
+      "p95Ms": 3631,
+      "captures": {
+        "2": 6,
+        "1": 8
+      },
+      "refusals": {
+        "capture changed": 7
+      }
+    },
+    "setupOrTrialErrors": [],
+    "proofFailures": 0,
+    "actors": 4,
+    "done": 4,
+    "recovered": 0,
+    "missingAcknowledgements": 0,
+    "openOwnedClaims": 0,
+    "taskReservations": [],
+    "terminalFailures": 0,
+    "nativeObserved": 1,
+    "refusals": {}
+  },
+  {
+    "ref": "c2abc26",
+    "profile": "pending-admitted",
+    "archives": 100,
+    "trials": 1,
+    "status": {
+      "success": 2,
+      "calls": 10,
+      "percent": 20.0,
+      "exitZero": 2,
+      "exitZeroP50Ms": 739,
+      "exitZeroP95Ms": 2943,
+      "p50Ms": 739,
+      "p95Ms": 2943,
+      "captures": {
+        "1": 2,
+        "2": 8
+      },
+      "refusals": {
+        "capture changed": 8
+      }
+    },
+    "attention": {
+      "success": 3,
+      "calls": 11,
+      "percent": 27.273,
+      "exitZero": 3,
+      "exitZeroP50Ms": 808,
+      "exitZeroP95Ms": 3811,
+      "p50Ms": 808,
+      "p95Ms": 3811,
+      "captures": {
+        "1": 5,
+        "2": 6
+      },
+      "refusals": {
+        "capture changed": 8
+      }
+    },
+    "setupOrTrialErrors": [],
+    "proofFailures": 0,
+    "actors": 2,
+    "done": 2,
+    "recovered": 1,
+    "missingAcknowledgements": 0,
+    "openOwnedClaims": 0,
+    "taskReservations": [],
+    "terminalFailures": 0,
+    "nativeObserved": 1,
+    "refusals": {
+      "done 0003": 1,
+      "claim 0004": 1,
+      "claim 0005": 1
+    }
+  }
+]

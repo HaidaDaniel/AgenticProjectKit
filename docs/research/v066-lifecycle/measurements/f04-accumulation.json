@@ -1,0 +1,42 @@
+{
+  "results": [
+    {
+      "variant": 0,
+      "reused": false,
+      "receipts": 1,
+      "bytes": 532
+    },
+    {
+      "variant": 0,
+      "reused": true,
+      "receipts": 1,
+      "bytes": 532
+    },
+    {
+      "variant": 1,
+      "reused": false,
+      "receipts": 2,
+      "bytes": 1064
+    },
+    {
+      "variant": 2,
+      "reused": false,
+      "receipts": 3,
+      "bytes": 1596
+    },
+    {
+      "variant": 3,
+      "reused": false,
+      "receipts": 4,
+      "bytes": 2128
+    },
+    {
+      "variant": 4,
+      "reused": false,
+      "receipts": 5,
+      "bytes": 2660
+    }
+  ],
+  "finalReceipts": 105,
+  "finalBytes": 55640
+}

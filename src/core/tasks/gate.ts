@@ -1,4 +1,4 @@
-import type { TaskDiagnosticSnapshot } from "./diagnostics.js";
+import { withDiagnosticSnapshot, type TaskDiagnosticSnapshot } from "./diagnostics.js";
 // Type-only: erased at compile time, so this cannot create a runtime import
 // cycle with claim-recovery.ts (which imports this module statically).
 import type { TaskCompletionDeduplication, TaskRecoveryRecord } from "./claim-recovery.js";
@@ -18,9 +18,9 @@ import {
   getTaskVerification,
   loadTaskFile,
   normalizeRepoPath,
+  proveTaskCompletionOwner,
   readTaskBaseline,
-  readTaskBaselineDiagnostics,
-  readTaskBaselineHistory,
+  readMergedTaskBaselineHistory,
   readTaskBaselineLocations,
   sameEvidenceCandidate,
   validatePinnedCommitProvenance,
@@ -394,7 +394,7 @@ async function countFrontierUsage(
   const diagnostics: string[] = [];
   let sessions: Awaited<ReturnType<typeof listWorkerSessions>>;
   try {
-    sessions = await (diagnosticSnapshot?.memo(rootDirectory, "worker-sessions", () => listWorkerSessions(rootDirectory)) ?? listWorkerSessions(rootDirectory));
+    sessions = await (diagnosticSnapshot?.memo(rootDirectory, "worker-sessions", async () => listWorkerSessions(rootDirectory, await diagnosticSnapshot.lifecycleSources(rootDirectory))) ?? listWorkerSessions(rootDirectory));
   } catch (error: unknown) {
     diagnostics.push(
       `Worker-session history could not be loaded; frontier run usage is blocked conservatively: ${error instanceof Error ? error.message : String(error)}`,
@@ -473,7 +473,11 @@ export async function evaluateTaskCompletionGate(options: {
     // A done task has no mutable candidate to capture. Its gate must be
     // re-proven from the persisted completion record instead of the live
     // worktree/HEAD state, which later tasks have legitimately moved on.
-    return evaluateDoneTaskCompletionGate(options, task, taskPath);
+    return options.diagnosticSnapshot
+      ? evaluateDoneTaskCompletionGate(options, task, taskPath)
+      : withDiagnosticSnapshot(options.rootDirectory, options.taskDirectory, (diagnosticSnapshot) => (
+        evaluateTaskCompletionGate({ ...options, diagnosticSnapshot })
+      ));
   }
   const candidate = await captureTaskCompletionCandidate(options);
   return evaluateCompletionGateForCandidate(options, candidate, { blockers: [], diagnostics: [] });
@@ -503,7 +507,7 @@ interface HistoricalGateContext {
  * classified run id that no longer matches the evidence journal fails closed.
  */
 async function classifyCompletionsForHistoricalGate(
-  options: { rootDirectory: string; taskId: string },
+  options: { rootDirectory: string; taskId: string; diagnosticSnapshot?: TaskDiagnosticSnapshot },
   gateEligibleCompletions: readonly TaskEvidenceRecord[],
   diagnostics: string[],
 ): Promise<
@@ -515,7 +519,10 @@ async function classifyCompletionsForHistoricalGate(
   // loaded lazily to keep the module graph acyclic (same pattern as
   // workflow.ts's lazy review import).
   const { readTaskRecoveries } = await import("./claim-recovery.js");
-  const journal = await readTaskRecoveries(options.rootDirectory);
+  const journal = await readTaskRecoveries(options.rootDirectory, undefined, options.diagnosticSnapshot);
+  if (!journal.complete) {
+    return { status: "blocked", blocker: "Completion duplicate classification requires complete recovery history." };
+  }
   const classifications = journal.records.filter((record): record is TaskRecoveryRecord & { completionDedup: TaskCompletionDeduplication } => (
     record.taskId === options.taskId
     && record.status === "committed"
@@ -578,11 +585,20 @@ async function evaluateDoneTaskCompletionGate(
   options.diagnosticSnapshot?.assertLocation(options.rootDirectory, options.taskDirectory);
   const evidenceRead = await readTaskEvidenceWithSources(options.rootDirectory, task.id, options.diagnosticSnapshot);
   const records = evidenceRead.records;
-  const baselineHistory = await readTaskBaselineHistory(options.rootDirectory, task.id, options.diagnosticSnapshot);
+  const mergedBaselines = await readMergedTaskBaselineHistory(options.rootDirectory, task.id, options.diagnosticSnapshot);
+  const baselineHistory = mergedBaselines.records;
   const diagnostics: string[] = [
     ...evidenceRead.diagnostics,
-    ...(await readTaskBaselineDiagnostics(options.rootDirectory, options.diagnosticSnapshot)),
+    ...mergedBaselines.diagnostics,
   ];
+  if (!evidenceRead.complete || !mergedBaselines.complete) {
+    return historicalBlockedResult(
+      task,
+      records.find((record) => record.type === "completion")?.subject ?? unknownSubject(task, undefined),
+      [`Historical completion for task ${task.id} cannot be proven because lifecycle source discovery is incomplete. ${diagnostics.join(" ")}`.trim()],
+      diagnostics,
+    );
+  }
   if (evidenceRead.sourceCount > 1) {
     diagnostics.push(`Lifecycle metadata was read from ${evidenceRead.sourceCount} linked Git worktrees; task identity remained bound to its canonical worktree, baseline, and candidate.`);
   }
@@ -705,13 +721,21 @@ async function evaluateDoneTaskCompletionGate(
       diagnostics,
     );
   }
-  if (baseline.owner !== completion.agent) {
-    return historicalBlockedResult(
-      task,
-      subject,
-      [`The completion record for task ${task.id} was recorded by agent ${completion.agent}, but bound baseline ${baseline.baselineId} belongs to ${baseline.owner}; completion history is inconsistent and fails closed.`],
-      diagnostics,
-    );
+  try {
+    await proveTaskCompletionOwner({
+      rootDirectory: options.rootDirectory,
+      taskId: task.id,
+      taskFile: taskRelativePath,
+      baselineId: baseline.baselineId,
+      owner: completion.agent,
+      headSha,
+      time: completion.time,
+      chains: mergedBaselines.chains,
+      diagnosticSnapshot: options.diagnosticSnapshot,
+      ...(completionSnapshot.ownershipTrailDigest ? { pinnedDigest: completionSnapshot.ownershipTrailDigest } : {}),
+    });
+  } catch (error) {
+    return historicalBlockedResult(task, subject, [error instanceof Error ? error.message : String(error)], diagnostics);
   }
 
   const historicalBlockers: string[] = [];
@@ -753,7 +777,7 @@ async function evaluateDoneTaskCompletionGate(
     // selection stays bounded by the empty set below.
   }
 
-  const provenance = await validatePinnedCommitProvenance(options.rootDirectory, headSha);
+  const provenance = await validatePinnedCommitProvenance(options.rootDirectory, headSha, options.diagnosticSnapshot);
   if (provenance.diagnostic) diagnostics.push(provenance.diagnostic);
   if (!provenance.retained || !provenance.ancestor) {
     historicalBlockers.push(
@@ -848,7 +872,11 @@ async function evaluateCompletionGateForCandidate(
     ? new Set(snapshot.agentIds)
     : new Set((await listAgents(options.rootDirectory, options.diagnosticSnapshot)).map((agent) => agent.id));
   const blockers = [...historical.blockers, ...policy.blockers];
-  const baselineDiagnostics = await readTaskBaselineDiagnostics(options.rootDirectory, options.diagnosticSnapshot);
+  // A local pass cannot exclude a conflicting record in an unreadable source,
+  // even when there are no intervening commits to attribute.
+  const baselines = await readMergedTaskBaselineHistory(options.rootDirectory, candidate.baseline ? task.id : undefined, options.diagnosticSnapshot);
+  if (!evidenceRead.complete) blockers.push("Lifecycle evidence source discovery was incomplete.");
+  if (!baselines.complete) blockers.push("Lifecycle baseline source discovery was incomplete.");
   const contractPin = await assessTaskContractPin(options.rootDirectory, task, candidate.baseline);
   if (contractPin.mismatch) blockers.push(contractPin.mismatch);
   const diagnostics = [
@@ -857,7 +885,7 @@ async function evaluateCompletionGateForCandidate(
     ...(scope.attribution?.diagnostics ?? []),
     ...policy.diagnostics,
     ...evidenceRead.diagnostics,
-    ...baselineDiagnostics,
+    ...baselines.diagnostics,
     ...(contractPin.diagnostic ? [contractPin.diagnostic] : []),
     ...(evidenceRead.sourceCount > 1
       ? [`Lifecycle metadata was read from ${evidenceRead.sourceCount} linked Git worktrees; task identity remained bound to its canonical worktree, baseline, and candidate.`]
@@ -905,7 +933,7 @@ async function evaluateCompletionGateForCandidate(
       // 0363: Resolve the reconciliation pinned by the snapshot. Records
       // appended after completion are diagnostics only; they cannot
       // retroactively invalidate the completion.
-      const all = await readTaskReconciliations(options.rootDirectory);
+      const all = await readTaskReconciliations(options.rootDirectory, undefined, options.diagnosticSnapshot);
       diagnostics.push(...all.diagnostics);
       if (!all.complete) {
         blockers.push(`Historical reconciliation metadata is unreadable for task ${task.id}: incomplete lifecycle source discovery.`);
@@ -935,7 +963,7 @@ async function evaluateCompletionGateForCandidate(
         }
       }
     } else {
-      const reconciliationRead = await readTaskReconciliation(options.rootDirectory, task.id);
+      const reconciliationRead = await readTaskReconciliation(options.rootDirectory, task.id, undefined, options.diagnosticSnapshot);
       reconciliation = reconciliationRead.record;
       diagnostics.push(...reconciliationRead.diagnostics);
     }
@@ -1354,6 +1382,28 @@ async function evaluateCompletionGateForCandidate(
       blockers.push(
         `Human decision changes-required (actor=${latestDecision.record.actor}) requires further changes; the gate needs an independent review pass.`,
       );
+    }
+  }
+
+  // A positive live verdict needs the same ownership trail as completion.
+  // Historical replay already checked its pinned owner and completion time.
+  // done revalidates after recapturing the candidate, before persistence.
+  if (!blockers.length && candidate.baseline && (task.state === "doing" || task.state === "review")) {
+    try {
+      await proveTaskCompletionOwner({
+        rootDirectory: options.rootDirectory,
+        taskId: task.id,
+        taskFile: normalizeRepoPath(relative(options.rootDirectory, candidate.taskPath)),
+        baselineId: subject.baselineId,
+        owner: task.owner,
+        time: new Date().toISOString(),
+        chains: baselines.chains,
+        diagnosticSnapshot: options.diagnosticSnapshot,
+        ...(subject.headSha ? { headSha: subject.headSha } : {}),
+      });
+    } catch (error) {
+      options.diagnosticSnapshot?.markIncomplete();
+      blockers.push(error instanceof Error ? error.message : String(error));
     }
   }
 

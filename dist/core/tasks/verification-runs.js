@@ -1,8 +1,11 @@
 import { constants } from "node:fs";
 import { appendFile, lstat, mkdir, open } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { readLifecycleTextFiles } from "../repository/lifecycle-sources.js";
+import { withLifecycleAdmission, withLifecyclePublication } from "../repository/lifecycle-publication.js";
 import { resolveContainedAgenticPath } from "../config/paths.js";
 import { PROCESS_START, defaultProcessLiveness, defaultProcessStartIdentity, sameProcessStart, withLocalMutationLock, } from "./lock.js";
+import { createVerificationGuardianJournal, inspectVerificationGuardians } from "./verification-processes.js";
 import { TASK_EVIDENCE_REPOSITORIES, readTaskEvidence } from "./evidence.js";
 export const VERIFICATION_RUNS_PATH = ".agentic/verification-runs.jsonl";
 export const VERIFICATION_RUNS_LOCK_PATH = ".agentic/verification-runs.append.lock";
@@ -156,6 +159,12 @@ export function normalizeVerificationRunRecord(value, lineNumber) {
     const checkout = normalizeCheckout(value.checkout, `${prefix}.checkout`, issues);
     if (checkout !== undefined)
         record.checkout = checkout;
+    if (value.linuxGuarded !== undefined) {
+        if (event !== "started" || value.linuxGuarded !== true)
+            issues.push(`${prefix}.linuxGuarded must be true on a started record.`);
+        else
+            record.linuxGuarded = true;
+    }
     if (value.outcome !== undefined)
         record.outcome = oneOf(value.outcome, VERIFICATION_RUN_OUTCOMES, `${prefix}.outcome`, issues);
     if (value.endTime !== undefined)
@@ -267,11 +276,27 @@ function validateVerificationRunJournalStructure(entries) {
         throw new TaskVerificationRunJournalError(issues);
     }
 }
-async function appendVerificationRunRecordUnlocked(rootDirectory, record) {
-    await resolveContainedAgenticPath(rootDirectory, VERIFICATION_RUNS_PATH, "file");
-    const path = join(rootDirectory, VERIFICATION_RUNS_PATH);
-    await mkdir(dirname(path), { recursive: true });
-    await appendFile(path, `${JSON.stringify(record)}\n`, "utf8");
+async function appendVerificationRunRecordUnlocked(rootDirectory, record, createGuardian = false) {
+    const line = `${JSON.stringify(record)}\n`;
+    await withLifecyclePublication(rootDirectory, "task verify journal append", async () => {
+        const path = await resolveContainedAgenticPath(rootDirectory, VERIFICATION_RUNS_PATH, "file");
+        await mkdir(dirname(path), { recursive: true });
+        if (createGuardian) {
+            await createVerificationGuardianJournal(rootDirectory, record.runId);
+        }
+        await appendFile(path, line, "utf8");
+    });
+}
+function withVerificationRunJournalLock(rootDirectory, command, publish) {
+    return withLifecycleAdmission(rootDirectory, async () => {
+        await resolveContainedAgenticPath(rootDirectory, VERIFICATION_RUNS_LOCK_PATH, "file");
+        return withLocalMutationLock({
+            path: join(rootDirectory, VERIFICATION_RUNS_LOCK_PATH),
+            kind: "verification-runs-append",
+            command,
+            timeoutMs: 10_000,
+        }, publish);
+    });
 }
 export async function appendVerificationRunRecord(rootDirectory, input) {
     const record = normalizeVerificationRunRecord({
@@ -279,14 +304,7 @@ export async function appendVerificationRunRecord(rootDirectory, input) {
         ...input,
         time: input.time ?? new Date().toISOString(),
     });
-    await resolveContainedAgenticPath(rootDirectory, VERIFICATION_RUNS_LOCK_PATH, "file");
-    const lockPath = join(rootDirectory, VERIFICATION_RUNS_LOCK_PATH);
-    await withLocalMutationLock({
-        path: lockPath,
-        kind: "verification-runs-append",
-        command: "task verify journal append",
-        timeoutMs: 10_000,
-    }, async () => {
+    await withVerificationRunJournalLock(rootDirectory, "task verify journal append", async () => {
         if (record.event === "terminal") {
             const existing = await readVerificationRunRecords(rootDirectory, record.taskId);
             const prior = existing.find((entry) => entry.event === "terminal" && entry.runId === record.runId);
@@ -309,6 +327,13 @@ export async function readVerificationRunRecords(rootDirectory, taskId) {
         if (error.code === "ENOENT")
             return [];
         throw error;
+    }
+    const records = parseVerificationRunJournal(content);
+    return taskId === undefined ? records : records.filter((record) => record.taskId === taskId);
+}
+function parseVerificationRunJournal(content) {
+    if (Buffer.byteLength(content, "utf8") > MAX_VERIFICATION_RUN_JOURNAL_BYTES) {
+        throw new TaskVerificationRunJournalError(["Verification run journal exceeds its byte safety bound."]);
     }
     const lines = content.split("\n");
     if (lines.length > 0 && lines[lines.length - 1] === "")
@@ -337,7 +362,32 @@ export async function readVerificationRunRecords(rootDirectory, taskId) {
         entries.push({ record, lineNumber: index + 1 });
     }
     validateVerificationRunJournalStructure(entries);
-    return taskId === undefined ? records : records.filter((record) => record.taskId === taskId);
+    return records;
+}
+export async function readPreservationVerificationRuns(rootDirectory, selectedRoot, discovery) {
+    const result = await readLifecycleTextFiles(rootDirectory, VERIFICATION_RUNS_PATH, undefined, discovery);
+    if (!result.complete)
+        throw new Error("Verification run journal inventory is incomplete.");
+    const identities = new Map();
+    const tasks = new Map();
+    let selected = [];
+    for (const file of result.files) {
+        const records = parseVerificationRunJournal(file.content);
+        for (const record of records) {
+            const key = JSON.stringify([record.runId, record.event]);
+            const value = JSON.stringify(record);
+            const prior = identities.get(key);
+            const taskId = tasks.get(record.runId);
+            if ((prior !== undefined && prior !== value) || (taskId !== undefined && taskId !== record.taskId)) {
+                throw new Error("Conflicting verification run identities across lifecycle sources.");
+            }
+            identities.set(key, value);
+            tasks.set(record.runId, record.taskId);
+        }
+        if (file.source.root === selectedRoot && !file.source.preserved)
+            selected = records;
+    }
+    return selected;
 }
 async function settleVerificationRunRecordsUnlocked(rootDirectory, taskId, recoveryRunId, options) {
     const { now, livenessOf, identityOf, excludeRunId } = options;
@@ -411,6 +461,12 @@ async function settleVerificationRunRecordsUnlocked(rootDirectory, taskId, recov
                 reason = `verification process PID ${record.process.pid} (start ${record.process.processStart}) is no longer running`;
             }
         }
+        const guarded = await inspectVerificationGuardians(rootDirectory, record.runId, record.linuxGuarded);
+        if (guarded) {
+            unsettled.push({ runId: record.runId, reason: guarded, linuxContainmentUnresolved: true });
+            diagnostics.push(`Verification run ${record.runId} left unsettled: ${guarded}.`);
+            continue;
+        }
         const terminalTime = now().toISOString();
         const terminal = normalizeVerificationRunRecord({
             schema: 1,
@@ -434,28 +490,14 @@ async function settleVerificationRunRecordsUnlocked(rootDirectory, taskId, recov
     return { settled, unsettled, diagnostics };
 }
 export async function settleInterruptedVerificationRuns(rootDirectory, taskId, recoveryRunId, runtime = {}) {
-    await resolveContainedAgenticPath(rootDirectory, VERIFICATION_RUNS_LOCK_PATH, "file");
-    const lockPath = join(rootDirectory, VERIFICATION_RUNS_LOCK_PATH);
-    return withLocalMutationLock({
-        path: lockPath,
-        kind: "verification-runs-append",
-        command: "task verify journal settle",
-        timeoutMs: 10_000,
-    }, async () => settleVerificationRunRecordsUnlocked(rootDirectory, taskId, recoveryRunId, {
+    return withVerificationRunJournalLock(rootDirectory, "task verify journal settle", async () => settleVerificationRunRecordsUnlocked(rootDirectory, taskId, recoveryRunId, {
         now: runtime.now ?? (() => new Date()),
         livenessOf: runtime.processLiveness ?? defaultProcessLiveness,
         identityOf: runtime.processStartIdentity ?? defaultProcessStartIdentity,
     }));
 }
 export async function startVerificationRun(rootDirectory, input, runtime = {}) {
-    await resolveContainedAgenticPath(rootDirectory, VERIFICATION_RUNS_LOCK_PATH, "file");
-    const lockPath = join(rootDirectory, VERIFICATION_RUNS_LOCK_PATH);
-    return withLocalMutationLock({
-        path: lockPath,
-        kind: "verification-runs-append",
-        command: "task verify journal start",
-        timeoutMs: 10_000,
-    }, async () => {
+    return withVerificationRunJournalLock(rootDirectory, "task verify journal start", async () => {
         await readVerificationRunRecords(rootDirectory, input.taskId);
         const record = normalizeVerificationRunRecord({
             schema: 1,
@@ -467,8 +509,9 @@ export async function startVerificationRun(rootDirectory, input, runtime = {}) {
             ...(input.agent ? { agent: input.agent } : {}),
             process: input.process,
             ...(input.checkout ? { checkout: input.checkout } : {}),
+            ...(input.linuxGuarded ? { linuxGuarded: true } : {}),
         });
-        await appendVerificationRunRecordUnlocked(rootDirectory, record);
+        await appendVerificationRunRecordUnlocked(rootDirectory, record, input.linuxGuarded);
         const settlement = await settleVerificationRunRecordsUnlocked(rootDirectory, input.taskId, input.runId, {
             now: runtime.now ?? (() => new Date()),
             livenessOf: runtime.processLiveness ?? defaultProcessLiveness,

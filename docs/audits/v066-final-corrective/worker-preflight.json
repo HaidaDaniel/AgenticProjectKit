@@ -1,0 +1,3173 @@
+{
+  "stage": "Development probes before atomic activation. No candidate qualification claimed.",
+  "baseline": "29e1b759fc934ffeef7d2ceb66f333ea091bd812",
+  "dotsScriptSHA256": "f3cd7341d4d19ce7f7254c5931fadc3001ebca16f7759af3a93989f758eef32f",
+  "dots": [
+    {
+      "dimension": "task-id",
+      "length": 120,
+      "materialUTF16": null,
+      "workExit": 0,
+      "state": "doing",
+      "activationCount": 1,
+      "error": ""
+    },
+    {
+      "dimension": "task-id",
+      "length": 121,
+      "materialUTF16": null,
+      "workExit": 1,
+      "state": "todo",
+      "activationCount": 0,
+      "error": "worker package.task.id must be at most 120 characters."
+    },
+    {
+      "dimension": "resource-id",
+      "length": 160,
+      "materialUTF16": null,
+      "workExit": 0,
+      "state": "doing",
+      "activationCount": 1,
+      "error": ""
+    },
+    {
+      "dimension": "resource-id",
+      "length": 161,
+      "materialUTF16": null,
+      "workExit": 1,
+      "state": "todo",
+      "activationCount": 0,
+      "error": "worker package.provenance.resourceId must be at most 160 characters."
+    },
+    {
+      "dimension": "target",
+      "length": 6,
+      "materialUTF16": null,
+      "workExit": 0,
+      "state": "doing",
+      "activationCount": 1,
+      "error": ""
+    },
+    {
+      "dimension": "target",
+      "length": 9,
+      "materialUTF16": null,
+      "workExit": 1,
+      "state": "todo",
+      "activationCount": 0,
+      "error": "Unsupported prompt agent: no-target. Expected one of: agents, claude, codex, gemini, opencode, cursor."
+    },
+    {
+      "dimension": "title",
+      "length": 320,
+      "materialUTF16": null,
+      "workExit": 0,
+      "state": "doing",
+      "activationCount": 1,
+      "error": ""
+    },
+    {
+      "dimension": "title",
+      "length": 321,
+      "materialUTF16": null,
+      "workExit": 0,
+      "state": "doing",
+      "activationCount": 1,
+      "error": ""
+    },
+    {
+      "dimension": "allowed-files",
+      "length": 1024,
+      "materialUTF16": null,
+      "workExit": 0,
+      "state": "doing",
+      "activationCount": 1,
+      "error": ""
+    },
+    {
+      "dimension": "allowed-files",
+      "length": 1025,
+      "materialUTF16": null,
+      "workExit": 0,
+      "state": "doing",
+      "activationCount": 1,
+      "error": ""
+    },
+    {
+      "dimension": "forbidden-files",
+      "length": 1024,
+      "materialUTF16": null,
+      "workExit": 0,
+      "state": "doing",
+      "activationCount": 1,
+      "error": ""
+    },
+    {
+      "dimension": "forbidden-files",
+      "length": 1025,
+      "materialUTF16": null,
+      "workExit": 0,
+      "state": "doing",
+      "activationCount": 1,
+      "error": ""
+    },
+    {
+      "dimension": "criteria",
+      "length": 1024,
+      "materialUTF16": null,
+      "workExit": 0,
+      "state": "doing",
+      "activationCount": 1,
+      "error": ""
+    },
+    {
+      "dimension": "criteria",
+      "length": 1025,
+      "materialUTF16": null,
+      "workExit": 0,
+      "state": "doing",
+      "activationCount": 1,
+      "error": ""
+    },
+    {
+      "dimension": "verification",
+      "length": 1024,
+      "materialUTF16": null,
+      "workExit": 0,
+      "state": "doing",
+      "activationCount": 1,
+      "error": ""
+    },
+    {
+      "dimension": "verification",
+      "length": 1025,
+      "materialUTF16": null,
+      "workExit": 0,
+      "state": "doing",
+      "activationCount": 1,
+      "error": ""
+    },
+    {
+      "dimension": "context-count",
+      "length": 10,
+      "materialUTF16": null,
+      "workExit": 0,
+      "state": "doing",
+      "activationCount": 1,
+      "error": ""
+    },
+    {
+      "dimension": "context-count",
+      "length": 70,
+      "materialUTF16": null,
+      "workExit": 0,
+      "state": "doing",
+      "activationCount": 1,
+      "error": ""
+    },
+    {
+      "dimension": "context-path",
+      "length": 320,
+      "materialUTF16": null,
+      "workExit": 0,
+      "state": "doing",
+      "activationCount": 1,
+      "error": ""
+    },
+    {
+      "dimension": "context-path",
+      "length": 321,
+      "materialUTF16": null,
+      "workExit": 0,
+      "state": "doing",
+      "activationCount": 1,
+      "error": ""
+    },
+    {
+      "dimension": "material",
+      "length": 99999,
+      "materialUTF16": 99999,
+      "workExit": 0,
+      "state": "doing",
+      "activationCount": 1,
+      "error": ""
+    },
+    {
+      "dimension": "material",
+      "length": 100000,
+      "materialUTF16": 100000,
+      "workExit": 0,
+      "state": "doing",
+      "activationCount": 1,
+      "error": ""
+    },
+    {
+      "dimension": "material",
+      "length": 100001,
+      "materialUTF16": 100001,
+      "workExit": 1,
+      "state": "todo",
+      "activationCount": 0,
+      "error": "Task contract snapshot exceeds the 100000-character safety bound."
+    }
+  ],
+  "contracts": [
+    {
+      "file": ".tasks/0285-document-adopted-repository.md",
+      "units": 997,
+      "typed": false,
+      "checks": 1,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0007-add-task-system.md",
+      "units": 930,
+      "typed": false,
+      "checks": 1,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0012-add-next-task-command.md",
+      "units": 1368,
+      "typed": false,
+      "checks": 3,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0014-add-prompt-command.md",
+      "units": 1559,
+      "typed": false,
+      "checks": 3,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0105-prepare-v040-dogfood-release.md",
+      "units": 4924,
+      "typed": true,
+      "checks": 14,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0109-prepare-v041-downstream-codexopencode-dogfood-release.md",
+      "units": 5665,
+      "typed": true,
+      "checks": 15,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0110-make-git-tag-distribution-self-contained-and-prepare-v042.md",
+      "units": 6286,
+      "typed": true,
+      "checks": 17,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0118-release-v043-corrective-dogfood-fixes.md",
+      "units": 3424,
+      "typed": true,
+      "checks": 9,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0120-preserve-actionable-task-transition-reasons-and-truncate-only-presentation.md",
+      "units": 6191,
+      "typed": true,
+      "checks": 5,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0123-add-optional-manually-invoked-apk-task-grill-skill.md",
+      "units": 17441,
+      "typed": true,
+      "checks": 7,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0124-make-caveman-explicitly-user-opt-in-instead-of-an-automatic-default.md",
+      "units": 13292,
+      "typed": true,
+      "checks": 6,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0127-add-optional-manually-invoked-milestone-semantic-integrity-audit.md",
+      "units": 19563,
+      "typed": true,
+      "checks": 8,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0128-add-repro-first-guidance-to-bugfix-task-contracts.md",
+      "units": 7229,
+      "typed": true,
+      "checks": 6,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0129-add-optional-tracer-bullet-task-decomposition-skill.md",
+      "units": 9493,
+      "typed": true,
+      "checks": 8,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0130-present-spec-correctness-and-engineering-quality-in-one-task-review.md",
+      "units": 7846,
+      "typed": true,
+      "checks": 6,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0131-add-advisory-agent-context-hygiene-estimates-to-apk-lint.md",
+      "units": 9672,
+      "typed": true,
+      "checks": 6,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0132-add-optional-bounded-throwaway-prototype-skill.md",
+      "units": 8637,
+      "typed": true,
+      "checks": 8,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0133-release-v044-and-adopt-released-workflow-rules-in-apk-itself.md",
+      "units": 18699,
+      "typed": true,
+      "checks": 13,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0134-regenerate-agentsmd-and-committed-dist-for-the-normal-default-style.md",
+      "units": 5641,
+      "typed": true,
+      "checks": 6,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0135-make-go-test-discovery-honor-canonical-git-ignore-semantics.md",
+      "units": 7007,
+      "typed": true,
+      "checks": 6,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0136-validate-and-supersede-canceled-0124-normal-default-behavior.md",
+      "units": 6780,
+      "typed": true,
+      "checks": 6,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0145-preserve-multiline-task-list-items-across-parse-render-round-trips.md",
+      "units": 9732,
+      "typed": true,
+      "checks": 8,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0146-make-benchmark-evidence-a-satisfiable-first-class-verification-contract.md",
+      "units": 12149,
+      "typed": true,
+      "checks": 10,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0147-make-manual-verification-artifacts-satisfiable-and-internally-coherent.md",
+      "units": 10620,
+      "typed": true,
+      "checks": 10,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0148-resolve-active-task-baseline-attribution-for-legitimate-intervening-commits.md",
+      "units": 13750,
+      "typed": true,
+      "checks": 9,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0149-research-and-recommend-a-public-project-name.md",
+      "units": 3511,
+      "typed": true,
+      "checks": 2,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0150-implement-a-human-approved-project-rebrand.md",
+      "units": 5411,
+      "typed": true,
+      "checks": 8,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0170-publish-a-truthful-security-reporting-policy.md",
+      "units": 3504,
+      "typed": true,
+      "checks": 4,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0173-validate-the-next-public-readiness-release.md",
+      "units": 10637,
+      "typed": true,
+      "checks": 17,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0178-separate-release-candidate-version-from-latest-validated-release.md",
+      "units": 8450,
+      "typed": true,
+      "checks": 7,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0179-require-externally-observed-ci-for-every-declared-ci-verification-check.md",
+      "units": 4788,
+      "typed": true,
+      "checks": 6,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0180-archive-completed-task-history-and-clarify-apk-self-update-validation.md",
+      "units": 7624,
+      "typed": true,
+      "checks": 4,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0181-prefer-current-operator-decisions-over-stale-candidate-history.md",
+      "units": 4494,
+      "typed": true,
+      "checks": 6,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0182-raise-bounded-review-loop-headroom-without-increasing-frontier-spend.md",
+      "units": 7121,
+      "typed": true,
+      "checks": 5,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0183-add-append-only-verification-epochs-for-stale-task-baselines.md",
+      "units": 5936,
+      "typed": true,
+      "checks": 5,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0184-support-bounded-git-dag-and-merge-attribution-for-task-scope.md",
+      "units": 5065,
+      "typed": true,
+      "checks": 5,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0186-harden-task-contract-authoring-evidence-and-path-ergonomics.md",
+      "units": 5937,
+      "typed": true,
+      "checks": 5,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0187-design-a-lower-noise-task-lifecycle-without-losing-distributed-state.md",
+      "units": 5747,
+      "typed": true,
+      "checks": 3,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0188-add-stable-self-apk-verification-checks-without-shell-path-coupling.md",
+      "units": 5898,
+      "typed": true,
+      "checks": 5,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0189-finish-terminal-task-archiving-and-reference-safety.md",
+      "units": 5510,
+      "typed": true,
+      "checks": 5,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0190-add-portable-apk-task-author-skill-for-non-coding-planning-agents.md",
+      "units": 9536,
+      "typed": true,
+      "checks": 8,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0191-materialize-apk-skills-into-standards-based-project-skill-directories.md",
+      "units": 8330,
+      "typed": true,
+      "checks": 5,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0193-make-verification-proportional-and-remove-redundant-quality-runs.md",
+      "units": 5140,
+      "typed": true,
+      "checks": 5,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0194-move-cli-behavior-matrices-to-isolated-command-layer-tests.md",
+      "units": 3658,
+      "typed": true,
+      "checks": 4,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0195-prove-completed-multi-commit-task-chains-in-stale-baseline-scope-exclusion.md",
+      "units": 8973,
+      "typed": true,
+      "checks": 5,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0203-avoid-archived-task-id-collisions-during-adoption.md",
+      "units": 2837,
+      "typed": true,
+      "checks": 2,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0204-promote-validated-v048-release-documentation.md",
+      "units": 4032,
+      "typed": true,
+      "checks": 4,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0205-define-apk-performance-measurement-contract.md",
+      "units": 1842,
+      "typed": true,
+      "checks": 3,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0206-implement-opt-in-apk-performance-tracing-and-reporting.md",
+      "units": 3725,
+      "typed": true,
+      "checks": 10,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0207-add-deterministic-tooling-benchmark-harness-and-apk-overhead-attribution.md",
+      "units": 3003,
+      "typed": true,
+      "checks": 5,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0208-release-performance-observability-in-the-next-stable-tag.md",
+      "units": 4968,
+      "typed": true,
+      "checks": 6,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0210-harden-profiler-legacy-storage-and-multi-session-reporting.md",
+      "units": 4587,
+      "typed": true,
+      "checks": 6,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0211-plan-corrective-v050-performance-measurement-milestone.md",
+      "units": 4095,
+      "typed": true,
+      "checks": 4,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0212-implement-full-process-v2-apk-performance-attribution.md",
+      "units": 4645,
+      "typed": true,
+      "checks": 6,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0213-strengthen-apk-tooling-attribution-benchmark-harness.md",
+      "units": 4929,
+      "typed": true,
+      "checks": 6,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0214-release-corrected-performance-observability-as-v050.md",
+      "units": 6021,
+      "typed": true,
+      "checks": 6,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0215-measure-real-downstream-workflows-with-released-v050.md",
+      "units": 4179,
+      "typed": true,
+      "checks": 3,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0216-prototype-the-measured-apk-startup-hotspot-in-go.md",
+      "units": 3317,
+      "typed": true,
+      "checks": 2,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0217-preserve-candidate-freshness-across-lifecycle-only-commits.md",
+      "units": 5518,
+      "typed": true,
+      "checks": 4,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0218-design-safe-historical-task-provenance-recovery.md",
+      "units": 11344,
+      "typed": true,
+      "checks": 4,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0219-preserve-verification-process-termination-reasons.md",
+      "units": 9380,
+      "typed": true,
+      "checks": 5,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0220-reject-misleading-noncanonical-task-scope-patterns.md",
+      "units": 8544,
+      "typed": true,
+      "checks": 5,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0221-add-explicit-audited-task-contract-amendments.md",
+      "units": 4903,
+      "typed": true,
+      "checks": 5,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0222-align-workspace-candidate-freshness-regression-with-content-identity.md",
+      "units": 5023,
+      "typed": true,
+      "checks": 3,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0223-add-opt-in-exact-commit-local-ci-parity-before-push.md",
+      "units": 16101,
+      "typed": true,
+      "checks": 4,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0224-finish-audited-task-amendment-epochs-with-bounded-legacy-reader.md",
+      "units": 5873,
+      "typed": true,
+      "checks": 6,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0225-release-v051-workflow-correctness-fixes.md",
+      "units": 5627,
+      "typed": true,
+      "checks": 6,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0226-publish-validated-v051-release-documentation.md",
+      "units": 3014,
+      "typed": true,
+      "checks": 4,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0227-prioritize-actionable-task-states-in-status-and-attention.md",
+      "units": 9267,
+      "typed": true,
+      "checks": 8,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0228-use-a-lightweight-worker-projection-for-apk-workers.md",
+      "units": 9614,
+      "typed": true,
+      "checks": 8,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0229-reuse-one-invocation-local-diagnostic-snapshot-for-task-evidence-and-scope-reads.md",
+      "units": 13038,
+      "typed": true,
+      "checks": 8,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0230-classify-pending-independent-review-without-false-needshuman.md",
+      "units": 9825,
+      "typed": true,
+      "checks": 7,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0231-detect-python-application-stack-in-doctor-and-quality-build-capability.md",
+      "units": 9755,
+      "typed": true,
+      "checks": 7,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0232-add-package-metadata-cli-version-output-for-all-public-aliases.md",
+      "units": 8464,
+      "typed": true,
+      "checks": 7,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0233-prevent-task-archives-from-disappearing-from-future-git-snapshots.md",
+      "units": 6804,
+      "typed": true,
+      "checks": 8,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0234-diagnose-unreproducible-apk-installations-and-launcher-mismatches.md",
+      "units": 6534,
+      "typed": true,
+      "checks": 7,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0235-report-legacy-task-incompatibilities-and-a-safe-manual-migration-plan.md",
+      "units": 7036,
+      "typed": true,
+      "checks": 7,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0236-expose-tracked-apk-operational-artifacts-in-doctor-with-migration-guidance.md",
+      "units": 6402,
+      "typed": true,
+      "checks": 7,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0237-design-an-opt-in-portable-handoff-for-unfinished-tasks.md",
+      "units": 7094,
+      "typed": true,
+      "checks": 5,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0238-fail-closed-when-canonical-worker-session-enumeration-is-unreadable.md",
+      "units": 4159,
+      "typed": true,
+      "checks": 8,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0239-bound-worker-package-goal-summaries-without-rejecting-valid-task-contracts.md",
+      "units": 3811,
+      "typed": true,
+      "checks": 8,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0240-honor-current-operator-attribution-when-recording-external-verification-evidence.md",
+      "units": 4563,
+      "typed": true,
+      "checks": 8,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0241-bound-generated-worker-handoff-summaries-after-review.md",
+      "units": 5347,
+      "typed": true,
+      "checks": 8,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0242-validate-the-v052-patch-release-candidate-before-publication.md",
+      "units": 7644,
+      "typed": true,
+      "checks": 8,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0243-validate-published-v052-and-promote-stable-documentation.md",
+      "units": 5282,
+      "typed": true,
+      "checks": 4,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0244-fix-stale-installation-guidance-for-the-validated-release.md",
+      "units": 4659,
+      "typed": true,
+      "checks": 4,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0245-add-canonical-repository-local-agent-scratch-directory.md",
+      "units": 6483,
+      "typed": true,
+      "checks": 4,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0246-make-ci-planning-maturity-aware-and-proportional.md",
+      "units": 6755,
+      "typed": true,
+      "checks": 4,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0247-add-lightweight-backlog-storage-and-cli.md",
+      "units": 7526,
+      "typed": true,
+      "checks": 4,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0248-promote-backlog-items-into-canonical-apk-tasks-safely.md",
+      "units": 9724,
+      "typed": true,
+      "checks": 4,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0249-integrate-backlog-awareness-into-agent-planning-workflows.md",
+      "units": 6181,
+      "typed": true,
+      "checks": 4,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0250-validate-safe-downstream-upgrade-and-legacy-migration-guidance.md",
+      "units": 6800,
+      "typed": true,
+      "checks": 5,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0251-run-integrated-backlog-scratch-and-ci-regression-for-release-readiness.md",
+      "units": 7175,
+      "typed": true,
+      "checks": 4,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0252-validate-configured-repository-paths.md",
+      "units": 3972,
+      "typed": true,
+      "checks": 4,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0253-fail-closed-on-task-inventory-errors.md",
+      "units": 3803,
+      "typed": true,
+      "checks": 4,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0254-create-task-files-exclusively.md",
+      "units": 3515,
+      "typed": true,
+      "checks": 4,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0255-write-task-lifecycle-updates-atomically.md",
+      "units": 3953,
+      "typed": true,
+      "checks": 4,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0256-honor-custom-task-directory-during-adoption.md",
+      "units": 3427,
+      "typed": true,
+      "checks": 4,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0257-generate-unicode-safe-task-and-backlog-slugs.md",
+      "units": 3542,
+      "typed": true,
+      "checks": 4,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0258-strengthen-backlog-card-read-integrity.md",
+      "units": 3492,
+      "typed": true,
+      "checks": 4,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0259-add-unambiguous-cli-list-arguments-for-task-authoring.md",
+      "units": 3489,
+      "typed": true,
+      "checks": 4,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0260-support-task-ids-beyond-9999-consistently.md",
+      "units": 3561,
+      "typed": true,
+      "checks": 4,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0261-fail-closed-on-invalid-config-in-compatibility-and-adoption.md",
+      "units": 3883,
+      "typed": true,
+      "checks": 4,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0262-contain-configured-filesystem-mutations-within-the-repository.md",
+      "units": 6094,
+      "typed": true,
+      "checks": 4,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0263-create-task-files-with-crash-safe-exclusive-publication.md",
+      "units": 5327,
+      "typed": true,
+      "checks": 4,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0264-audit-corrective-provenance-for-tasks-0252-0256-0260-and-0261.md",
+      "units": 3546,
+      "typed": true,
+      "checks": 3,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0265-contain-configured-task-and-docs-mutations-inside-the-repository.md",
+      "units": 6464,
+      "typed": true,
+      "checks": 5,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0266-publish-new-task-files-with-crash-safe-exclusive-linking.md",
+      "units": 5571,
+      "typed": true,
+      "checks": 5,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0267-audit-corrective-task-provenance-and-contract-integrity.md",
+      "units": 3596,
+      "typed": true,
+      "checks": 3,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0268-contain-all-agentic-runtime-mutations-inside-the-repository.md",
+      "units": 6497,
+      "typed": true,
+      "checks": 7,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0269-add-bounded-document-proposal-storage-schema-identity-and-validation.md",
+      "units": 5767,
+      "typed": true,
+      "checks": 6,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0270-add-document-proposal-cli-and-explicit-lifecycle-transitions.md",
+      "units": 5495,
+      "typed": true,
+      "checks": 6,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0271-add-a-safe-explicit-proposal-only-git-commit-workflow.md",
+      "units": 6224,
+      "typed": true,
+      "checks": 7,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0272-add-validated-canonical-document-and-backlog-linkage-for-proposals.md",
+      "units": 5227,
+      "typed": true,
+      "checks": 6,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0273-integrate-document-proposals-into-planning-guidance-and-generated-instructions.md",
+      "units": 5875,
+      "typed": true,
+      "checks": 7,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0274-run-integrated-document-proposal-regression-and-prepare-the-next-minor-release-c.md",
+      "units": 5885,
+      "typed": true,
+      "checks": 6,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0275-contain-remaining-agentic-runtime-mutations-inside-the-repository.md",
+      "units": 6769,
+      "typed": true,
+      "checks": 7,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0276-harden-proposal-lifecycle-concurrency-and-decision-encoding.md",
+      "units": 5930,
+      "typed": true,
+      "checks": 7,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0277-prevent-duplicate-proposal-identity-in-prospective-commit-trees.md",
+      "units": 5761,
+      "typed": true,
+      "checks": 7,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0278-publish-new-proposal-files-with-crash-safe-exclusive-linking.md",
+      "units": 5648,
+      "typed": true,
+      "checks": 7,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0279-record-current-milestone-provenance-attribution-limits-for-0268-and-0275.md",
+      "units": 3644,
+      "typed": true,
+      "checks": 3,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0280-align-proposal-publication-and-identity-documentation-with-implemented-behavior.md",
+      "units": 3380,
+      "typed": true,
+      "checks": 3,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0281-record-explicit-operator-provenance-decisions-for-v060.md",
+      "units": 3784,
+      "typed": true,
+      "checks": 3,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0282-record-v060-post-tag-validation-and-promote-the-validated-release-sentinel.md",
+      "units": 4377,
+      "typed": true,
+      "checks": 3,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0283-correct-v060-scope-and-compatibility-documentation-links.md",
+      "units": 2684,
+      "typed": true,
+      "checks": 3,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0284-update-progress-latest-validated-release-reference-to-v060.md",
+      "units": 2016,
+      "typed": true,
+      "checks": 3,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0286-contain-sync-and-exporter-writes-inside-the-repository.md",
+      "units": 7156,
+      "typed": true,
+      "checks": 6,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0287-contain-init-and-gitignore-writes-inside-the-repository.md",
+      "units": 5794,
+      "typed": true,
+      "checks": 6,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0288-report-missing-canonical-apk-ignore-entries-in-doctor.md",
+      "units": 6178,
+      "typed": true,
+      "checks": 6,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0289-dogfood-the-corrective-apk-candidate-in-disposable-downstream-copies.md",
+      "units": 6092,
+      "typed": true,
+      "checks": 4,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0290-contain-legacy-export-cleanup-deletions-inside-the-repository.md",
+      "units": 5287,
+      "typed": true,
+      "checks": 6,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0291-contain-audit-report-and-project-map-writes-inside-the-repository.md",
+      "units": 4327,
+      "typed": true,
+      "checks": 6,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0292-prove-every-canonical-ignore-entry-independently-in-doctor.md",
+      "units": 5265,
+      "typed": true,
+      "checks": 7,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0293-resolve-blocked-task-attention-actions-using-lifecycle-semantics.md",
+      "units": 3730,
+      "typed": true,
+      "checks": 5,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0294-generalize-assurance-classification-for-safety-critical-verdict-changes.md",
+      "units": 4053,
+      "typed": true,
+      "checks": 6,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0295-support-external-read-only-evidence-references-in-task-contracts.md",
+      "units": 3353,
+      "typed": true,
+      "checks": 5,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0296-profile-and-reduce-repeated-task-inventory-work-in-status-and-attention.md",
+      "units": 3656,
+      "typed": true,
+      "checks": 6,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0297-provide-section-level-context-selection-for-routine-tasks.md",
+      "units": 2973,
+      "typed": true,
+      "checks": 5,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0298-move-type-only-packages-out-of-runtime-dependencies.md",
+      "units": 2423,
+      "typed": true,
+      "checks": 4,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0299-add-json-projections-for-tasks-and-status-and-a-help-alias.md",
+      "units": 2965,
+      "typed": true,
+      "checks": 5,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0300-inventory-and-verify-every-apk-filesystem-mutation-boundary.md",
+      "units": 3787,
+      "typed": true,
+      "checks": 6,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0301-build-an-independent-security-verdict-regression-suite.md",
+      "units": 3583,
+      "typed": true,
+      "checks": 5,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0302-restore-clean-checkout-release-validation.md",
+      "units": 4043,
+      "typed": true,
+      "checks": 6,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0303-preserve-operator-escalation-for-blocked-tasks.md",
+      "units": 3595,
+      "typed": true,
+      "checks": 5,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0304-eliminate-diagnostic-snapshot-flaky-test-interference.md",
+      "units": 3847,
+      "typed": true,
+      "checks": 6,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0305-keep-blocked-task-attention-actions-executable.md",
+      "units": 3802,
+      "typed": true,
+      "checks": 6,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0306-publish-v061-patch-release-with-post-tag-validation.md",
+      "units": 7090,
+      "typed": true,
+      "checks": 11,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0307-prevent-destructive-rollback-during-apk-workspace-creation.md",
+      "units": 5253,
+      "typed": true,
+      "checks": 5,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0308-require-retained-data-and-integration-proof-before-exact-workspace-removal.md",
+      "units": 5857,
+      "typed": true,
+      "checks": 5,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0309-expose-a-read-only-common-git-worktree-inventory.md",
+      "units": 4921,
+      "typed": true,
+      "checks": 5,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0310-reserve-and-claim-apk-parallel-tasks-in-their-managed-worktrees.md",
+      "units": 5948,
+      "typed": true,
+      "checks": 6,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0311-register-existing-apk-worktrees-only-with-explicit-ownership-proof.md",
+      "units": 4583,
+      "typed": true,
+      "checks": 5,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0312-align-workspace-cli-help-and-return-a-usable-checkout-path.md",
+      "units": 4345,
+      "typed": true,
+      "checks": 5,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0313-exclude-managed-worktree-subtrees-from-parent-discovery.md",
+      "units": 4635,
+      "typed": true,
+      "checks": 5,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0314-make-linked-worktree-lifecycle-metadata-visible-without-copying-journals.md",
+      "units": 3919,
+      "typed": true,
+      "checks": 3,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0315-support-explicit-historical-implementation-reconciliation-for-already-integrated.md",
+      "units": 3053,
+      "typed": true,
+      "checks": 3,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0316-add-an-explicit-stale-claim-inspection-and-operator-recovery-workflow.md",
+      "units": 2666,
+      "typed": true,
+      "checks": 3,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0317-move-lifecycle-metadata-to-a-repository-scoped-durable-store.md",
+      "units": 2320,
+      "typed": true,
+      "checks": 2,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0318-support-safe-pre-claim-attribution-for-already-written-working-tree-changes.md",
+      "units": 2266,
+      "typed": true,
+      "checks": 3,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0319-eliminate-quadratic-provenance-supersession-and-surface-lifecycle-bound-diagnost.md",
+      "units": 3929,
+      "typed": true,
+      "checks": 3,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0320-make-stale-claim-recovery-crash-consistent-with-durable-intent-and-completion-re.md",
+      "units": 3885,
+      "typed": true,
+      "checks": 3,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0321-fix-integration-regressions-in-lifecycle-journals-reservation-fencing-and-reconc.md",
+      "units": 4247,
+      "typed": true,
+      "checks": 3,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0322-fix-final-reservation-release-cross-worktree-baseline-merge-and-operational-cont.md",
+      "units": 4064,
+      "typed": true,
+      "checks": 3,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0323-close-release-audit-ownership-adoption-symlink-and-workspace-reservation-finding.md",
+      "units": 4558,
+      "typed": true,
+      "checks": 3,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0324-publish-v062-lifecycle-performance-and-downstream-validation-evidence.md",
+      "units": 2293,
+      "typed": true,
+      "checks": 4,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0325-prepare-v062-lifecycle-safety-release-candidate.md",
+      "units": 5503,
+      "typed": true,
+      "checks": 7,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0326-resolve-workspace-base-and-repository-identity-from-the-canonical-primary-checko.md",
+      "units": 10584,
+      "typed": true,
+      "checks": 4,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0327-add-a-one-step-coordinator-workspace-prepare-that-claims-the-task-in-the-new-che.md",
+      "units": 10100,
+      "typed": true,
+      "checks": 4,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0328-document-the-canonical-workspace-base-and-coordinator-cwd-handoff-in-generated-a.md",
+      "units": 7643,
+      "typed": true,
+      "checks": 5,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0329-restore-canonical-release-gate-test-discovery-and-mutation-boundary-review.md",
+      "units": 5591,
+      "typed": true,
+      "checks": 7,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0330-serialize-recovery-and-claim-ownership-across-linked-checkouts.md",
+      "units": 5837,
+      "typed": true,
+      "checks": 5,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0331-make-managed-workspace-ownership-usable-from-its-own-checkout.md",
+      "units": 5670,
+      "typed": true,
+      "checks": 5,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0332-correct-canonical-workspace-governance-contracts-0326-0328.md",
+      "units": 6228,
+      "typed": true,
+      "checks": 6,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0333-harden-claim-baseline-and-terminal-reservation-atomicity.md",
+      "units": 5058,
+      "typed": true,
+      "checks": 5,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0334-harden-canonical-topology-and-workspace-base-containment.md",
+      "units": 5792,
+      "typed": true,
+      "checks": 5,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0335-make-releaseblock-handoff-and-terminal-reservation-recovery-atomic.md",
+      "units": 4969,
+      "typed": true,
+      "checks": 5,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0336-require-independent-identity-proof-before-prepare-resume.md",
+      "units": 4631,
+      "typed": true,
+      "checks": 5,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0337-reconcile-all-live-workspace-instructions-with-the-canonical-coordinator-contrac.md",
+      "units": 4698,
+      "typed": true,
+      "checks": 6,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0338-establish-the-finite-workspace-invariant-register-and-release-gate-assurance.md",
+      "units": 3801,
+      "typed": true,
+      "checks": 6,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0339-restore-canonical-source-suite-health-for-the-policy-registry-guard.md",
+      "units": 3859,
+      "typed": true,
+      "checks": 5,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0340-prepare-publish-and-validate-v063.md",
+      "units": 5763,
+      "typed": true,
+      "checks": 6,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0341-make-task-verification-execution-timeout-and-output-safe.md",
+      "units": 5661,
+      "typed": true,
+      "checks": 4,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0342-enforce-task-verification-evidence-integrity-and-safe-resume.md",
+      "units": 5307,
+      "typed": true,
+      "checks": 4,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0343-document-downstream-verification-timeout-recovery-and-nuts-garden-0195-migration.md",
+      "units": 3178,
+      "typed": true,
+      "checks": 2,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0344-prepare-v064-verification-reliability-release-candidate.md",
+      "units": 4829,
+      "typed": true,
+      "checks": 4,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0345-detect-incomplete-high-risk-verification-contracts-before-implementation.md",
+      "units": 5046,
+      "typed": true,
+      "checks": 4,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0346-close-v064-verification-boundary-defects.md",
+      "units": 3837,
+      "typed": true,
+      "checks": 4,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0347-publish-and-validate-v064-after-corrective-0346.md",
+      "units": 5289,
+      "typed": true,
+      "checks": 5,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0348-promote-v064-validated-release-and-publish-post-tag-report.md",
+      "units": 1422,
+      "typed": true,
+      "checks": 3,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0349-reconcile-merged-task-lineage-and-recover-blocked-integrations-safely.md",
+      "units": 4287,
+      "typed": true,
+      "checks": 2,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0350-recover-merged-task-lineage-for-nuts-garden-integration.md",
+      "units": 4489,
+      "typed": true,
+      "checks": 2,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0351-cover-merged-lineage-recovery-behavior-at-quality-thresholds.md",
+      "units": 4288,
+      "typed": true,
+      "checks": 1,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0352-prepare-v065-merged-lineage-recovery-release-candidate.md",
+      "units": 5221,
+      "typed": true,
+      "checks": 4,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0353-promote-v065-validated-release-and-publish-post-tag-report.md",
+      "units": 1625,
+      "typed": true,
+      "checks": 3,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0354-record-lifecycle-integrity-reproduction-and-v066-architecture-decisions.md",
+      "units": 2725,
+      "typed": true,
+      "checks": 1,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0355-gate-done-tasks-on-the-persisted-completion-record-instead-of-live-head.md",
+      "units": 4745,
+      "typed": true,
+      "checks": 4,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0356-journal-verification-run-start-and-terminal-outcomes-durably.md",
+      "units": 4500,
+      "typed": true,
+      "checks": 4,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0357-keep-verification-child-processes-recoverable-and-orphan-free-on-abnormal-apk-de.md",
+      "units": 3591,
+      "typed": true,
+      "checks": 4,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0358-unify-workspace-list-and-cleanup-eligibility-in-one-shared-classifier.md",
+      "units": 4258,
+      "typed": true,
+      "checks": 4,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0359-preserve-workspace-lifecycle-evidence-into-the-primary-store-before-cleanup-remo.md",
+      "units": 4004,
+      "typed": true,
+      "checks": 4,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0360-enforce-v066-format-compatibility-and-migrate-legacy-done-task-records.md",
+      "units": 4188,
+      "typed": true,
+      "checks": 4,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0361-qualify-the-lifecycle-sprint-externally-and-release-v066.md",
+      "units": 5348,
+      "typed": true,
+      "checks": 4,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0362-make-the-historical-done-gate-honor-the-persisted-completion-record.md",
+      "units": 5100,
+      "typed": true,
+      "checks": 4,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0363-snapshot-completion-time-policy-for-historical-re-proof.md",
+      "units": 5604,
+      "typed": true,
+      "checks": 4,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0364-make-donetask-crash-consistent-and-idempotent.md",
+      "units": 5249,
+      "typed": true,
+      "checks": 4,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0365-harden-the-verification-run-journal-with-containment-bounds-and-structural-lifec.md",
+      "units": 5219,
+      "typed": true,
+      "checks": 4,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0366-prove-or-fix-crash-consistent-verification-evidence-publication.md",
+      "units": 5371,
+      "typed": true,
+      "checks": 4,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0367-define-run-level-concurrency-semantics-and-ownership-for-verification-runs.md",
+      "units": 5286,
+      "typed": true,
+      "checks": 4,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0368-make-historical-re-proof-sound-for-review-driven-completions.md",
+      "units": 5185,
+      "typed": true,
+      "checks": 4,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0369-pin-historical-attribution-and-tree-replay-to-completion-time-inputs.md",
+      "units": 4995,
+      "typed": true,
+      "checks": 4,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0370-make-donetask-failure-path-snapshot-reuse-and-run-log-recovery-consistent.md",
+      "units": 5283,
+      "typed": true,
+      "checks": 4,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0371-research-apk-internal-architecture-and-technical-debt.md",
+      "units": 5611,
+      "typed": true,
+      "checks": 3,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0372-research-external-agent-harness-and-infrastructure-approaches.md",
+      "units": 3211,
+      "typed": true,
+      "checks": 3,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0373-research-lifecycle-storage-concurrency-and-performance-alternatives.md",
+      "units": 4286,
+      "typed": true,
+      "checks": 3,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0374-produce-architecture-decisions-and-refactoring-roadmap-for-lifecycle-integrity.md",
+      "units": 3609,
+      "typed": true,
+      "checks": 3,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0375-preserve-completion-ownership-proof-across-task-handoffs.md",
+      "units": 3069,
+      "typed": true,
+      "checks": 3,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0376-establish-v066-lifecycle-regression-foundation.md",
+      "units": 4002,
+      "typed": true,
+      "checks": 3,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0377-read-complete-resource-bounded-lifecycle-histories.md",
+      "units": 5131,
+      "typed": true,
+      "checks": 5,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0378-fence-lifecycle-publication-and-settle-workspace-removal.md",
+      "units": 7378,
+      "typed": true,
+      "checks": 4,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0379-normalize-multiline-goals-in-worker-packages.md",
+      "units": 3395,
+      "typed": true,
+      "checks": 3,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0380-qualify-exact-release-candidate-sha-in-hosted-quality.md",
+      "units": 2190,
+      "typed": true,
+      "checks": 2,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0381-carry-complete-authoritative-task-content-in-worker-packages.md",
+      "units": 4940,
+      "typed": true,
+      "checks": 3,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0382-select-the-hosted-release-candidate-by-repository-variable-and-fit-canonical-cov.md",
+      "units": 4037,
+      "typed": true,
+      "checks": 2,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0383-coordinate-lifecycle-publication-and-recovery-authority.md",
+      "units": 3552,
+      "typed": true,
+      "checks": 3,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0384-unify-worker-issuance-and-claim-consistency.md",
+      "units": 2491,
+      "typed": true,
+      "checks": 3,
+      "pass": true
+    },
+    {
+      "file": ".tasks/0385-restore-diagnostic-availability-and-qualification-integrity.md",
+      "units": 2994,
+      "typed": true,
+      "checks": 3,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0001-initialize-typescript-cli.md",
+      "units": 1882,
+      "typed": false,
+      "checks": 5,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0002-add-config-schema.md",
+      "units": 1252,
+      "typed": false,
+      "checks": 1,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0003-add-init-command.md",
+      "units": 1300,
+      "typed": false,
+      "checks": 1,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0004-add-template-renderer.md",
+      "units": 1040,
+      "typed": false,
+      "checks": 1,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0005-add-minimal-doc-templates.md",
+      "units": 971,
+      "typed": false,
+      "checks": 1,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0006-add-agent-exporters.md",
+      "units": 1079,
+      "typed": false,
+      "checks": 1,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0008-add-context-command.md",
+      "units": 990,
+      "typed": false,
+      "checks": 1,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0009-add-adopt-command.md",
+      "units": 1110,
+      "typed": false,
+      "checks": 1,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0010-add-readme-examples.md",
+      "units": 918,
+      "typed": false,
+      "checks": 1,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0011-add-mode-command.md",
+      "units": 1305,
+      "typed": false,
+      "checks": 3,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0013-add-export-command.md",
+      "units": 1487,
+      "typed": false,
+      "checks": 3,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0015-v01-readiness-pass.md",
+      "units": 1672,
+      "typed": false,
+      "checks": 10,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0016-define-compact-task-workflow.md",
+      "units": 1092,
+      "typed": false,
+      "checks": 2,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0017-implement-agent-registry-and-run-log.md",
+      "units": 1092,
+      "typed": false,
+      "checks": 2,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0018-implement-task-status-cli.md",
+      "units": 1048,
+      "typed": false,
+      "checks": 2,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0019-convert-existing-tasks-to-compact-format.md",
+      "units": 855,
+      "typed": false,
+      "checks": 2,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0020-add-discovery-planning-docs.md",
+      "units": 945,
+      "typed": false,
+      "checks": 2,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0021-add-product-load-tech-planning-tasks.md",
+      "units": 1020,
+      "typed": false,
+      "checks": 2,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0022-readiness-pass-agent-workflow-and-discovery.md",
+      "units": 1051,
+      "typed": false,
+      "checks": 4,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0023-fix-adopt-export-discovery-platform-docs.md",
+      "units": 4468,
+      "typed": false,
+      "checks": 7,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0024-fix-0023-owner-metadata.md",
+      "units": 923,
+      "typed": false,
+      "checks": 2,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0025-enrich-scanner-for-audit-facts.md",
+      "units": 987,
+      "typed": false,
+      "checks": 2,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0026-implement-audit-command.md",
+      "units": 1202,
+      "typed": false,
+      "checks": 3,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0027-surface-validation-through-audit.md",
+      "units": 1005,
+      "typed": false,
+      "checks": 2,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0028-improve-context-selection-from-scan-facts.md",
+      "units": 1245,
+      "typed": false,
+      "checks": 2,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0029-implement-sync-command.md",
+      "units": 1247,
+      "typed": false,
+      "checks": 3,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0030-improve-adopt-with-audit-findings.md",
+      "units": 1100,
+      "typed": false,
+      "checks": 2,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0031-add-mode-aware-prompt-context-behavior.md",
+      "units": 1130,
+      "typed": false,
+      "checks": 2,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0032-add-broader-cli-smoke-tests.md",
+      "units": 1024,
+      "typed": false,
+      "checks": 3,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0033-document-v02-v03-non-goals.md",
+      "units": 987,
+      "typed": false,
+      "checks": 2,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0034-git-hygiene-generated-artifact-policy.md",
+      "units": 1198,
+      "typed": false,
+      "checks": 3,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0035-sharded-agent-registry.md",
+      "units": 1211,
+      "typed": false,
+      "checks": 2,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0036-sharded-run-logs.md",
+      "units": 1103,
+      "typed": false,
+      "checks": 2,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0037-log-migration-command.md",
+      "units": 1160,
+      "typed": false,
+      "checks": 2,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0038-analytics-summary-command.md",
+      "units": 1253,
+      "typed": false,
+      "checks": 2,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0039-team-workflow-docs-tests.md",
+      "units": 1194,
+      "typed": false,
+      "checks": 3,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0040-add-claude-gemini-exporters.md",
+      "units": 2126,
+      "typed": false,
+      "checks": 5,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0041-add-task-listing-filters.md",
+      "units": 2368,
+      "typed": false,
+      "checks": 5,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0042-add-task-dependency-graph-validation.md",
+      "units": 2575,
+      "typed": false,
+      "checks": 3,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0043-add-task-dependency-inspection-command.md",
+      "units": 2654,
+      "typed": false,
+      "checks": 4,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0044-add-validated-task-create-command.md",
+      "units": 3192,
+      "typed": false,
+      "checks": 4,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0045-add-task-archive-command.md",
+      "units": 3176,
+      "typed": false,
+      "checks": 4,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0046-fix-task-workflow-review-findings.md",
+      "units": 3774,
+      "typed": false,
+      "checks": 7,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0047-tighten-product-positioning.md",
+      "units": 3289,
+      "typed": false,
+      "checks": 4,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0048-fix-cli-contract-gaps.md",
+      "units": 4210,
+      "typed": false,
+      "checks": 6,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0049-add-task-verify-command.md",
+      "units": 3337,
+      "typed": false,
+      "checks": 4,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0050-add-cli-status-command.md",
+      "units": 2803,
+      "typed": false,
+      "checks": 5,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0051-add-doctor-command.md",
+      "units": 2729,
+      "typed": false,
+      "checks": 5,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0052-improve-repo-readiness-audit.md",
+      "units": 2779,
+      "typed": false,
+      "checks": 5,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0053-add-context-suggestion-command.md",
+      "units": 3103,
+      "typed": false,
+      "checks": 5,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0054-add-task-templates.md",
+      "units": 2389,
+      "typed": false,
+      "checks": 4,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0055-add-task-work-loop-command.md",
+      "units": 3315,
+      "typed": false,
+      "checks": 6,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0056-use-repo-local-apk-in-agent-instructions.md",
+      "units": 1972,
+      "typed": false,
+      "checks": 5,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0057-structured-task-verification-contract-with-backward-compatibility.md",
+      "units": 3149,
+      "typed": false,
+      "checks": 5,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0058-add-first-class-task-evidence-records.md",
+      "units": 4218,
+      "typed": false,
+      "checks": 5,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0059-execute-task-verification-profiles-and-record-evidence.md",
+      "units": 4227,
+      "typed": false,
+      "checks": 5,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0060-track-task-claim-baseline-and-enforce-allowed-file-scope.md",
+      "units": 3188,
+      "typed": false,
+      "checks": 5,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0061-introduce-risk-and-task-policy-requirements.md",
+      "units": 3268,
+      "typed": false,
+      "checks": 5,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0062-gate-task-completion-on-verification-scope-policy-and-evidence.md",
+      "units": 5081,
+      "typed": true,
+      "checks": 5,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0063-add-independent-task-review-and-review-evidence.md",
+      "units": 4199,
+      "typed": false,
+      "checks": 5,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0064-add-correctness-assumptions-and-adversarial-review-contract.md",
+      "units": 2867,
+      "typed": false,
+      "checks": 5,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0065-add-typed-task-templates-with-domain-specific-guardrails.md",
+      "units": 3761,
+      "typed": false,
+      "checks": 5,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0066-add-built-in-repository-and-task-contract-linting.md",
+      "units": 4228,
+      "typed": true,
+      "checks": 6,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0067-generate-budgeted-task-context-packs.md",
+      "units": 4082,
+      "typed": true,
+      "checks": 5,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0068-make-context-suggestions-dependency-and-change-aware.md",
+      "units": 3500,
+      "typed": true,
+      "checks": 5,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0069-add-bounded-agent-dogfooding-evidence.md",
+      "units": 3775,
+      "typed": true,
+      "checks": 5,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0070-add-end-to-end-task-execution-provenance.md",
+      "units": 4232,
+      "typed": true,
+      "checks": 5,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0071-expose-concise-workflow-gate-and-evidence-status.md",
+      "units": 3524,
+      "typed": true,
+      "checks": 5,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0072-define-model-agnostic-worker-and-harness-integration-contract.md",
+      "units": 4314,
+      "typed": true,
+      "checks": 5,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0073-compose-implementation-review-and-fixer-runs-without-owning-the-model-runtime.md",
+      "units": 4035,
+      "typed": true,
+      "checks": 5,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0074-provide-safe-adoption-path-for-the-new-gated-task-workflow.md",
+      "units": 4898,
+      "typed": true,
+      "checks": 7,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0075-validate-next-agenticprojectkit-release-against-gated-workflow.md",
+      "units": 11223,
+      "typed": true,
+      "checks": 13,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0076-recover-stale-task-mutation-locks-safely.md",
+      "units": 3951,
+      "typed": false,
+      "checks": 5,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0077-add-repository-quality-capability-detection-and-policy-contracts.md",
+      "units": 6357,
+      "typed": true,
+      "checks": 6,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0078-add-first-class-local-quality-guardrails-for-agenticprojectkit-itself.md",
+      "units": 5251,
+      "typed": true,
+      "checks": 7,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0079-add-minimal-clean-checkout-ci-and-release-quality-proof-for-agenticprojectkit.md",
+      "units": 4706,
+      "typed": true,
+      "checks": 6,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0080-resolve-task-0073-independent-review-reliability-findings.md",
+      "units": 4488,
+      "typed": true,
+      "checks": 4,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0081-allow-automatic-independent-review-orchestration.md",
+      "units": 2039,
+      "typed": true,
+      "checks": 4,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0082-document-resource-aware-execution-architecture-and-backlog.md",
+      "units": 4187,
+      "typed": true,
+      "checks": 2,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0083-resource-and-worker-registry.md",
+      "units": 4309,
+      "typed": true,
+      "checks": 3,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0084-execution-profiles-and-resource-aware-routing.md",
+      "units": 5070,
+      "typed": true,
+      "checks": 3,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0085-adaptive-assurance-and-review-budget.md",
+      "units": 5909,
+      "typed": true,
+      "checks": 3,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0086-resource-detection-and-workflow-calibration.md",
+      "units": 5224,
+      "typed": true,
+      "checks": 3,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0087-worker-attention-and-resource-status.md",
+      "units": 5067,
+      "typed": true,
+      "checks": 3,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0088-optional-isolated-parallel-workspaces.md",
+      "units": 5093,
+      "typed": true,
+      "checks": 3,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0089-correct-resource-aware-dependency-ownership.md",
+      "units": 2471,
+      "typed": true,
+      "checks": 2,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0090-clarify-task-0087-calibration-independence.md",
+      "units": 1787,
+      "typed": true,
+      "checks": 2,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0091-correct-task-0077-quality-detector-review-findings.md",
+      "units": 4028,
+      "typed": true,
+      "checks": 6,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0092-consolidate-agent-instruction-exports-around-canonical-agentsmd.md",
+      "units": 10804,
+      "typed": true,
+      "checks": 5,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0093-fix-linux-nodetest-cli-test-isolation-regression.md",
+      "units": 3566,
+      "typed": true,
+      "checks": 7,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0094-do-not-promote-optional-checks-into-completion-requirements.md",
+      "units": 4058,
+      "typed": true,
+      "checks": 7,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0095-tolerate-transient-windows-lock-read-contention.md",
+      "units": 2521,
+      "typed": true,
+      "checks": 3,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0096-record-externally-observed-manual-and-live-verification-evidence.md",
+      "units": 3588,
+      "typed": true,
+      "checks": 5,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0097-align-apk-with-external-agent-runtimes-and-persistent-dev-hosts.md",
+      "units": 4280,
+      "typed": true,
+      "checks": 2,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0098-preserve-numbered-list-items-in-task-section-round-trips.md",
+      "units": 2350,
+      "typed": true,
+      "checks": 3,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0099-restore-task-0092-acceptance-criteria-after-parser-round-trip-loss.md",
+      "units": 2112,
+      "typed": true,
+      "checks": 3,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0100-complete-worker-session-semantic-projection-for-task-0087.md",
+      "units": 2753,
+      "typed": true,
+      "checks": 3,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0101-align-execution-calibration-safety-with-task-assurance-policy.md",
+      "units": 2967,
+      "typed": true,
+      "checks": 3,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0102-final-resourceworkspace-integration-hardening.md",
+      "units": 3451,
+      "typed": true,
+      "checks": 3,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0103-complete-workspace-provenance-binding-and-calibration-sentinel-semantics.md",
+      "units": 2559,
+      "typed": true,
+      "checks": 3,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0104-close-workspace-canonical-resource-and-calibration-sentinel-contract-gaps.md",
+      "units": 2782,
+      "typed": true,
+      "checks": 3,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0106-align-adopt-agentsmd-export-with-canonical-drift-check.md",
+      "units": 2325,
+      "typed": true,
+      "checks": 4,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0107-choose-a-free-adoption-task-id-in-repositories-with-existing-tasks.md",
+      "units": 2358,
+      "typed": true,
+      "checks": 4,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0108-make-review-fields-a-coherent-projection-of-canonical-assurance.md",
+      "units": 3211,
+      "typed": true,
+      "checks": 5,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0111-align-generated-workspace-ignoredocs-with-canonical-apk-workspaces-path.md",
+      "units": 9210,
+      "typed": true,
+      "checks": 9,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0112-detect-pyproject-based-python-repositories-during-adoption.md",
+      "units": 5507,
+      "typed": true,
+      "checks": 7,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0113-harden-generated-workflow-docs-against-invalid-apk-cli-examples.md",
+      "units": 6406,
+      "typed": true,
+      "checks": 9,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0114-make-context-tree-walking-gitignore-aware-with-configurable-exclusions.md",
+      "units": 3628,
+      "typed": true,
+      "checks": 7,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0115-distinguish-hosted-ci-evidence-from-local-runs-of-environment-ci-checks.md",
+      "units": 7579,
+      "typed": true,
+      "checks": 8,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0116-preserve-task-scope-attribution-across-release-and-reclaim.md",
+      "units": 11710,
+      "typed": true,
+      "checks": 8,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0117-enforce-successful-task-commit-hygiene.md",
+      "units": 10304,
+      "typed": true,
+      "checks": 8,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0119-add-first-class-human-decisions-for-exhausted-review-budgets.md",
+      "units": 13936,
+      "typed": true,
+      "checks": 6,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0121-document-candidate-and-completion-bookkeeping-commit-lifecycle.md",
+      "units": 7961,
+      "typed": true,
+      "checks": 7,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0122-align-repository-readiness-test-findings-with-detected-test-capability.md",
+      "units": 7607,
+      "typed": true,
+      "checks": 7,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0125-research-non-node-apk-installation-and-distribution.md",
+      "units": 23641,
+      "typed": true,
+      "checks": 4,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0126-research-agent-driven-apk-upgrade-workflow.md",
+      "units": 20399,
+      "typed": true,
+      "checks": 4,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0137-add-optional-project-level-grill-skill.md",
+      "units": 14333,
+      "typed": true,
+      "checks": 8,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0138-correct-release-evidence-ordering-in-release-task-template-and-release-docs.md",
+      "units": 8491,
+      "typed": true,
+      "checks": 6,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0139-release-v045-with-project-level-grill.md",
+      "units": 13397,
+      "typed": true,
+      "checks": 12,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0140-clarify-v045-release-evidence-chronology-without-rewriting-the-tag.md",
+      "units": 8632,
+      "typed": true,
+      "checks": 6,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0141-add-local-human-communication-language-preference.md",
+      "units": 7614,
+      "typed": true,
+      "checks": 4,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0142-preserve-decision-context-in-interactive-grill-skills.md",
+      "units": 6789,
+      "typed": true,
+      "checks": 5,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0143-warn-when-legacy-explicit-caveman-remains-configured.md",
+      "units": 7181,
+      "typed": true,
+      "checks": 5,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0144-release-v046-with-communication-and-grill-ux-corrections.md",
+      "units": 14009,
+      "typed": true,
+      "checks": 12,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0151-separate-apk-requirements-from-downstream-project-templates.md",
+      "units": 3584,
+      "typed": true,
+      "checks": 3,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0152-define-public-maturity-and-compatibility-policy.md",
+      "units": 3021,
+      "typed": true,
+      "checks": 2,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0153-make-progressmd-a-concise-current-state-document.md",
+      "units": 3293,
+      "typed": true,
+      "checks": 2,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0154-modernize-scopemd-around-current-and-historical-scope.md",
+      "units": 2727,
+      "typed": true,
+      "checks": 2,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0155-reframe-roadmapmd-as-shipped-current-planned-and-deferred.md",
+      "units": 2657,
+      "typed": true,
+      "checks": 2,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0156-mark-old-delivery-milestones-as-historical.md",
+      "units": 2498,
+      "typed": true,
+      "checks": 2,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0157-clarify-architecture-truth-and-normalize-adr-lifecycle.md",
+      "units": 3855,
+      "typed": true,
+      "checks": 2,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0158-add-a-documentation-home.md",
+      "units": 3343,
+      "typed": true,
+      "checks": 3,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0159-write-a-canonical-getting-started-guide.md",
+      "units": 2918,
+      "typed": true,
+      "checks": 2,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0160-explain-apk-core-concepts-and-trust-boundaries.md",
+      "units": 2752,
+      "typed": true,
+      "checks": 2,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0161-document-safe-brownfield-adoption.md",
+      "units": 2670,
+      "typed": true,
+      "checks": 2,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0162-document-constrained-and-local-first-execution.md",
+      "units": 2859,
+      "typed": true,
+      "checks": 2,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0163-redesign-readme-as-the-public-front-door.md",
+      "units": 3507,
+      "typed": true,
+      "checks": 2,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0164-explain-when-to-use-apk-and-compare-alternatives.md",
+      "units": 2976,
+      "typed": true,
+      "checks": 2,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0165-establish-one-canonical-public-cli-name.md",
+      "units": 3360,
+      "typed": true,
+      "checks": 3,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0166-simplify-first-run-acquisition-while-keeping-exact-pins.md",
+      "units": 3251,
+      "typed": true,
+      "checks": 3,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0167-keep-cli-reference-aligned-with-the-command-registry.md",
+      "units": 2668,
+      "typed": true,
+      "checks": 3,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0168-add-deterministic-documentation-consistency-checks.md",
+      "units": 5495,
+      "typed": true,
+      "checks": 4,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0169-add-contributor-docs-and-lightweight-github-contribution-ux.md",
+      "units": 2888,
+      "typed": true,
+      "checks": 2,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0171-establish-a-release-changelog-and-index-strategy.md",
+      "units": 2602,
+      "typed": true,
+      "checks": 2,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0172-add-runnable-greenfield-brownfield-and-local-first-showcases.md",
+      "units": 3049,
+      "typed": true,
+      "checks": 3,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0174-release-v047-correctness-foundation.md",
+      "units": 10965,
+      "typed": true,
+      "checks": 16,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0175-restore-committed-dist-currency-and-prevent-source-task-dist-divergence.md",
+      "units": 14265,
+      "typed": true,
+      "checks": 12,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0176-make-remaining-public-readiness-task-contracts-internally-satisfiable.md",
+      "units": 8654,
+      "typed": true,
+      "checks": 2,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0177-fix-ci-coverage-failure-and-enforce-checks-before-push.md",
+      "units": 5055,
+      "typed": true,
+      "checks": 9,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0185-separate-application-runtime-from-repository-tooling-semantics.md",
+      "units": 5698,
+      "typed": true,
+      "checks": 5,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0192-make-pre-push-feedback-fast-while-preserving-full-ci-quality.md",
+      "units": 2410,
+      "typed": true,
+      "checks": 1,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0196-allow-completion-notes-in-completed-task-chain-attribution.md",
+      "units": 3807,
+      "typed": true,
+      "checks": 5,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0197-add-explicit-operator-approved-attribution-recovery-for-interrupted-tasks.md",
+      "units": 3623,
+      "typed": true,
+      "checks": 5,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0198-document-safe-same-checkout-task-switching-in-generated-agent-instructions.md",
+      "units": 3792,
+      "typed": true,
+      "checks": 2,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0199-fail-closed-on-ambiguous-direct-candidate-ownership.md",
+      "units": 3386,
+      "typed": true,
+      "checks": 3,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0200-record-current-backlog-blockers-and-archive-eligible-terminal-history.md",
+      "units": 1932,
+      "typed": true,
+      "checks": 2,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0201-preserve-completed-task-provenance-after-canonical-archival.md",
+      "units": 3473,
+      "typed": true,
+      "checks": 3,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0202-validate-implemented-behavior-and-reconcile-operator-authorized-historical-tasks.md",
+      "units": 3259,
+      "typed": true,
+      "checks": 3,
+      "pass": true
+    },
+    {
+      "file": ".tasks/archive/0209-measure-real-downstream-workflows-and-decide-whether-go-rewrite-is-justified.md",
+      "units": 2558,
+      "typed": true,
+      "checks": 3,
+      "pass": true
+    }
+  ],
+  "legacyAndClaims": [
+    {
+      "issuedBy": "13de98a",
+      "legacy": "work-1797176751563-ahct6q",
+      "result": 0,
+      "unchanged": {
+        "package.json": "d00bf3ff1cd43142cd1ac5c7895fa43e54cd19cffd1a71fe303a8afd95fe601a",
+        "activation.json": "86d3dc9cac09cc0f82acf427549d9cba37ffb440c08130451596e5d17ae5a981",
+        "metadata.json": "014b2c32c3e261594ef6dbdff907756735ffcc5a84e37cf88d6d8585d017a4d3"
+      },
+      "successor": "work-1797176752461-bnyotj",
+      "statuses": [
+        [
+          "work-1797176751563-ahct6q",
+          "completed"
+        ],
+        [
+          "work-1797176752461-bnyotj",
+          "pending"
+        ]
+      ]
+    },
+    {
+      "owner": "other",
+      "target": "codex",
+      "exit": 1,
+      "diagnostic": "Task 0001 is owned by owner, not other.\n",
+      "unchanged": {
+        "0001-fixture.md": "6ce86a503413586e957b73d252fe94e42b95c27b5c5f5a64fb2006581f5039b5",
+        "task-baselines.jsonl": "68d5b80b4fc2b39a68c23cede628e199caf9750635e2cba74c0e69fa38392769",
+        "0001.json": "9b7d5769508c0a6ad11e1da8f616c8c61dfcc928ecff3be47d1a8fc867a334e3"
+      }
+    },
+    {
+      "owner": "owner",
+      "target": "no-target",
+      "exit": 1,
+      "diagnostic": "Unsupported prompt agent: no-target. Expected one of: agents, claude, codex, gemini, opencode, cursor.\n",
+      "unchanged": {
+        "0001-fixture.md": "6ce86a503413586e957b73d252fe94e42b95c27b5c5f5a64fb2006581f5039b5",
+        "task-baselines.jsonl": "68d5b80b4fc2b39a68c23cede628e199caf9750635e2cba74c0e69fa38392769",
+        "0001.json": "9b7d5769508c0a6ad11e1da8f616c8c61dfcc928ecff3be47d1a8fc867a334e3"
+      }
+    },
+    {
+      "parallel": 3,
+      "states": [
+        1,
+        0,
+        1
+      ],
+      "unchanged": {
+        "0001-fixture.md": "6ce86a503413586e957b73d252fe94e42b95c27b5c5f5a64fb2006581f5039b5",
+        "task-baselines.jsonl": "68d5b80b4fc2b39a68c23cede628e199caf9750635e2cba74c0e69fa38392769",
+        "0001.json": "9b7d5769508c0a6ad11e1da8f616c8c61dfcc928ecff3be47d1a8fc867a334e3"
+      },
+      "active": 1,
+      "errors": [
+        "Worker run work-1797176755985-0867g8 is already active. Use .agentic/sessions/work/0001/work-1797176755985-0867g8/packag",
+        "",
+        "Worker run work-1797176755985-0867g8 is already active. Use .agentic/sessions/work/0001/work-1797176755985-0867g8/packag"
+      ]
+    }
+  ],
+  "interruptedIssuance": [
+    {
+      "mode": "partial",
+      "injected": true,
+      "failed": 1,
+      "error": "synthetic partial failure Inspect task provenance for work-1797176580365-tpbpl1. If inactive, correct the cause and retry apk work with the same owner, target, resource, level and --role implement. An existing claim is retained.\n",
+      "initial": {
+        "claimed": true,
+        "baselines": 1,
+        "active": 0,
+        "markers": 1
+      },
+      "retry": {
+        "exit": 1,
+        "error": "Unexpected end of JSON input Inspect task provenance for work-1797176581365-r9mid5. If inactive, correct the cause and retry apk work with the same owner, target, resource, level and --role implement. An existing claim is retained.\n",
+        "claimed": true,
+        "baselines": 1,
+        "active": 0,
+        "markers": 1
+      },
+      "repeat": {
+        "exit": 1,
+        "error": "Unexpected end of JSON input Inspect task provenance for work-1797176581785-uw5a3v. If inactive, correct the cause and retry apk work with the same owner, target, resource, level and --role implement. An existing claim is retained.\n",
+        "claimed": true,
+        "baselines": 1,
+        "active": 0,
+        "markers": 1
+      }
+    },
+    {
+      "mode": "lost",
+      "injected": true,
+      "failed": 1,
+      "error": "synthetic lost failure Inspect task provenance for work-1797176582588-6dy6ho. If inactive, correct the cause and retry apk work with the same owner, target, resource, level and --role implement. An existing claim is retained.\n",
+      "initial": {
+        "claimed": true,
+        "baselines": 1,
+        "active": 1,
+        "markers": 1
+      },
+      "retry": {
+        "exit": 1,
+        "error": "Worker run work-1797176582588-6dy6ho is already active. Use .agentic/sessions/work/0001/work-1797176582588-6dy6ho/package.json and submit its result before reissuing. Inspect task provenance for work-1797176583556-yzhi40. If inactive, correct the cause and retry apk work with the same owner, target,",
+        "claimed": true,
+        "baselines": 1,
+        "active": 1,
+        "markers": 1
+      },
+      "repeat": {
+        "exit": 1,
+        "error": "Worker run work-1797176582588-6dy6ho is already active. Use .agentic/sessions/work/0001/work-1797176582588-6dy6ho/package.json and submit its result before reissuing. Inspect task provenance for work-1797176584034-p4xo63. If inactive, correct the cause and retry apk work with the same owner, target,",
+        "claimed": true,
+        "baselines": 1,
+        "active": 1,
+        "markers": 1
+      }
+    },
+    {
+      "mode": "binding",
+      "injected": true,
+      "failed": 1,
+      "error": "synthetic binding failure Inspect task provenance for work-1797176584672-xkp3vp. If inactive, correct the cause and retry apk work with the same owner, target, resource, level and --role implement. An existing claim is retained.\n",
+      "initial": {
+        "claimed": true,
+        "baselines": 1,
+        "active": 0,
+        "markers": 0
+      },
+      "retry": {
+        "exit": 0,
+        "error": "",
+        "claimed": true,
+        "baselines": 1,
+        "active": 1,
+        "markers": 1
+      },
+      "repeat": {
+        "exit": 1,
+        "error": "Worker run work-1797176585115-p822v5 is already active. Use .agentic/sessions/work/0001/work-1797176585115-p822v5/package.json and submit its result before reissuing. Inspect task provenance for work-1797176585811-11oegl. If inactive, correct the cause and retry apk work with the same owner, target,",
+        "claimed": true,
+        "baselines": 1,
+        "active": 1,
+        "markers": 1
+      }
+    },
+    {
+      "mode": "publication",
+      "injected": true,
+      "failed": 1,
+      "error": "synthetic publication failure Inspect task provenance for work-1797176586366-qerg3n. If inactive, correct the cause and retry apk work with the same owner, target, resource, level and --role implement. An existing claim is retained.\n",
+      "initial": {
+        "claimed": true,
+        "baselines": 1,
+        "active": 0,
+        "markers": 0
+      },
+      "retry": {
+        "exit": 0,
+        "error": "",
+        "claimed": true,
+        "baselines": 1,
+        "active": 1,
+        "markers": 1
+      },
+      "repeat": {
+        "exit": 1,
+        "error": "Worker run work-1797176586715-1v0zj3 is already active. Use .agentic/sessions/work/0001/work-1797176586715-1v0zj3/package.json and submit its result before reissuing. Inspect task provenance for work-1797176587296-78do0f. If inactive, correct the cause and retry apk work with the same owner, target,",
+        "claimed": true,
+        "baselines": 1,
+        "active": 1,
+        "markers": 1
+      }
+    },
+    {
+      "mode": "work-log",
+      "injected": true,
+      "failed": 1,
+      "error": "synthetic work-log failure Inspect task provenance for work-1797176587936-kdi5bu. If inactive, correct the cause and retry apk work with the same owner, target, resource, level and --role implement. An existing claim is retained.\n",
+      "initial": {
+        "claimed": true,
+        "baselines": 1,
+        "active": 0,
+        "markers": 0
+      },
+      "retry": {
+        "exit": 0,
+        "error": "",
+        "claimed": true,
+        "baselines": 1,
+        "active": 1,
+        "markers": 1
+      },
+      "repeat": {
+        "exit": 1,
+        "error": "Worker run work-1797176588512-a0ypgv is already active. Use .agentic/sessions/work/0001/work-1797176588512-a0ypgv/package.json and submit its result before reissuing. Inspect task provenance for work-1797176589202-nri3j7. If inactive, correct the cause and retry apk work with the same owner, target,",
+        "claimed": true,
+        "baselines": 1,
+        "active": 1,
+        "markers": 1
+      }
+    },
+    {
+      "mode": "activation",
+      "injected": true,
+      "failed": 1,
+      "error": "synthetic activation failure Inspect task provenance for work-1797176589857-fzlws0. If inactive, correct the cause and retry apk work with the same owner, target, resource, level and --role implement. An existing claim is retained.\n",
+      "initial": {
+        "claimed": true,
+        "baselines": 1,
+        "active": 0,
+        "markers": 0
+      },
+      "retry": {
+        "exit": 0,
+        "error": "",
+        "claimed": true,
+        "baselines": 1,
+        "active": 1,
+        "markers": 1
+      },
+      "repeat": {
+        "exit": 1,
+        "error": "Worker run work-1797176590606-ab91wx is already active. Use .agentic/sessions/work/0001/work-1797176590606-ab91wx/package.json and submit its result before reissuing. Inspect task provenance for work-1797176591289-lw8und. If inactive, correct the cause and retry apk work with the same owner, target,",
+        "claimed": true,
+        "baselines": 1,
+        "active": 1,
+        "markers": 1
+      }
+    },
+    {
+      "mode": "claim-log",
+      "injected": true,
+      "failed": 1,
+      "error": "synthetic claim-log failure Inspect task provenance for work-1797176591847-ez9vhd. If inactive, correct the cause and retry apk work with the same owner, target, resource, level and --role implement. An existing claim is retained.\n",
+      "initial": {
+        "claimed": true,
+        "baselines": 1,
+        "active": 0,
+        "markers": 0
+      },
+      "retry": {
+        "exit": 0,
+        "error": "",
+        "claimed": true,
+        "baselines": 1,
+        "active": 1,
+        "markers": 1
+      },
+      "repeat": {
+        "exit": 1,
+        "error": "Worker run work-1797176592086-ygckx5 is already active. Use .agentic/sessions/work/0001/work-1797176592086-ygckx5/package.json and submit its result before reissuing. Inspect task provenance for work-1797176592563-m1lk5m. If inactive, correct the cause and retry apk work with the same owner, target,",
+        "claimed": true,
+        "baselines": 1,
+        "active": 1,
+        "markers": 1
+      }
+    }
+  ]
+}

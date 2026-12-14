@@ -126,7 +126,7 @@ The command synopsis and option list below are rendered from `src/cli/command-re
 - `apkit workspaces status [--json]` - inspect one or all managed workspace states.
 - `apkit workspaces inventory [--json] [--paths]` - read-only view of native Git common-store worktree registrations and proved APK ownership.
 - `apkit workspaces adopt <workspace-id> --task <task-id> --owner <agent-id> --actor <operator-id> [--authorization <sha256>] [--apply] [--json]` - preview or register exact in-base ownership only with independently verifiable operator proof.
-- `apkit workspaces cleanup <workspace-id> [--apply] [--target <local-branch>] [--json]` - read-only preview by default; apply removes only an integrated, settled APK-owned worktree.
+- `apkit workspaces cleanup <workspace-id> [--apply [--rollback]] [--target <local-branch>] [--json]` - read-only preview by default; apply removes only an integrated, settled APK-owned worktree, or resumes a pending removal; --rollback abandons a pending removal while the original checkout is intact.
 <!-- END GENERATED CLI COMMAND REFERENCE -->
 
 `apk sync --write` regenerates the committed `AGENTS.md` from the neutral policy; `CLAUDE.md` and `GEMINI.md` remain thin imports. The generated workspace guidance states the canonical primary `.apk-workspaces/` base, the coordinator checkout cwd, cwd-local `tmp/apk/` scratch, explicit operator approval for sibling copies/independent clones/external paths, and that the policy is cooperative rather than OS-level isolation.

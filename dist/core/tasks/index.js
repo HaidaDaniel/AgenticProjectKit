@@ -1,3 +1,4 @@
+import { withLifecycleAdmission, withLifecycleCheckoutAdmission } from "../repository/lifecycle-publication.js";
 import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
@@ -11,9 +12,11 @@ import { readAgenticConfigFile } from "../config/index.js";
 import { appendTaskEvidence, compareTaskEvidenceFreshness, readTaskEvidence, readTaskEvidenceWithSources, TASK_EVIDENCE_REFERENCE_MAX_LENGTH, TASK_EVIDENCE_SUMMARY_MAX_LENGTH, } from "./evidence.js";
 import { TASK_APK_OPERATIONS, runTaskApkOperation, } from "./apk-verification.js";
 import { taskEvidenceCategoryBlockers, taskEvidenceCategoryRemediation } from "./policy.js";
-import { assertLifecycleCheckoutRoot, assertLifecycleSourceInventory, lifecycleGitArgs, lifecycleGitEnvironment, listLifecycleSources, readLifecycleTextFiles, rejectGitAuthorityOverrides, requireCompleteGitHistory, requireLifecycleCheckoutRoot, } from "../repository/lifecycle-sources.js";
+import { LifecycleInputChanged, assertLifecycleCheckoutRoot, assertLifecycleSourceInventory, lifecycleGitArgs, lifecycleGitEnvironment, listLifecycleSources, readLifecycleTextFiles, rejectGitAuthorityOverrides, requireCompleteGitHistory, requireLifecycleCheckoutRoot, } from "../repository/lifecycle-sources.js";
 import { PROCESS_START, withLocalMutationLock } from "./lock.js";
 import { appendVerificationRunRecord, startVerificationRun, VERIFICATION_RUNS_LOCK_PATH, VERIFICATION_RUNS_PATH, } from "./verification-runs.js";
+import { inspectVerificationGuardians, recordVerificationGuardian, spawnVerificationGuardian } from "./verification-processes.js";
+import { withCommonTaskLock } from "./common-lock.js";
 import { inspectArchiveGitSafety } from "./archive-git-safety.js";
 import { observedExecFile, withPerfSpan } from "../perf/index.js";
 const DEFAULT_TASK_COMMAND_TIMEOUT_MS = 10 * 60 * 1000;
@@ -22,6 +25,7 @@ const DEFAULT_TASK_OUTPUT_CAPTURE_BYTES = 2 * 1024 * 1024;
 const MIN_TASK_OUTPUT_CAPTURE_BYTES = 1024;
 const MAX_TASK_OUTPUT_CAPTURE_BYTES = 64 * 1024 * 1024;
 const TASK_COMMAND_DRAIN_SETTLE_MS = 250;
+const TASK_GUARDIAN_UNRESOLVED = "APK_GUARDIAN_UNRESOLVED";
 const TASK_COMMAND_DETAIL_EXCERPT_BYTES = 512;
 export const TASK_VERIFICATION_REFERENCE_MAX_LENGTH = TASK_EVIDENCE_REFERENCE_MAX_LENGTH;
 export const TASK_VERIFICATION_SUMMARY_MAX_LENGTH = TASK_EVIDENCE_SUMMARY_MAX_LENGTH;
@@ -30,6 +34,7 @@ const MAX_TASK_ATTRIBUTION_FILES = 512;
 const MAX_TASK_EPOCH_COMMITS = 4096;
 const MAX_MERGED_EPOCH_PROOFS = 16;
 const MAX_LEGACY_EPOCH_CLOCK_DRIFT_MS = 1000;
+export const MAX_TASK_CONTRACT_UNITS = 100_000;
 const MAX_LEGACY_EPOCH_IDENTITY_BYTES = 100_000;
 const MAX_LEGACY_EPOCH_HASH_ATTEMPTS = 10_000;
 const MAX_TASK_ATTRIBUTION_OUTPUT_COMMITS = 16;
@@ -857,34 +862,39 @@ async function createTaskFileExclusive(path, task, runtime = {}) {
     }
     await removeTemporary(temporary).catch(() => undefined);
 }
-async function readTaskInventoryDirectory(read, directory) {
-    try {
-        return await read();
-    }
-    catch (error) {
-        const code = error && typeof error === "object" && "code" in error ? String(error.code) : "unknown";
-        if (code === "ENOENT") {
-            try {
-                await lstat(directory);
-            }
-            catch (lstatError) {
-                const lstatCode = lstatError && typeof lstatError === "object" && "code" in lstatError
-                    ? String(lstatError.code)
-                    : "unknown";
-                if (lstatCode === "ENOENT")
-                    return [];
-                throw new Error(`Task inventory unavailable (${directory}): ${lstatCode}.`, { cause: lstatError });
-            }
-            throw new Error(`Task inventory unavailable (${directory}): path exists but cannot be read as a directory.`, { cause: error });
+async function readTaskInventoryDirectory(rootDirectory, directory, snapshot) {
+    // Resolve verified absence before memoization. A missing archive is an
+    // empty inventory, whereas a dangling link or unreadable directory fails.
+    const load = async () => {
+        try {
+            return await readdir(directory);
         }
-        throw new Error(`Task inventory unavailable (${directory}): ${code}.`, { cause: error });
-    }
+        catch (error) {
+            const code = error && typeof error === "object" && "code" in error ? String(error.code) : "unknown";
+            if (code === "ENOENT") {
+                try {
+                    await lstat(directory);
+                }
+                catch (lstatError) {
+                    const lstatCode = lstatError && typeof lstatError === "object" && "code" in lstatError
+                        ? String(lstatError.code)
+                        : "unknown";
+                    if (lstatCode === "ENOENT")
+                        return [];
+                    throw new Error(`Task inventory unavailable (${directory}): ${lstatCode}.`, { cause: lstatError });
+                }
+                throw new Error(`Task inventory unavailable (${directory}): path exists but cannot be read as a directory.`, { cause: error });
+            }
+            throw new Error(`Task inventory unavailable (${directory}): ${code}.`, { cause: error });
+        }
+    };
+    return snapshot ? snapshot.memo(rootDirectory, `directory:${directory}`, load) : load();
 }
 export async function listTaskFiles(rootDirectory, taskDirectory = ".tasks", diagnosticSnapshot) {
     assertTaskDirectoryInput(taskDirectory);
     return withPerfSpan("task-config", "task.list", async () => {
         const directory = join(rootDirectory, taskDirectory);
-        const entries = await readTaskInventoryDirectory(() => diagnosticSnapshot?.memo(rootDirectory, `directory:${directory}`, () => readdir(directory)) ?? readdir(directory), directory);
+        const entries = await readTaskInventoryDirectory(rootDirectory, directory, diagnosticSnapshot);
         const files = [];
         for (const entry of entries.filter((name) => name.endsWith(".md")).sort()) {
             files.push(await loadTaskFile(join(directory, entry), diagnosticSnapshot));
@@ -900,7 +910,7 @@ export async function listArchivedTaskFiles(rootDirectory, taskDirectory = ".tas
     return withPerfSpan("task-config", "task.archive-list", async () => {
         const archiveDirectory = join(rootDirectory, taskDirectory, "archive");
         const excluded = new Set(excludedPaths.map((path) => normalizeRepoPath(path)));
-        const entries = await readTaskInventoryDirectory(() => diagnosticSnapshot?.memo(rootDirectory, `directory:${archiveDirectory}`, () => readdir(archiveDirectory)) ?? readdir(archiveDirectory), archiveDirectory);
+        const entries = await readTaskInventoryDirectory(rootDirectory, archiveDirectory, diagnosticSnapshot);
         const files = [];
         for (const entry of entries.filter((name) => name.endsWith(".md")).sort()) {
             const path = join(archiveDirectory, entry);
@@ -1346,13 +1356,13 @@ export async function findTaskFile(rootDirectory, taskId, taskDirectory = ".task
     assertTaskDirectoryInput(taskDirectory);
     diagnosticSnapshot?.assertLocation(rootDirectory, taskDirectory);
     const directory = join(rootDirectory, taskDirectory);
-    const entries = await readTaskInventoryDirectory(() => diagnosticSnapshot?.memo(rootDirectory, `directory:${directory}`, () => readdir(directory)) ?? readdir(directory), directory);
+    const entries = await readTaskInventoryDirectory(rootDirectory, directory, diagnosticSnapshot);
     const match = entries.find((entry) => entry.startsWith(`${taskId}-`) && entry.endsWith(".md"));
     if (match) {
         return join(directory, match);
     }
     const archiveDirectory = join(directory, "archive");
-    const archiveEntries = await readTaskInventoryDirectory(() => diagnosticSnapshot?.memo(rootDirectory, `directory:${archiveDirectory}`, () => readdir(archiveDirectory)) ?? readdir(archiveDirectory), archiveDirectory);
+    const archiveEntries = await readTaskInventoryDirectory(rootDirectory, archiveDirectory, diagnosticSnapshot);
     const archiveMatch = archiveEntries.find((entry) => entry.startsWith(`${taskId}-`) && entry.endsWith(".md"));
     if (archiveMatch) {
         return join(archiveDirectory, archiveMatch);
@@ -1382,7 +1392,7 @@ export function selectNextTask(files, archivedFiles = []) {
         contextCommand: `pnpm exec apk context ${next.task.id} --level 2`,
     };
 }
-export function renderTasksTable(files) {
+export function renderTasksTable(files, completionFormats) {
     const rows = [
         "id    state     owner       lane            risk    par  title",
         ...files.map(({ task }) => [
@@ -1393,6 +1403,7 @@ export function renderTasksTable(files) {
             task.risk.padEnd(7),
             (task.parallel ? "yes" : "no").padEnd(4),
             task.title,
+            ...(completionFormats?.has(task.id) ? [`[completion=${completionFormats.get(task.id)}]`] : []),
         ].join(" ")),
     ];
     return `${rows.join("\n")}\n`;
@@ -1587,15 +1598,20 @@ export function buildTaskFileName(id, title) {
     return `${id}-${slugify(title)}.md`;
 }
 export async function withTaskMutationLock(rootDirectory, taskDirectory, command, taskId, run, lockOptions = {}) {
-    await assertTaskStorageContained(rootDirectory, taskDirectory);
-    const lockPath = join(rootDirectory, taskDirectory, ".apk.lock");
-    return withLocalMutationLock({
-        path: lockPath,
-        kind: "task-mutation",
-        command,
-        taskId,
-        ...lockOptions,
-    }, run);
+    // The checkout-local task lock is the operation boundary. Workspace removal
+    // seals a checkout under this same lock, so the repository-wide publication
+    // guard is taken only by the short journal writes inside `run`.
+    return withLifecycleAdmission(rootDirectory, async () => {
+        await assertTaskStorageContained(rootDirectory, taskDirectory);
+        const lockPath = join(rootDirectory, taskDirectory, ".apk.lock");
+        return withLocalMutationLock({
+            path: lockPath,
+            kind: "task-mutation",
+            command,
+            taskId,
+            ...lockOptions,
+        }, () => withLifecycleCheckoutAdmission(rootDirectory, run));
+    });
 }
 /** Create a task while the caller already holds the task mutation lock. */
 export async function createTaskUnderTaskLock(rootDirectory, taskDirectory, input, runtime = {}) {
@@ -2520,7 +2536,7 @@ function normalizeBaseline(value, lineNumber) {
     if (raw.taskContractSnapshot !== undefined && taskContractSnapshot === undefined) {
         issues.push(`Baseline line ${lineNumber}.taskContractSnapshot must be a string when provided.`);
     }
-    if (taskContractSnapshot !== undefined && taskContractSnapshot.length > 100_000) {
+    if (taskContractSnapshot !== undefined && taskContractSnapshot.length > MAX_TASK_CONTRACT_UNITS) {
         issues.push(`Baseline line ${lineNumber}.taskContractSnapshot must be at most 100000 characters.`);
     }
     if (taskContractSnapshot !== undefined && taskContractHash && hashCandidatePart(taskContractSnapshot) !== taskContractHash) {
@@ -2547,10 +2563,10 @@ function normalizeBaseline(value, lineNumber) {
                 issues.push(`Baseline line ${lineNumber}.contractAmendment.schemaVersion must be 1.`);
             const fromSnapshot = amendment.fromSnapshot;
             const toSnapshot = amendment.toSnapshot;
-            if (typeof fromSnapshot !== "string" || fromSnapshot.length > 100_000) {
+            if (typeof fromSnapshot !== "string" || fromSnapshot.length > MAX_TASK_CONTRACT_UNITS) {
                 issues.push(`Baseline line ${lineNumber}.contractAmendment.fromSnapshot must be a string of at most 100000 characters.`);
             }
-            if (typeof toSnapshot !== "string" || toSnapshot.length > 100_000) {
+            if (typeof toSnapshot !== "string" || toSnapshot.length > MAX_TASK_CONTRACT_UNITS) {
                 issues.push(`Baseline line ${lineNumber}.contractAmendment.toSnapshot must be a string of at most 100000 characters.`);
             }
             if (typeof fromSnapshot === "string" && typeof toSnapshot === "string") {
@@ -2722,7 +2738,7 @@ export async function captureTaskBaseline(rootDirectory, taskId, owner, taskFile
     }
     const contractHash = epoch?.taskContractHash ?? taskContractHash;
     const contractSnapshot = epoch?.taskContractSnapshot ?? taskContractSnapshot;
-    if (contractSnapshot !== undefined && contractSnapshot.length > 100_000) {
+    if (contractSnapshot !== undefined && contractSnapshot.length > MAX_TASK_CONTRACT_UNITS) {
         throw new Error("Task contract snapshot exceeds the 100000-character safety bound.");
     }
     if (contractSnapshot !== undefined && contractHash && hashCandidatePart(contractSnapshot) !== contractHash) {
@@ -2879,10 +2895,10 @@ async function gitCommitIsAncestor(rootDirectory, ancestorSha, descendantSha) {
  * rewritten, rebased, or garbage-collected history cannot re-prove a done
  * task, so callers treat a failed validation as fail-closed.
  */
-export async function validatePinnedCommitProvenance(rootDirectory, pinnedHeadSha) {
+export async function validatePinnedCommitProvenance(rootDirectory, pinnedHeadSha, diagnosticSnapshot) {
     let currentHeadSha;
     try {
-        currentHeadSha = (await observedExecFile("git", lifecycleGitArgs(["rev-parse", "--verify", "HEAD"]), { cwd: rootDirectory, env: lifecycleGitEnvironment(), windowsHide: true })).stdout.trim() || undefined;
+        currentHeadSha = (await gitOutput(rootDirectory, ["rev-parse", "--verify", "HEAD"], diagnosticSnapshot)).trim() || undefined;
     }
     catch {
         currentHeadSha = undefined;
@@ -2891,7 +2907,7 @@ export async function validatePinnedCommitProvenance(rootDirectory, pinnedHeadSh
         return { retained: false, ancestor: false, diagnostic: "Current HEAD cannot be resolved; historical completion fails closed." };
     }
     try {
-        await observedExecFile("git", lifecycleGitArgs(["cat-file", "-e", `${pinnedHeadSha}^{commit}`]), { cwd: rootDirectory, env: lifecycleGitEnvironment(), windowsHide: true });
+        await gitOutput(rootDirectory, ["cat-file", "-e", `${pinnedHeadSha}^{commit}`], diagnosticSnapshot);
     }
     catch {
         return {
@@ -2901,7 +2917,9 @@ export async function validatePinnedCommitProvenance(rootDirectory, pinnedHeadSh
             diagnostic: `Pinned completion commit ${shortenSha(pinnedHeadSha)} is not retained as a commit object in this repository; historical completion fails closed.`,
         };
     }
-    const ancestor = await gitCommitIsAncestor(rootDirectory, pinnedHeadSha, currentHeadSha);
+    const head = currentHeadSha;
+    const ancestry = () => gitCommitIsAncestor(rootDirectory, pinnedHeadSha, head);
+    const ancestor = await (diagnosticSnapshot?.memo(rootDirectory, `pinned-ancestor:${pinnedHeadSha}:${head}`, ancestry) ?? ancestry());
     return {
         currentHeadSha,
         retained: true,
@@ -3076,11 +3094,15 @@ async function readMergedTaskBaselineData(rootDirectory, diagnosticSnapshot, dis
         // true same-id conflict. Validating the merged array as one chain falsely
         // rejected legitimate multi-worktree claim/epoch histories.
         const files = await readLifecycleTextFiles(rootDirectory, TASK_BASELINES_PATH, diagnosticSnapshot, discovery);
+        const chains = [];
         const byId = new Map();
+        const parsedArchives = new Map();
         for (const file of files.files) {
             let records;
             try {
-                records = parseTaskBaselineRecords(file.content);
+                records = (file.source.preserved && parsedArchives.get(file.content)) || parseTaskBaselineRecords(file.content);
+                if (file.source.preserved)
+                    parsedArchives.set(file.content, records);
             }
             catch (error) {
                 if (error instanceof TaskBaselineFormatError) {
@@ -3088,6 +3110,7 @@ async function readMergedTaskBaselineData(rootDirectory, diagnosticSnapshot, dis
                 }
                 throw error;
             }
+            chains.push(records);
             for (const record of records) {
                 const existing = byId.get(record.baselineId);
                 if (!existing) {
@@ -3102,17 +3125,17 @@ async function readMergedTaskBaselineData(rootDirectory, diagnosticSnapshot, dis
         const records = [...byId.values()]
             .map((entry) => entry.record)
             .sort((left, right) => left.time.localeCompare(right.time) || left.baselineId.localeCompare(right.baselineId));
-        return { records, complete: files.complete, diagnostics: files.diagnostics };
+        return { records, chains, complete: files.complete, diagnostics: files.diagnostics };
     };
-    return diagnosticSnapshot && !discovery
+    return diagnosticSnapshot && (!discovery || discovery === await diagnosticSnapshot.lifecycleSources(rootDirectory))
         ? diagnosticSnapshot.memo(rootDirectory, "merged-baseline-data", load)
         : load();
 }
 async function readMergedTaskBaselineRecords(rootDirectory, diagnosticSnapshot) {
     return (await readMergedTaskBaselineData(rootDirectory, diagnosticSnapshot)).records;
 }
-export async function readTaskBaselineDiagnostics(rootDirectory, diagnosticSnapshot) {
-    return (await readMergedTaskBaselineData(rootDirectory, diagnosticSnapshot)).diagnostics;
+export async function readTaskBaselineDiagnostics(rootDirectory, diagnosticSnapshot, discovery) {
+    return (await readMergedTaskBaselineData(rootDirectory, diagnosticSnapshot, discovery)).diagnostics;
 }
 function taskEpochIdentity(record, time = record.time) {
     return `epoch:${hashCandidatePart({
@@ -3310,6 +3333,20 @@ export async function readTaskBaselineLocations(rootDirectory, taskId, diagnosti
 export async function readTaskBaselineHistory(rootDirectory, taskId, diagnosticSnapshot) {
     const records = await readAllTaskBaselineRecords(rootDirectory, diagnosticSnapshot);
     return taskId === undefined ? records : records.filter((record) => record.taskId === taskId);
+}
+/**
+ * Historical re-proof may read a claim/epoch baseline from another checkout or
+ * from an immutable preserved lifecycle receipt. Each source file is still
+ * validated as its own chain; identical records deduplicate and conflicts fail
+ * closed inside the merged reader.
+ */
+export async function readMergedTaskBaselineHistory(rootDirectory, taskId, diagnosticSnapshot) {
+    const merged = await readMergedTaskBaselineData(rootDirectory, diagnosticSnapshot);
+    return {
+        ...merged,
+        records: taskId === undefined ? merged.records : merged.records.filter((record) => record.taskId === taskId),
+        chains: taskId === undefined ? merged.chains : merged.chains.map((chain) => chain.filter((record) => record.taskId === taskId)),
+    };
 }
 /**
  * Append a fresh scope anchor without replacing the original claim history.
@@ -3792,7 +3829,10 @@ export function taskContractSnapshot(task) {
     // completed without changing the material contract used for scope proof.
     return renderTaskMarkdown({ ...task, state: "doing", owner: "none", notes: [] });
 }
-function parseTaskContractSnapshot(snapshot) {
+export function parseTaskContractSnapshot(snapshot) {
+    if (snapshot.length > MAX_TASK_CONTRACT_UNITS) {
+        throw new Error("Task contract snapshot exceeds the 100000-character safety bound.");
+    }
     const task = parseTaskMarkdown(snapshot.replace(/^State: doing$/m, "State: todo"));
     if (taskContractSnapshot(task) !== snapshot) {
         throw new Error("Task contract snapshot is not in canonical material-contract form.");
@@ -4693,6 +4733,160 @@ function snapshotDirtyDifference(before, after, materialContractProven = false) 
     }
     return undefined;
 }
+/** Re-prove ownership from one source-local append-only trail rooted at the
+ * attribution anchor. Distinct source snapshots may contain shorter prefixes.
+ */
+export async function proveTaskCompletionOwner(options) {
+    const { taskId, baselineId, owner, time, rootDirectory } = options;
+    const refuse = (reason) => {
+        throw new Error(`Task ${taskId} completion ownership cannot be proven: ${reason}.`);
+    };
+    const trails = options.chains.map((chain) => {
+        const anchor = chain.findIndex((record) => record.baselineId === baselineId);
+        const firstClaim = chain.findIndex((record) => (record.phase ?? "claim") === "claim");
+        if (anchor < 0)
+            return [];
+        const end = chain.findIndex((record, index) => index >= anchor && record.time > time);
+        return chain.slice(firstClaim < 0 ? anchor : firstClaim, end < 0 ? undefined : end);
+    }).filter((trail) => trail.length > 0);
+    const trail = trails.reduce((longest, next) => (next.length > longest.length ? next : longest), []);
+    const ids = trail.map((record) => record.baselineId);
+    const anchor = trail[0];
+    if (!anchor || !ids.includes(baselineId) || new Set(ids).size !== ids.length
+        || trails.some((other) => other.some((record, index) => record.baselineId !== ids[index]))) {
+        return refuse("ownership history is missing or ambiguous");
+    }
+    const digest = hashCandidatePart(trail);
+    if (options.pinnedDigest && options.pinnedDigest !== digest) {
+        return refuse("ownership history disagrees with the completion snapshot");
+    }
+    if (trail.some((record, index) => (record.taskFile !== options.taskFile || record.repository !== anchor.repository
+        || record.time < (trail[index - 1]?.time ?? anchor.time)))) {
+        return refuse("ownership history does not follow the bound attribution epoch");
+    }
+    // A later epoch is an attribution decision, not a way to mint ownership.
+    const latestEpoch = latestTaskEpoch(trail);
+    if ((latestEpoch ?? anchor).baselineId !== baselineId) {
+        return refuse("the bound baseline is not the authoritative attribution anchor");
+    }
+    let current = anchor;
+    let handoffs = [];
+    const transfers = [];
+    for (const record of trail.slice(1)) {
+        if (record.phase === "epoch") {
+            if (handoffs.length > 0 || record.owner !== current.owner) {
+                return refuse("an epoch does not establish a change of owner");
+            }
+            continue;
+        }
+        if (record.phase === "release" || record.phase === "block") {
+            const previous = handoffs.at(-1);
+            // The first transition relinquishes the active claim. Afterwards an
+            // unowned todo and blocked task may alternate block and release.
+            if (previous ? previous.phase === record.phase : record.owner !== current.owner) {
+                return refuse("the relinquishment does not match the active owner");
+            }
+            handoffs.push(record);
+            continue;
+        }
+        if (handoffs.length === 0) {
+            if (record.owner !== current.owner || record.headSha !== current.headSha) {
+                return refuse("a claim changed owner or Git anchor without a release or block");
+            }
+        }
+        else {
+            if (handoffs.some((handoff) => snapshotDirtyDifference(handoff, record) !== undefined)) {
+                return refuse("working-tree or contract fingerprints changed across a handoff");
+            }
+            transfers.push({ from: current, handoffs, to: record });
+        }
+        current = record;
+        handoffs = [];
+    }
+    if (handoffs.length > 0 || current.owner !== owner) {
+        return refuse(`the final active claim does not name ${owner}`);
+    }
+    const { readTaskRecoveries } = await import("./claim-recovery.js");
+    const recoveries = await readTaskRecoveries(rootDirectory, undefined, options.diagnosticSnapshot);
+    if (!recoveries.complete)
+        return refuse("recovery history is incomplete");
+    const records = recoveries.records.filter((record) => record.taskId === taskId && record.time <= time
+        && record.previousState !== "done" && record.previousState !== "canceled");
+    const settledIntents = new Map();
+    for (const intent of records.filter((record) => record.status === "intent")) {
+        const settlements = records.filter((record) => record.transactionId === intent.transactionId
+            && record.status !== "intent");
+        const settled = settlements[0];
+        if (settlements.length !== 1 || settled.time < intent.time
+            || settled.fromOwner !== intent.fromOwner || settled.toOwner !== intent.toOwner
+            || settled.actor !== intent.actor
+            || settled.previousState !== intent.previousState || settled.nextState !== intent.nextState) {
+            return refuse("an operator recovery intent is unsettled or ambiguous");
+        }
+        if (settled.status === "abandoned")
+            continue;
+        if (settled.reason !== intent.reason || settledIntents.has(settled.id)) {
+            return refuse("a recovery settlement disagrees with its intent");
+        }
+        settledIntents.set(settled.id, intent.time);
+    }
+    if (transfers.length === 0)
+        return digest;
+    // Validate the observed order against the pinned candidate, including
+    // when the trail was read from archived evidence.
+    let priorHead = anchor.headSha;
+    for (const { headSha } of trail.slice(1)) {
+        if (options.headSha && (!priorHead || !headSha
+            || !await gitCommitIsAncestor(rootDirectory, priorHead, headSha))) {
+            return refuse("handoff commits are outside the candidate history");
+        }
+        priorHead = headSha;
+    }
+    if (options.headSha && (!priorHead || !await gitCommitIsAncestor(rootDirectory, priorHead, options.headSha))) {
+        return refuse("the final claim is outside the candidate history");
+    }
+    let runLog;
+    for (const [index, { from, handoffs: releases, to }] of transfers.entries()) {
+        const linked = records.filter((record) => record.status === "committed"
+            && (record.claimedBaselineId === to.baselineId
+                || releases.some((release) => release.baselineId === record.releasedBaselineId)));
+        for (const settled of linked) {
+            const intentTime = settledIntents.get(settled.id);
+            const release = releases.find((entry) => entry.baselineId === settled.releasedBaselineId);
+            if (!intentTime || intentTime > to.time
+                || settled.nextState !== (settled.toOwner === null ? "todo" : "doing")
+                || (release ? release.phase !== "release" || intentTime > release.time || settled.time < release.time
+                    || (settled.previousState !== "blocked" && settled.fromOwner !== release.owner)
+                    : settled.releasedBaselineId !== undefined || settled.previousState !== "todo")
+                || (settled.toOwner === null ? settled.claimedBaselineId !== undefined
+                    : settled.toOwner !== to.owner || settled.claimedBaselineId !== to.baselineId || settled.time < to.time)) {
+                return refuse("a recovery settlement does not bind the observed handoff");
+            }
+        }
+        if (from.owner === to.owner)
+            continue;
+        const release = releases[0];
+        const releaseRecovered = linked.some((record) => record.releasedBaselineId === release.baselineId);
+        const claimRecovered = linked.some((record) => record.claimedBaselineId === to.baselineId);
+        if (releaseRecovered && claimRecovered)
+            continue;
+        // An orphan/blocked recovery can confirm a later transition. It cannot
+        // stand in for an earlier owner's unrecorded relinquishment.
+        runLog ??= await readAuthoritativeRunLog(rootDirectory, await options.diagnosticSnapshot?.lifecycleSources(rootDirectory));
+        const taskEvents = runLog.filter((event) => event.task === taskId && event.outcome === "ok");
+        const claimUpperBound = transfers[index + 1]?.handoffs[0]?.time ?? time;
+        const releaseUpperBound = releases[1]?.time ?? to.time;
+        const claimLogged = taskEvents.some((event) => event.event === "claim" && event.agent === to.owner
+            && event.state === "doing" && event.time >= to.time && event.time <= claimUpperBound);
+        const releaseLogged = taskEvents.some((event) => event.event === release.phase && event.agent === from.owner
+            && event.state === (release.phase === "release" ? "todo" : "blocked")
+            && event.time >= release.time && event.time <= releaseUpperBound);
+        if ((!claimRecovered && !claimLogged) || (!releaseRecovered && !releaseLogged)) {
+            return refuse("an owner change is missing its relinquishment or claim audit evidence");
+        }
+    }
+    return digest;
+}
 async function materialContractChangeInInterval(rootDirectory, before, commits, approvedHandoffHash) {
     let anchor = approvedHandoffHash ?? before.taskContractHash;
     if (!anchor && before.headSha) {
@@ -4847,7 +5041,62 @@ async function proveMirroredEpochAmendment(rootDirectory, baseline, approvals, m
     }
     return undefined;
 }
+// A legacy claim can predate the first commit of its task file. A pinned
+// material contract suffices to test competing scope, never to end the claim.
+async function historicalCompetingContract(rootDirectory, claim, target, baselines, recoveredPins) {
+    if (claim.taskContractSnapshot !== undefined)
+        return parseTaskContractSnapshot(claim.taskContractSnapshot);
+    const { headSha, taskFile, taskContractHash: pin } = claim;
+    if (claim.repository !== "git" || !headSha || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(headSha)
+        || headSha.length !== target.length)
+        throw new Error("Missing immutable Git claim anchor.");
+    const entry = await gitTreeEntryFingerprint(rootDirectory, headSha, taskFile);
+    if (entry === "unreadable")
+        throw new Error("Unreadable claim tree.");
+    if (entry !== "missing")
+        return parseTaskMarkdown(await gitOutput(rootDirectory, ["show", `${headSha}:${taskFile}`]));
+    const { taskId, owner, time, phase } = claim;
+    const expectedId = `baseline:${hashCandidatePart({
+        taskId, owner, time, headSha, changedFiles: Object.keys(claim.dirtyFiles).sort(), phase,
+    })}`;
+    if (phase !== "claim" || claim.baselineId !== expectedId || !pin || !/^[0-9a-f]{64}$/.test(claim.dirtyFiles[taskFile] ?? "")
+        || (await gitOutput(rootDirectory, ["cat-file", "-t", headSha])).trim() !== "commit"
+        || baselines.some((record) => record.taskId === claim.taskId && record !== claim)
+        || !(await gitCommitIsAncestor(rootDirectory, headSha, target))
+        || !(await gitTreeEntryFingerprint(rootDirectory, target, taskFile)).startsWith("entry:100644 blob ")) {
+        throw new Error("Missing claim card without a verifiable pinned target contract.");
+    }
+    const task = parseTaskMarkdown(await gitOutput(rootDirectory, ["show", `${target}:${taskFile}`]));
+    if (task.id !== claim.taskId || task.state !== "blocked" || task.owner !== "none" || taskContractHash(task) !== pin) {
+        throw new Error("Blocked target contract does not match the legacy claim.");
+    }
+    recoveredPins.push(hashCandidatePart({ claim, target }));
+    return task;
+}
+const LINEAGE_READ_ATTEMPTS = 4;
+/**
+ * The ownership read is read-only and witnessed: an attempt that observes a
+ * concurrent journal append is discarded and repeated (bounded). A returned
+ * result is always one whose own inputs stayed unchanged for its whole read,
+ * exactly as for a single attempt; persistent churn still fails closed.
+ */
 async function resolveTaskBaselineLineage(rootDirectory, authoritative, taskRecords, diagnosticSnapshot, historical) {
+    // Only repeat this witnessed read, never a mutating command. Diagnostic
+    // snapshots manage their own capture and cannot reuse a failed attempt.
+    for (let attempt = 1;; attempt++) {
+        try {
+            return await resolveTaskBaselineLineageOnce(rootDirectory, authoritative, taskRecords, diagnosticSnapshot, historical);
+        }
+        catch (error) {
+            if (!(error instanceof LifecycleInputChanged))
+                throw error;
+            if (diagnosticSnapshot || attempt >= LINEAGE_READ_ATTEMPTS)
+                return lineageFailure(error.message, "unresolved");
+            await new Promise((resolveDelay) => setTimeout(resolveDelay, 100 * 2 ** (attempt - 1) + Math.floor(Math.random() * 100)));
+        }
+    }
+}
+async function resolveTaskBaselineLineageOnce(rootDirectory, authoritative, taskRecords, diagnosticSnapshot, historical) {
     if (authoritative.repository !== "git" || !authoritative.headSha) {
         return {
             lineageStatus: "unresolved",
@@ -4858,7 +5107,7 @@ async function resolveTaskBaselineLineage(rootDirectory, authoritative, taskReco
     let liveHead;
     try {
         await requireTaskGitHistory(rootDirectory, diagnosticSnapshot);
-        liveHead = (await gitOutput(rootDirectory, ["rev-parse", "HEAD"])).trim();
+        liveHead = (await gitOutput(rootDirectory, ["rev-parse", "HEAD"], diagnosticSnapshot)).trim();
     }
     catch (error) {
         return lineageFailure(`Current Git HEAD is unreadable (${error instanceof Error ? error.message : String(error)}).`, "unresolved");
@@ -4878,7 +5127,9 @@ async function resolveTaskBaselineLineage(rootDirectory, authoritative, taskReco
     let discovery;
     try {
         const loadAuthority = async () => {
-            const inventory = dagCommits.length > 0 ? await listLifecycleSources(rootDirectory, true) : undefined;
+            const inventory = dagCommits.length > 0
+                ? await (diagnosticSnapshot?.lifecycleSources(rootDirectory) ?? listLifecycleSources(rootDirectory, true))
+                : undefined;
             const baselines = await readMergedTaskBaselineData(rootDirectory, diagnosticSnapshot, inventory);
             if (!baselines.complete)
                 throw new Error(`Incomplete lifecycle baseline discovery: ${baselines.diagnostics.join(" ")}`);
@@ -4902,6 +5153,8 @@ async function resolveTaskBaselineLineage(rootDirectory, authoritative, taskReco
         }
     }
     catch (error) {
+        if (error instanceof LifecycleInputChanged)
+            throw error;
         return lineageFailure(`Canonical task attribution evidence is unreadable (${error instanceof Error ? error.message : String(error)}).`, "unresolved");
     }
     const historicalTaskFiles = historical
@@ -4930,6 +5183,7 @@ async function resolveTaskBaselineLineage(rootDirectory, authoritative, taskReco
             return lineageFailure(`Historical reconciliation cannot be proven (${error instanceof Error ? error.message : String(error)}).`, "unresolved");
         }
     }
+    const recoveredPins = [];
     const activeTasks = taskFiles
         .filter(({ task }) => task.state === "doing" || task.state === "review");
     if (historical) {
@@ -4944,8 +5198,7 @@ async function resolveTaskBaselineLineage(rootDirectory, authoritative, taskReco
             if (terminal)
                 continue;
             try {
-                const task = last.taskContractSnapshot ? parseTaskContractSnapshot(last.taskContractSnapshot)
-                    : parseTaskMarkdown(await gitOutput(rootDirectory, ["show", `${last.headSha}:${last.taskFile}`]));
+                const task = await historicalCompetingContract(rootDirectory, last, currentHead, baselineRecords, recoveredPins);
                 if (task.id !== taskId)
                     throw new Error("The task contract does not match the lifecycle record.");
                 activeTasks.push({ task: { ...task, state: "doing", owner: last.owner }, path: join(rootDirectory, last.taskFile) });
@@ -5264,7 +5517,7 @@ async function resolveTaskBaselineLineage(rootDirectory, authoritative, taskReco
     const pathLimit = historical ? MAX_TASK_ATTRIBUTION_FILES : MAX_TASK_ATTRIBUTION_OUTPUT_FILES;
     if (proven.length > commitLimit
         || provenPathCount > pathLimit) {
-        return lineageFailure(`Proven task attribution exceeds the bounded output limit (${commitLimit} commits / ${pathLimit} files); scope fails closed.`, "intervening", boundCommitAttributions(proven));
+        return lineageFailure(`Proven task attribution (${proven.length} commits / ${provenPathCount} file entries) exceeds the bounded output limit (${commitLimit} commits / ${pathLimit} files); scope fails closed.`, "intervening", boundCommitAttributions(proven));
     }
     const acceptedMergeCommits = new Set();
     const approvedMirrors = new Map();
@@ -5508,6 +5761,8 @@ async function resolveTaskBaselineLineage(rootDirectory, authoritative, taskReco
                 await assertLifecycleSourceInventory(rootDirectory, discovery);
         }
         catch (error) {
+            if (error instanceof LifecycleInputChanged)
+                throw error;
             return lineageFailure(error instanceof Error ? error.message : String(error), "unresolved");
         }
     }
@@ -5520,6 +5775,7 @@ async function resolveTaskBaselineLineage(rootDirectory, authoritative, taskReco
                 completions: [...proofByCommit].map(([sha, proof]) => [sha, proof.completionProof]),
                 mirroredAmendments: [...approvedMirrors],
                 reconciliationDigest,
+                ...(recoveredPins.length ? { recoveredPins: recoveredPins.sort() } : {}),
             }) } : {}),
     };
 }
@@ -6392,14 +6648,18 @@ async function runTaskCommand(rootDirectory, command, options) {
         });
     }
     return new Promise((resolve, reject) => {
-        const child = spawn(command, {
-            cwd: rootDirectory,
-            shell: true,
-            windowsHide: true,
-            detached: process.platform !== "win32",
-            stdio: ["ignore", "pipe", "pipe"],
-            env: { ...process.env, GIT_NO_REPLACE_OBJECTS: "1", GIT_NO_LAZY_FETCH: "1" },
-        });
+        const env = { ...process.env, GIT_NO_REPLACE_OBJECTS: "1", GIT_NO_LAZY_FETCH: "1" };
+        const guarded = process.platform === "linux";
+        const child = guarded
+            ? spawnVerificationGuardian(command, rootDirectory, taskCommandKillGraceMs(timeoutMs), env, options.runId)
+            : spawn(command, {
+                cwd: rootDirectory,
+                shell: true,
+                windowsHide: true,
+                detached: process.platform !== "win32",
+                stdio: ["ignore", "pipe", "pipe"],
+                env,
+            });
         let settled = false;
         let timedOut = false;
         let cancelled = false;
@@ -6412,6 +6672,26 @@ async function runTaskCommand(rootDirectory, command, options) {
         let exitSignal = null;
         let exitSettleTimer;
         let hardKillTimer;
+        let guardianResult = "";
+        let guardianAdmitted = false;
+        if (guarded) {
+            child.stdin?.on("error", () => { });
+            child.stdio[3]?.on("data", (chunk) => {
+                if (guardianResult.length < 4096)
+                    guardianResult += chunk.toString("utf8").slice(0, 4096 - guardianResult.length);
+            });
+            child.once("spawn", () => {
+                void recordVerificationGuardian(rootDirectory, options.runId, child.pid).then(() => {
+                    if (!settled && !timedOut && !cancelled) {
+                        guardianAdmitted = true;
+                        child.stdin?.write("G");
+                    }
+                }, (error) => {
+                    spawnError = error;
+                    child.stdin?.end();
+                });
+            });
+        }
         const appendLog = (chunk) => {
             if (!logHandle)
                 return;
@@ -6454,15 +6734,27 @@ async function runTaskCommand(rootDirectory, command, options) {
         child.stdout?.on("data", record);
         child.stderr?.on("data", record);
         const terminate = (signal) => {
-            terminateTaskProcessTree(child, signal);
+            if (guarded)
+                child.stdin?.end();
+            else
+                terminateTaskProcessTree(child, signal);
         };
         const scheduleHardKill = () => {
             if (hardKillTimer)
                 return;
             hardKillTimer = setTimeout(() => {
-                if (!settled)
+                if (settled)
+                    return;
+                if (!guarded) {
                     terminate("SIGKILL");
-            }, taskCommandKillGraceMs(timeoutMs));
+                    return;
+                }
+                child.unref();
+                spawnError = taskCommandError("Verification process containment unresolved: the Linux guardian did not exit after the control pipe closed.", {
+                    code: TASK_GUARDIAN_UNRESOLVED,
+                });
+                finish(null, null);
+            }, taskCommandKillGraceMs(timeoutMs) + (guarded ? TASK_COMMAND_DRAIN_SETTLE_MS : 0));
             hardKillTimer.unref?.();
         };
         const onAbort = () => {
@@ -6485,6 +6777,32 @@ async function runTaskCommand(rootDirectory, command, options) {
             if (settled)
                 return;
             settled = true;
+            if (guarded && !timedOut && !cancelled && !spawnError) {
+                try {
+                    if (signal !== "SIGKILL")
+                        throw new Error("guardian did not complete its group-stop protocol");
+                    const result = JSON.parse(guardianResult);
+                    if (isRecord(result) && typeof result.error === "string") {
+                        spawnError = new Error(result.error);
+                    }
+                    else if (isRecord(result) && typeof result.code === "number" && result.signal === null) {
+                        code = result.code;
+                        signal = null;
+                    }
+                    else if (isRecord(result) && result.code === null && typeof result.signal === "string"
+                        && Object.hasOwn(osConstants.signals, result.signal)) {
+                        code = null;
+                        signal = result.signal;
+                    }
+                    else
+                        throw new Error("invalid shell outcome from guardian");
+                }
+                catch (error) {
+                    spawnError = taskCommandError(`Verification process containment unresolved: ${error instanceof Error ? error.message : String(error)}`, {
+                        ...(guardianAdmitted ? { code: TASK_GUARDIAN_UNRESOLVED } : {}),
+                    });
+                }
+            }
             if (timedOut || cancelled) {
                 // The direct child may already be gone while a SIGTERM-ignoring
                 // descendant remains in the process group. Escalate unconditionally
@@ -6504,15 +6822,41 @@ async function runTaskCommand(rootDirectory, command, options) {
                 durationMs,
                 ...(detail ? { detail: `${detail}${logError}`.slice(0, 500) } : logError ? { detail: logError.trim().slice(0, 500) } : {}),
             };
+            child.stdin?.destroy();
             child.stdout?.destroy();
             child.stderr?.destroy();
+            if (guarded)
+                child.stdio[3]?.destroy();
             void (async () => {
+                if (guarded && guardianAdmitted) {
+                    // A signal to a group cannot stop a member that moved to another
+                    // group inside this session. Detect, report, and leave it to the
+                    // operator rather than authorizing any numeric signal.
+                    let remaining;
+                    for (let attempt = 0; attempt < 4; attempt += 1) {
+                        remaining = await inspectVerificationGuardians(rootDirectory, options.runId, true);
+                        if (!remaining)
+                            break;
+                        if (attempt < 3)
+                            await new Promise((resolve) => setTimeout(resolve, 35));
+                    }
+                    if (remaining) {
+                        spawnError = taskCommandError(`Verification process containment unresolved: ${remaining}`, {
+                            code: TASK_GUARDIAN_UNRESOLVED,
+                        });
+                    }
+                }
                 await logChain.catch(() => undefined);
                 if (logHandle)
                     await logHandle.close().catch(() => undefined);
                 if (spawnError) {
                     const fields = isRecord(spawnError) ? spawnError : {};
-                    reject(taskCommandError(spawnError instanceof Error ? spawnError.message : String(spawnError), { ...fields, ...base }));
+                    const message = spawnError instanceof Error ? spawnError.message : String(spawnError);
+                    reject(taskCommandError(message, {
+                        ...fields,
+                        ...base,
+                        ...(fields.code === TASK_GUARDIAN_UNRESOLVED ? { detail: message } : {}),
+                    }));
                     return;
                 }
                 if (timedOut) {
@@ -6788,6 +7132,9 @@ function unknownTaskEvidenceSubject(task, baseline) {
     };
 }
 export async function verifyTask(options) {
+    return withLifecycleAdmission(options.rootDirectory, () => verifyAdmittedTask(options));
+}
+async function verifyAdmittedTask(options) {
     const taskPath = await findTaskFile(options.rootDirectory, options.taskId, options.taskDirectory);
     const { task } = await loadTaskFile(taskPath);
     const baseline = await readTaskBaseline(options.rootDirectory, task.id);
@@ -6835,15 +7182,33 @@ export async function verifyTask(options) {
     const runAgentIdentity = ownerAgent
         ? { id: ownerAgent.id, developer: ownerAgent.developer, platform: ownerAgent.platform, model: ownerAgent.model }
         : undefined;
-    const settlement = await startVerificationRun(options.rootDirectory, {
+    const checks = getTaskVerification(task);
+    const linuxGuarded = process.platform === "linux" && !options.runCommand && !options.checkFilesOnly
+        && checks.some((check) => check.type === "automated" && check.environment !== "live"
+            && !!check.command && !check.apkOperation && isSelectedVerificationProfile(check, options.profile));
+    // Admission is fenced against workspace removal: the durable started record
+    // and the guardian receipt become visible under the same task lock cleanup
+    // holds through native worktree removal. Cleanup therefore either observes
+    // an unsettled run and refuses, or completes before this block can begin.
+    const verificationLock = { timeoutMs: 60_000 };
+    const settlement = await withCommonTaskLock(options.rootDirectory, task.id, "verification-admission", () => (startVerificationRun(options.rootDirectory, {
         taskId: task.id,
         runId,
         owner: task.owner,
         ...(runAgentIdentity ? { agent: runAgentIdentity } : {}),
         process: runProcess,
         checkout: runCheckout,
-    });
+        ...(linuxGuarded ? { linuxGuarded: true } : {}),
+    })), verificationLock);
     diagnostics.push(...settlement.diagnostics);
+    // Keep live concurrent runs admissible. A known dead verify with an
+    // unresolved Linux session is different: its old check can still mutate
+    // the same checkout without an owning APK process.
+    const priorContainmentUnresolved = !options.checkFilesOnly
+        && settlement.unsettled.some((entry) => entry.linuxContainmentUnresolved);
+    if (priorContainmentUnresolved) {
+        diagnostics.push("New checks were not launched: a dead verification run has unresolved Linux process containment. Rerun file-only verification after inspecting the originating host.");
+    }
     const attributionApproval = await currentTaskAttributionApproval({
         rootDirectory: options.rootDirectory,
         task,
@@ -6857,10 +7222,10 @@ export async function verifyTask(options) {
     if (attributionApproval && !attributionApproved) {
         diagnostics.push(...attributionApproval.diagnostics);
     }
-    const checks = getTaskVerification(task);
+    let containmentUnresolved = false;
     const commandsRun = [];
     const checkResults = [];
-    let passed = (beforeSnapshot.comparisonKnown || attributionApproved)
+    let passed = !priorContainmentUnresolved && (beforeSnapshot.comparisonKnown || attributionApproved)
         && (attributionApproved
             || (scope.outOfScopeFiles.length === 0 && scope.forbiddenTouchedFiles.length === 0));
     const reusableChecks = new Map();
@@ -6923,7 +7288,10 @@ export async function verifyTask(options) {
         let outputTruncated;
         let usedDefaultRunner = false;
         let reusedFromEvidenceId;
-        if (!passed) {
+        if (containmentUnresolved || priorContainmentUnresolved) {
+            reason = "verification process containment unresolved";
+        }
+        else if (!passed) {
             reason = "file scope failed";
         }
         else if (options.checkFilesOnly) {
@@ -6965,6 +7333,7 @@ export async function verifyTask(options) {
                 else {
                     usedDefaultRunner = true;
                     const execution = await runTaskCommand(options.rootDirectory, check.command, {
+                        runId,
                         timeoutMs: commandTimeoutMs,
                         maxOutputBytes,
                         ...(outputLogPath ? { outputLogPath } : {}),
@@ -6987,6 +7356,11 @@ export async function verifyTask(options) {
                 }
             }
             catch (error) {
+                if (usedDefaultRunner && isRecord(error) && error.code === TASK_GUARDIAN_UNRESOLVED) {
+                    containmentUnresolved = true;
+                    passed = false;
+                    diagnostics.push(`Run ${runId} left unsettled so a later verify can recheck unresolved Linux verification processes.`);
+                }
                 processOutcome = taskVerificationProcessOutcome(error);
                 durationMs = processOutcome.durationMs;
                 if (processOutcome.kind === "exit") {
@@ -7101,6 +7475,7 @@ export async function verifyTask(options) {
             continue;
         }
         if (result.status === "not-run" && (result.reason === "file-only verification requested"
+            || result.reason === "verification process containment unresolved"
             || (result.reason?.startsWith("profile ") && result.reason.endsWith(" not selected")))) {
             // A partial run must not shadow a current pass for an intentionally
             // unselected check.
@@ -7131,18 +7506,20 @@ export async function verifyTask(options) {
         });
         evidenceWritten += 1;
     }
-    await appendVerificationRunRecord(options.rootDirectory, {
-        event: "terminal",
-        taskId: task.id,
-        runId,
-        owner: task.owner,
-        ...(runAgentIdentity ? { agent: runAgentIdentity } : {}),
-        process: runProcess,
-        checkout: runCheckout,
-        outcome: passed ? "pass" : "fail",
-        endTime: new Date().toISOString(),
-        reason: `${passed ? "verify passed" : "verify failed"} (${runId})`,
-    });
+    if (!containmentUnresolved) {
+        await withCommonTaskLock(options.rootDirectory, task.id, "verification-terminal", () => appendVerificationRunRecord(options.rootDirectory, {
+            event: "terminal",
+            taskId: task.id,
+            runId,
+            owner: task.owner,
+            ...(runAgentIdentity ? { agent: runAgentIdentity } : {}),
+            process: runProcess,
+            checkout: runCheckout,
+            outcome: passed ? "pass" : "fail",
+            endTime: new Date().toISOString(),
+            reason: `${passed ? "verify passed" : "verify failed"} (${runId})`,
+        }), verificationLock);
+    }
     if (options.owner) {
         await appendRunLog(options.rootDirectory, {
             event: "verify",
@@ -7236,6 +7613,9 @@ export function renderTaskVerifyResult(result) {
 }
 const MANUAL_EVIDENCE_REFERENCE_MAX_LENGTH = TASK_VERIFICATION_REFERENCE_MAX_LENGTH;
 export async function recordManualVerification(options) {
+    return withLifecycleAdmission(options.rootDirectory, () => withCommonTaskLock(options.rootDirectory, options.taskId, "manual verification", () => recordManualVerificationAdmitted(options)));
+}
+async function recordManualVerificationAdmitted(options) {
     const taskPath = await findTaskFile(options.rootDirectory, options.taskId, options.taskDirectory);
     const { task } = await loadTaskFile(taskPath);
     const ownerAgent = await requireAgent(options.rootDirectory, options.owner);

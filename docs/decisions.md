@@ -2251,13 +2251,15 @@ Baselines, evidence, runs, reviews, sessions, reconciliations, and recoveries li
 
 ### Decision
 
-APK keeps lifecycle metadata checkout-local for this cycle. Ordinary `apk workspaces cleanup` is not allowed to silently destroy it: exact removal requires a terminal task, a retained candidate, branch-tip integration into a named target, no in-flight Git state, and a complete Git status plus an independent filesystem inventory that must contain only tracked paths. Because `.agentic/` is ignored, any worktree that still holds lifecycle metadata is reported as a hold rather than removed. Missing-worktree retirement removes only the APK record after re-verification and never touches Git administration or branches.
+APK keeps lifecycle metadata checkout-local for this cycle. Ordinary `apk workspaces cleanup` is not allowed to silently destroy it: exact removal requires a terminal task, a retained candidate, branch-tip integration into a named target, no in-flight Git state, and a complete Git status plus an independent filesystem inventory that must contain only tracked paths. Because `.agentic/` is ignored, any worktree that still holds lifecycle metadata is reported as a hold rather than removed. Missing-worktree retirement removes only the APK record after re-verification and never touches Git administration or branches. List/status uses the same full eligibility check as cleanup preview, not the structural ownership check alone. Apply revalidates under the workspace lock. Unsettled verification, unverifiable verification state, active task reservations, and mismatched branch reservations hold removal; safe is a point-in-time assessment, not protection against arbitrary external writers.
 
 A full repository-scoped, common-Git-backed lifecycle store with transactional migration is recorded as a separate follow-up task. It is not implemented here because the minimal safety property — routine cleanup cannot silently delete unique lifecycle metadata — is already enforced by the cleanup hold, and a premature migration would add more concurrency and migration risk than it removes.
 
 ### Consequences
 
 Operators must archive or intentionally retire a workspace's journals before cleanup if they want to reclaim the checkout, which is surfaced by the hold diagnostic rather than hidden. Cross-worktree reads remain bounded and read-only. Deletion outside APK, or deletion by a future migration, is a separate risk that the follow-up task must address explicitly.
+
+**Update (v0.6.6, ADR-0141):** the blanket ".agentic is a hold" rule is replaced by the bounded preservation flow. Exact APK lifecycle paths are preserved into a content-addressed receipt before native removal; only the known APK runtime paths are exempted from the generic content walk, and unknown `.agentic` content still holds. Inventory reports a workspace with lifecycle state as unverified because it does not run the preservation parser; cleanup preview/apply validate preservation and apply re-publishes under the shared task fence. This keeps list honest without an expensive per-worktree archive read.
 
 ## ADR-0110 - Lifecycle projections are bounded and must surface their bounds
 
@@ -2883,3 +2885,124 @@ The lifecycle corrective audit (lifecycle corrective audit 2026-12-08) recorded 
 No record-schema, identity-hash, gate, or evidence changes; existing journals and evidence files remain readable and unchanged. Appends become stricter: a second terminal for an already-settled `runId` is refused with `TaskVerificationRunConflictError` instead of being silently duplicated, and a recovery run's `started` record is now durable before its settlement terminals. The dangling-`settledByRunId` structural case can no longer arise from the `verifyTask` path, but journals written by earlier versions may still contain it and continue to fail closed until repaired out of band; the sanctioned repair (append the missing recovery `started` record, or follow the operator journal-repair procedure) is unchanged. Settlement output gains only the additive "liveness readings are inconsistent" unsettled reason.
 
 Reference: Task 0367 and the [lifecycle corrective audit](audits/2026-12-08-lifecycle-corrective.md) (V2).
+
+## ADR-0140 - Linux verification shells wait for durable guardian admission
+
+- Status: accepted in task 0357; real Linux SIGKILL/SIGTERM, pre-admission death, stopped-guardian, PID-reuse, same-session subgroup and escaped-session marker tests are the decision evidence.
+- Context: A detached shell can outlive a SIGKILL of the verifying APK process. Journaling after shell spawn leaves an admission race and a numeric PID alone cannot authorize termination.
+- Decision: Use a Linux guardian as process-group/session leader. It admits work only over a private pipe after a bounded receipt has been synchronized. Closing the pipe stops the group while its leader still anchors the identity. Keep started/terminal journal records backward-compatible; store per-run guardian receipts in the originating checkout, bound by run ID and containing kernel start ticks, boot ID and PID namespace. A durable empty run header differentiates pre-admission interruption from a missing marked receipt, and recovery inspects surviving session membership without signaling recorded PIDs. A descendant that leaves the group or session while retaining its inherited environment is detected through an opaque `APK_VERIFICATION_RUN_TOKEN` marker. A stalled guardian results in bounded failure and an unsettled run; a dead, unsettled run with unresolved containment blocks new checks of that task in the same checkout.
+- Publication fence: verification admission and terminal publication take the shared per-task coordination lock, the same lock `done`, claim/epoch/recovery and workspace cleanup use. Cleanup holds it across preservation, final revalidation and native removal, so a supported verification writer either publishes into the preserved window or observes removal and fails closed. The lock order is workspace mutation lock, then shared task lock, then checkout-local append/task lock. Verification does not hold the shared lock across command execution. Verification fences use a wider contention timeout than the default ownership mutation because preservation can be filesystem-bound. The timeout is a contention bound, not a safety bypass: if admission or terminal publication cannot acquire the lock, verification fails and leaves the run unsettled rather than publishing outside the fence.
+- Consequences: One Node process and one durable receipt append per shell check. No global scheduler or cross-task serialization. **No absolute orphan-free guarantee:** a descendant re-executed with a cleared environment (`env -i`), a non-dumpable or unreadable `/proc/<pid>/environ`, an independently lost guardian, inaccessible process metadata, non-Linux hosts, builtin APK operations, or an external writer bypassing the shared lock can escape detection/coordination; such uncertainty is documented and may require an operator to inspect and terminate out of band. Receipt data must not be discarded as a generic ignored artifact or recast as proof of verification.
+
+## ADR-0141 - Preserved lifecycle receipts are read-only authoritative sources and cleanup publishes them under a writer fence
+
+Status: accepted in task 0359.
+
+A linked checkout owns its own baseline/epoch chain and its verification process identities. Appending raw baselines to the primary checkout's active journal flattens independent chains and may invalidate historical proofs. Making a checkout-local verification journal active in another checkout could also change recovery authority.
+
+`apk workspaces preserve <id>` inventories an exact native-registered APK-owned source, validates the existing bounded authoritative merged readers, and hashes bytes by relative path. `--apply` publishes a repository-local, content-addressed JSON receipt under the canonical Git common directory: one virtual source with the original UTF-8 journal bytes, per-file SHA-256, source identity and registered HEAD. It rechecks source bytes before publication, uses exclusive, synchronized staging, and reads exact bytes back. Identical content reuses the receipt only if it is a single-link, owner-private regular file inside an owner-private directory. If interrupted after exclusive link publication but before unlinking its staging name, a second link remains and reuse refuses. First stop writers; inspect ownership/mode, real containment, device/inode and digest of both names without following symlinks. A current writer stages `.apk-lifecycle-snapshot-*.tmp` in the Git common directory; earlier writers staged `.snapshot-*.tmp` in the preservation directory. Only if a specific private staging name is proven to be the exact interrupted alias of the same intact receipt may an operator unlink that staging name alone and retry. Leave the receipt and every unknown alias intact; no blanket deletion or automatic orphan cleanup. Apply currently requires verifiable POSIX ownership and permissions. The receipt is never fetched from another repository, is not portable through Git commits, and can contain private fields verbatim. Never publish receipts to a branch or share them as review evidence; report hashes and sanitized outcomes instead.
+
+Lifecycle readers admit each receipt as a separate immutable source: original path bytes, per-file size and SHA-256, protocol and source binding are validated; receipts are bounded per file, per snapshot and in total; an unexpected, duplicate, malformed, conflicting or unreadable receipt makes discovery incomplete rather than silently absent. Evidence, recoveries, reconciliations, agent/run records and verification runs merge by their canonical identities with identical cross-source records deduplicated and true conflicts refused. Baseline/epoch journals are still validated as independent source chains before merge; historical Gate reads the merged baseline for a done task, so a baseline that lived only in the removed checkout or its receipt remains authoritative. Differential diagnostics and source labels are retained. A missing completion or snapshot still fails closed; no legacy or preserved record becomes a synthetic PASS.
+
+Guardian receipts are preserved because they are lifecycle bytes, but they are never consulted as signal authority. Active process recovery continues to inspect only the originating checkout and never sends a signal from repository data.
+
+Ordinary cleanup publishes the same receipt immediately before exact native removal while holding the shared per-task coordination lock. Supported lifecycle writers for that task take the same lock at admission/publication boundaries; the terminal run record is visible before its run is considered settled, and completion/claim/epoch/recovery already use it. The workspace mutation lock is acquired before the shared task lock, then checkout-local locks. This closes the observed append-versus-native-removal window for supported commands and makes `completed in linked workspace -> preserved -> removed -> historical Gate` provable. Independent workspaces and tasks are not serialized. APK cannot fence an external process that writes `.agentic` or mutates Git without APK; such writers remain explicitly out of scope and their uncertainty fails closed rather than authorizing cleanup.
+
+`inspectWorktreeContents` excludes only exact APK lifecycle files and known APK lifecycle directories from the structural dirty check. `agents`/`runs` and the journals are preserved before removal. `reviews`, `sessions`, `perf`, `task-locks` and `verify` are transient coordination/observation state: they are removed with the checkout but are never completion evidence, and review evidence remains in the evidence journal. Unknown `.agentic` files (including an untracked `config.json`) and unknown nested records still hold cleanup. Non-lifecycle ignored artifacts (build output, `node_modules`, `.next`, arbitrary `tmp`, nested repositories, symlinks and unreadable paths) still hold cleanup; there is no category-based force cleanup or owner-authorized discard path in this sprint. Untracked non-ignored files that were archived are removed with an exact path-scoped native `git clean` immediately before native worktree removal; no global clean and no force flag is used.
+
+Admission is bounded to 32 preserved sources in total. That is a practical fail-closed limit, not a consolidation strategy: beyond it, historical Gate discovery is incomplete until an operator archives or removes old receipts. A future index/consolidation design must preserve content addressing and provenance.
+
+Compatibility boundary: receipts are additive and ignored by earlier APK versions at read time, but an earlier APK version can remove a workspace without publishing or fencing, and therefore cannot be mixed with v0.6.6 cleanup on the same repository. The protocol name is versioned and an unknown protocol is refused. Private receipts are owner-only local state, are not committed, and do not travel with a push; a fresh clone cannot prove history from another machine's receipts.
+
+## ADR-0142 - Separate completion ownership from the attribution baseline
+
+The first claim or current epoch remains the Git attribution anchor. A
+completion can belong to a later owner when one validated source-local
+journal traces relinquishment and claim to that owner. Recovery transfers
+must also match the settled operator recovery transaction. Ordinary owner
+changes require matching release and claim events from the run journal. An epoch carries
+attribution and cannot itself authorize a new owner.
+
+Publication and historical replay use the same ownership proof. New
+completion snapshots pin a digest of the observed baseline trail. A legacy completion
+can re-prove using pre-completion records and its retained evidence without
+an additional completion or any rewrite. Divergent trails, unsupported
+transfers, pending recovery, and incomplete authority refuse completion.
+
+## ADR-0143 - Proposed source-local authority with bounded archive reads
+
+Status: proposed for operator approval in task 0374.
+
+Retain raw journals and repository-bound immutable receipts. Separate live
+and archived discovery budgets, establish complete key/source coverage and
+preserve independent claim/epoch chains. Share a command-local validated
+snapshot and evaluate a rebuildable index only if proof-inclusive results
+justify it. An index cannot authorize a verdict or destruction by itself.
+Replacing authoritative storage or raising the global cap alone has higher
+migration or correctness exposure. Require original-byte parity and fallback
+or explicit refusal on incomplete reads.
+
+## ADR-0144 - Proposed checkout admission and durable workspace settlement
+
+Status: proposed for operator approval in task 0374.
+
+Capture the checkout generation before work and revalidate the same token
+at publication. Cleanup uses durable intent and complete cross-source
+conflict validation under a common final publication boundary. Hold the
+intent fence across process loss and revalidate authority and the exact
+native outcome before idempotent settlement. Keep
+existing task ownership and local append checks in their validated lock order.
+Require real-process barriers and interruption tests. Releases qualify a
+single-mutator-version local filesystem scope; older binaries may bypass
+markers. Keep receipts and phase evidence through rollback and defer physical
+garbage collection or relocation until separately qualified.
+
+## ADR-0145 - Proposed bounded correctness sprint before v0.6.6
+
+Status: proposed for operator approval in task 0374.
+
+Qualify correctness fixtures, bounded source authority and safe publication
+before 0361. Keep 0375 ownership replay and the original historical proofs as
+regressions. Reuse current CLI, Gate, Git and public facades. Introduce only
+the seams needed for this sprint, defer broader batching, module decomposition
+and DX to proof parity and measured gains, and preserve exact-SHA release
+qualification and separate operator publication authorization.
+
+The [Research D package](research/v066-roadmap/README.md) records the alternatives,
+migration, targets and acceptance criteria for these proposals.
+
+## ADR-0146 - Hosted release-candidate selection by repository variable and incremental coverage merge
+
+Status: accepted in task 0382 under the operator-approved v0.6.6 corrective roadmap (C6).
+
+The exact release-candidate Quality job from 0380 is selected by the repository
+variable `APK_RELEASE_CANDIDATE_BRANCH` instead of a branch name in the
+workflow. It still runs only for same-repository pull requests and still checks
+out and asserts the pull request head SHA. An unset or empty variable selects no
+release-candidate job; the operator sets and clears it per release.
+
+`test:coverage` passes `--merge-async` to c8. On a 7 GB Linux host, the
+synchronous merge of about 3.5 GB of V8 coverage aborted with exit 134 on the
+default Node heap after all tests passed; with the incremental merge the same
+command completes with a peak resident size of about 0.5 GB. Thresholds,
+reporters, include and exclude sets and the test list are unchanged. Raising the
+Node heap was rejected: it hides growth and depends on host memory.
+
+Both Quality jobs time out after 45 minutes. Canonical `pnpm quality:ci` took
+19 to 26 minutes locally, which left no margin under the former 20-minute
+limit. The measurements are in the
+[C6 qualification](audits/v066-c6-hosted-quality-qualification.md).
+
+## ADR-0147 - Bind worker issuance to the material task and exclusive activation
+
+The owner can claim a todo task through worker issuance. Validating a subset of constraint lengths before that transition left independent deterministic rejection paths in target selection and package parsing. The producer now constructs a consumer-validated draft with the same material snapshot used by claims. Claim checks it again under the checkout task lock. The full snapshot preserves typed verification and approval requirements while legacy v1 packages keep their original hash.
+
+The existing review budget lock precedes common task coordination when needed. Common coordination serializes claim, candidate binding, duplicate checks, package publication and activation with ownership changes and results. The checkout task lock fences staging against removal. The review lifecycle lock also protects review activation against orphan cleanup. The common publication guard covers only short publications. A synced private activation file becomes visible by exclusive link. Retrying an inactive issuance reuses the claim and creates a new run. Successful activation is the durable authorization and budget boundary. An existing unresolved activation for the same assignment and candidate prevents duplicate issuance. The recovery instructions and limitations are in [the task system](task-system.md#interrupted-worker-issuance).
+
+## 0385 Diagnostic recapture and qualification integrity
+
+Only status and attention may replay a failed read-only projection, once, when a typed transient version change is detected before five seconds elapse. A second attempt repeats discovery, all reads and final validation with a new invocation-local snapshot. A failed second attempt emits no partial projection. The elapsed limit governs starting another capture. Each read still has its own work bounds. Gate, verification and other lifecycle operations keep their single-attempt semantics.
+
+Workspace inspections precede the ownership reads so slow Git inspections do not extend journal invalidation. The closing witness retains directory timestamps for absent inputs and transient create/remove cycles. A short-lived task lock is indistinguishable from a transient task using only the final directory metadata. Discarding and recapturing handles that case without deleting witnesses. Incomplete discovery, conflicting records and damaged preservation receipts cannot establish valid authority. No new coordination domain or persistent cache is introduced.
+
+A build-current command must propagate Git failure before checking the captured status. Keep all existing tracked, untracked and ignored dist checks. Earlier completion contracts retain their original command text. The 0385 evidence includes a separate conservative coverage comparison because incremental and batch V8 range merging can yield different branch counts.

@@ -1,3 +1,4 @@
+import { withLifecycleAdmission, withLifecyclePublication } from "../repository/lifecycle-publication.js";
 import { appendRunLog, requireAgent } from "../agents/index.js";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join, relative } from "node:path";
@@ -9,6 +10,7 @@ import { isSafeRunId } from "../work/contract.js";
 import { resolveTaskPolicy } from "./policy.js";
 import { readActiveWorkerSession, withWorkerReviewLifecycleLock, } from "../work/session.js";
 import { withLocalMutationLock } from "./lock.js";
+import { withCommonTaskLock } from "./common-lock.js";
 export const TASK_REVIEW_OUTCOMES = ["pass", "changes_requested", "fail"];
 /** Structured blocker condition id resolved by a human accept-current decision. */
 export const TASK_DECISION_RESOLVED_BLOCKER = TASK_REVIEW_EXHAUSTION_BLOCKER;
@@ -21,7 +23,7 @@ export const TASK_REVIEW_SESSIONS_PATH = ".agentic/reviews";
 /** Serialize review-budget consumption with scarce worker issuance per task. */
 export async function withTaskReviewBudgetLock(rootDirectory, taskId, run) {
     return withLocalMutationLock({
-        path: join(rootDirectory, TASK_REVIEW_SESSIONS_PATH, ".budget-locks", `${taskId}.lock`),
+        path: await resolveContainedAgenticPath(rootDirectory, `${TASK_REVIEW_SESSIONS_PATH}/.budget-locks/${taskId}.lock`),
         kind: "task-review-budget",
         command: "task review budget",
         taskId,
@@ -38,18 +40,21 @@ function validateReviewRunId(value) {
     return value;
 }
 async function writePreparedReview(rootDirectory, preparation) {
-    const path = reviewSessionPath(rootDirectory, preparation.taskId, preparation.reviewRunId);
-    await resolveContainedAgenticPath(rootDirectory, relative(rootDirectory, path).replace(/\\/g, "/"), "file");
-    await mkdir(join(rootDirectory, TASK_REVIEW_SESSIONS_PATH, preparation.taskId), { recursive: true });
-    try {
-        await writeFile(path, `${JSON.stringify(preparation)}\n`, { encoding: "utf8", flag: "wx" });
-    }
-    catch (error) {
-        if (error && typeof error === "object" && "code" in error && error.code === "EEXIST") {
-            throw new Error(`Review run already exists: ${preparation.reviewRunId}.`);
+    const content = `${JSON.stringify(preparation)}\n`;
+    return withLifecyclePublication(rootDirectory, "review preparation publication", async () => {
+        const path = reviewSessionPath(rootDirectory, preparation.taskId, preparation.reviewRunId);
+        await resolveContainedAgenticPath(rootDirectory, relative(rootDirectory, path).replace(/\\/g, "/"), "file");
+        await mkdir(join(rootDirectory, TASK_REVIEW_SESSIONS_PATH, preparation.taskId), { recursive: true });
+        try {
+            await writeFile(path, content, { encoding: "utf8", flag: "wx" });
         }
-        throw error;
-    }
+        catch (error) {
+            if (error && typeof error === "object" && "code" in error && error.code === "EEXIST") {
+                throw new Error(`Review run already exists: ${preparation.reviewRunId}.`);
+            }
+            throw error;
+        }
+    });
 }
 async function readPreparedReview(rootDirectory, taskId, id) {
     const reviewRunIdValue = validateReviewRunId(id);
@@ -231,6 +236,9 @@ export function renderTaskReviewPrompt(input) {
     ].join("\n");
 }
 export async function prepareTaskReview(options) {
+    return withLifecycleAdmission(options.rootDirectory, () => prepareTaskReviewAdmitted(options));
+}
+async function prepareTaskReviewAdmitted(options) {
     const reviewer = await requireAgent(options.rootDirectory, options.reviewer);
     const taskPath = await findTaskFile(options.rootDirectory, options.taskId, options.taskDirectory);
     const { task } = await loadTaskFile(taskPath);
@@ -322,7 +330,13 @@ function asTaskReviewRecord(record) {
     };
 }
 export async function recordTaskReview(options) {
+    // Issuance can transition doing to review while holding this same budget.
+    // Both paths must acquire the budget before common task coordination.
+    return withLifecycleAdmission(options.rootDirectory, () => withTaskReviewBudgetLock(options.rootDirectory, options.taskId, () => withCommonTaskLock(options.rootDirectory, options.taskId, "review result", () => recordTaskReviewAdmitted(options))));
+}
+async function recordTaskReviewAdmitted(options) {
     let resourceId = options.resourceId;
+    let resourceFamily = options.resourceFamily;
     let resourceCostClass = options.resourceCostClass;
     let prepared;
     if (options.reviewRunId) {
@@ -354,6 +368,9 @@ export async function recordTaskReview(options) {
             // unknown for the gate's fail-closed accounting.
             resourceId = activeSession.workerPackage.provenance.resourceId;
             resourceCostClass = activeSession.workerPackage.provenance.resourceCostClass;
+            // Both result entrypoints use the package. Never backfill a missing
+            // historical family from a later registry.
+            resourceFamily = activeSession.workerPackage.provenance.resourceFamily;
         }
         else {
             resourceCostClass = await resolveReviewResourceCostClass(options);
@@ -418,36 +435,34 @@ export async function recordTaskReview(options) {
     }
     const runId = prepared.reviewRunId;
     const findings = normalizedFindings(options.findings);
-    const evidence = await withTaskReviewBudgetLock(options.rootDirectory, prepared.task.id, async () => {
-        await assertReviewBudgetAllowsRecord({
-            rootDirectory: options.rootDirectory,
-            taskDirectory: options.taskDirectory,
-            taskId: prepared.task.id,
-            resourceCostClass,
-        });
-        return appendTaskEvidence(options.rootDirectory, {
-            taskId: prepared.task.id,
-            runId,
-            agent: prepared.reviewer,
-            type: "review",
-            result: options.outcome,
-            gateEligible: true,
-            subject: prepared.subject,
-            reviewer: prepared.reviewer,
-            implementationRunId: options.implementationRunId,
-            workerProtocol: options.workerProtocol,
-            workerRole: options.workerRole,
-            workerStatus: options.workerStatus,
-            assuranceLevel: options.assuranceLevel ?? resolveTaskPolicy(prepared.task).requirements.assurance,
-            resourceId,
-            resourceCostClass,
-            resourceFamily: options.resourceFamily,
-            findings,
-            summary: reviewSummary(options.outcome, findings),
-        }, {
-            conflictsWith: (record) => record.type === "review" && record.runId === runId,
-            conflictMessage: `Review run already has a result: ${runId}.`,
-        });
+    await assertReviewBudgetAllowsRecord({
+        rootDirectory: options.rootDirectory,
+        taskDirectory: options.taskDirectory,
+        taskId: prepared.task.id,
+        resourceCostClass,
+    });
+    const evidence = await appendTaskEvidence(options.rootDirectory, {
+        taskId: prepared.task.id,
+        runId,
+        agent: prepared.reviewer,
+        type: "review",
+        result: options.outcome,
+        gateEligible: true,
+        subject: prepared.subject,
+        reviewer: prepared.reviewer,
+        implementationRunId: options.implementationRunId,
+        workerProtocol: options.workerProtocol,
+        workerRole: options.workerRole,
+        workerStatus: options.workerStatus,
+        assuranceLevel: options.assuranceLevel ?? resolveTaskPolicy(prepared.task).requirements.assurance,
+        resourceId,
+        resourceCostClass,
+        resourceFamily,
+        findings,
+        summary: reviewSummary(options.outcome, findings),
+    }, {
+        conflictsWith: (record) => record.type === "review" && record.runId === runId,
+        conflictMessage: `Review run already has a result: ${runId}.`,
     });
     const reviewRecord = asTaskReviewRecord(evidence);
     if (!reviewRecord) {
@@ -520,7 +535,7 @@ export async function cleanupPreparedWorkerReview(options) {
         }
         const removalPath = reviewSessionPath(options.rootDirectory, expected.task.id, expected.reviewRunId);
         await resolveContainedAgenticPath(options.rootDirectory, relative(options.rootDirectory, removalPath).replace(/\\/g, "/"), "file");
-        await rm(removalPath);
+        await withLifecyclePublication(options.rootDirectory, "worker review preparation cleanup", () => rm(removalPath));
         return "removed";
     });
 }
@@ -556,6 +571,9 @@ export function renderTaskReviewResult(result) {
     ].join("\n");
 }
 export async function recordTaskHumanDecision(options) {
+    return withLifecycleAdmission(options.rootDirectory, () => withCommonTaskLock(options.rootDirectory, options.taskId, "human decision", () => recordTaskHumanDecisionAdmitted(options)));
+}
+async function recordTaskHumanDecisionAdmitted(options) {
     const recorderAgent = await requireAgent(options.rootDirectory, options.recorder);
     const taskPath = await findTaskFile(options.rootDirectory, options.taskId, options.taskDirectory);
     const { task } = await loadTaskFile(taskPath);

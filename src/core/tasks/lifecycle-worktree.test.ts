@@ -1,14 +1,17 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { appendFile, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { appendFile, mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import test from "node:test";
 import { promisify } from "node:util";
 
 import { listAgents, readRunLog, registerAgent } from "../agents/index.js";
+import { withLifecycleAdmission, withLifecyclePublication } from "../repository/lifecycle-publication.js";
 import {
   listLifecycleSources,
+  withLifecycleRecoveryBudget,
   readLifecycleDirectoryFiles,
   readLifecycleTextFiles,
   readMergedLifecycleJsonl,
@@ -33,7 +36,14 @@ import {
   writeTaskFile,
   type ProjectTask,
 } from "./index.js";
-import { claimTask, doneTask, releaseTask, startTaskEpoch } from "./workflow.js";
+import { blockTask, claimTask, doneTask, releaseTask, startTaskEpoch } from "./workflow.js";
+import { withDiagnosticSnapshot } from "./diagnostics.js";
+import { readPreservationVerificationRuns, VERIFICATION_RUNS_PATH } from "./verification-runs.js";
+import {
+  PRESERVED_LIFECYCLE_PROTOCOL,
+  publishLifecycleSnapshot,
+  serializePreservedLifecycle,
+} from "../repository/lifecycle-preservation.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -473,6 +483,88 @@ test("merged lineage: a foreign commit of content that was dirty before that tas
   });
 });
 
+test("merged lineage: 18 proven commits overflow the 16-commit projection even below the path bound", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupLineageRepository(directory);
+    await claimAndReleaseReader(directory);
+    const task = { rootDirectory: directory, taskDirectory: ".tasks", taskId: "0008", owner: "agent-b" };
+    await claimTask(task);
+    for (let index = 0; index < 17; index++) {
+      const path = `docs/task-b/${index}.md`;
+      await writeFile(join(directory, path), "change\n");
+      await git(directory, "add", "--", path);
+      await git(directory, "commit", "--quiet", "-m", "bounded chain");
+    }
+    assert.ok((await verifyTask({ ...task, runCommand: async () => 0 })).passed);
+    await doneTask(task);
+    await git(directory, "add", "--", ".tasks/0008-bounded-task.md");
+    await git(directory, "commit", "--quiet", "-m", "terminal bookkeeping");
+    await reclaimReader(directory);
+    const baseline = await readTaskBaseline(directory, "0007");
+    assert.equal(baseline?.lineageStatus, "intervening");
+    assert.match(baseline?.lineageDiagnostic ?? "", /18 commits \/ 18 file entries.*16 commits \/ 128 files/);
+    assert.equal(baseline?.provenOtherTaskCommits?.length, 16);
+    assert.equal((await verifyReaderFilesOnly(directory)).passed, false);
+  });
+});
+
+for (const scenario of ["exact", "overlap", "changed", "unpinned", "shifted", "symbolic"] as const) {
+  test(`merged epoch: blocked legacy competing claim without a tracked anchor card - ${scenario}`, async () => {
+    await withTempDirectory(async (directory) => {
+      await setupLineageRepository(directory);
+      const earlier = await git(directory, "rev-parse", "HEAD");
+      await git(directory, "commit", "--quiet", "--allow-empty", "-m", "claim anchor");
+      await git(directory, "branch", "legacy-anchor");
+      const path = ".tasks/0009-legacy.md";
+      const legacy = {
+        ...fixtureTask("0009", "Legacy"),
+        allowedFiles: [scenario === "overlap" ? "docs/task-b/**" : "docs/legacy/**"],
+      };
+      await writeTaskFile(join(directory, path), legacy);
+      const claim = { rootDirectory: directory, taskDirectory: ".tasks", taskId: "0009", owner: "agent-b" };
+      await claimTask(claim);
+      await blockTask({ ...claim, reason: "historical block without a journal handoff" });
+      // Model a pre-snapshot claim and a Markdown-only block in this disposable repository.
+      const [record] = await readBaselineLines(directory);
+      assert.equal(record?.phase, "claim");
+      const original = omitFields(record!, "taskContractSnapshot");
+      if (scenario === "shifted") original.headSha = earlier;
+      if (scenario === "symbolic") original.headSha = "legacy-anchor";
+      await writeBaselineLines(directory, [scenario === "unpinned" ? omitFields(original, "taskContractHash") : original]);
+      if (scenario === "changed") {
+        await writeTaskFile(join(directory, path), { ...legacy, state: "blocked", allowedFiles: ["docs/changed/**"] });
+      }
+      await git(directory, "add", "--", path);
+      await git(directory, "commit", "--quiet", "-m", "publish blocked card");
+      await claimAndReleaseReader(directory);
+      const branch = await git(directory, "branch", "--show-current");
+      await git(directory, "checkout", "-qb", "dependency");
+      await completeTaskB(directory);
+      await git(directory, "checkout", "-q", branch);
+      await git(directory, "merge", "--quiet", "--no-ff", "dependency", "-m", "merge dependency");
+      await reclaimReader(directory);
+      const before = await readBaselineLines(directory);
+      const epoch = () => startTaskEpoch({
+        rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a",
+        reason: "check pinned competing scope",
+      });
+      if (scenario !== "exact") {
+        await assert.rejects(epoch, scenario === "overlap" ? /compatible with active task 0009/ : /Cannot establish the scope of active task 0009/);
+        assert.deepEqual(await readBaselineLines(directory), before);
+        return;
+      }
+      const proof = await epoch();
+      assert.ok(proof.mergedPredecessorDigest);
+      assert.ok(proof.carriedForwardFiles?.some(({ path }) => path === "docs/task-b/change.md"));
+      assert.equal((await readTaskBaseline(directory, "0007"))?.baselineId, proof.baselineId);
+      const records = await readBaselineLines(directory);
+      assert.deepEqual(records[0], original);
+      await writeBaselineLines(directory, records.slice(1));
+      assert.match((await readTaskBaseline(directory, "0007"))?.lineageDiagnostic ?? "", /epoch predecessor/i);
+    });
+  });
+}
+
 test("merged lineage: proven foreign attribution beyond the output bound fails closed with bounded output", async () => {
   await withTempDirectory(async (directory) => {
     await setupLineageRepository(directory);
@@ -900,5 +992,151 @@ test("lifecycle sources: discovery stops at the linked worktree bound and report
     assert.equal(discovery.complete, false);
     assert.equal(discovery.sources.length, 32);
     assert.ok(discovery.diagnostics.some((diagnostic) => /32-worktree bound/.test(diagnostic)), discovery.diagnostics.join("; "));
+    assert.ok(discovery.diagnostics.some((diagnostic) =>
+      /APK cleanup requires at most 128 live worktrees and complete authority/.test(diagnostic)));
+    assert.ok(discovery.diagnostics.every((diagnostic) => !/--apply remains available/.test(diagnostic)));
+    // Count-reducing operations keep complete coverage past the operating bound.
+    const recovery = await withLifecycleRecoveryBudget(() => listLifecycleSources(directory));
+    assert.equal(recovery.complete, true, recovery.diagnostics.join("; "));
+    assert.equal(recovery.sources.length, 33);
+    assert.equal((await listLifecycleSources(directory)).complete, false, "the budget is scoped to its operation");
+  });
+});
+
+test("v0.6.6 qualification preserves separate archive memberships and detects a damaged source", {
+  skip: process.platform === "win32",
+}, async () => {
+  await withTempDirectory(async (directory) => {
+    await setupRepository(directory);
+    const git = (...args: string[]) => execFileAsync("git", args, { cwd: directory });
+    const commonDirectory = (await git("rev-parse", "--path-format=absolute", "--git-common-dir")).stdout.trim();
+    const head = (await git("rev-parse", "HEAD")).stdout.trim();
+    const sha256 = (data: string) => createHash("sha256").update(data).digest("hex");
+    const paths: string[] = [];
+    for (let index = 0; index < 100; index += 1) {
+      const name = String(index);
+      const content = '{"id":"identical-payload"}\n';
+      const snapshot = serializePreservedLifecycle({
+        protocol: PRESERVED_LIFECYCLE_PROTOCOL,
+        source: {
+          repositoryId: `repository:${sha256(dirname(commonDirectory))}`,
+          workspaceId: `ws-fixture-${name}`,
+          worktreeId: `worktree:${sha256(name)}`,
+          taskId: "0007",
+          branch: `fixture-${name}`,
+          registrationHead: head,
+        },
+        files: [{ path: ".agentic/runs.jsonl", bytes: Buffer.byteLength(content), sha256: sha256(content), content }],
+      });
+      paths.push((await publishLifecycleSnapshot(commonDirectory, snapshot)).path);
+    }
+
+    const intact = await listLifecycleSources(directory);
+    assert.equal(intact.complete, true, intact.diagnostics.join("; "));
+    assert.equal(intact.sources.filter((source) => source.preserved).length, 100);
+    assert.equal(intact.sources.filter((source) => !source.preserved).length, 1);
+
+    await assert.rejects(withDiagnosticSnapshot(directory, ".tasks", async (snapshot) => {
+      const first = await snapshot.lifecycleSources(directory);
+      assert.equal(await snapshot.lifecycleSources(directory), first);
+      assert.equal(first.complete, true);
+      await appendFile(paths[0], "corruption");
+      return first;
+    }), /lifecycle authority could not be validated .*Revalidate preservation/);
+
+    const damaged = await listLifecycleSources(directory);
+    assert.equal(damaged.complete, false);
+    assert.equal(damaged.sources.filter((source) => source.preserved).length, 99);
+    assert.ok(damaged.diagnostics.some((line) => line.includes("receipt") && line.includes("refused")), damaged.diagnostics.join("; "));
+  });
+});
+
+test("archive authority is incomplete when the current linked checkout has an unqualified commondir pointer", {
+  skip: process.platform === "win32",
+}, async () => {
+  await withTempDirectory(async (directory) => {
+    await setupRepository(directory);
+    const linked = `${directory}-linked`;
+    await addLinkedWorktree(directory, linked);
+    const git = (...args: string[]) => execFileAsync("git", args, { cwd: linked });
+    const admin = (await git("rev-parse", "--absolute-git-dir")).stdout.trim();
+    const pointer = join(admin, "commondir");
+    const original = await readFile(pointer, "utf8");
+    const replacement = join(admin, "fixture-commondir");
+    await writeFile(replacement, original);
+    await rm(pointer);
+    await symlink(replacement, pointer);
+
+    const archives = join(directory, ".git", "apk-lifecycle-preservation");
+    await mkdir(archives, { mode: 0o700 });
+    await writeFile(join(archives, "unexpected"), "this archive cannot be silently omitted");
+    const observed = await listLifecycleSources(linked, true);
+    assert.equal(observed.complete, false);
+    assert.ok(observed.diagnostics.some((message) => message.includes("common-directory identity")));
+    const direct = await listLifecycleSources(linked);
+    assert.equal(direct.complete, false);
+    assert.ok(direct.diagnostics.some((message) => message.includes("unexpected entry")));
+  });
+});
+
+test("lifecycle publication nests for one checkout and leaves an independent repository free", { timeout: 10_000 }, async () => {
+  await withTempDirectory(async (first) => withTempDirectory(async (second) => {
+    await Promise.all([setupRepository(first), setupRepository(second)]);
+    let signalAdmission!: () => void;
+    let releasePublication!: () => void;
+    const admitted = new Promise<void>((resolve) => { signalAdmission = resolve; });
+    const release = new Promise<void>((resolve) => { releasePublication = resolve; });
+    const held = withLifecyclePublication(first, "fixture publication", async () => {
+      await withLifecyclePublication(first, "nested fixture publication", async () => signalAdmission());
+      await release;
+    });
+    try {
+      await Promise.race([held, admitted]);
+      await registerAgent(second, { id: "independent", developer: "alice", platform: "generic", model: "fixture" });
+      assert.ok((await listAgents(second)).some((agent) => agent.id === "independent"));
+    } finally {
+      releasePublication();
+      await held;
+    }
+  }));
+});
+
+test("preservation reads exact verification identities across registered sources", async () => {
+  await withTempDirectory(async (root) => {
+    await setupRepository(root);
+    const linked = `${root}-linked`;
+    await execFileAsync("git", ["worktree", "add", "--quiet", "--detach", linked, "HEAD"], { cwd: root });
+    await mkdir(join(linked, ".agentic"), { recursive: true });
+    const record = {
+      schema: 1,
+      event: "started",
+      time: "2026-12-12T12:00:00.000Z",
+      taskId: "0007",
+      runId: "same-run",
+      owner: "agent-a",
+      process: { pid: 100, processStart: "2026-12-12T11:59:00.000Z" },
+    };
+    const encode = (value: object) => `${JSON.stringify(value)}\n`;
+    await writeFile(join(root, VERIFICATION_RUNS_PATH), encode(record));
+    await writeFile(join(linked, VERIFICATION_RUNS_PATH), encode(record));
+    const read = async () => readPreservationVerificationRuns(root, linked, await listLifecycleSources(root, true));
+    assert.deepEqual(await read(), [record]);
+    await writeFile(join(linked, VERIFICATION_RUNS_PATH), encode({ ...record, owner: "agent-b" }));
+    await assert.rejects(read, /conflicting verification run identities/i);
+  });
+});
+
+test("a deferred publication refuses a checkout recreated at its original path", async () => {
+  await withTempDirectory(async (root) => {
+    await setupRepository(root);
+    await withLifecycleAdmission(root, async () => {
+      await rename(root, `${root}-linked`);
+      await mkdir(root);
+      await execFileAsync("git", ["init", "--quiet"], { cwd: root });
+      await assert.rejects(
+        () => withLifecyclePublication(root, "deferred fixture", async () => assert.fail("stale publication ran")),
+        /checkout generation changed/i,
+      );
+    });
   });
 });

@@ -1,15 +1,43 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import { lstat, open, opendir, realpath } from "node:fs/promises";
 import { devNull } from "node:os";
-import { dirname, isAbsolute, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 
 import { observedExecFile } from "../perf/index.js";
 import { resolveContainedAgenticPath } from "../config/paths.js";
+import { PRESERVED_LIFECYCLE_DIRECTORY, readPreservedLifecycleSnapshots } from "./lifecycle-preservation.js";
+import { classifyLifecycleRemoval, inspectLifecycleWriterProtocol, LIFECYCLE_REMOVAL_INTENT, readLifecycleRemovalIntent, type LifecycleRemovalIntent } from "./lifecycle-removal.js";
+import { MAX_LIFECYCLE_FILE_BYTES, MAX_LIFECYCLE_TOTAL_BYTES, MAX_PRESERVED_PAYLOAD_BYTES } from "./lifecycle-limits.js";
+export { MAX_LIFECYCLE_FILE_BYTES, MAX_LIFECYCLE_TOTAL_BYTES } from "./lifecycle-limits.js";
 
+/** Normal operating bound for live lifecycle sources (unchanged since v0.6.5). */
 export const MAX_LIFECYCLE_WORKTREES = 32;
-export const MAX_LIFECYCLE_FILE_BYTES = 8 * 1024 * 1024;
-export const MAX_LIFECYCLE_TOTAL_BYTES = 64 * 1024 * 1024;
+/**
+ * Hard bound for operations that reduce the worktree count (cleanup and
+ * preservation). Exceeding the operating bound must not forbid its own
+ * remedy; coverage stays complete and the byte budgets still apply.
+ */
+export const MAX_LIFECYCLE_RECOVERY_WORKTREES = 128;
+
+const recoveryBudget = new AsyncLocalStorage<boolean>();
+
+/** Run a count-reducing operation under the recovery source bound. */
+export function withLifecycleRecoveryBudget<T>(run: () => Promise<T>): Promise<T> {
+  return recoveryBudget.run(true, run);
+}
+
+function liveSourceBound(): number {
+  return recoveryBudget.getStore() ? MAX_LIFECYCLE_RECOVERY_WORKTREES : MAX_LIFECYCLE_WORKTREES;
+}
+
+function sourceBoundDiagnostic(bound: number): string {
+  return bound === MAX_LIFECYCLE_WORKTREES
+    ? `Lifecycle metadata discovery stopped at the ${bound}-worktree bound. APK cleanup requires at most ${MAX_LIFECYCLE_RECOVERY_WORKTREES} live worktrees and complete authority. Reduce excess non-APK registrations through their owning workflows.`
+    : `Lifecycle metadata discovery stopped at the ${bound}-worktree recovery bound; remove non-APK worktrees with git worktree remove before APK cleanup.`;
+}
+
 const MAX_LIFECYCLE_DIRECTORY_ENTRIES = 8192;
 
 /** Read the checkout selected by APK, without inheriting a caller's alternate Git view. */
@@ -85,10 +113,20 @@ export async function requireCompleteGitHistory(rootDirectory: string, allowWitn
   if (graft) throw new Error("APK refuses lifecycle attribution in a repository with Git grafts.");
 }
 
+export interface PreservedLifecycleSource {
+  digest: string;
+  files: ReadonlyMap<string, string>;
+}
+
 export interface LifecycleSource {
   root: string;
   label: string;
   current: boolean;
+  /**
+   * Immutable, content-addressed historical bytes. Preserved sources are read
+   * for evidence only and can never authorize signals or workspace removal.
+   */
+  preserved?: PreservedLifecycleSource;
 }
 
 export interface LifecycleTextFile {
@@ -102,10 +140,12 @@ export interface LifecycleSourceDiscovery {
   complete: boolean;
   diagnostics: string[];
   inputVersions?: Map<string, string>;
+  commonDirectory?: string;
 }
 
 export interface LifecycleSnapshot {
   readBytes(root: string, path: string): Promise<Buffer>;
+  lifecycleSources?(root: string): Promise<LifecycleSourceDiscovery>;
 }
 
 function sourceLabel(path: string): string {
@@ -175,16 +215,91 @@ async function readWorktreeRegistrations(
   }
 }
 
+async function preservedLifecycleSources(
+  commonDirectory: string,
+  diagnostics: string[],
+  inputVersions?: Map<string, string>,
+): Promise<{ sources: LifecycleSource[]; complete: boolean }> {
+  const preserved = await readPreservedLifecycleSnapshots(commonDirectory, inputVersions
+    ? (path) => observeLifecycleInput({ inputVersions }, path) : undefined);
+  diagnostics.push(...preserved.diagnostics);
+  return {
+    sources: preserved.snapshots.map((snapshot) => ({
+      root: `preserved:${snapshot.digest}`,
+      label: snapshot.label,
+      current: false,
+      preserved: { digest: snapshot.digest, files: snapshot.files },
+    })),
+    complete: preserved.complete,
+  };
+}
+
 export async function listLifecycleSources(rootDirectory: string, observeInputs = false): Promise<LifecycleSourceDiscovery> {
+  return discoverLifecycleSources(rootDirectory, observeInputs);
+}
+
+async function discoverLifecycleSources(
+  rootDirectory: string,
+  observeInputs: boolean,
+  validatedArchives?: LifecycleSourceDiscovery,
+): Promise<LifecycleSourceDiscovery> {
   const localRoot = resolve(rootDirectory);
   const diagnostics: string[] = [];
   const sources: LifecycleSource[] = [{ root: localRoot, label: "worktree:current", current: true }];
   const inputVersions = observeInputs ? new Map<string, string>() : undefined;
+  await observeLifecycleInput({ inputVersions }, join(localRoot, ".git"));
   const registrations = await readWorktreeRegistrations(localRoot);
   diagnostics.push(...registrations.diagnostics);
-  let complete = registrations.complete;
   if (registrations.entries.length === 0) {
-    return { sources, complete, diagnostics, inputVersions };
+    return { sources, complete: registrations.complete, diagnostics, inputVersions };
+  }
+
+  let commonDirectory: string;
+  try {
+    if (inputVersions) {
+      const { stdout } = await observedExecFile("git", lifecycleGitArgs(["rev-parse", "--absolute-git-dir"]), {
+        cwd: localRoot, env: lifecycleGitEnvironment(), windowsHide: true, maxBuffer: 64 * 1024,
+      });
+      const admin = await realpath(stdout.replace(/\r?\n$/, ""));
+      const pointer = join(admin, "commondir");
+      await observeLifecycleInput({ inputVersions }, admin, pointer);
+      const info = await lstat(pointer).catch((error: unknown) => {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+        throw error;
+      });
+      if (info && !info.isFile()) throw new Error("Git common directory pointer is not a regular file.");
+    }
+    commonDirectory = await gitLifecycleCommonDirectory(localRoot);
+    await observeLifecycleInput({ inputVersions }, join(commonDirectory, "worktrees"));
+  } catch {
+    diagnostics.push("Git common-directory identity is unavailable; preserved lifecycle authority cannot be proven.");
+    return { sources, complete: false, diagnostics, inputVersions };
+  }
+  if (validatedArchives && validatedArchives.commonDirectory !== commonDirectory) {
+    diagnostics.push("Git common-directory identity changed while revalidating preserved sources.");
+    return { sources, complete: false, diagnostics, inputVersions, commonDirectory };
+  }
+  const preserved = validatedArchives
+    ? { sources: validatedArchives.sources.filter((source) => source.preserved), complete: true }
+    : await preservedLifecycleSources(commonDirectory, diagnostics, inputVersions);
+  let complete = registrations.complete && preserved.complete;
+  // A preserved removal intent makes its verified receipt the only authority
+  // for the target checkout: its live journals may be mid-deletion.
+  let superseded: LifecycleRemovalIntent | undefined;
+  try {
+    await observeLifecycleInput({ inputVersions }, join(commonDirectory, LIFECYCLE_REMOVAL_INTENT));
+    const pending = await readLifecycleRemovalIntent(commonDirectory);
+    if (pending?.phase === "preserved") {
+      superseded = pending;
+      if (pending.receipt && !preserved.sources.some((source) => source.preserved?.digest === pending.receipt)) {
+        complete = false;
+        diagnostics.push(`Pending removal of ${pending.workspaceId} names a receipt that is not in the verified archive.`);
+      }
+    }
+  } catch (error: unknown) {
+    if (error instanceof LifecycleInputChanged) throw error;
+    complete = false;
+    diagnostics.push("Pending workspace removal intent is unreadable; lifecycle source coverage cannot be proven.");
   }
 
   let currentReal: string;
@@ -194,7 +309,7 @@ export async function listLifecycleSources(rootDirectory: string, observeInputs 
     currentReal = localRoot;
   }
   const seen = new Set<string>([currentReal]);
-  let commonDirectory: string | undefined;
+  const bound = liveSourceBound();
 
   for (const fields of registrations.entries) {
     const worktreeField = fields.find((field) => field.startsWith("worktree "));
@@ -209,6 +324,8 @@ export async function listLifecycleSources(rootDirectory: string, observeInputs 
       diagnostics.push(`Skipped a Git worktree registration with a non-absolute path (${sourceLabel(declaredPath)}).`);
       continue;
     }
+    if (superseded && (resolve(declaredPath) === superseded.worktreePath
+      || join(await realpath(dirname(declaredPath)).catch(() => dirname(declaredPath)), basename(declaredPath)) === superseded.worktreePath)) continue;
     let real: string;
     try {
       real = await realpath(declaredPath);
@@ -217,10 +334,9 @@ export async function listLifecycleSources(rootDirectory: string, observeInputs 
       diagnostics.push(`Skipped an unavailable Git worktree registration (${sourceLabel(declaredPath)}).`);
       continue;
     }
-    if (seen.has(real)) continue;
+    if (seen.has(real) || real === superseded?.worktreePath) continue;
     try {
       if (fields.some((field) => field === "bare" || field.startsWith("prunable"))) throw new Error("inactive registration");
-      commonDirectory ??= await gitLifecycleCommonDirectory(localRoot);
       await assertLifecycleSourceCheckout(real, commonDirectory, { inputVersions });
     } catch {
       complete = false;
@@ -247,24 +363,78 @@ export async function listLifecycleSources(rootDirectory: string, observeInputs 
         continue;
       }
       seen.add(real);
-      if (sources.length >= MAX_LIFECYCLE_WORKTREES) {
+      if (sources.length >= bound) {
         complete = false;
-        diagnostics.push(`Lifecycle metadata discovery stopped at the ${MAX_LIFECYCLE_WORKTREES}-worktree bound.`);
+        diagnostics.push(sourceBoundDiagnostic(bound));
         break;
       }
       sources.push({ root: real, label: sourceLabel(real), current: false });
       continue;
     }
     seen.add(real);
-    if (sources.length >= MAX_LIFECYCLE_WORKTREES) {
+    if (sources.length >= bound) {
       complete = false;
-      diagnostics.push(`Lifecycle metadata discovery stopped at the ${MAX_LIFECYCLE_WORKTREES}-worktree bound.`);
+      diagnostics.push(sourceBoundDiagnostic(bound));
       break;
     }
     sources.push({ root: real, label: sourceLabel(real), current: false });
   }
+  sources.push(...preserved.sources);
 
-  return { sources, complete, diagnostics, inputVersions };
+  return { sources, complete, diagnostics, inputVersions, commonDirectory };
+}
+
+/** Warn before the operating bound so admission refuses only as a last resort. */
+export const LIFECYCLE_WORKTREE_WARNING = MAX_LIFECYCLE_WORKTREES - 4;
+
+/** Count live (non-bare, non-prunable) Git registrations, including the primary. */
+export async function countLiveWorktreeRegistrations(rootDirectory: string): Promise<number | undefined> {
+  const registrations = await readWorktreeRegistrations(resolve(rootDirectory));
+  if (!registrations.complete) return undefined;
+  return registrations.entries.filter((fields) => !fields.some((field) => field === "bare" || field.startsWith("prunable"))).length;
+}
+
+export interface PendingLifecycleRemovalView {
+  workspaceId: string;
+  state: string;
+  detail: string;
+  next: string;
+}
+
+/** Read-only writer-protocol check for status diagnostics. */
+export async function readLifecycleWriterProtocolWarning(rootDirectory: string): Promise<string | undefined> {
+  try {
+    return await inspectLifecycleWriterProtocol(await gitLifecycleCommonDirectory(rootDirectory));
+  } catch {
+    return undefined;
+  }
+}
+
+/** Read-only projection of a pending removal for status and attention. */
+export async function readPendingLifecycleRemoval(rootDirectory: string, liveCount?: number): Promise<PendingLifecycleRemovalView | undefined> {
+  let common: string;
+  try {
+    common = await gitLifecycleCommonDirectory(rootDirectory);
+  } catch {
+    return undefined;
+  }
+  try {
+    const intent = await readLifecycleRemovalIntent(common);
+    if (!intent) return undefined;
+    const { state, detail, next } = await classifyLifecycleRemoval(intent);
+    const count = liveCount ?? await countLiveWorktreeRegistrations(rootDirectory).catch(() => undefined);
+    return { workspaceId: intent.workspaceId, state, detail,
+      next: count !== undefined && count > MAX_LIFECYCLE_RECOVERY_WORKTREES && next.startsWith("apk workspaces cleanup")
+        ? `retain the intent and receipt; reduce live registrations to at most ${MAX_LIFECYCLE_RECOVERY_WORKTREES} through their owning workflows before retrying APK cleanup`
+        : next };
+  } catch (error: unknown) {
+    return {
+      workspaceId: "unknown",
+      state: "unreadable",
+      detail: error instanceof Error ? error.message : String(error),
+      next: `retain and inspect ${LIFECYCLE_REMOVAL_INTENT} in the Git common directory; cleanup requires a readable supported intent`,
+    };
+  }
 }
 
 async function gitLifecycleCommonDirectory(rootDirectory: string): Promise<string> {
@@ -326,26 +496,67 @@ async function lifecycleInputVersion(path: string): Promise<string> {
   }
 }
 
-async function observeLifecycleInput(discovery: Pick<LifecycleSourceDiscovery, "inputVersions">, ...paths: string[]): Promise<void> {
+/** A changed version is distinct from unreadable or conflicting authority. */
+export class LifecycleInputChanged extends Error {}
+
+export async function observeLifecycleInput(discovery: Pick<LifecycleSourceDiscovery, "inputVersions">, ...paths: string[]): Promise<void> {
   const versions = discovery.inputVersions;
   if (!versions) return;
   for (const path of paths) {
     if (versions.has(path)) continue;
     const version = await lifecycleInputVersion(path);
     const previous = versions.get(path);
-    if (previous !== undefined && previous !== version) throw new Error("Lifecycle journal inputs changed during discovery.");
+    if (previous !== undefined && previous !== version) throw new LifecycleInputChanged("Lifecycle journal inputs changed during discovery.");
     versions.set(path, version);
   }
 }
 
-export async function assertLifecycleSourceInventory(rootDirectory: string, original: LifecycleSourceDiscovery): Promise<void> {
-  const current = await listLifecycleSources(rootDirectory);
-  if (!original.complete || !current.complete || JSON.stringify(current.sources) !== JSON.stringify(original.sources)) {
-    throw new Error("Lifecycle journal source inventory changed or is incomplete.");
+function lifecycleSourceIdentity(discovery: LifecycleSourceDiscovery): string[] {
+  return discovery.sources.map((source) => [
+    source.root, source.label, source.current ? "current" : "linked", source.preserved?.digest ?? "",
+  ].join("|"));
+}
+
+export async function assertLifecycleSourceInventory(
+  rootDirectory: string,
+  original: LifecycleSourceDiscovery,
+  reuseValidatedArchives = false,
+): Promise<void> {
+  // Only the command snapshot has a complete version witness for every
+  // admitted archive and its directory. Mutators still reread raw receipts.
+  const current = reuseValidatedArchives && original.inputVersions
+    ? await discoverLifecycleSources(rootDirectory, false, original)
+    : await listLifecycleSources(rootDirectory);
+  if (!original.complete || !current.complete) {
+    throw new Error("Lifecycle journal source inventory is incomplete.");
   }
-  for (const [path, version] of original.inputVersions ?? []) {
-    if (await lifecycleInputVersion(path) !== version) throw new Error("Lifecycle journal inputs changed during the ownership read.");
+  await assertLifecycleInputVersions(original);
+  if (JSON.stringify(lifecycleSourceIdentity(current)) !== JSON.stringify(lifecycleSourceIdentity(original))) {
+    throw new LifecycleInputChanged("Lifecycle journal source membership changed.");
   }
+}
+
+export async function assertLifecycleInputVersions(discovery: LifecycleSourceDiscovery, publicationHeld = false): Promise<void> {
+  let changed = false;
+  for (const [path, version] of discovery.inputVersions ?? []) {
+    const current = await lifecycleInputVersion(path);
+    // Acquiring publication creates a lock in the common directory. Its
+    // membership and journals have individual witnesses in this snapshot.
+    const unchanged = publicationHeld && path === discovery.commonDirectory
+      ? current.split(":").slice(0, 3).join(":") === version.split(":").slice(0, 3).join(":")
+      : current === version;
+    if (!unchanged) {
+      const common = discovery.commonDirectory;
+      if (common && (path === join(common, LIFECYCLE_REMOVAL_INTENT)
+        || path === join(common, PRESERVED_LIFECYCLE_DIRECTORY)
+        || dirname(path) === join(common, PRESERVED_LIFECYCLE_DIRECTORY))) {
+        throw new Error("Lifecycle journal inputs changed during the ownership read. Revalidate preservation and removal authority.");
+      }
+      if (publicationHeld) throw new LifecycleInputChanged("Lifecycle journal inputs changed during the ownership read.");
+      changed = true;
+    }
+  }
+  if (changed) throw new LifecycleInputChanged("Lifecycle journal inputs changed during the ownership read.");
 }
 
 async function readContainedText(
@@ -411,12 +622,31 @@ export async function readLifecycleTextFiles(
   snapshot?: LifecycleSnapshot,
   discovery?: LifecycleSourceDiscovery,
 ): Promise<{ files: LifecycleTextFile[]; sources: LifecycleSource[]; complete: boolean; diagnostics: string[] }> {
-  discovery ??= await listLifecycleSources(rootDirectory);
+  discovery ??= await (snapshot?.lifecycleSources?.(rootDirectory) ?? listLifecycleSources(rootDirectory));
   const files: LifecycleTextFile[] = [];
   const diagnostics = [...discovery.diagnostics];
   let complete = discovery.complete;
   let totalBytes = 0;
+  let archiveBytes = 0;
   for (const source of discovery.sources) {
+    if (source.preserved) {
+      const content = source.preserved.files.get(relativePath);
+      if (content === undefined) continue;
+      const bytes = Buffer.byteLength(content, "utf8");
+      if (bytes > MAX_LIFECYCLE_FILE_BYTES) {
+        complete = false;
+        diagnostics.push(`${source.label}: preserved lifecycle metadata ${relativePath} exceeds the ${MAX_LIFECYCLE_FILE_BYTES}-byte safety bound.`);
+        continue;
+      }
+      archiveBytes += bytes;
+      if (archiveBytes > MAX_PRESERVED_PAYLOAD_BYTES) {
+        complete = false;
+        diagnostics.push("Preserved store read exceeds its archive payload bound.");
+        break;
+      }
+      files.push({ source, relativePath, content });
+      continue;
+    }
     await observeLifecycleInput(discovery, join(source.root, ".agentic"), join(source.root, relativePath));
     if (source.current) {
       // The invoking checkout is normally trusted for writes, but a symlinked
@@ -509,19 +739,27 @@ export async function readMergedLifecycleJsonl<T>(options: {
   const merged = await readLifecycleTextFiles(options.rootDirectory, options.relativePath, options.snapshot, options.discovery);
   const byKey = new Map<string, MergedLifecycleRecord<T>[]>();
   const diagnostics = [...merged.diagnostics];
+  const immutableRecords = new Map<string, T[]>();
   for (const file of merged.files) {
-    for (const [index, line] of file.content.split("\n").entries()) {
-      const trimmed = line.trim();
-      if (trimmed.length === 0) continue;
-      let value: unknown;
-      try {
-        value = JSON.parse(trimmed);
-      } catch (error: unknown) {
-        const detail = error instanceof Error ? error.message : String(error);
-        if (options.jsonError) throw options.jsonError(index + 1, detail, file.source.current);
-        throw new Error(`${options.relativePath} line ${index + 1} in ${file.source.label} must be valid JSON (${detail}).`);
+    let parsed = file.source.preserved ? immutableRecords.get(file.content) : undefined;
+    if (!parsed) {
+      parsed = [];
+      for (const [index, line] of file.content.split("\n").entries()) {
+        const trimmed = line.trim();
+        if (trimmed.length === 0) continue;
+        let value: unknown;
+        try {
+          value = JSON.parse(trimmed);
+        } catch (error: unknown) {
+          const detail = error instanceof Error ? error.message : String(error);
+          if (options.jsonError) throw options.jsonError(index + 1, detail, file.source.current);
+          throw new Error(`${options.relativePath} line ${index + 1} in ${file.source.label} must be valid JSON (${detail}).`);
+        }
+        parsed.push(options.parse(value, index + 1));
       }
-      const record = options.parse(value, index + 1);
+      if (file.source.preserved) immutableRecords.set(file.content, parsed);
+    }
+    for (const record of parsed) {
       const key = options.key(record);
       const group = byKey.get(key);
       if (!group) {
@@ -529,14 +767,14 @@ export async function readMergedLifecycleJsonl<T>(options: {
         continue;
       }
       const sameSourceDuplicate = group.some((entry) => (
-        entry.source.label === file.source.label && JSON.stringify(entry.record) === JSON.stringify(record)
+        entry.source.label === file.source.label && (entry.record === record || JSON.stringify(entry.record) === JSON.stringify(record))
       ));
       if (sameSourceDuplicate) {
         group.push({ record, source: file.source });
         continue;
       }
       const identicalAcrossSources = group.some((entry) => (
-        entry.source.label !== file.source.label && JSON.stringify(entry.record) === JSON.stringify(record)
+        entry.source.label !== file.source.label && (entry.record === record || JSON.stringify(entry.record) === JSON.stringify(record))
       ));
       if (identicalAcrossSources) continue;
       if (options.onConflict === "prefer-current") {
@@ -574,11 +812,31 @@ export async function readLifecycleDirectoryFiles(
 ): Promise<{ files: LifecycleTextFile[]; sources: LifecycleSource[]; complete: boolean; diagnostics: string[] }> {
   discovery ??= await listLifecycleSources(rootDirectory);
   let totalBytes = 0;
+  let archiveBytes = 0;
+  let archiveEntries = 0;
   let totalEntries = 0;
   const files: LifecycleTextFile[] = [];
   const diagnostics = [...discovery.diagnostics];
   let complete = discovery.complete;
   for (const source of discovery.sources) {
+    if (source.preserved) {
+      const prefix = `${relativeDirectory}/`;
+      const names = [...source.preserved.files.keys()]
+        .filter((path) => path.startsWith(prefix) && !path.slice(prefix.length).includes("/") && path.endsWith(extension))
+        .sort();
+      for (const relativePath of names) {
+        const content = source.preserved.files.get(relativePath)!;
+        const bytes = Buffer.byteLength(content, "utf8");
+        archiveEntries += 1;
+        archiveBytes += bytes;
+        if (archiveEntries > MAX_LIFECYCLE_DIRECTORY_ENTRIES || archiveBytes > MAX_PRESERVED_PAYLOAD_BYTES) {
+          diagnostics.push("Lifecycle directory metadata exceeds its preserved-read bound.");
+          return { files, sources: discovery.sources, complete: false, diagnostics };
+        }
+        files.push({ source, relativePath, content });
+      }
+      continue;
+    }
     const directory = join(source.root, relativeDirectory);
     await observeLifecycleInput(discovery, join(source.root, ".agentic"), directory);
     let directoryVersion;

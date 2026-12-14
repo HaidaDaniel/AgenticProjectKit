@@ -1,0 +1,5 @@
+{"mode": "initial", "exit": 73, "stderr": "injected-git-error", "stdout": ""}
+{"mode": "dist", "exit": 1, "stderr": "injected-git-error", "stdout": ""}
+{"mode": "short", "exit": 1, "stderr": "injected-git-error", "stdout": ""}
+{"mode": "clean", "exit": 0, "stderr": "", "stdout": ""}
+{"mode": "drift", "exit": 1, "stderr": "", "stdout": "pre-push failed: committed dist/ is stale or the build left unexpected dist output\n?? dist/extra.js"}

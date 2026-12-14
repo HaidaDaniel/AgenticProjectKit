@@ -1,0 +1,13 @@
+{
+  "before": {
+    "complete": true,
+    "sources": 2
+  },
+  "after": {
+    "complete": false,
+    "sources": 1,
+    "diagnostics": [
+      "Preserved lifecycle receipt d992a34ff15074b5a07066ee96c78fde1d65414a28f9f25c5a777c85eb5a431d was refused: Preserved lifecycle receipt belongs to another repository identity.."
+    ]
+  }
+}

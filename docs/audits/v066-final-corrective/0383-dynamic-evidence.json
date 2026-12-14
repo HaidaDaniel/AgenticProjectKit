@@ -1,0 +1,830 @@
+{
+  "candidateImplementation": "c08700f50fbef7f890553c37c044a5f3d8383348",
+  "baseline": "13de98a29b1f080f29f7db4ab7ebbb041490264f",
+  "node": "22.22.1",
+  "fixtures": "Disposable Linux repositories with synthetic data.",
+  "experiments": {
+    "f02WriterBarrier": {
+      "buildDigest": "3aa3cab0fa546b36ebd436a6a02c76bcca5c0567fba3e2ffe06047a313f4b70a",
+      "acknowledged": false,
+      "removed": true,
+      "retained": false,
+      "surviving": false,
+      "writerEntered": true,
+      "writerStatus": 1,
+      "cleanupStatus": 0
+    },
+    "f03Conflict": {
+      "buildDigest": "3aa3cab0fa546b36ebd436a6a02c76bcca5c0567fba3e2ffe06047a313f4b70a",
+      "gateBefore": 1,
+      "cleanupStatus": 1,
+      "removed": false
+    },
+    "recoveryInterleaving": {
+      "exit": 1,
+      "diagnostic": "Lifecycle journal inputs changed during the ownership read.",
+      "firstRemoved": true,
+      "secondSurvives": true,
+      "conflictInjected": true,
+      "intentRetained": true
+    },
+    "sealedWriters": {
+      "cases": [
+        {
+          "writer": "agent registration",
+          "exit": 1,
+          "diagnostic": "This checkout is being removed as workspace ws-mxltn5cr-f2bff89a; lifecycle writes here are fenced. Inspect with `apk workspaces list` for the current recovery state."
+        },
+        {
+          "writer": "legacy migration",
+          "exit": 1,
+          "diagnostic": "This checkout is being removed as workspace ws-mxltn5cr-f2bff89a; lifecycle writes here are fenced. Inspect with `apk workspaces list` for the current recovery state."
+        },
+        {
+          "writer": "verification journal",
+          "exit": 1,
+          "diagnostic": "This checkout is being removed as workspace ws-mxltn5cr-f2bff89a; lifecycle writes here are fenced. Inspect with `apk workspaces list` for the current recovery state."
+        },
+        {
+          "writer": "manual evidence",
+          "exit": 1,
+          "diagnostic": "This checkout is being removed as workspace ws-mxltn5cr-f2bff89a; lifecycle writes here are fenced. Inspect with `apk workspaces list` for the current recovery state."
+        },
+        {
+          "writer": "baseline epoch",
+          "exit": 1,
+          "diagnostic": "This checkout is being removed as workspace ws-mxltn5cr-f2bff89a; lifecycle writes here are fenced. Inspect with `apk workspaces list` for the current recovery state."
+        },
+        {
+          "writer": "claim recovery",
+          "exit": 1,
+          "diagnostic": "This checkout is being removed as workspace ws-mxltn5cr-f2bff89a; lifecycle writes here are fenced. Inspect with `apk workspaces list` for the current recovery state."
+        },
+        {
+          "writer": "task creation",
+          "exit": 1,
+          "diagnostic": "--lane is required."
+        },
+        {
+          "writer": "review preparation",
+          "exit": 1,
+          "diagnostic": "This checkout is being removed as workspace ws-mxltn5cr-f2bff89a; lifecycle writes here are fenced. Inspect with `apk workspaces list` for the current recovery state."
+        },
+        {
+          "writer": "human decision",
+          "exit": 1,
+          "diagnostic": "This checkout is being removed as workspace ws-mxltn5cr-f2bff89a; lifecycle writes here are fenced. Inspect with `apk workspaces list` for the current recovery state."
+        },
+        {
+          "writer": "worker issuance",
+          "exit": 1,
+          "diagnostic": "This checkout is being removed as workspace ws-mxltn5cr-f2bff89a; lifecycle writes here are fenced. Inspect with `apk workspaces list` for the current recovery state."
+        },
+        {
+          "writer": "reservation admission",
+          "exit": 1,
+          "diagnostic": "This checkout is being removed as workspace ws-mxltn5cr-f2bff89a; lifecycle writes here are fenced. Inspect with `apk workspaces list` for the current recovery state."
+        }
+      ],
+      "independentCheckout": "published",
+      "rollbackThenMigration": "published"
+    },
+    "gitStallBaseline": {
+      "phase": "publication",
+      "independentExit": 1,
+      "independentElapsedMs": 5310.8,
+      "targetExit": 0
+    },
+    "gitStallCandidate": {
+      "phase": "preflight",
+      "independentExit": 0,
+      "independentElapsedMs": 243.26,
+      "targetExit": 0
+    },
+    "pairedBaseline": {
+      "archiveReceipts": 0,
+      "liveWorktrees": 9,
+      "archiveBuildSeconds": 0.0,
+      "idle": {
+        "phase": "idle",
+        "pendingCleanupExit": null,
+        "verifySpanMeanMs": [],
+        "guard": {
+          "n": 38,
+          "rawWaitMs": [
+            8.97148,
+            6.910780999999986,
+            17.897388,
+            32.351811,
+            7.43973,
+            11.851623000000004,
+            7.686605999999999,
+            22.084907,
+            17.263666,
+            8.550062,
+            9.338837,
+            10.106351,
+            16.223618,
+            14.564504999999999,
+            8.706494000000001,
+            9.301915999999999,
+            17.583623,
+            42.092216,
+            13.130788,
+            9.517240000000001,
+            13.870033,
+            10.639911,
+            8.48397,
+            28.403516999999997,
+            14.056975999999999,
+            12.112127999999998,
+            7.929209999999998,
+            28.930217,
+            38.368775,
+            16.679085,
+            13.006554999999999,
+            40.380392,
+            51.146386,
+            21.826622,
+            13.633098,
+            15.531823000000001,
+            20.302884,
+            45.945208
+          ],
+          "rawHoldMs": [
+            2.572748,
+            362.600171,
+            5.557445,
+            2.687641,
+            3.021667,
+            20.365775,
+            0.590171,
+            1.978567,
+            94.687399,
+            2.253152,
+            3.457685,
+            0.586821,
+            30.450455,
+            1.515409,
+            0.991629,
+            54.152713,
+            8.445999,
+            10.934436,
+            1.873576,
+            24.768878,
+            4.996704,
+            1.281654,
+            47.758013,
+            4.285211,
+            4.634297,
+            0.612322,
+            19.683782,
+            0.662282,
+            7.129995,
+            8.189995,
+            6.791239,
+            6.521744,
+            6.132136,
+            7.451661,
+            6.267398,
+            7.223597,
+            6.124276,
+            8.99603
+          ],
+          "wait_ms": {
+            "p50": 14.1,
+            "p95": 42.1,
+            "max": 51.1
+          },
+          "hold_ms": {
+            "p50": 6.1,
+            "p95": 54.2,
+            "max": 362.6
+          }
+        },
+        "latency_ms": {
+          "register(live)": {
+            "n": 10,
+            "p50": 259.2,
+            "p95": 308.2,
+            "max": 308.2,
+            "failed": 0
+          },
+          "claim": {
+            "n": 4,
+            "p50": 397.0,
+            "p95": 410.0,
+            "max": 410.0,
+            "failed": 0
+          },
+          "status(primary)": {
+            "n": 4,
+            "p50": 1167.3,
+            "p95": 1266.9,
+            "max": 1266.9,
+            "failed": 4
+          },
+          "verify": {
+            "n": 4,
+            "p50": 1084.6,
+            "p95": 1123.5,
+            "max": 1123.5,
+            "failed": 0
+          },
+          "done": {
+            "n": 4,
+            "p50": 1199.2,
+            "p95": 1366.9,
+            "max": 1366.9,
+            "failed": 0
+          }
+        },
+        "failureReasons": {}
+      },
+      "pendingCleanup": {
+        "phase": "pending",
+        "pendingCleanupExit": 0,
+        "verifySpanMeanMs": [],
+        "guard": {
+          "n": 39,
+          "rawWaitMs": [
+            23.144848,
+            15.440681999999995,
+            15.694896,
+            17.152914,
+            11.095869999999998,
+            7.876868999999999,
+            9.381237,
+            8.637014,
+            6.898060000000008,
+            15.32387,
+            18.327967,
+            9.895747,
+            17.98311,
+            8.00425,
+            13.913783000000002,
+            8.266416,
+            7.673776000000001,
+            10.63305,
+            7.587683999999999,
+            6.578443,
+            9.220685,
+            32.329131,
+            22.105878000000004,
+            10.269433999999999,
+            10.613019999999999,
+            8.899428,
+            10.393347000000002,
+            6.353509000000001,
+            13.360253,
+            22.280932000000004,
+            16.635545,
+            15.185796000000002,
+            11.563607999999999,
+            12.094418999999998,
+            23.790511,
+            31.705248,
+            21.585008000000002,
+            37.196643,
+            12.774422
+          ],
+          "rawHoldMs": [
+            7.160505,
+            102.785942,
+            15.078105,
+            5.871811,
+            6.138466,
+            14.256439,
+            0.564831,
+            1.010819,
+            58.018837,
+            2.902044,
+            7.696635,
+            0.51197,
+            16.356399,
+            0.589302,
+            9.322826,
+            36.904537,
+            1.962127,
+            3.252422,
+            0.481619,
+            15.210148,
+            1.561429,
+            1.024059,
+            99.097672,
+            7.186396,
+            3.419735,
+            0.52014,
+            16.785307,
+            0.410778,
+            48.635669,
+            11.779352,
+            11.195371,
+            9.682943,
+            7.288678,
+            11.584699,
+            19.10793,
+            16.37297,
+            13.435804,
+            12.7115,
+            5.953842
+          ],
+          "wait_ms": {
+            "p50": 12.1,
+            "p95": 31.7,
+            "max": 37.2
+          },
+          "hold_ms": {
+            "p50": 7.7,
+            "p95": 58.0,
+            "max": 102.8
+          }
+        },
+        "latency_ms": {
+          "register(live)": {
+            "n": 10,
+            "p50": 261.9,
+            "p95": 400.1,
+            "max": 400.1,
+            "failed": 0
+          },
+          "status(primary)": {
+            "n": 5,
+            "p50": 944.8,
+            "p95": 1414.7,
+            "max": 1414.7,
+            "failed": 5
+          },
+          "claim": {
+            "n": 4,
+            "p50": 402.0,
+            "p95": 459.5,
+            "max": 459.5,
+            "failed": 0
+          },
+          "verify": {
+            "n": 4,
+            "p50": 1042.3,
+            "p95": 1560.0,
+            "max": 1560.0,
+            "failed": 0
+          },
+          "done": {
+            "n": 4,
+            "p50": 1409.0,
+            "p95": 1760.7,
+            "max": 1760.7,
+            "failed": 0
+          }
+        },
+        "failureReasons": {}
+      }
+    },
+    "pairedCandidate": {
+      "archiveReceipts": 0,
+      "liveWorktrees": 9,
+      "archiveBuildSeconds": 0.0,
+      "idle": {
+        "phase": "idle",
+        "pendingCleanupExit": null,
+        "verifySpanMeanMs": [],
+        "guard": {
+          "n": 38,
+          "rawWaitMs": [
+            3.68065,
+            2.6854510000000005,
+            2.229703,
+            3.1790900000000004,
+            2.2359220000000004,
+            2.149071,
+            1.4836979999999997,
+            2.072989,
+            8.185865,
+            2.441946,
+            1.9095370000000003,
+            1.9391280000000002,
+            3.8325520000000006,
+            3.400444,
+            3.002287,
+            5.919132000000001,
+            1.7279740000000001,
+            1.959677,
+            1.3251350000000002,
+            2.6775899999999995,
+            8.039932,
+            1.59624,
+            2.481186000000001,
+            1.393857,
+            11.429426,
+            1.3636749999999997,
+            2.1637210000000007,
+            44.133233000000004,
+            8.189435,
+            5.755989,
+            6.061015000000001,
+            5.601815,
+            5.075245999999999,
+            4.826061000000001,
+            4.8747430000000005,
+            5.635347,
+            38.858233000000006,
+            19.811935
+          ],
+          "rawHoldMs": [
+            2.66371,
+            52.115845,
+            3.232421,
+            1.423387,
+            1.867895,
+            2.826803,
+            1.07081,
+            1.831375,
+            29.348264,
+            2.207882,
+            2.399465,
+            3.856432,
+            4.22182,
+            1.469338,
+            2.852514,
+            11.888264,
+            1.142951,
+            0.903437,
+            0.998829,
+            4.841452,
+            3.452245,
+            1.445647,
+            21.613139,
+            1.199933,
+            1.751853,
+            1.205683,
+            4.26364,
+            3.989776,
+            6.248788,
+            9.656592,
+            5.452093,
+            7.026913,
+            4.426153,
+            9.624932,
+            4.000325,
+            5.520454,
+            5.854721,
+            12.254281
+          ],
+          "wait_ms": {
+            "p50": 3.2,
+            "p95": 19.8,
+            "max": 44.1
+          },
+          "hold_ms": {
+            "p50": 3.9,
+            "p95": 21.6,
+            "max": 52.1
+          }
+        },
+        "latency_ms": {
+          "register(live)": {
+            "n": 10,
+            "p50": 270.5,
+            "p95": 381.9,
+            "max": 381.9,
+            "failed": 0
+          },
+          "claim": {
+            "n": 4,
+            "p50": 369.0,
+            "p95": 460.2,
+            "max": 460.2,
+            "failed": 0
+          },
+          "status(primary)": {
+            "n": 4,
+            "p50": 1218.0,
+            "p95": 1221.7,
+            "max": 1221.7,
+            "failed": 4
+          },
+          "verify": {
+            "n": 4,
+            "p50": 912.3,
+            "p95": 943.5,
+            "max": 943.5,
+            "failed": 0
+          },
+          "done": {
+            "n": 4,
+            "p50": 1161.9,
+            "p95": 1599.3,
+            "max": 1599.3,
+            "failed": 0
+          }
+        },
+        "failureReasons": {}
+      },
+      "pendingCleanup": {
+        "phase": "pending",
+        "pendingCleanupExit": 0,
+        "verifySpanMeanMs": [],
+        "guard": {
+          "n": 39,
+          "rawWaitMs": [
+            3.485406,
+            5.310518999999999,
+            5.6480260000000015,
+            6.900650000000001,
+            2.8126230000000003,
+            6.32322,
+            2.721971,
+            5.299659,
+            3.3925930000000015,
+            4.309943,
+            4.902412,
+            2.009548,
+            2.725162,
+            1.4839579999999994,
+            3.1108290000000007,
+            2.3691439999999986,
+            1.2682339999999999,
+            1.08031,
+            2.858404,
+            4.396462999999999,
+            1.291884,
+            3.0238569999999996,
+            2.6176200000000005,
+            6.901961,
+            6.160985999999999,
+            4.606568,
+            2.269703,
+            4.22905,
+            12.495455,
+            263.359966,
+            33.592065,
+            5.986253,
+            5.554664999999999,
+            23.156858,
+            4.854582000000001,
+            8.279046000000001,
+            5.217179000000002,
+            9.018011000000001,
+            4.895021999999999
+          ],
+          "rawHoldMs": [
+            1.957817,
+            42.738708,
+            10.727563,
+            2.211962,
+            5.81677,
+            2.442196,
+            1.185763,
+            4.807841,
+            25.964021,
+            2.109489,
+            6.915661,
+            1.789494,
+            4.26063,
+            6.175137,
+            5.589815,
+            35.663344,
+            1.268924,
+            0.891127,
+            1.105191,
+            4.276201,
+            2.782283,
+            8.170685,
+            8.527631,
+            2.796023,
+            1.444137,
+            4.79361,
+            5.449433,
+            1.316695,
+            12.13644,
+            98.260766,
+            7.020262,
+            8.157384,
+            6.255218,
+            4.981514,
+            5.610446,
+            5.987513,
+            8.285407,
+            7.433,
+            6.663306
+          ],
+          "wait_ms": {
+            "p50": 4.6,
+            "p95": 23.2,
+            "max": 263.4
+          },
+          "hold_ms": {
+            "p50": 5.6,
+            "p95": 35.7,
+            "max": 98.3
+          }
+        },
+        "latency_ms": {
+          "register(live)": {
+            "n": 10,
+            "p50": 292.8,
+            "p95": 563.2,
+            "max": 563.2,
+            "failed": 0
+          },
+          "status(primary)": {
+            "n": 4,
+            "p50": 1189.7,
+            "p95": 1302.4,
+            "max": 1302.4,
+            "failed": 4
+          },
+          "claim": {
+            "n": 4,
+            "p50": 352.7,
+            "p95": 399.2,
+            "max": 399.2,
+            "failed": 0
+          },
+          "verify": {
+            "n": 4,
+            "p50": 885.9,
+            "p95": 1305.6,
+            "max": 1305.6,
+            "failed": 0
+          },
+          "done": {
+            "n": 4,
+            "p50": 1385.6,
+            "p95": 1432.8,
+            "max": 1432.8,
+            "failed": 0
+          }
+        },
+        "failureReasons": {}
+      }
+    }
+  },
+  "successorExperiments": {
+    "parent": "d915dba6f741dfd35d61bb36f83381d573148e76",
+    "sealedWriters": {
+      "cases": [
+        {
+          "writer": "agent registration",
+          "exit": 1,
+          "diagnostic": "This checkout is being removed as workspace ws-mxlu0gj1-0f619c8b; lifecycle writes here are fenced. Inspect with `apk workspaces list` for the current recovery state."
+        },
+        {
+          "writer": "legacy migration",
+          "exit": 1,
+          "diagnostic": "This checkout is being removed as workspace ws-mxlu0gj1-0f619c8b; lifecycle writes here are fenced. Inspect with `apk workspaces list` for the current recovery state."
+        },
+        {
+          "writer": "verification journal",
+          "exit": 1,
+          "diagnostic": "This checkout is being removed as workspace ws-mxlu0gj1-0f619c8b; lifecycle writes here are fenced. Inspect with `apk workspaces list` for the current recovery state."
+        },
+        {
+          "writer": "manual evidence",
+          "exit": 1,
+          "diagnostic": "This checkout is being removed as workspace ws-mxlu0gj1-0f619c8b; lifecycle writes here are fenced. Inspect with `apk workspaces list` for the current recovery state."
+        },
+        {
+          "writer": "baseline epoch",
+          "exit": 1,
+          "diagnostic": "This checkout is being removed as workspace ws-mxlu0gj1-0f619c8b; lifecycle writes here are fenced. Inspect with `apk workspaces list` for the current recovery state."
+        },
+        {
+          "writer": "claim recovery",
+          "exit": 1,
+          "diagnostic": "This checkout is being removed as workspace ws-mxlu0gj1-0f619c8b; lifecycle writes here are fenced. Inspect with `apk workspaces list` for the current recovery state."
+        },
+        {
+          "writer": "task creation",
+          "exit": 1,
+          "diagnostic": "This checkout is being removed as workspace ws-mxlu0gj1-0f619c8b; lifecycle writes here are fenced. Inspect with `apk workspaces list` for the current recovery state."
+        },
+        {
+          "writer": "review preparation",
+          "exit": 1,
+          "diagnostic": "This checkout is being removed as workspace ws-mxlu0gj1-0f619c8b; lifecycle writes here are fenced. Inspect with `apk workspaces list` for the current recovery state."
+        },
+        {
+          "writer": "human decision",
+          "exit": 1,
+          "diagnostic": "This checkout is being removed as workspace ws-mxlu0gj1-0f619c8b; lifecycle writes here are fenced. Inspect with `apk workspaces list` for the current recovery state."
+        },
+        {
+          "writer": "worker issuance",
+          "exit": 1,
+          "diagnostic": "This checkout is being removed as workspace ws-mxlu0gj1-0f619c8b; lifecycle writes here are fenced. Inspect with `apk workspaces list` for the current recovery state."
+        },
+        {
+          "writer": "reservation admission",
+          "exit": 1,
+          "diagnostic": "This checkout is being removed as workspace ws-mxlu0gj1-0f619c8b; lifecycle writes here are fenced. Inspect with `apk workspaces list` for the current recovery state."
+        },
+        {
+          "writer": "workspace records",
+          "exit": 0,
+          "diagnostic": "Independent checkout prepared; second cleanup refused while removal intent was pending."
+        },
+        {
+          "writer": "preservation receipts",
+          "exit": 1,
+          "diagnostic": "A workspace removal is pending; resolve it before manual preservation."
+        },
+        {
+          "writer": "lifecycle protocol",
+          "exit": 1,
+          "diagnostic": "Workspace ws-mxlu0gj1-0f619c8b has a pending removal (sealed); next: the original registration witness is missing; apk workspaces cleanup ws-mxlu0gj1-0f619c8b --apply --rollback is available only if the original checkout, registration and lifecycle bytes remain intact. Cleanups run one at a time."
+        }
+      ],
+      "unknownMarker": [
+        {
+          "writer": "agent registration",
+          "exit": 1
+        },
+        {
+          "writer": "legacy migration",
+          "exit": 1
+        },
+        {
+          "writer": "verification journal",
+          "exit": 1
+        },
+        {
+          "writer": "manual evidence",
+          "exit": 1
+        },
+        {
+          "writer": "baseline epoch",
+          "exit": 1
+        },
+        {
+          "writer": "claim recovery",
+          "exit": 1
+        },
+        {
+          "writer": "task creation",
+          "exit": 1
+        },
+        {
+          "writer": "review preparation",
+          "exit": 1
+        },
+        {
+          "writer": "human decision",
+          "exit": 1
+        },
+        {
+          "writer": "worker issuance",
+          "exit": 1
+        },
+        {
+          "writer": "reservation admission",
+          "exit": 1
+        }
+      ],
+      "independentCheckout": "published",
+      "rollbackThenMigration": "published"
+    },
+    "independentRegressionReplay": [
+      {
+        "test": "rollback with replacement administration",
+        "exit": 1,
+        "diagnostic": "Rollback requires the original sealed Git administration witness.",
+        "intentRetained": true,
+        "adminBefore": "2050:2527156:1797165345869882505",
+        "adminReplacement": "2050:2527220:1797165347661910382"
+      },
+      {
+        "test": "late cross-source conflict before native guardian control gate",
+        "exit": 1,
+        "diagnostic": "Cannot preserve evidence journal: conflicting or ambiguous records.",
+        "conflictInjected": true,
+        "checkoutExists": true,
+        "intentRetained": true
+      }
+    ],
+    "F08Focused": {
+      "implementation": "c08700f50fbef7f890553c37c044a5f3d8383348",
+      "passed": 25,
+      "failed": 0
+    },
+    "migrationRetirementInterruption": {
+      "interruptedExit": 1,
+      "resumedExit": 0,
+      "runCount": 1,
+      "legacyRetired": true
+    },
+    "focusedSource": {
+      "passed": 15,
+      "failed": 0,
+      "includes": [
+        "C1",
+        "dogfood",
+        "claim recovery",
+        "historical reconciliation",
+        "duplicate completion",
+        "completion decision race",
+        "migration"
+      ]
+    }
+  }
+}

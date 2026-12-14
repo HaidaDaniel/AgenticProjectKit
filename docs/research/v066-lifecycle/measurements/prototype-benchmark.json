@@ -1,0 +1,454 @@
+{
+  "matrix": [
+    {
+      "label": "unique-0",
+      "sourceCount": 0,
+      "recordsPerSource": 200,
+      "duplicate": false,
+      "jsonl": {
+        "elapsedMs": 1,
+        "rssDeltaMb": 0,
+        "rssMb": 56,
+        "records": 0,
+        "unique": 0
+      },
+      "index": {
+        "elapsedMs": 0,
+        "rssDeltaMb": 0,
+        "rssMb": 56,
+        "records": 0,
+        "unique": 0
+      },
+      "segments": {
+        "elapsedMs": 0,
+        "rssDeltaMb": 0,
+        "rssMb": 56,
+        "records": 0,
+        "unique": 0,
+        "storageBytes": 0
+      },
+      "sqlite": {
+        "elapsedMs": 8,
+        "rssDeltaMb": 2,
+        "rssMb": 58,
+        "records": 0,
+        "unique": 0,
+        "storageBytes": 12288
+      }
+    },
+    {
+      "label": "unique-8",
+      "sourceCount": 8,
+      "recordsPerSource": 200,
+      "duplicate": false,
+      "jsonl": {
+        "elapsedMs": 36,
+        "rssDeltaMb": 15,
+        "rssMb": 74,
+        "records": 1600,
+        "unique": 1600
+      },
+      "index": {
+        "elapsedMs": 7,
+        "rssDeltaMb": 2,
+        "rssMb": 75,
+        "records": 1600,
+        "unique": 1600
+      },
+      "segments": {
+        "elapsedMs": 16,
+        "rssDeltaMb": 5,
+        "rssMb": 79,
+        "records": 1600,
+        "unique": 1600,
+        "storageBytes": 1099776
+      },
+      "sqlite": {
+        "elapsedMs": 35,
+        "rssDeltaMb": 2,
+        "rssMb": 77,
+        "records": 1600,
+        "unique": 1600,
+        "storageBytes": 1359872
+      }
+    },
+    {
+      "label": "unique-31",
+      "sourceCount": 31,
+      "recordsPerSource": 200,
+      "duplicate": false,
+      "jsonl": {
+        "elapsedMs": 79,
+        "rssDeltaMb": 14,
+        "rssMb": 99,
+        "records": 6200,
+        "unique": 6200
+      },
+      "index": {
+        "elapsedMs": 27,
+        "rssDeltaMb": 7,
+        "rssMb": 101,
+        "records": 6200,
+        "unique": 6200
+      },
+      "segments": {
+        "elapsedMs": 58,
+        "rssDeltaMb": 19,
+        "rssMb": 114,
+        "records": 6200,
+        "unique": 6200,
+        "storageBytes": 4274232
+      },
+      "sqlite": {
+        "elapsedMs": 105,
+        "rssDeltaMb": 11,
+        "rssMb": 113,
+        "records": 6200,
+        "unique": 6200,
+        "storageBytes": 5246976
+      }
+    },
+    {
+      "label": "unique-32",
+      "sourceCount": 32,
+      "recordsPerSource": 200,
+      "duplicate": false,
+      "jsonl": {
+        "elapsedMs": 73,
+        "rssDeltaMb": 10,
+        "rssMb": 120,
+        "records": 6400,
+        "unique": 6400
+      },
+      "index": {
+        "elapsedMs": 28,
+        "rssDeltaMb": 4,
+        "rssMb": 120,
+        "records": 6400,
+        "unique": 6400
+      },
+      "segments": {
+        "elapsedMs": 59,
+        "rssDeltaMb": 19,
+        "rssMb": 129,
+        "records": 6400,
+        "unique": 6400,
+        "storageBytes": 4412304
+      },
+      "sqlite": {
+        "elapsedMs": 104,
+        "rssDeltaMb": 4,
+        "rssMb": 121,
+        "records": 6400,
+        "unique": 6400,
+        "storageBytes": 5414912
+      }
+    },
+    {
+      "label": "unique-100",
+      "sourceCount": 100,
+      "recordsPerSource": 200,
+      "duplicate": false,
+      "jsonl": {
+        "elapsedMs": 185,
+        "rssDeltaMb": 43,
+        "rssMb": 175,
+        "records": 20000,
+        "unique": 20000
+      },
+      "index": {
+        "elapsedMs": 78,
+        "rssDeltaMb": 21,
+        "rssMb": 179,
+        "records": 20000,
+        "unique": 20000
+      },
+      "segments": {
+        "elapsedMs": 165,
+        "rssDeltaMb": 61,
+        "rssMb": 221,
+        "records": 20000,
+        "unique": 20000,
+        "storageBytes": 13801200
+      },
+      "sqlite": {
+        "elapsedMs": 261,
+        "rssDeltaMb": 31,
+        "rssMb": 211,
+        "records": 20000,
+        "unique": 20000,
+        "storageBytes": 16900096
+      }
+    },
+    {
+      "label": "duplicate-8",
+      "sourceCount": 8,
+      "recordsPerSource": 200,
+      "duplicate": true,
+      "jsonl": {
+        "elapsedMs": 28,
+        "rssDeltaMb": 1,
+        "rssMb": 201,
+        "records": 200,
+        "unique": 200
+      },
+      "index": {
+        "elapsedMs": 14,
+        "rssDeltaMb": 2,
+        "rssMb": 202,
+        "records": 1600,
+        "unique": 200
+      },
+      "segments": {
+        "elapsedMs": 21,
+        "rssDeltaMb": 2,
+        "rssMb": 204,
+        "records": 1600,
+        "unique": 200,
+        "storageBytes": 136272
+      },
+      "sqlite": {
+        "elapsedMs": 29,
+        "rssDeltaMb": 1,
+        "rssMb": 201,
+        "records": 1600,
+        "unique": 200,
+        "storageBytes": 176128
+      }
+    },
+    {
+      "label": "duplicate-31",
+      "sourceCount": 31,
+      "recordsPerSource": 200,
+      "duplicate": true,
+      "jsonl": {
+        "elapsedMs": 100,
+        "rssDeltaMb": 6,
+        "rssMb": 206,
+        "records": 200,
+        "unique": 200
+      },
+      "index": {
+        "elapsedMs": 52,
+        "rssDeltaMb": 4,
+        "rssMb": 206,
+        "records": 6200,
+        "unique": 200
+      },
+      "segments": {
+        "elapsedMs": 81,
+        "rssDeltaMb": 12,
+        "rssMb": 215,
+        "records": 6200,
+        "unique": 200,
+        "storageBytes": 136272
+      },
+      "sqlite": {
+        "elapsedMs": 72,
+        "rssDeltaMb": 4,
+        "rssMb": 206,
+        "records": 6200,
+        "unique": 200,
+        "storageBytes": 176128
+      }
+    },
+    {
+      "label": "duplicate-100",
+      "sourceCount": 100,
+      "recordsPerSource": 200,
+      "duplicate": true,
+      "jsonl": {
+        "elapsedMs": 279,
+        "rssDeltaMb": 33,
+        "rssMb": 241,
+        "records": 200,
+        "unique": 200
+      },
+      "index": {
+        "elapsedMs": 168,
+        "rssDeltaMb": 13,
+        "rssMb": 241,
+        "records": 20000,
+        "unique": 200
+      },
+      "segments": {
+        "elapsedMs": 232,
+        "rssDeltaMb": 44,
+        "rssMb": 271,
+        "records": 20000,
+        "unique": 200,
+        "storageBytes": 136272
+      },
+      "sqlite": {
+        "elapsedMs": 168,
+        "rssDeltaMb": 13,
+        "rssMb": 245,
+        "records": 20000,
+        "unique": 200,
+        "storageBytes": 176128
+      }
+    },
+    {
+      "label": "growing-100",
+      "sourceCount": 1,
+      "recordsPerSource": 100,
+      "duplicate": false,
+      "jsonl": {
+        "elapsedMs": 2,
+        "rssDeltaMb": 0,
+        "rssMb": 232,
+        "records": 100,
+        "unique": 100
+      },
+      "index": {
+        "elapsedMs": 1,
+        "rssDeltaMb": 0,
+        "rssMb": 232,
+        "records": 100,
+        "unique": 100
+      },
+      "segments": {
+        "elapsedMs": 1,
+        "rssDeltaMb": 0,
+        "rssMb": 232,
+        "records": 100,
+        "unique": 100,
+        "storageBytes": 68572
+      },
+      "sqlite": {
+        "elapsedMs": 14,
+        "rssDeltaMb": 0,
+        "rssMb": 232,
+        "records": 100,
+        "unique": 100,
+        "storageBytes": 94208
+      }
+    },
+    {
+      "label": "growing-1000",
+      "sourceCount": 1,
+      "recordsPerSource": 1000,
+      "duplicate": false,
+      "jsonl": {
+        "elapsedMs": 8,
+        "rssDeltaMb": 1,
+        "rssMb": 232,
+        "records": 1000,
+        "unique": 1000
+      },
+      "index": {
+        "elapsedMs": 4,
+        "rssDeltaMb": 1,
+        "rssMb": 233,
+        "records": 1000,
+        "unique": 1000
+      },
+      "segments": {
+        "elapsedMs": 7,
+        "rssDeltaMb": 3,
+        "rssMb": 234,
+        "records": 1000,
+        "unique": 1000,
+        "storageBytes": 688678
+      },
+      "sqlite": {
+        "elapsedMs": 23,
+        "rssDeltaMb": 1,
+        "rssMb": 233,
+        "records": 1000,
+        "unique": 1000,
+        "storageBytes": 856064
+      }
+    },
+    {
+      "label": "growing-5000",
+      "sourceCount": 1,
+      "recordsPerSource": 5000,
+      "duplicate": false,
+      "jsonl": {
+        "elapsedMs": 38,
+        "rssDeltaMb": 1,
+        "rssMb": 232,
+        "records": 5000,
+        "unique": 5000
+      },
+      "index": {
+        "elapsedMs": 16,
+        "rssDeltaMb": 7,
+        "rssMb": 239,
+        "records": 5000,
+        "unique": 5000
+      },
+      "segments": {
+        "elapsedMs": 34,
+        "rssDeltaMb": 13,
+        "rssMb": 245,
+        "records": 5000,
+        "unique": 5000,
+        "storageBytes": 3456710
+      },
+      "sqlite": {
+        "elapsedMs": 73,
+        "rssDeltaMb": 7,
+        "rssMb": 239,
+        "records": 5000,
+        "unique": 5000,
+        "storageBytes": 4235264
+      }
+    },
+    {
+      "label": "growing-10000",
+      "sourceCount": 1,
+      "recordsPerSource": 10000,
+      "duplicate": false,
+      "jsonl": {
+        "elapsedMs": 62,
+        "rssDeltaMb": 9,
+        "rssMb": 241,
+        "records": 10000,
+        "unique": 10000
+      },
+      "index": {
+        "elapsedMs": 32,
+        "rssDeltaMb": 14,
+        "rssMb": 248,
+        "records": 10000,
+        "unique": 10000
+      },
+      "segments": {
+        "elapsedMs": 70,
+        "rssDeltaMb": 27,
+        "rssMb": 261,
+        "records": 10000,
+        "unique": 10000,
+        "storageBytes": 6916750
+      },
+      "sqlite": {
+        "elapsedMs": 127,
+        "rssDeltaMb": 13,
+        "rssMb": 247,
+        "records": 10000,
+        "unique": 10000,
+        "storageBytes": 8458240
+      }
+    }
+  ],
+  "conflict": {
+    "jsonl": {
+      "detected": true,
+      "error": "Error: Lifecycle metadata conflict for same-id between source-0 and source-1; refusing ambiguous shared state."
+    },
+    "index": {
+      "detected": true,
+      "error": "Error: conflict same-id"
+    },
+    "segments": {
+      "detected": true,
+      "error": "Error: conflict same-id"
+    },
+    "sqlite": {
+      "detected": true,
+      "error": "Error: conflict same-id"
+    }
+  }
+}

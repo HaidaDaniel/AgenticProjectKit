@@ -1,7 +1,7 @@
 # Task 0358 - Unify workspace list and cleanup eligibility in one shared classifier
 
-State: todo
-Owner: none
+State: done
+Owner: opencode-v066-continuation
 Mode: maintenance
 Lane: workspace-governance
 Type: bugfix
@@ -26,6 +26,7 @@ apk workspaces list and apk workspaces cleanup derive verdicts from one shared e
 
 - src/core/workspaces/**
 - src/cli/commands/workspaces.ts
+- src/cli/cli.test.ts
 - docs/task-system.md
 - docs/decisions.md
 - dist/**

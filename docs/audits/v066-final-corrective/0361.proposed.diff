@@ -1,0 +1,53 @@
+--- intake/0361.proposed.md
++++ 0385/0361.proposed.md
+@@ -8,7 +8,7 @@
+ Scope: release,documentation
+ Risk: high
+ Parallel: false
+-Depends on: 0354,0355,0356,0357,0358,0359,0360,0362,0363,0364,0365,0366,0367,0368,0369,0370,0371,0372,0373,0374,0375,0376,0377,0378,0379,0380,0381,0382
++Depends on: 0354,0355,0356,0357,0358,0359,0360,0362,0363,0364,0365,0366,0367,0368,0369,0370,0371,0372,0373,0374,0375,0376,0377,0378,0379,0380,0381,0382,0383,0384,0385
+ Tags: lifecycle-sprint,release
+ 
+ ## Goal
+@@ -40,7 +40,7 @@
+ 
+ ## Steps
+ 
+-1. Run the canonical gate on the candidate commit: pnpm quality, release:check (NODE_OPTIONS=--max-old-space-size=4096), and dist parity.
++1. Run the canonical gate on the candidate commit: the authoritative release:check including quality:ci (NODE_OPTIONS=--max-old-space-size=4096), and dist parity.
+ 2. Cold-install the exact candidate commit with a fresh package store outside Git; validate version 0.6.6, all CLI aliases, and representative init/sync/lint flows.
+ 3. Replay reproductions A-F from the audit directory against the candidate build in throwaway repos; every scenario must demonstrate the fixed behavior.
+ 4. Run the guarantee regression matrix for v0.6.2-v0.6.5 (existing suites plus targeted probes for claim ownership, epochs, amendments, baseline-aware verification, candidate identity, review independence, approvals, workspace lifecycle, integration atomicity, rollback, ancestry fail-closed, recovery).
+@@ -50,7 +50,9 @@
+ 
+ ## Acceptance criteria
+ 
+-- all gates green on the exact candidate SHA
++- Require independent delta APPROVED and separate operator authorization to begin release work. Before tagging require every applicable candidate gate green including hosted Quality for the full exact candidate SHA, independent full-sprint review and explicit operator release authorization. Any SHA change requires fresh qualification.
++- Require passing current regression evidence for 0354, 0355, 0356 and 0362 separately from historical proof. The only proposed exception concerns the missing completion-time policy snapshot on the four exact records below. It needs independent confirmation and separate explicit operator approval. Record each Historical Gate as blocked. Any different record, task hash, additional failure or missing approval blocks release. Never synthesize a snapshot or rewrite completion evidence.
++- Verify integrated 0383–0385 writer and recovery boundaries, worker issuance and recovery, diagnostic availability under concurrent lifecycle updates, proof integrity and source/dist parity on the qualified candidate.
+ - reproductions A-F demonstrate fixed behavior on the candidate
+ - no v0.6.2-v0.6.5 guarantee regressions
+ - Complete bounded historical Gate at 31/32/33 archive boundaries and at least 100 archives plus eight live worktrees within the accepted byte envelope; report controlled 256- and 1,000-source stress results, coverage, RSS, latency, Git calls and parse amplification.
+@@ -74,6 +76,12 @@
+ 
+ ## Required evidence
+ 
++- The legacy exception requires exactly one matching original completion per task, with SHA-256 over original JSON bytes excluding LF and the full task Markdown bytes. The sole permitted historical refusal reason is missing completion-time policy snapshot.
++- 0354 evidence `evidence-1796687849326-qk2hhw`, line SHA-256 `96b77d17619031b328d8144b62b51b250fc348a24c8d2cb930b847c7c247995d`, task SHA-256 `7214fc4e7caff5eeda53a3cd2f042d5bf62824da74e5603db8d9667e986f9f07`.
++- 0355 evidence `evidence-1796694963704-6exz4u`, line SHA-256 `28c424b1e65d9baab615d91ca54c6613eb6abb1cdbb2edac0fe8e51d71089e9e`, task SHA-256 `21569b679ad42cdfb29315e6cea16681e941931552de802fa092b85a8d4776cb`.
++- 0356 evidence `evidence-1796719685692-0xmn3o`, line SHA-256 `475e89d7e684b411db198edafb4414f6c7211d6e26ee68f8cdf8cbd23414e9ce`, task SHA-256 `8ca8774bc953a0dbf918d3913c56da2abd9287e55856506f70ce844cf71c2e97`.
++- 0362 evidence `evidence-1796735809522-d0c1e9`, line SHA-256 `8d084f0114c515f6d559476caae6a836a6f173112edca7e83f148190f4c0ae27`, task SHA-256 `ce398c2fff16638aba9b647d7e3ac02f5b95b81dd65f6f42e1a08ac0cfab221c`.
++
+ - Pre-tag criteria observed against the frozen candidate SHA, exact-SHA hosted CI, annotated tag peel to that SHA, and a distinct post-tag cold-install/released-consumer record.
+ 
+ ## Review questions
+@@ -90,7 +98,7 @@
+ ## Verification
+ 
+ - `{"id":"release-check","type":"automated","required":true,"environment":"local","profile":"report","command":"NODE_OPTIONS=--max-old-space-size=4096 pnpm release:check"}`
+-- `{"id":"dist-parity","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"test -z \"$(git status --porcelain --untracked-files=all --ignored=matching -- dist)\""}`
++- `{"id":"dist-parity","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"dist_status=$(git status --porcelain --untracked-files=all --ignored=matching -- dist) && test -z \"$dist_status\""}`
+ - `{"id":"candidate-install","type":"manual","required":true,"environment":"live","profile":"trusted","instruction":"Cold install the exact candidate commit with a fresh package store outside Git and validate 0.6.6, all aliases, representative init/sync/lint, and a replay of reproductions A-F in throwaway repos.","evidenceRef":"candidate cold-install and reproduction replay"}`
+ - `{"id":"independent-review","type":"manual","required":true,"environment":"local","profile":"trusted","instruction":"A separate registered reviewer inspects the exact candidate diff, metadata, and evidence and records PASS.","evidenceRef":"independent review run"}`
+ 

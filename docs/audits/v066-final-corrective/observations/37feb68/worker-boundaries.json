@@ -1,0 +1,209 @@
+[
+  {
+    "dimension": "task-id",
+    "length": 120,
+    "materialUTF16": null,
+    "workExit": 0,
+    "state": "doing",
+    "activationCount": 1,
+    "error": ""
+  },
+  {
+    "dimension": "task-id",
+    "length": 121,
+    "materialUTF16": null,
+    "workExit": 1,
+    "state": "todo",
+    "activationCount": 0,
+    "error": "worker package.task.id must be at most 120 characters."
+  },
+  {
+    "dimension": "resource-id",
+    "length": 160,
+    "materialUTF16": null,
+    "workExit": 0,
+    "state": "doing",
+    "activationCount": 1,
+    "error": ""
+  },
+  {
+    "dimension": "resource-id",
+    "length": 161,
+    "materialUTF16": null,
+    "workExit": 1,
+    "state": "todo",
+    "activationCount": 0,
+    "error": "worker package.provenance.resourceId must be at most 160 characters."
+  },
+  {
+    "dimension": "target",
+    "length": 6,
+    "materialUTF16": null,
+    "workExit": 0,
+    "state": "doing",
+    "activationCount": 1,
+    "error": ""
+  },
+  {
+    "dimension": "target",
+    "length": 9,
+    "materialUTF16": null,
+    "workExit": 1,
+    "state": "todo",
+    "activationCount": 0,
+    "error": "Unsupported prompt agent: no-target. Expected one of: agents, claude, codex, gemini, opencode, cursor."
+  },
+  {
+    "dimension": "title",
+    "length": 320,
+    "materialUTF16": null,
+    "workExit": 0,
+    "state": "doing",
+    "activationCount": 1,
+    "error": ""
+  },
+  {
+    "dimension": "title",
+    "length": 321,
+    "materialUTF16": null,
+    "workExit": 0,
+    "state": "doing",
+    "activationCount": 1,
+    "error": ""
+  },
+  {
+    "dimension": "allowed-files",
+    "length": 1024,
+    "materialUTF16": null,
+    "workExit": 0,
+    "state": "doing",
+    "activationCount": 1,
+    "error": ""
+  },
+  {
+    "dimension": "allowed-files",
+    "length": 1025,
+    "materialUTF16": null,
+    "workExit": 0,
+    "state": "doing",
+    "activationCount": 1,
+    "error": ""
+  },
+  {
+    "dimension": "forbidden-files",
+    "length": 1024,
+    "materialUTF16": null,
+    "workExit": 0,
+    "state": "doing",
+    "activationCount": 1,
+    "error": ""
+  },
+  {
+    "dimension": "forbidden-files",
+    "length": 1025,
+    "materialUTF16": null,
+    "workExit": 0,
+    "state": "doing",
+    "activationCount": 1,
+    "error": ""
+  },
+  {
+    "dimension": "criteria",
+    "length": 1024,
+    "materialUTF16": null,
+    "workExit": 0,
+    "state": "doing",
+    "activationCount": 1,
+    "error": ""
+  },
+  {
+    "dimension": "criteria",
+    "length": 1025,
+    "materialUTF16": null,
+    "workExit": 0,
+    "state": "doing",
+    "activationCount": 1,
+    "error": ""
+  },
+  {
+    "dimension": "verification",
+    "length": 1024,
+    "materialUTF16": null,
+    "workExit": 0,
+    "state": "doing",
+    "activationCount": 1,
+    "error": ""
+  },
+  {
+    "dimension": "verification",
+    "length": 1025,
+    "materialUTF16": null,
+    "workExit": 0,
+    "state": "doing",
+    "activationCount": 1,
+    "error": ""
+  },
+  {
+    "dimension": "context-count",
+    "length": 10,
+    "materialUTF16": null,
+    "workExit": 0,
+    "state": "doing",
+    "activationCount": 1,
+    "error": ""
+  },
+  {
+    "dimension": "context-count",
+    "length": 70,
+    "materialUTF16": null,
+    "workExit": 0,
+    "state": "doing",
+    "activationCount": 1,
+    "error": ""
+  },
+  {
+    "dimension": "context-path",
+    "length": 320,
+    "materialUTF16": null,
+    "workExit": 0,
+    "state": "doing",
+    "activationCount": 1,
+    "error": ""
+  },
+  {
+    "dimension": "context-path",
+    "length": 321,
+    "materialUTF16": null,
+    "workExit": 0,
+    "state": "doing",
+    "activationCount": 1,
+    "error": ""
+  },
+  {
+    "dimension": "material",
+    "length": 99999,
+    "materialUTF16": 99999,
+    "workExit": 0,
+    "state": "doing",
+    "activationCount": 1,
+    "error": ""
+  },
+  {
+    "dimension": "material",
+    "length": 100000,
+    "materialUTF16": 100000,
+    "workExit": 0,
+    "state": "doing",
+    "activationCount": 1,
+    "error": ""
+  },
+  {
+    "dimension": "material",
+    "length": 100001,
+    "materialUTF16": 100001,
+    "workExit": 1,
+    "state": "todo",
+    "activationCount": 0,
+    "error": "Task contract snapshot exceeds the 100000-character safety bound."
+  }
+]

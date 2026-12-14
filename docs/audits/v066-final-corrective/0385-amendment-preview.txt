@@ -1,0 +1,160 @@
+Task: 0385
+Baseline: baseline:661ad75f8ca2139fdd356b91076a8c44e52722aaaeab875f1fdb32425c800b7e
+Operator actor: operator
+Reason: Classify and bound fresh read-only recapture in the diagnostic snapshot implementation and update the CLI journal-change regression. Check Git exit status in the packaged dist command generator and the exact 0385 build-current verification without relaxing any parity checks.
+From contract SHA: 2fdc5fc8915a23c06a5a32ef91eeee9561b06719315d5b50928cda3723fcce90
+To contract SHA: 42860cd61330ad9f05111812f5b59595d52449456fba1fc95a0747381d91d541
+Contract pair SHA: c51d48f132667f809bf5fc0c8766b8b714879e6e57f3ea569146f869f68b3928
+Exact operator approval digest: 3fba1a00037ea24af646b406ddfccc215cb73a0b841cd0fdf0c69df2a4d6b79b
+Complete before contract:
+- # Task 0385 - Restore diagnostic availability and qualification integrity
+- 
+- State: doing
+- Owner: none
+- Mode: maintenance
+- Lane: implementation
+- Scope: v066,lifecycle
+- Risk: high
+- Parallel: false
+- Depends on: 0383,0384,0380,0382
+- Tags: none
+- 
+- ## Goal
+- 
+- Restore diagnostic availability and qualification integrity for the final v0.6.6 corrective sprint against 13de98a.
+- 
+- ## Context files
+- 
+- - AGENTS.md
+- - docs/project.md
+- - docs/scope.md
+- - docs/architecture.md
+- - docs/task-system.md
+- - docs/context-system.md
+- - docs/decisions.md
+- - docs/audits/v066-final-corrective/findings.md
+- 
+- ## Files allowed to edit
+- 
+- - docs/progress.md
+- - docs/decisions.md
+- - src/core/tasks/task.test.ts
+- - src/cli/cli.test.ts
+- - dist/**
+- - src/core/status/**
+- - src/core/repository/lifecycle-*.ts
+- - src/core/tasks/index.ts
+- - src/core/tasks/workflow.ts
+- - src/core/tasks/evidence.ts
+- - src/core/tasks/lifecycle-worktree.test.ts
+- - .github/workflows/quality.yml
+- - scripts/**
+- - package.json
+- - docs/audits/v066-final-corrective/**
+- 
+- ## Files forbidden to edit
+- 
+- 
+- 
+- ## Steps
+- 
+- 
+- 
+- ## Acceptance criteria
+- 
+- - Predeclare sample sizes, seeds, elapsed budget and outcome rubric. Compare v0.6.5, 467ad44, ada152b, 13de98a and candidate on matched idle, typical 2–4 agents, stress, pending cleanup and representative downstream histories at 0/24/100 archived sources.
+- - Reach at least 99% observed typical status and attention success after eligible bounded recapture, with explicit statistical uncertainty. Separate transient changes from corruption, incomplete authority and conflicts. Done settles or recovers through supported commands with zero false PASS, lost acknowledged writes, duplicate completions or stranded reservations.
+- - Fix unchecked Git-status parity oracles. Preserve all thresholds and check raw coverage inventory and conservative same-input merge; document branch variance. Run integrated canonical quality CI, source/dist parity, affected F/A/R, dynamic writer matrix, relevant A–F/H/V and disposable downstream checks.
+- - Publish before/after architecture metrics, review disposition, raw qualification, Live/Historical Gate evidence and exact candidate. Prepare a preview-only 0361 proposal with exact legacy evidence and preserved hosted exact-SHA and pre-tag/post-tag gates.
+- 
+- ## Verification
+- 
+- - `{"id":"quality","type":"automated","required":true,"environment":"local","profile":"integration","command":"pnpm quality:ci"}`
+- - `{"id":"qualification","type":"manual","required":true,"environment":"local","profile":"report","instruction":"Review the candidate-bound raw qualification and counterexamples specified by this task.","evidenceRef":"docs/audits/v066-final-corrective/","summary":"Record the exact candidate, scenario outcomes and independent review."}`
+- - `{"id":"build-current","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"rm -rf dist && pnpm build && test -z \"$(git status --porcelain --untracked-files=all --ignored=matching -- dist)\""}`
+- 
+- ## Documentation updates
+- 
+- 
+- 
+- ## Notes
+- 
+- 
+Complete proposed contract:
++ # Task 0385 - Restore diagnostic availability and qualification integrity
++ 
++ State: doing
++ Owner: none
++ Mode: maintenance
++ Lane: implementation
++ Scope: v066,lifecycle
++ Risk: high
++ Parallel: false
++ Depends on: 0383,0384,0380,0382
++ Tags: none
++ 
++ ## Goal
++ 
++ Restore diagnostic availability and qualification integrity for the final v0.6.6 corrective sprint against 13de98a.
++ 
++ ## Context files
++ 
++ - AGENTS.md
++ - docs/project.md
++ - docs/scope.md
++ - docs/architecture.md
++ - docs/task-system.md
++ - docs/context-system.md
++ - docs/decisions.md
++ - docs/audits/v066-final-corrective/findings.md
++ 
++ ## Files allowed to edit
++ 
++ - docs/progress.md
++ - docs/decisions.md
++ - src/core/tasks/task.test.ts
++ - src/core/tasks/diagnostics.ts
++ - src/core/tasks/package-contract.ts
++ - src/cli/command.test.ts
++ - src/cli/cli.test.ts
++ - dist/**
++ - src/core/status/**
++ - src/core/repository/lifecycle-*.ts
++ - src/core/tasks/index.ts
++ - src/core/tasks/workflow.ts
++ - src/core/tasks/evidence.ts
++ - src/core/tasks/lifecycle-worktree.test.ts
++ - .github/workflows/quality.yml
++ - scripts/**
++ - package.json
++ - docs/audits/v066-final-corrective/**
++ 
++ ## Files forbidden to edit
++ 
++ 
++ 
++ ## Steps
++ 
++ 
++ 
++ ## Acceptance criteria
++ 
++ - Predeclare sample sizes, seeds, elapsed budget and outcome rubric. Compare v0.6.5, 467ad44, ada152b, 13de98a and candidate on matched idle, typical 2–4 agents, stress, pending cleanup and representative downstream histories at 0/24/100 archived sources.
++ - Reach at least 99% observed typical status and attention success after eligible bounded recapture, with explicit statistical uncertainty. Separate transient changes from corruption, incomplete authority and conflicts. Done settles or recovers through supported commands with zero false PASS, lost acknowledged writes, duplicate completions or stranded reservations.
++ - Fix unchecked Git-status parity oracles. Preserve all thresholds and check raw coverage inventory and conservative same-input merge; document branch variance. Run integrated canonical quality CI, source/dist parity, affected F/A/R, dynamic writer matrix, relevant A–F/H/V and disposable downstream checks.
++ - Publish before/after architecture metrics, review disposition, raw qualification, Live/Historical Gate evidence and exact candidate. Prepare a preview-only 0361 proposal with exact legacy evidence and preserved hosted exact-SHA and pre-tag/post-tag gates.
++ 
++ ## Verification
++ 
++ - `{"id":"quality","type":"automated","required":true,"environment":"local","profile":"integration","command":"pnpm quality:ci"}`
++ - `{"id":"qualification","type":"manual","required":true,"environment":"local","profile":"report","instruction":"Review the candidate-bound raw qualification and counterexamples specified by this task.","evidenceRef":"docs/audits/v066-final-corrective/","summary":"Record the exact candidate, scenario outcomes and independent review."}`
++ - `{"id":"build-current","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"rm -rf dist && pnpm build && dist_status=$(git status --porcelain --untracked-files=all --ignored=matching -- dist) && test -z \"$dist_status\""}`
++ 
++ ## Documentation updates
++ 
++ 
++ 
++ ## Notes
++ 
++ 
+No files or task evidence were changed by this preview.

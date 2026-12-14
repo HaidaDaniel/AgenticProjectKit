@@ -3,6 +3,8 @@ import { lstat, mkdir, readFile, realpath, rename, unlink, writeFile } from "nod
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { observedExecFile } from "../perf/index.js";
 import { lifecycleGitArgs, lifecycleGitEnvironment, requireLifecycleCheckoutRoot } from "../repository/lifecycle-sources.js";
+/** F05: lifecycle identity is bound to the repository path; say so where it surfaces. */
+export const RELOCATION_HINT = " If this repository was moved or copied, APK lifecycle identity is path-bound: move it back to its original path to continue its history (see docs/task-system.md, Repository relocation).";
 export const TASK_RESERVATION_PROTOCOL = "apk-task-reservation-v1";
 export const COMMON_RESERVATIONS_DIR = "apk-reservations";
 export class TaskReservationError extends Error {
@@ -147,8 +149,8 @@ function isReservation(value) {
         && (record.branch === undefined || typeof record.branch === "string")
         && (record.workspaceId === undefined || typeof record.workspaceId === "string");
 }
-export async function readTaskReservation(rootDirectory, taskId) {
-    const context = await resolveReservationContext(rootDirectory);
+export async function readTaskReservation(rootDirectory, taskId, knownContext) {
+    const context = knownContext ?? await resolveReservationContext(rootDirectory);
     if (!context)
         return undefined;
     let parsed;
@@ -161,7 +163,7 @@ export async function readTaskReservation(rootDirectory, taskId) {
         throw new TaskReservationError(`Task reservation ${taskId} is unreadable.`);
     }
     if (!isReservation(parsed) || parsed.taskId !== taskId || parsed.commonId !== context.commonId) {
-        throw new TaskReservationError(`Task reservation ${taskId} is malformed or belongs to another Git common store.`);
+        throw new TaskReservationError(`Task reservation ${taskId} is malformed or belongs to another Git common store.${RELOCATION_HINT}`);
     }
     return parsed;
 }
@@ -224,7 +226,7 @@ export async function rebindTaskReservation(rootDirectory, taskId, owner, target
     if (!context)
         throw new TaskReservationError(`Task ${taskId} has a reservation but no resolvable Git common store.`);
     if (existing.commonId !== context.commonId) {
-        throw new TaskReservationError(`Task ${taskId} reservation belongs to another Git common store.`);
+        throw new TaskReservationError(`Task ${taskId} reservation belongs to another Git common store.${RELOCATION_HINT}`);
     }
     const sourceCheckoutId = target.sourceCheckoutPath === undefined
         ? await currentTaskCheckoutId(rootDirectory)
@@ -312,7 +314,7 @@ export async function forceReleaseTaskReservation(rootDirectory, taskId, expecte
         throw new TaskReservationError(`Task ${taskId} has a reservation record but no resolvable Git common store.`);
     }
     if (existing.commonId !== context.commonId) {
-        throw new TaskReservationError(`Task ${taskId} reservation belongs to another Git common store.`);
+        throw new TaskReservationError(`Task ${taskId} reservation belongs to another Git common store.${RELOCATION_HINT}`);
     }
     await unlink(reservationPath(context, taskId));
     return existing;

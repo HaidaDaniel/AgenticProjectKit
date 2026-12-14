@@ -1,0 +1,15 @@
+{
+  "name": "2026-12-14-apk-v066-final-delta-4220006.zip",
+  "bytes": 868328,
+  "sha256": "17a9d26a44af3b314e2039fed1fe9501b7030401f1d7e22484dd8ed68fd40e86",
+  "manifestSha256": "5bdfbcd9a9b3ef66e7aacb45183bfcdecb2f4a236cee6d50ef3c7b31841b57cb",
+  "checkedPayloads": 218,
+  "revisions": {
+    "head": "4220006b8f01af6e58ee9789cc44ec72243a1c4b",
+    "tree": "d3fa61eccf47d6ee0aa307f41a8e2537c132ed65",
+    "source": "340f72bad9b3af9f58c30e82df7d9eb398d34d00",
+    "dist": "dc8430fda81e6ca5286cb87702e51e2603c61575"
+  },
+  "originalQualitySha256": "9605ead62b141622601721a0c907d3041130884ed8d1731c00ee0f54067b3aac",
+  "exportedQualitySha256": "bfa902b4076a293b664a23a22bd49c5e2bd51c1abd7bb9bdd76c6087c34fb0e5"
+}

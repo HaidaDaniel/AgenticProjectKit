@@ -1,0 +1,34 @@
+{
+  "jsonlPartial": {
+    "failedClosed": true,
+    "error": "TaskEvidenceFormatError: Invalid task evidence:\n- Evidence line 2 must be valid JSON (Expected ',' o"
+  },
+  "sqliteCrash": {
+    "delete": {
+      "signal": "SIGKILL",
+      "rows": [
+        "committed"
+      ]
+    },
+    "wal": {
+      "signal": "SIGKILL",
+      "rows": [
+        "committed"
+      ]
+    }
+  },
+  "segmentBeforeManifest": {
+    "records": 0
+  },
+  "segmentAfterManifest": {
+    "records": 1
+  },
+  "indexRebuild": {
+    "before": [
+      "seg-one"
+    ],
+    "after": [
+      "seg-one"
+    ]
+  }
+}

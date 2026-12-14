@@ -1,3 +1,5 @@
+import { withLifecycleAdmission, withLifecyclePublication } from "../repository/lifecycle-publication.js";
+import type { TaskDiagnosticSnapshot } from "./diagnostics.js";
 import { createHash } from "node:crypto";
 import { appendFile, lstat, mkdir } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
@@ -18,7 +20,7 @@ import {
 } from "../workspaces/reservations.js";
 import { resolveCommonTaskLockPath, withCommonTaskLock, type TaskCoordinationOptions } from "./common-lock.js";
 import { listWorkerSessions } from "../work/session.js";
-import { readMergedLifecycleJsonl } from "../repository/lifecycle-sources.js";
+import { readMergedLifecycleJsonl, type LifecycleSourceDiscovery } from "../repository/lifecycle-sources.js";
 import { resolveContainedAgenticPath } from "../config/paths.js";
 import { readTaskEvidenceWithSources } from "./evidence.js";
 // 0364: gate.ts only ever loads this module lazily, so this static import
@@ -254,25 +256,35 @@ function recoveryRecordId(transactionId: string, status: TaskRecoveryStatus): st
 }
 
 async function appendRecoveryRecord(rootDirectory: string, record: TaskRecoveryRecord): Promise<void> {
-  const auditPath = join(rootDirectory, TASK_RECOVERIES_PATH);
-  await resolveContainedAgenticPath(rootDirectory, TASK_RECOVERIES_PATH, "file");
-  await mkdir(dirname(auditPath), { recursive: true });
-  await appendFile(auditPath, `${JSON.stringify(record)}\n`, "utf8");
+  return withLifecyclePublication(rootDirectory, "task recovery journal append", async () => {
+    const auditPath = join(rootDirectory, TASK_RECOVERIES_PATH);
+    await resolveContainedAgenticPath(rootDirectory, TASK_RECOVERIES_PATH, "file");
+    await mkdir(dirname(auditPath), { recursive: true });
+    await appendFile(auditPath, `${JSON.stringify(record)}\n`, "utf8");
+  });
 }
 
 export async function readTaskRecoveries(
   rootDirectory: string,
-): Promise<{ records: TaskRecoveryRecord[]; diagnostics: string[] }> {
+  discovery?: LifecycleSourceDiscovery,
+  snapshot?: TaskDiagnosticSnapshot,
+): Promise<{ records: TaskRecoveryRecord[]; diagnostics: string[]; complete: boolean }> {
+  if (!discovery && snapshot) {
+    return snapshot.memo(rootDirectory, "task-recoveries", async () => (
+      readTaskRecoveries(rootDirectory, await snapshot.lifecycleSources(rootDirectory))
+    ));
+  }
   const merged = await readMergedLifecycleJsonl({
     rootDirectory,
     relativePath: TASK_RECOVERIES_PATH,
     parse: (value, lineNumber) => isRecoveryRecord(value, lineNumber),
     key: (record) => record.id,
     order: (record) => [record.taskId, record.time],
+    ...(discovery ? { discovery } : {}),
     onConflict: "error",
     preserveSingleFileOrder: true,
   });
-  return { records: merged.records, diagnostics: merged.diagnostics };
+  return { records: merged.records, diagnostics: merged.diagnostics, complete: merged.complete };
 }
 
 async function inspectRecoveryLock(rootDirectory: string, taskId: string): Promise<{ path: string; present: boolean }> {
@@ -681,6 +693,10 @@ async function recoverTerminalReservation(
 }
 
 export async function recoverTaskClaim(options: RecoverTaskClaimOptions): Promise<TaskClaimRecoveryResult> {
+  return withLifecycleAdmission(options.rootDirectory, () => recoverAdmittedTaskClaim(options));
+}
+
+async function recoverAdmittedTaskClaim(options: RecoverTaskClaimOptions): Promise<TaskClaimRecoveryResult> {
   if (options.actor.trim().length === 0) throw new TaskClaimRecoveryError(["An explicit operator --actor is required."]);
   if (options.reason.trim().length === 0) throw new TaskClaimRecoveryError(["An explicit --reason is required so the recovery stays auditable."]);
   const inspection = await inspectTaskClaim(options);
@@ -1073,6 +1089,12 @@ export interface DuplicateCompletionClassificationResult {
  * classification is a permanent operator decision.
  */
 export async function classifyDuplicateTaskCompletions(
+  options: ClassifyDuplicateTaskCompletionsOptions,
+): Promise<DuplicateCompletionClassificationResult> {
+  return withLifecycleAdmission(options.rootDirectory, () => classifyAdmittedDuplicateCompletions(options));
+}
+
+async function classifyAdmittedDuplicateCompletions(
   options: ClassifyDuplicateTaskCompletionsOptions,
 ): Promise<DuplicateCompletionClassificationResult> {
   if (options.actor.trim().length === 0) throw new TaskClaimRecoveryError(["An explicit operator --actor is required."]);

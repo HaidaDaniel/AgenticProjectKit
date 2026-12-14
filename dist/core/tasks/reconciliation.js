@@ -1,3 +1,4 @@
+import { withLifecycleAdmission } from "../repository/lifecycle-publication.js";
 import { createHash } from "node:crypto";
 import { appendFile, mkdir, unlink, writeFile } from "node:fs/promises";
 import { hostname } from "node:os";
@@ -263,7 +264,10 @@ function normalizeReconciliation(value, lineNumber) {
         time,
     };
 }
-export async function readTaskReconciliations(rootDirectory, sourceInventory) {
+export async function readTaskReconciliations(rootDirectory, sourceInventory, snapshot) {
+    if (!sourceInventory && snapshot) {
+        return snapshot.memo(rootDirectory, "all-reconciliations", async () => (readTaskReconciliations(rootDirectory, await snapshot.lifecycleSources(rootDirectory))));
+    }
     const discovery = sourceInventory ?? await listLifecycleSources(rootDirectory, true);
     const merged = await readMergedLifecycleJsonl({
         rootDirectory,
@@ -275,12 +279,16 @@ export async function readTaskReconciliations(rootDirectory, sourceInventory) {
         preserveSingleFileOrder: true,
         discovery,
     });
-    if (merged.complete)
+    // A caller-supplied inventory may be deliberately scoped (for example to
+    // the current checkout plus one selected workspace). It owns the proof that
+    // its scope is still present; a fresh global re-listing would reject that
+    // scoped read for an unrelated unavailable registration.
+    if (!sourceInventory && merged.complete)
         await assertLifecycleSourceInventory(rootDirectory, discovery);
     return { records: merged.records, complete: merged.complete, diagnostics: merged.diagnostics, sourceCount: merged.sources.length };
 }
-export async function readTaskReconciliation(rootDirectory, taskId, sourceInventory) {
-    const all = await readTaskReconciliations(rootDirectory, sourceInventory);
+export async function readTaskReconciliation(rootDirectory, taskId, sourceInventory, snapshot) {
+    const all = await readTaskReconciliations(rootDirectory, sourceInventory, snapshot);
     if (!all.complete)
         throw new TaskReconciliationError(["Incomplete lifecycle source discovery.", ...all.diagnostics]);
     const records = all.records.filter((record) => record.taskId === taskId);
@@ -422,6 +430,9 @@ async function acquireReconciliationLock(rootDirectory, taskId) {
     return async () => { await unlink(path).catch(() => undefined); };
 }
 export async function applyHistoricalReconciliation(options) {
+    return withLifecycleAdmission(options.rootDirectory, () => applyAdmittedReconciliation(options));
+}
+async function applyAdmittedReconciliation(options) {
     await requireCompleteGitHistory(options.rootDirectory);
     const taskPath = await findTaskFile(options.rootDirectory, options.taskId, options.taskDirectory);
     const directory = dirname(taskPath);

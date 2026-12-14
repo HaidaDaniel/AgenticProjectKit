@@ -11,7 +11,7 @@ import ts from "typescript";
 import { readCliVersion } from "./version.js";
 import { DEFAULT_AGENT_POLICY, renderLegacyAgentExportFile } from "../core/exporters/index.js";
 import { startWork } from "../core/work/index.js";
-import { WORKER_ROLES } from "../core/work/contract.js";
+import { createWorkerPackage, parseWorkerPackage, serializeWorkerPackage, WORKER_AUTHORITY_CHARACTERS, WORKER_ROLES } from "../core/work/contract.js";
 import { EXECUTION_ROLES } from "../core/execution/index.js";
 import {
   assessWorkspaceRun,
@@ -27,7 +27,7 @@ import {
   type WorkspaceRecord,
 } from "../core/workspaces/index.js";
 import { acquireTaskReservation, forceReleaseTaskReservation, releaseTaskReservation } from "../core/workspaces/reservations.js";
-import { captureTaskEvidenceSubject, parseTaskMarkdown } from "../core/tasks/index.js";
+import { captureTaskEvidenceSubject, parseTaskContractSnapshot, parseTaskMarkdown, taskContractSnapshot } from "../core/tasks/index.js";
 import {
   PUBLIC_COMMANDS,
   renderCliHelp,
@@ -1053,27 +1053,39 @@ test("workspace stale metadata reports recovery guidance and is removable only w
     await initGitRepo(directory);
     await writeTaskFile(directory, "0001", "doing", "owner");
     const created = await createWorkspace({ rootDirectory: directory, taskId: "0001", owner: "owner" });
-    const stale: WorkspaceRecord = {
+    const impostor: WorkspaceRecord = {
       ...created.record,
-      id: "ws-stale",
+      id: "ws-impostor",
       worktreePath: join(directory, ".apk-workspaces", "ghost"),
       worktreeId: "worktree:ghost",
       marker: "ghost",
     };
-    await writeWorkspaceRecord(directory, stale);
+    await writeWorkspaceRecord(directory, impostor);
+    const blocked = (await listWorkspaceStatuses(directory)).find(({ id }) => id === impostor.id);
+    assert.equal(blocked?.state, "missing");
+    assert.equal(blocked?.safeToCleanup, false);
+    await assert.rejects(
+      () => removeWorkspace({ rootDirectory: directory, id: impostor.id, apply: true }),
+      /branch reservation does not match/,
+    );
+    assert.ok(await pathExistsForTest(created.record.worktreePath));
 
-    const statuses = await listWorkspaceStatuses(directory);
-    const entry = statuses.find((workspace) => workspace.id === "ws-stale");
+    // A genuinely removed and unregistered worktree retains an exact
+    // reservation binding; its APK receipt can be retired, not its branch.
+    await execFileAsync("git", ["worktree", "remove", created.record.worktreePath], { cwd: directory });
+    const entry = (await listWorkspaceStatuses(directory)).find(({ id }) => id === created.record.id);
     assert.equal(entry?.state, "missing");
+    assert.equal(entry?.safeToCleanup, true);
     assert.match(entry?.nextAction ?? "", /cleanup/);
 
-    const dry = await removeWorkspace({ rootDirectory: directory, id: "ws-stale" });
+    const receipt = workspaceRecordPath(directory, created.record.id);
+    const dry = await removeWorkspace({ rootDirectory: directory, id: created.record.id });
     assert.equal(dry.removed, false);
-    assert.equal(await pathExistsForTest(workspaceRecordPath(directory, "ws-stale")), true);
+    assert.equal(await pathExistsForTest(receipt), true);
 
-    const applied = await removeWorkspace({ rootDirectory: directory, id: "ws-stale", apply: true });
+    const applied = await removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true });
     assert.equal(applied.removed, true);
-    assert.equal(await pathExistsForTest(workspaceRecordPath(directory, "ws-stale")), false);
+    assert.equal(await pathExistsForTest(receipt), false);
 
     // Malformed metadata is surfaced as ambiguous and refused.
     await writeFile(join(directory, ".agentic", "workspaces", "ws-bad.json"), "{ not json", "utf8");
@@ -1632,7 +1644,7 @@ test("workspace cleanup holds rather than deleting unique lifecycle metadata", a
 
     const result = await runCli(["workspaces", "cleanup", created.record.id, "--apply", "--json"], directory);
     assert.equal(result.exitCode, 1, `${result.stdout}${result.stderr}`);
-    assert.match(result.stderr, /Complete Git status reports|Independent content inventory found|uncommitted or unmerged changes/);
+    assert.match(result.stderr, /Complete Git status reports|Independent content inventory found|uncommitted or unmerged changes|Cannot preserve baseline journals/);
     assert.ok(await pathExistsForTest(metadata), "unique lifecycle metadata must survive cleanup");
     assert.ok(await pathExistsForTest(created.record.worktreePath), "checkout must survive");
   });
@@ -1657,7 +1669,7 @@ test("workspace cleanup holds on an unintegrated branch tip and preserves the ch
   });
 });
 
-test("workspace cleanup does not prune unrelated Git registrations", async () => {
+test("workspace cleanup refuses an unavailable source without pruning either Git registration", async () => {
   await withTempDirectory(async (directory) => {
     await initGitRepo(directory);
     await writeTaskFile(directory, "0001", "doing", "owner");
@@ -1670,10 +1682,15 @@ test("workspace cleanup does not prune unrelated Git registrations", async () =>
 
     const created = await createWorkspace({ rootDirectory: directory, taskId: "0001", owner: "owner" });
     await writeTaskFile(directory, "0001", "done", "owner");
+    const inventoryBefore = await execFileAsync("git", ["worktree", "list", "--porcelain", "-z"], { cwd: directory });
+    const pointerBefore = await readFile(join(admin, "gitdir"));
     const result = await runCli(["workspaces", "cleanup", created.record.id, "--apply", "--json"], directory);
-    assert.equal(result.exitCode, 0, `${result.stdout}${result.stderr}`);
-    assert.match(result.stdout, /"removed": true/);
-    assert.ok(await pathExistsForTest(admin), "unrelated stale admin directory must survive byte-for-byte");
+    assert.equal(result.exitCode, 1, `${result.stdout}${result.stderr}`);
+    assert.match(result.stderr, /complete lifecycle source coverage/i);
+    assert.ok(await pathExistsForTest(created.record.worktreePath), "target worktree must survive");
+    const inventoryAfter = await execFileAsync("git", ["worktree", "list", "--porcelain", "-z"], { cwd: directory });
+    assert.equal(inventoryAfter.stdout, inventoryBefore.stdout, "both native registrations must survive");
+    assert.deepEqual(await readFile(join(admin, "gitdir")), pointerBefore, "stale admin pointer must survive byte-for-byte");
   });
 });
 
@@ -1693,6 +1710,85 @@ test("workspace cleanup preview is read-only and binds the requested id to the r
     const result = await runCli(["workspaces", "cleanup", "ws-requested", "--apply"], directory);
     assert.equal(result.exitCode, 1);
     assert.match(result.stderr, /does not match the verified record/);
+    const list = await runCli(["workspaces", "list", "--json"], directory);
+    assert.equal(list.exitCode, 0, list.stderr);
+    const listed = (JSON.parse(list.stdout) as { workspaces: Array<{ id: string; safeToCleanup: boolean }> }).workspaces;
+    assert.equal(listed.some(({ id }) => id === "ws-embedded-other"), false);
+    assert.equal(listed.find(({ id }) => id === "ws-requested")?.safeToCleanup, false);
+  });
+});
+
+test("workspace list and cleanup preview share eligibility across checkout states", async () => {
+  await withTempDirectory(async (directory) => {
+    await initGitRepo(directory);
+    await writeFile(join(directory, ".gitignore"), ".apk-workspaces/\n.agentic/\ntmp/\n", "utf8");
+    await execFileAsync("git", ["add", ".gitignore"], { cwd: directory });
+    await execFileAsync("git", ["commit", "-qm", "ignore fixture data"], { cwd: directory });
+    await writeTaskFile(directory, "0001", "doing", "owner");
+    const { record } = await createWorkspace({ rootDirectory: directory, taskId: "0001", owner: "owner" });
+    const check = async (safe: boolean, reason: RegExp) => {
+      const list = await runCli(["workspaces", "list", "--json"], directory);
+      assert.equal(list.exitCode, 0, list.stderr);
+      const { workspaces } = JSON.parse(list.stdout) as {
+        workspaces: Array<{ id: string; safeToCleanup: boolean; reason: string; nextAction: string }>;
+      };
+      const entry = workspaces.find(({ id }) => id === record.id);
+      assert.ok(entry);
+      assert.equal(entry.safeToCleanup, safe);
+      assert.match(entry.reason, reason);
+      if (!safe) assert.doesNotMatch(entry.nextAction, /--apply/);
+      const preview = await runCli(["workspaces", "cleanup", record.id, "--json"], directory);
+      assert.equal(preview.exitCode, safe ? 0 : 1, `${preview.stdout}${preview.stderr}`);
+      if (safe) {
+        assert.equal((JSON.parse(preview.stdout) as { reason: string }).reason, `dry-run: ${entry.reason}`);
+      } else {
+        assert.ok(preview.stderr.includes(entry.reason), preview.stderr);
+      }
+    };
+
+    await check(false, /authoritative terminal lifecycle proof/);
+    await writeTaskFile(directory, "0001", "done", "owner");
+    await check(true, /only tracked content/);
+    const ignored = join(record.worktreePath, "tmp");
+    await mkdir(ignored);
+    await writeFile(join(ignored, "unique.txt"), "not safe to discard");
+    await check(false, /1 changed, untracked or (?:non-lifecycle )?ignored path/);
+    await rm(ignored, { recursive: true });
+    await execFileAsync("git", ["worktree", "lock", record.worktreePath], { cwd: directory });
+    await check(false, /registration is locked/);
+    await execFileAsync("git", ["worktree", "unlock", record.worktreePath], { cwd: directory });
+    await mkdir(join(record.worktreePath, ".agentic"), { recursive: true });
+    await writeFile(join(record.worktreePath, ".agentic", "verification-runs.jsonl"), "invalid\n");
+    await check(false, /Cannot establish reservation or verification state/);
+  });
+});
+
+test("workspace inventory marks lifecycle state unverified and holds unknown .agentic content", async () => {
+  await withTempDirectory(async (directory) => {
+    await initGitRepo(directory);
+    await writeTaskFile(directory, "0001", "doing", "owner");
+    const created = await runCli(["workspaces", "create", "--task", "0001", "--owner", "owner", "--json"], directory);
+    assert.equal(created.exitCode, 0, created.stderr);
+    const record = (JSON.parse(created.stdout) as { workspace: { id: string; worktreePath: string } }).workspace;
+
+    // An exact APK-owned lifecycle directory is not user work, but inventory
+    // does not run the preservation parser and must not call it safe.
+    await mkdir(join(record.worktreePath, ".agentic", "runs"), { recursive: true });
+    await writeFile(join(record.worktreePath, ".agentic", "runs", "agent.jsonl"), "{}\n", "utf8");
+    await writeTaskFile(directory, "0001", "done", "owner");
+    const listed = await runCli(["workspaces", "list", "--json"], directory);
+    assert.equal(listed.exitCode, 0, listed.stderr);
+    const entry = (JSON.parse(listed.stdout) as { workspaces: Array<{ id: string; safeToCleanup: boolean; reason: string }> })
+      .workspaces.find((candidate) => candidate.id === record.id);
+    assert.equal(entry?.safeToCleanup, false);
+    assert.match(entry?.reason ?? "", /preservation is not verified|unverified/i);
+
+    // Unknown content under .agentic is never exempted, even in preview.
+    await writeFile(join(record.worktreePath, ".agentic", "runs", "secret.txt"), "user data\n", "utf8");
+    const preview = await runCli(["workspaces", "cleanup", record.id, "--json"], directory);
+    assert.equal(preview.exitCode, 1);
+    assert.match(preview.stderr, /non-lifecycle ignored path|preservation/i);
+    assert.ok(await pathExistsForTest(record.worktreePath));
   });
 });
 
@@ -3200,6 +3296,259 @@ test("CLI work can write a session prompt", async () => {
   });
 });
 
+test("F09 CLI work issues bounded worker summaries for multiline task goals", async () => {
+  const suffix = "… [full goal: task contract]";
+  const nearBoundary = "x".repeat(320 - suffix.length - 1);
+  const cases = [
+    { goal: "Keep a one-line goal.", summary: "Keep a one-line goal." },
+    { goal: "Preserve the original work.\nVerify the result.", summary: "Preserve the original work. Verify the result." },
+    { goal: "Preserve the original work.\r\nVerify the result.", summary: "Preserve the original work. Verify the result." },
+    { goal: `${nearBoundary}😀\n${"follow-up ".repeat(10)}end`, summary: nearBoundary + suffix },
+  ];
+  for (const { goal, summary } of cases) {
+    await withTempDirectory(async (directory) => {
+      await mkdir(join(directory, ".tasks"), { recursive: true });
+      const taskPath = join(directory, ".tasks", "0001-task.md");
+      await writeFile(taskPath, buildTaskMarkdown("0001", "Worker goal", "todo").replace("A task.", goal));
+      const registration = await runCli(["agent", "register", "--id", "codex-a", "--platform", "codex", "--model", "gpt"], directory);
+      assert.equal(registration.exitCode, 0, registration.stderr);
+
+      const result = await runCli(["work", "0001", "--owner", "codex-a", "--target", "codex", "--write-session", "--json"], directory);
+      assert.equal(result.exitCode, 0, result.stderr);
+      const issued = JSON.parse(result.stdout);
+      assert.equal(issued.workerPackage.task.goal, summary);
+      assert.deepEqual(JSON.parse(await readFile(join(directory, issued.session.package), "utf8")), issued.workerPackage);
+      const canonicalGoal = parseTaskMarkdown(await readFile(taskPath, "utf8")).goal;
+      assert.equal(canonicalGoal, goal.replace(/\r\n/g, "\n"));
+      assert.ok((await readFile(join(directory, issued.session.prompt), "utf8")).includes(canonicalGoal));
+    });
+  }
+});
+
+test("C5 CLI work carries complete acceptance criteria and verification entries", async () => {
+  const boundary = "x".repeat(319);
+  const cases = [
+    { criterion: "It works.", command: "pnpm test" },
+    { criterion: `Long criterion ${"y".repeat(2_000)} end.`, command: `pnpm test -- ${"z".repeat(1_000)}` },
+    { criterion: "First line of the criterion\n  continued second line", command: "pnpm test" },
+    { criterion: "First line of the criterion\r\n  continued second line", command: "pnpm test" },
+    { criterion: `${boundary}😀 Grenzwert prüfen ✓`, command: `${boundary}😀` },
+    { criterion: "界".repeat(88_000), command: "pnpm test" },
+    { criterion: "Criterion with a \0 NUL", command: "pnpm test" },
+  ];
+  for (const { criterion, command } of cases) {
+    await withTempDirectory(async (directory) => {
+      await mkdir(join(directory, ".tasks"), { recursive: true });
+      const taskPath = join(directory, ".tasks", "0001-task.md");
+      await writeFile(taskPath, buildTaskMarkdown("0001", "Worker constraints", "todo")
+        .replace("- It works.", `- ${criterion}`)
+        .replace("- pnpm test", `- ${command}`));
+      const registration = await runCli(["agent", "register", "--id", "codex-a", "--platform", "codex", "--model", "gpt"], directory);
+      assert.equal(registration.exitCode, 0, registration.stderr);
+
+      const result = await runCli(["work", "0001", "--owner", "codex-a", "--target", "codex", "--write-session", "--json"], directory);
+      assert.equal(result.exitCode, 0, result.stderr);
+      const issued = JSON.parse(result.stdout);
+      const canonical = parseTaskMarkdown(await readFile(taskPath, "utf8"));
+      assert.deepEqual(issued.workerPackage.constraints.acceptanceCriteria, canonical.acceptanceCriteria);
+      assert.deepEqual(issued.workerPackage.constraints.verification, canonical.verificationCommands);
+      assert.deepEqual(issued.workerPackage.constraints.allowedFiles, canonical.allowedFiles);
+      assert.deepEqual(issued.workerPackage.constraints.forbiddenFiles, canonical.forbiddenFiles);
+      assert.ok(!issued.workerPackage.task.title.includes("\n"));
+      assert.deepEqual(JSON.parse(await readFile(join(directory, issued.session.package), "utf8")), issued.workerPackage);
+      assert.deepEqual(parseWorkerPackage(JSON.stringify(issued.workerPackage)), issued.workerPackage);
+    });
+  }
+});
+
+test("C5 CLI work carries structured verification entries and refuses an oversize contract before claiming", async () => {
+  await withTempDirectory(async (directory) => {
+    await mkdir(join(directory, ".tasks"), { recursive: true });
+    const taskPath = join(directory, ".tasks", "0001-task.md");
+    const command = `pnpm test -- ${"q".repeat(700)}\nsecond line`;
+    const instruction = `Inspect the result ${"r".repeat(500)}`;
+    const structured = [
+      `- \`${JSON.stringify({ id: "unit", type: "automated", required: true, environment: "local", profile: "deterministic", command })}\``,
+      `- \`${JSON.stringify({ id: "report", type: "manual", required: true, environment: "live", profile: "report", instruction, evidence: "docs/report.md" })}\``,
+    ].join("\n");
+    await writeFile(taskPath, buildTaskMarkdown("0001", "Structured verification", "todo")
+      .replace("## Verification commands\n\n- pnpm test", `## Verification\n\n${structured}`));
+    const registration = await runCli(["agent", "register", "--id", "codex-a", "--platform", "codex", "--model", "gpt"], directory);
+    assert.equal(registration.exitCode, 0, registration.stderr);
+    const result = await runCli(["work", "0001", "--owner", "codex-a", "--target", "codex", "--write-session", "--json"], directory);
+    assert.equal(result.exitCode, 0, result.stderr);
+    assert.deepEqual(JSON.parse(result.stdout).workerPackage.constraints.verification, [command, instruction]);
+  });
+  await withTempDirectory(async (directory) => {
+    await mkdir(join(directory, ".tasks"), { recursive: true });
+    const taskPath = join(directory, ".tasks", "0001-task.md");
+    await writeFile(taskPath, buildTaskMarkdown("0001", "Oversize contract", "todo").replace("- It works.", `- ${"o".repeat(WORKER_AUTHORITY_CHARACTERS)}`));
+    const registration = await runCli(["agent", "register", "--id", "codex-a", "--platform", "codex", "--model", "gpt"], directory);
+    assert.equal(registration.exitCode, 0, registration.stderr);
+    const result = await runCli(["work", "0001", "--owner", "codex-a", "--target", "codex", "--write-session", "--json"], directory);
+    assert.notEqual(result.exitCode, 0);
+    assert.match(result.stderr, /must total at most 100000 characters \(the task contract snapshot bound\)/);
+    const after = parseTaskMarkdown(await readFile(taskPath, "utf8"));
+    assert.equal(after.state, "todo");
+    assert.equal(after.owner, "none");
+  });
+});
+
+test("worker material round trip preserves typed checks, large lists and the full Unicode title", () => {
+  const checks = [
+    { id: "builtin", type: "automated", required: false, environment: "local", profile: "deterministic", apkOperation: "lint" },
+    { id: "approval", type: "manual", required: true, environment: "live", profile: "report",
+      instruction: "Check approval.\nRecord the result.", evidenceRef: "docs/approval.md" },
+  ];
+  const markdown = buildTaskMarkdown("0001", "🚀".repeat(180), "todo")
+    .replace("- It works.", Array.from({ length: 1025 }, (_, i) => `- criterion ${i}`).join("\n"))
+    .replace("## Verification commands\n\n- pnpm test", "## Verification\n\n" + checks.map(check => "- `" + JSON.stringify(check) + "`").join("\n"));
+  const task = parseTaskMarkdown(markdown);
+  task.notes = ["n".repeat(110_000)];
+  const context = { taskId: task.id, level: 3 as const, files: Array.from({ length: 70 }, (_, i) => `docs/${i}/${"x".repeat(330)}`) };
+  assert.throws(() => createWorkerPackage(task, context, {
+    role: "review", runId: "review", resourceId: "frontier", resourceFamily: "a".repeat(161),
+  }), /resourceFamily must be at most 160/);
+  const pkg = parseWorkerPackage(serializeWorkerPackage(createWorkerPackage(task, context, { role: "implement", runId: "test" })));
+  assert.equal(pkg.contractSnapshot, taskContractSnapshot(task));
+  assert.ok(pkg.contractSnapshot);
+  const material = parseTaskContractSnapshot(pkg.contractSnapshot);
+  assert.deepEqual(material.verification, task.verification);
+  assert.deepEqual(pkg.constraints.verification, ["lint", checks[1].instruction]);
+  assert.deepEqual(material.allowedFiles, task.allowedFiles);
+  assert.deepEqual(material.scope, task.scope);
+  assert.equal(material.title, task.title);
+  assert.equal(pkg.constraints.acceptanceCriteria.length, 1025);
+  assert.deepEqual(pkg.context.files, context.files);
+  assert.throws(() => parseWorkerPackage({ ...pkg, constraints: { ...pkg.constraints, verification: ["builtin"] } }), /projection conflicts/);
+});
+
+test("worker activation publishes complete bytes and retries keep the original claim", async () => {
+  await withTempDirectory(async (directory) => {
+    await mkdir(join(directory, ".tasks"));
+    const task = join(directory, ".tasks/0001-task.md");
+    await writeFile(task, buildTaskMarkdown("0001", "Activation", "todo"));
+    assert.equal((await runCli(["agent", "register", "--id", "owner", "--platform", "generic", "--model", "fixture"], directory)).exitCode, 0);
+    const args = ["work", "0001", "--owner", "owner", "--target", "codex", "--role", "implement", "--json"];
+    const hook = join(directory, "partial.cjs");
+    await writeFile(hook, `
+      const fs = require("node:fs/promises");
+      const open = fs.open;
+      fs.open = async (path, ...args) => {
+        const fd = await open(path, ...args);
+        if (String(path).includes("activation.json.")) {
+          fd.writeFile = async () => {
+            await fd.write('{"protocol":');
+            throw new Error("interrupted activation bytes");
+          };
+        }
+        return fd;
+      };
+      require("node:module").syncBuiltinESMExports();
+    `);
+    const first = await runCli(args, directory, { ...process.env, NODE_OPTIONS: '--require="' + hook + '"' });
+    assert.equal(first.exitCode, 1);
+    assert.match(first.stderr, /interrupted activation bytes.*--role implement/);
+    const sessions = join(directory, ".agentic/sessions/work/0001");
+    const [interrupted] = await readdir(sessions);
+    assert.deepEqual((await readdir(join(sessions, interrupted))).sort(), ["metadata.json", "package.json"]);
+    const claimed = await readFile(task, "utf8");
+    assert.equal(parseTaskMarkdown(claimed).owner, "owner");
+    const retry = await runCli(args, directory);
+    assert.equal(retry.exitCode, 0, retry.stderr);
+    const issued = JSON.parse(retry.stdout) as { runId: string };
+    const repeat = await runCli(args, directory);
+    assert.equal(repeat.exitCode, 1);
+    assert.ok(repeat.stderr.includes(`Worker run ${issued.runId} is already active`), repeat.stderr);
+    assert.equal(await readFile(task, "utf8"), claimed);
+    assert.equal((await readdir(sessions)).length, 2);
+    assert.equal(JSON.parse(await readFile(join(sessions, issued.runId, "activation.json"), "utf8")).runId, issued.runId);
+  });
+});
+
+test("worker and dogfood deterministic refusals preserve todo and an existing claim", async () => {
+  await withTempDirectory(async (directory) => {
+    await mkdir(join(directory, ".tasks"));
+    const file = join(directory, ".tasks/0001-task.md");
+    const markdown = buildTaskMarkdown("0001", "Issuance", "todo");
+    await writeFile(file, markdown);
+    assert.equal((await runCli(["agent", "register", "--id", "owner", "--platform", "generic", "--model", "fixture"], directory)).exitCode, 0);
+    assert.equal((await runCli(["agent", "register", "--id", "none", "--platform", "generic", "--model", "fixture"], directory)).exitCode, 0);
+    const work = ["work", "0001", "--owner", "owner", "--target", "codex", "--role", "implement"];
+    const dogfood = ["task", "dogfood", "start", "0001", "--owner", "owner", "--tool", "fixture", "--scenario", "fixture"];
+    const oversizedId = "t".repeat(161);
+    const longTask = join(directory, ".tasks", `${oversizedId}-task.md`);
+    await writeFile(longTask, buildTaskMarkdown(oversizedId, "Dogfood", "todo"));
+    const refused = await runCli(dogfood.map((arg) => arg === "0001" ? oversizedId : arg), directory);
+    assert.equal(refused.exitCode, 1);
+    assert.match(refused.stderr, /evidence task id must be at most 160/);
+    assert.equal(parseTaskMarkdown(await readFile(longTask, "utf8")).state, "todo");
+    const commands = [
+      [...work, "--resource", ""],
+      work.map((arg) => arg === "owner" ? "none" : arg),
+      dogfood.map((arg) => arg === "owner" ? "none" : arg),
+      ["work", "0001", "--owner", "owner", "--target", "unsupported"],
+      ["task", "dogfood", "start", "0001", "--owner", "owner", "--tool", "fixture", "--scenario", "s".repeat(241)],
+    ];
+    for (const command of commands) {
+      const result = await runCli(command, directory);
+      assert.equal(result.exitCode, 1);
+      assert.match(result.stderr, /Unsupported prompt agent|scenario must be at most|other than none|Unknown worker resource/);
+      assert.equal(await readFile(file, "utf8"), markdown);
+      await assert.rejects(stat(join(directory, ".agentic/task-baselines.jsonl")), { code: "ENOENT" });
+    }
+    assert.equal((await runCli(["claim", "0001", "--owner", "owner"], directory)).exitCode, 0);
+    const claimed = await readFile(file, "utf8");
+    for (const command of commands) {
+      assert.equal((await runCli(command, directory)).exitCode, 1);
+      assert.equal(await readFile(file, "utf8"), claimed);
+    }
+    assert.equal((await runCli(work, directory)).exitCode, 0);
+    assert.equal((await runCli(["release", "0001", "--owner", "owner"], directory)).exitCode, 0);
+    const released = await readFile(file, "utf8");
+    const journal = join(directory, ".agentic/task-baselines.jsonl");
+    const baseline = await readFile(journal, "utf8");
+    const repeat = await runCli(work, directory);
+    assert.equal(repeat.exitCode, 1);
+    assert.match(repeat.stderr, /already active/);
+    assert.equal(await readFile(file, "utf8"), released);
+    const changed = released.replace("A task.", "A different task.");
+    await writeFile(file, changed);
+    for (const command of [work, dogfood]) {
+      const result = await runCli(command, directory);
+      assert.equal(result.exitCode, 1);
+      assert.match(result.stderr, /Task contract changed/);
+      assert.equal(await readFile(file, "utf8"), changed);
+      assert.equal(await readFile(journal, "utf8"), baseline);
+    }
+  });
+});
+
+test("C5 worker package validation keeps presentation bounds and bounds authority content", () => {
+  const base = {
+    protocol: "apk-worker-v1",
+    task: { id: "0001", title: "Title", goal: "Goal" },
+    role: "implement",
+    context: { level: 2, files: ["AGENTS.md"] },
+    constraints: { allowedFiles: ["src/**"], forbiddenFiles: [], acceptanceCriteria: ["It works."], verification: ["pnpm test"] },
+    outputExpectations: { requiredFields: ["taskId"], evidence: ["evidence"], reviewFindings: false, reason: false },
+    provenance: { runId: "work-1-abc123" },
+  };
+  const withConstraints = (constraints: Record<string, unknown>) => ({ ...base, constraints: { ...base.constraints, ...constraints } });
+  assert.deepEqual(parseWorkerPackage(base).constraints, base.constraints);
+  assert.equal(parseWorkerPackage(withConstraints({ acceptanceCriteria: ["a\nb"] })).constraints.acceptanceCriteria[0], "a\nb");
+  const fitting = WORKER_AUTHORITY_CHARACTERS - "src/**pnpm test".length;
+  assert.equal(parseWorkerPackage(withConstraints({ acceptanceCriteria: ["界".repeat(fitting)] })).constraints.acceptanceCriteria[0].length, fitting);
+  assert.throws(() => parseWorkerPackage(withConstraints({ acceptanceCriteria: ["界".repeat(fitting + 1)] })), /must total at most 100000 characters/);
+  assert.throws(() => parseWorkerPackage(withConstraints({ verification: [" "] })), /verification\[0\] must be a non-empty string/);
+  assert.equal(parseWorkerPackage(withConstraints({ allowedFiles: ["src/\0x"] })).constraints.allowedFiles[0], "src/\0x");
+  assert.throws(() => parseWorkerPackage(withConstraints({ acceptanceCriteria: "It works." })), /must be an array/);
+  assert.throws(() => parseWorkerPackage(withConstraints({ acceptanceCriteria: Array.from({ length: 1025 }, () => "a") })), /at most 1024 items/);
+  assert.throws(() => parseWorkerPackage({ ...base, task: { ...base.task, title: "a\nb" } }), /title must be single-line/);
+  assert.throws(() => parseWorkerPackage({ ...base, task: { ...base.task, goal: "g".repeat(321) } }), /goal must be at most 320/);
+  assert.throws(() => parseWorkerPackage({ ...base, outputExpectations: { ...base.outputExpectations, evidence: ["a\nb"] } }), /single-line/);
+});
+
 test("CLI work persists the exact issued worker package and metadata", async () => {
   await withTempDirectory(async (directory) => {
     const git = async (...args: string[]) => {
@@ -3387,7 +3736,7 @@ test("CLI work coordinates implementation, review, fixer, and gate roles", async
     await writeFile(join(directory, ".agentic", "config.json"), JSON.stringify({
       schemaVersion: 2,
       resources: {
-        models: [{ id: "review-model", roles: ["review"] }],
+        models: [{ id: "review-model", family: "pinned-family", roles: ["review"] }],
         harnesses: [{ id: "review-harness", workerProtocols: ["apk-worker-v1"] }],
         workers: [{
           id: "frontier-review",
@@ -3572,23 +3921,37 @@ test("CLI work coordinates implementation, review, fixer, and gate roles", async
     assert.ok(successorReplacementPath);
     assert.match(await readFile(successorReplacementPath, "utf8"), /2099-01-01T00:00:00.000Z/);
 
-    await writeFile(join(tasksDir, ".apk.lock"), "stale\n", "utf8");
-    await assert.rejects(
-      () => startWork({
-        rootDirectory: directory,
-        taskId: "0001",
-        owner: "codex-reviewer",
-        target: "opencode",
-        level: "auto",
-        role: "review",
-      }),
-      /Task lock exists/,
-    );
-    await rm(join(tasksDir, ".apk.lock"), { force: true });
     const issuedRunDirectory = join(directory, ".agentic", "sessions", "work", "0001");
-    const issuedRunIds = (await readdir(issuedRunDirectory)).filter((entry) => entry.startsWith("work-")).sort();
-    const failedTransitionRunId = issuedRunIds.at(-1);
+    const beforeTransition = await readdir(issuedRunDirectory);
+    const reviewOptions = {
+      rootDirectory: directory,
+      taskId: "0001",
+      owner: "codex-reviewer",
+      target: "opencode",
+      level: "auto",
+      role: "review",
+    } as const;
+    const taskLock = join(tasksDir, ".apk.lock");
+    await writeFile(taskLock, "stale\n", "utf8");
+    await assert.rejects(startWork(reviewOptions), /Task lock exists/);
+    await rm(taskLock);
+    assert.deepEqual(await readdir(issuedRunDirectory), beforeTransition);
+
+    // Inject the transition refusal after staging has released its own task
+    // lock. Exercise the exact issued run even when older sessions exist.
+    let failedTransitionRunId: string | undefined;
+    await assert.rejects(startWork({
+      ...reviewOptions,
+      afterReviewPreparation: async (preparation) => {
+        failedTransitionRunId = preparation.reviewRunId;
+      },
+      beforeReviewActivation: async () => {
+        await writeFile(taskLock, "stale\n", "utf8");
+      },
+    }), /Task lock exists/);
+    await rm(taskLock);
     assert.ok(failedTransitionRunId);
+    assert.deepEqual((await readdir(issuedRunDirectory)).filter((id) => !beforeTransition.includes(id)), [failedTransitionRunId]);
     const inactiveTransitionResult = await runCli([
       "work", "result", "0001", "--owner", "codex-reviewer", "--run-id", failedTransitionRunId,
       "--role", "review", "--status", "completed",
@@ -3689,8 +4052,10 @@ test("CLI work coordinates implementation, review, fixer, and gate roles", async
       "work", "0001", "--owner", "codex-reviewer", "--target", "opencode", "--role", "review",
     ], directory);
     assert.match((await readFile(join(tasksDir, "0001-worker-cycle.md"), "utf8")), /State: review/);
-    const reviewRunId = reviewWork.stdout.match(/Run: (work-[^\n]+)/)?.[1];
-    assert.ok(reviewRunId, `${reviewWork.stdout}${reviewWork.stderr}`);
+    // The injected activation won. A retry must point to that immutable run.
+    assert.equal(reviewWork.exitCode, 1);
+    assert.ok(reviewWork.stderr.includes(`Worker run ${activatedRaceRunId} is already active`), reviewWork.stderr);
+    const reviewRunId = activatedRaceRunId;
     const failedReview = await runCli([
       "work", "result", "0001", "--owner", "codex-reviewer", "--run-id", reviewRunId,
       "--role", "review", "--status", "changes_requested", "--finding", "Handle rollback path.",
@@ -3738,9 +4103,11 @@ test("CLI work coordinates implementation, review, fixer, and gate roles", async
         runId: string;
         resourceId?: string;
         resourceCostClass?: string;
+        resourceFamily?: string;
       }).find((record) => record.runId === finalReviewRunId);
     assert.equal(finalReviewEvidence?.resourceId, "frontier-review");
     assert.equal(finalReviewEvidence?.resourceCostClass, "scarce-frontier");
+    assert.equal(finalReviewEvidence?.resourceFamily, "pinned-family");
     const gate = await runCli(["task", "gate", "0001"], directory);
     assert.equal(gate.exitCode, 0, `${gate.stdout}${gate.stderr}`);
     assert.match(gate.stdout, /Gate: pass/);
@@ -3870,7 +4237,7 @@ test("CLI concurrent worker results append one terminal result", async () => {
       ], directory),
     ]);
 
-    assert.equal(results.filter((result) => /already recorded for run/.test(result.stderr + result.stdout)).length, 1);
+    assert.equal(results.filter((result) => /already recorded for run/.test(result.stderr + result.stdout)).length, 1, JSON.stringify(results));
     const records = (await readFile(join(directory, ".agentic", "evidence.jsonl"), "utf8"))
       .trim().split(/\r?\n/).filter(Boolean).map((line) => JSON.parse(line) as { runId: string });
     assert.equal(records.filter((record) => record.runId === runId).length, 1);
@@ -4268,7 +4635,7 @@ test("CLI task verify --help shows usage", async () => {
   assert.match(result.stdout, /per-check evidence/);
 });
 
-test("CLI SIGINT aborts the active verification process group", { skip: process.platform === "win32", timeout: 30_000 }, async () => {
+test("CLI SIGINT aborts the active verification process group", { skip: process.platform === "win32", timeout: 60_000 }, async () => {
   await withTempDirectory(async (directory) => {
     await mkdir(join(directory, ".tasks"), { recursive: true });
     await mkdir(join(directory, ".agentic"), { recursive: true });
@@ -4301,6 +4668,8 @@ test("CLI SIGINT aborts the active verification process group", { skip: process.
       }
       return false;
     };
+    // Startup is not what this test proves; a loaded coverage run can take
+    // well over 10 s to reach the command, so allow for that before SIGINT.
     const pidReady = await waitFor(async () => {
       try {
         await readFile(pidFile);
@@ -4308,7 +4677,7 @@ test("CLI SIGINT aborts the active verification process group", { skip: process.
       } catch {
         return false;
       }
-    }, 10_000);
+    }, 30_000);
     assert.equal(pidReady, true, `verification descendant never started: ${stderr}`);
 
     const descendantPid = Number((await readFile(pidFile, "utf8")).trim());
@@ -4985,8 +5354,14 @@ test("CLI task create adds the committed-dist contract only for packaged-source 
     assert.equal(sourceTask.exitCode, 0, `${sourceTask.stdout}${sourceTask.stderr}`);
     const sourceContract = await readFile(join(directory, ".tasks", "0001-packaged-source-change.md"), "utf8");
     assert.match(sourceContract, /- dist\/\*\*/);
-    assert.match(sourceContract, /"id":"build-current"/);
-    assert.match(sourceContract, /pnpm build && test -z/);
+    function assertBuildCurrent(contract: string, build: string): void {
+      const checks = parseTaskMarkdown(contract).verification?.filter((check) => check.id === "build-current");
+      assert.equal(checks?.length, 1);
+      assert.equal(checks?.[0]?.required, true);
+      assert.equal(checks?.[0]?.command,
+        `rm -rf dist && ${build} && dist_status=$(git status --porcelain --untracked-files=all --ignored=matching -- dist) && test -z "$dist_status"`);
+    }
+    assertBuildCurrent(sourceContract, "pnpm build");
 
     await writeFile(join(directory, "package.json"), JSON.stringify({
       files: ["dist", "README.md"],
@@ -5007,7 +5382,7 @@ test("CLI task create adds the committed-dist contract only for packaged-source 
     ], directory);
     assert.equal(npmSourceTask.exitCode, 0, `${npmSourceTask.stdout}${npmSourceTask.stderr}`);
     const npmContract = await readFile(join(directory, ".tasks", "0002-npm-packaged-source-change.md"), "utf8");
-    assert.match(npmContract, /npm run build && test -z/);
+    assertBuildCurrent(npmContract, "npm run build");
 
     const docsTask = await runCli([
       "task", "create",

@@ -13,6 +13,7 @@ import {
   type RunEventType,
 } from "../agents/index.js";
 import { acquireTaskReservationDetailed, currentTaskCheckoutId, forceReleaseTaskReservation, legacyTaskCheckoutId, readTaskReservation, releaseTaskReservation, reservationCheckoutBinding, resolveReservationContext, TaskReservationError } from "../workspaces/reservations.js";
+import { withLifecycleAdmission } from "../repository/lifecycle-publication.js";
 import { withCommonTaskLock, type TaskCoordinationOptions } from "./common-lock.js";
 import { appendTaskEvidence, readTaskEvidence, type TaskEvidenceRecord } from "./evidence.js";
 import {
@@ -24,9 +25,15 @@ import { listTaskHumanDecisions } from "./review.js";
 import { readTaskReconciliation } from "./reconciliation.js";
 import {
   allTaskFiles,
+  assessTaskContractPin,
+  parseTaskContractSnapshot,
+  readTaskBaseline,
   findTaskFile,
   ensureTaskBaseline,
   loadTaskFile,
+  normalizeRepoPath,
+  proveTaskCompletionOwner,
+  readMergedTaskBaselineHistory,
   recordTaskHandoff,
   startTaskVerificationEpoch,
   type TaskClaimBaseline,
@@ -330,31 +337,46 @@ async function transition(
   event: RunEventType,
   update: (task: ProjectTask, agent: RegisteredAgent) => Promise<ProjectTask> | ProjectTask,
 ): Promise<ProjectTask> {
-  await requireLifecycleCheckoutRoot(options.rootDirectory, { allowNonGit: true });
-  return withCommonTaskLock(
+  return withLifecycleAdmission(options.rootDirectory, () => withCommonTaskLock(
     options.rootDirectory,
     options.taskId,
     event,
     () => transitionLocked(options, event, update),
     options.coordination,
-  );
+  ));
 }
 
-export async function claimTask(options: TaskTransitionOptions): Promise<ProjectTask> {
-  await requireLifecycleCheckoutRoot(options.rootDirectory, { allowNonGit: true });
-  // Lock order: the shared task coordination lock serializes claim against
-  // recovery and sibling checkouts, then the shared reservation is acquired,
-  // then the checkout-local task mutation lock guards the file write.
+/** A registry id must also be representable as a task owner and evidence agent. */
+export function requireTaskActor(owner: string): void {
+  if (owner === "none" || !owner.trim() || owner.length > 120) {
+    throw new Error("A task actor must have a registered id other than none, at most 120 characters.");
+  }
+}
+
+export async function claimTask(options: TaskTransitionOptions & { expectedContract?: string }): Promise<ProjectTask> {
+  // Acquire the reservation after checkout admission while holding the task
+  // coordination and checkout mutation locks.
+  requireTaskActor(options.owner);
   let reserved = false;
   const run = async () => {
+    // Plain claim may be needed to start a corrective epoch. An auto-claim
+    // promises an issuable contract and cannot cross an existing pin.
+    if (options.expectedContract !== undefined) {
+      const projected = parseTaskContractSnapshot(options.expectedContract);
+      const baseline = await readTaskBaseline(options.rootDirectory, options.taskId);
+      const pin = await assessTaskContractPin(options.rootDirectory, projected, baseline);
+      if (pin.mismatch) throw new Error(pin.mismatch);
+    }
     try {
-      const acquired = await acquireTaskReservationDetailed(options.rootDirectory, options.taskId, options.owner);
-      // Only release a reservation that this attempt created. An idempotent
-      // existing reservation belongs to the active claim and must survive a
-      // failed duplicate transition.
-      reserved = acquired?.created === true;
-      return await transitionLocked(options, "claim", (task) => {
+      return await transitionLocked(options, "claim", async (task) => {
         requireState(task, ["todo"]);
+        if (options.expectedContract !== undefined && options.expectedContract !== taskContractSnapshot(task)) {
+          throw new Error("Task contract changed during preflight. Retry with the current contract.");
+        }
+        const acquired = await acquireTaskReservationDetailed(options.rootDirectory, task.id, options.owner);
+        // An existing reservation belongs to its original claim and cannot
+        // be rolled back by this invocation.
+        reserved = acquired?.created === true;
         return {
           ...task,
           state: "doing",
@@ -390,13 +412,14 @@ export async function claimTask(options: TaskTransitionOptions): Promise<Project
       throw error;
     }
   };
-  if (options.coordinationHeld) return run();
-  return withCommonTaskLock(options.rootDirectory, options.taskId, "claim", run, options.coordination);
+  return withLifecycleAdmission(options.rootDirectory, () => options.coordinationHeld
+    ? run()
+    : withCommonTaskLock(options.rootDirectory, options.taskId, "claim", run, options.coordination));
 }
 
 export async function startTaskEpoch(options: TaskEpochOptions): Promise<TaskClaimBaseline> {
   await requireLifecycleCheckoutRoot(options.rootDirectory);
-  return withCommonTaskLock(options.rootDirectory, options.taskId, "epoch", () => withTaskLock(options.rootDirectory, options.taskDirectory, "epoch", options.taskId, async () => {
+  return withLifecycleAdmission(options.rootDirectory, () => withCommonTaskLock(options.rootDirectory, options.taskId, "epoch", () => withTaskLock(options.rootDirectory, options.taskDirectory, "epoch", options.taskId, async () => {
     const agent = await requireAgent(options.rootDirectory, options.owner);
     const taskPath = await findTaskFile(
       options.rootDirectory,
@@ -417,7 +440,7 @@ export async function startTaskEpoch(options: TaskEpochOptions): Promise<TaskCla
       reason: options.reason,
       ...(options.contractAmendment ? { contractAmendment: options.contractAmendment } : {}),
     });
-  }), options.coordination);
+  }), options.coordination));
 }
 
 export async function releaseTask(options: TaskTransitionOptions): Promise<ProjectTask> {
@@ -452,7 +475,7 @@ export async function blockTask(options: TaskTransitionOptions): Promise<Project
 }
 
 export async function reviewTask(options: TaskTransitionOptions): Promise<ProjectTask> {
-  return transition(options, "review", (task) => {
+  return (options.coordinationHeld ? transitionLocked : transition)(options, "review", (task) => {
     requireState(task, ["doing"]);
     requireOwner(task, options.owner);
     return {
@@ -639,8 +662,7 @@ async function resumeDoneTask(
 }
 
 export async function doneTask(options: TaskTransitionOptions): Promise<ProjectTask> {
-  await requireLifecycleCheckoutRoot(options.rootDirectory, { allowNonGit: true });
-  return withCommonTaskLock(options.rootDirectory, options.taskId, "done", () => withTaskLock(options.rootDirectory, options.taskDirectory, "done", options.taskId, async () => {
+  return withLifecycleAdmission(options.rootDirectory, () => withCommonTaskLock(options.rootDirectory, options.taskId, "done", () => withTaskLock(options.rootDirectory, options.taskDirectory, "done", options.taskId, async () => {
     const agent = await requireAgent(options.rootDirectory, options.owner);
     const taskPath = await findTaskFile(
       options.rootDirectory,
@@ -713,6 +735,27 @@ export async function doneTask(options: TaskTransitionOptions): Promise<ProjectT
         `Task ${task.id} already has a completion record that is not a gate-eligible pass; completion cannot append a second record. Inspect the evidence journal before retrying.`,
       );
     }
+    const ownershipHistory = candidateAfterEvaluation.baseline
+      ? await readMergedTaskBaselineHistory(options.rootDirectory, task.id)
+      : undefined;
+    if (ownershipHistory && !ownershipHistory.complete) {
+      throw new Error(`Task ${task.id} completion ownership cannot be proven: lifecycle sources are incomplete.`);
+    }
+    const ownershipTime = existing?.time ?? new Date().toISOString();
+    const ownershipTrailDigest = ownershipHistory
+      ? await proveTaskCompletionOwner({
+        rootDirectory: options.rootDirectory,
+        taskId: task.id,
+        taskFile: normalizeRepoPath(relative(options.rootDirectory, taskPath)),
+        baselineId: gate.subject.baselineId,
+        owner: agent.id,
+        time: ownershipTime,
+        chains: ownershipHistory.chains,
+        ...(gate.subject.headSha ? { headSha: gate.subject.headSha } : {}),
+        ...(existing?.completionTimeSnapshot?.ownershipTrailDigest
+          ? { pinnedDigest: existing.completionTimeSnapshot.ownershipTrailDigest } : {}),
+      })
+      : undefined;
     let completionRunId: string;
     if (reusable && existing) {
       if (existing.agent !== agent.id) {
@@ -771,6 +814,7 @@ export async function doneTask(options: TaskTransitionOptions): Promise<ProjectT
         runId: completionRunId,
         agent: agent.id,
         type: "completion",
+        time: ownershipTime,
         result: "pass",
         gateEligible: true,
         subject: gate.subject,
@@ -781,6 +825,7 @@ export async function doneTask(options: TaskTransitionOptions): Promise<ProjectT
           dependencyIds: [...task.dependsOn],
           decisionIds: pinnedDecisionIds,
           reconciliationId: reconciliationAtDone.record?.id ?? null,
+          ...(ownershipTrailDigest ? { ownershipTrailDigest } : {}),
           reviewUsage: {
             passesUsed: gate.resourceUsageAtEval.passesUsed,
             frontierPasses: gate.resourceUsageAtEval.frontierPasses,
@@ -841,7 +886,7 @@ export async function doneTask(options: TaskTransitionOptions): Promise<ProjectT
       );
     }
     return nextTask;
-  }), options.coordination);
+  }), options.coordination));
 }
 
 export async function cancelTask(options: TaskTransitionOptions): Promise<ProjectTask> {

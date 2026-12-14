@@ -1,3 +1,4 @@
+import { MAX_TASK_CONTRACT_UNITS, parseTaskContractSnapshot, taskContractSnapshot } from "../tasks/index.js";
 export const WORKER_PROTOCOL = "apk-worker-v1";
 export const WORKER_ROLES = ["implement", "review", "fix", "verify"];
 export const WORKER_STATUSES = ["completed", "failed", "changes_requested"];
@@ -42,6 +43,69 @@ function boundedList(value, label, maxItems = 64, maxItemLength = 320) {
     }
     return value.map((item, index) => text(item, `${label}[${index}]`, maxItemLength));
 }
+/**
+ * Authority-bearing constraints (file rules, acceptance criteria, verification
+ * commands and instructions) are carried exactly as the task contract states
+ * them: multiline text is allowed and nothing is shortened. Their only bound is
+ * the lifecycle's task contract bound: every APK task contract must fit the
+ * 100,000-character material-contract snapshot that verification and baselines
+ * enforce, and these items are part of that snapshot. The combined UTF-16
+ * length is measured, the unit of that bound, so decoding replacement
+ * characters cannot inflate it. Presentation fields keep WORKER_TEXT_LIMIT.
+ */
+export { MAX_TASK_CONTRACT_UNITS as WORKER_AUTHORITY_CHARACTERS };
+const LEGACY_AUTHORITY_ITEMS = 1024;
+function authorityList(value, label, limit) {
+    if (!Array.isArray(value)) {
+        throw new WorkerContractError(`${label} must be an array.`);
+    }
+    if (value.length > limit) {
+        throw new WorkerContractError(`${label} must contain at most ${limit} items.`);
+    }
+    return value.map((item, index) => {
+        if (typeof item !== "string" || item.trim().length === 0) {
+            throw new WorkerContractError(`${label}[${index}] must be a non-empty string.`);
+        }
+        return item;
+    });
+}
+function assertAuthoritySize(constraints) {
+    const characters = Object.values(constraints).flat().reduce((total, item) => total + item.length, 0);
+    if (characters > MAX_TASK_CONTRACT_UNITS) {
+        throw new WorkerContractError(`worker package.constraints must total at most ${MAX_TASK_CONTRACT_UNITS} characters (the task contract snapshot bound); found ${characters}.`);
+    }
+}
+function authorityConstraints(constraints, material) {
+    // Each nonempty item costs at least one UTF-16 unit. For new sessions
+    // the canonical snapshot below also bounds list framing and metadata.
+    const limit = material ? MAX_TASK_CONTRACT_UNITS : LEGACY_AUTHORITY_ITEMS;
+    const parsed = {
+        allowedFiles: authorityList(constraints.allowedFiles, "worker package.constraints.allowedFiles", limit),
+        forbiddenFiles: authorityList(constraints.forbiddenFiles, "worker package.constraints.forbiddenFiles", limit),
+        acceptanceCriteria: authorityList(constraints.acceptanceCriteria, "worker package.constraints.acceptanceCriteria", limit),
+        verification: authorityList(constraints.verification, "worker package.constraints.verification", limit),
+    };
+    assertAuthoritySize(parsed);
+    return parsed;
+}
+function taskConstraints(task) {
+    return {
+        allowedFiles: task.allowedFiles,
+        forbiddenFiles: task.forbiddenFiles,
+        acceptanceCriteria: task.acceptanceCriteria,
+        verification: task.verification
+            ? task.verification.map((check) => check.command ?? check.instruction ?? check.apkOperation ?? check.id)
+            : task.verificationCommands,
+    };
+}
+function packageContextFiles(value, label) {
+    // A task may select all its material paths plus generated project context.
+    const files = boundedList(value, label, MAX_TASK_CONTRACT_UNITS, MAX_TASK_CONTRACT_UNITS);
+    if (files.reduce((total, file) => total + file.length, 0) > 2 * MAX_TASK_CONTRACT_UNITS) {
+        throw new WorkerContractError(`${label} exceeds the path budget.`);
+    }
+    return files;
+}
 function optionalBoundedList(value, label, maxItems = 64, maxItemLength = 320) {
     return value === undefined ? undefined : boundedList(value, label, maxItems, maxItemLength);
 }
@@ -83,8 +147,13 @@ function parsePackage(value) {
     const expectations = objectValue(raw.outputExpectations, "worker package.outputExpectations");
     const provenance = objectValue(raw.provenance, "worker package.provenance");
     const diagnostics = optionalBoundedList(context.diagnostics, "worker package.context.diagnostics", 16);
+    const snapshot = raw.contractSnapshot;
+    if (snapshot !== undefined && typeof snapshot !== "string") {
+        throw new WorkerContractError("worker package.contractSnapshot must be a canonical material snapshot.");
+    }
     const packageValue = {
         protocol: WORKER_PROTOCOL,
+        ...(snapshot === undefined ? {} : { contractSnapshot: snapshot }),
         task: {
             id: text(task.id, "worker package.task.id", 120),
             title: text(task.title, "worker package.task.title"),
@@ -95,17 +164,13 @@ function parsePackage(value) {
             level: context.level === 1 || context.level === 2 || context.level === 3
                 ? context.level
                 : (() => { throw new WorkerContractError("worker package.context.level must be 1, 2, or 3."); })(),
-            files: boundedList(context.files, "worker package.context.files"),
+            files: snapshot === undefined ? boundedList(context.files, "worker package.context.files")
+                : packageContextFiles(context.files, "worker package.context.files"),
             ...(optionalNumber(context.budget, "worker package.context.budget") === undefined ? {} : { budget: context.budget }),
             ...(optionalNumber(context.estimatedUnits, "worker package.context.estimatedUnits") === undefined ? {} : { estimatedUnits: context.estimatedUnits }),
             ...(diagnostics === undefined ? {} : { diagnostics }),
         },
-        constraints: {
-            allowedFiles: boundedList(constraints.allowedFiles, "worker package.constraints.allowedFiles"),
-            forbiddenFiles: boundedList(constraints.forbiddenFiles, "worker package.constraints.forbiddenFiles"),
-            acceptanceCriteria: boundedList(constraints.acceptanceCriteria, "worker package.constraints.acceptanceCriteria"),
-            verification: boundedList(constraints.verification, "worker package.constraints.verification"),
-        },
+        constraints: authorityConstraints(constraints, snapshot !== undefined),
         outputExpectations: {
             requiredFields: boundedList(expectations.requiredFields, "worker package.outputExpectations.requiredFields", 16, 120),
             evidence: boundedList(expectations.evidence, "worker package.outputExpectations.evidence", 16),
@@ -117,6 +182,8 @@ function parsePackage(value) {
         provenance: {
             runId: validateWorkerRunId(text(provenance.runId, "worker package.provenance.runId", 120)),
             ...(optionalText(provenance.resourceId, "worker package.provenance.resourceId", 160) ? { resourceId: provenance.resourceId } : {}),
+            ...(snapshot !== undefined && optionalText(provenance.resourceFamily, "worker package.provenance.resourceFamily", 160)
+                ? { resourceFamily: provenance.resourceFamily } : {}),
             ...(provenance.resourceCostClass === "local-free"
                 || provenance.resourceCostClass === "cheap"
                 || provenance.resourceCostClass === "standard"
@@ -130,6 +197,14 @@ function parsePackage(value) {
             ...(optionalText(provenance.worktreeId, "worker package.provenance.worktreeId", 240) ? { worktreeId: provenance.worktreeId } : {}),
         },
     };
+    if (snapshot !== undefined) {
+        const material = parseTaskContractSnapshot(snapshot);
+        if (material.id !== packageValue.task.id || workerSummary(material.title, "title") !== packageValue.task.title
+            || workerSummary(material.goal, "goal") !== packageValue.task.goal
+            || JSON.stringify(taskConstraints(material)) !== JSON.stringify(packageValue.constraints)) {
+            throw new WorkerContractError("Worker package projection conflicts with its material contract.");
+        }
+    }
     return packageValue;
 }
 function parseEvidence(value, index) {
@@ -173,7 +248,7 @@ function parseReviewBinding(value) {
         ...(optionalText(raw.headSha, "worker package.review.headSha", 160) ? { headSha: raw.headSha } : {}),
         candidateId: text(raw.candidateId, "worker package.review.candidateId", 240),
         worktreeId: text(raw.worktreeId, "worker package.review.worktreeId", 240),
-        changedFiles: boundedList(raw.changedFiles, "worker package.review.changedFiles"),
+        changedFiles: packageContextFiles(raw.changedFiles, "worker package.review.changedFiles"),
     };
 }
 function parseResult(value) {
@@ -188,7 +263,7 @@ function parseResult(value) {
         role: workerRole(raw.role, "worker result.role"),
         runId: validateWorkerRunId(text(raw.runId, "worker result.runId", 120)),
         status,
-        ...(optionalBoundedList(raw.commitIds, "worker result.commitIds") ? { commitIds: raw.commitIds } : {}),
+        ...(optionalBoundedList(raw.commitIds, "worker result.commitIds", 64, 160) ? { commitIds: raw.commitIds } : {}),
         ...(optionalText(raw.diffId, "worker result.diffId", 160) ? { diffId: raw.diffId } : {}),
         ...(raw.evidence === undefined ? {} : { evidence: parseEvidenceList(raw.evidence) }),
         ...(optionalBoundedList(raw.reviewFindings, "worker result.reviewFindings", 32) ? { reviewFindings: raw.reviewFindings } : {}),
@@ -224,29 +299,27 @@ export function parseWorkerStatus(value) {
 }
 /** The package carries a bounded summary; the task file and prompt remain
  * authoritative and retain the complete goal. External parser limits stay strict. */
-function workerGoalSummary(goal) {
-    if (goal.length <= WORKER_TEXT_LIMIT)
-        return goal;
-    const suffix = "… [full goal: task contract]";
+function workerSummary(goal, field) {
+    const singleLine = goal.replace(/\r\n?|\n/g, " ");
+    if (singleLine.length <= WORKER_TEXT_LIMIT)
+        return singleLine;
+    const suffix = `… [full ${field}: task contract]`;
     let prefix = "";
-    for (const character of goal) {
-        const next = character === "\n" || character === "\r" ? " " : character;
-        if (prefix.length + next.length > WORKER_TEXT_LIMIT - suffix.length)
+    for (const character of singleLine) {
+        if (prefix.length + character.length > WORKER_TEXT_LIMIT - suffix.length)
             break;
-        prefix += next;
+        prefix += character;
     }
     return `${prefix.trimEnd()}${suffix}`;
 }
 export function createWorkerPackage(task, context, options) {
-    const verification = task.verification
-        ? task.verification.map((check) => check.command ?? check.instruction ?? check.id)
-        : task.verificationCommands;
     return parsePackage({
         protocol: WORKER_PROTOCOL,
+        contractSnapshot: taskContractSnapshot(task),
         task: {
             id: task.id,
-            title: task.title,
-            goal: workerGoalSummary(task.goal),
+            title: workerSummary(task.title, "title"),
+            goal: workerSummary(task.goal, "goal"),
         },
         role: options.role,
         context: {
@@ -258,12 +331,7 @@ export function createWorkerPackage(task, context, options) {
                 ? { diagnostics: context.diagnostics.map((diagnostic) => diagnostic.message) }
                 : {}),
         },
-        constraints: {
-            allowedFiles: task.allowedFiles,
-            forbiddenFiles: task.forbiddenFiles,
-            acceptanceCriteria: task.acceptanceCriteria,
-            verification,
-        },
+        constraints: taskConstraints(task),
         outputExpectations: {
             requiredFields: ["taskId", "role", "runId", "status"],
             evidence: ["evidence references", "subject/provenance identity when available"],
@@ -274,7 +342,8 @@ export function createWorkerPackage(task, context, options) {
         ...(options.handoff === undefined ? {} : { handoff: options.handoff }),
         provenance: {
             runId: options.runId,
-            ...(options.resourceId ? { resourceId: options.resourceId } : {}),
+            ...(options.resourceId !== undefined ? { resourceId: options.resourceId } : {}),
+            ...(options.resourceFamily !== undefined ? { resourceFamily: options.resourceFamily } : {}),
             ...(options.resourceCostClass ? { resourceCostClass: options.resourceCostClass } : {}),
             ...(options.repository ? { repository: options.repository } : {}),
             ...(options.headSha ? { headSha: options.headSha } : {}),

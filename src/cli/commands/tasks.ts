@@ -1,5 +1,7 @@
 import { relative, resolve } from "node:path";
 
+import { historicalCompletionFormats, type HistoricalCompletionFormat } from "../../core/tasks/completion-format.js";
+import { readTaskEvidenceWithSources } from "../../core/tasks/evidence.js";
 import { readAgenticConfigFile } from "../../core/config/index.js";
 import {
   ACTIVE_TASK_STATES,
@@ -19,6 +21,7 @@ const TASKS_HELP_TEXT = [
   "",
   "By default only active tasks (todo, doing, review, blocked) are shown.",
   "Use --all to include done, canceled, and archived tasks.",
+  "Done tasks show their completion evidence format, not a historical Gate verdict.",
   "Use --json for a deterministic machine-readable projection.",
 ].join("\n");
 
@@ -119,6 +122,18 @@ export async function runTasksCommand(argv: string[]): Promise<number> {
       );
     });
 
+    const doneTaskIds = filtered.filter(({ task }) => task.state === "done").map(({ task }) => task.id);
+    let completionFormats: ReadonlyMap<string, HistoricalCompletionFormat> | undefined;
+    if (doneTaskIds.length > 0) {
+      try {
+        const evidence = await readTaskEvidenceWithSources(rootDirectory);
+        completionFormats = historicalCompletionFormats(doneTaskIds, evidence.records, evidence.complete);
+      } catch {
+        // Format diagnostics must not hide the task inventory or turn an
+        // unreadable journal into a claim that history is legacy.
+        completionFormats = historicalCompletionFormats(doneTaskIds, [], false);
+      }
+    }
     if (hasJsonFlag(argv)) {
       console.log(JSON.stringify(filtered.map((file) => ({
         id: file.task.id,
@@ -129,10 +144,12 @@ export async function runTasksCommand(argv: string[]): Promise<number> {
         parallel: file.task.parallel,
         title: file.task.title,
         path: file.path,
+        ...(completionFormats?.has(file.task.id)
+          ? { completionFormat: completionFormats.get(file.task.id) } : {}),
       })), null, 2));
       return 0;
     }
-    console.log(renderTasksTable(filtered));
+    console.log(renderTasksTable(filtered, completionFormats));
     return 0;
   } catch (error: unknown) {
     console.error(error instanceof Error ? error.message : String(error));

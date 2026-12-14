@@ -1,0 +1,118 @@
+{
+  "environment": {
+    "host": "Linux 6.8 x86_64",
+    "node": "24.22.3",
+    "pnpm": "10.28.1",
+    "method": "two warmups ignored; three timed runs; /usr/bin/time wall seconds and max RSS KiB; median reported; Git subprocess count from strace execve of /usr/bin/git"
+  },
+  "cases": [
+    {
+      "label": "self/status",
+      "medianSeconds": 3.17,
+      "rssMb": 200,
+      "gitSubprocesses": 267
+    },
+    {
+      "label": "self/attention",
+      "medianSeconds": 2.97,
+      "rssMb": 200,
+      "gitSubprocesses": 267
+    },
+    {
+      "label": "self/workers",
+      "medianSeconds": 0.16,
+      "rssMb": 73
+    },
+    {
+      "label": "self/tasks",
+      "medianSeconds": 0.42,
+      "rssMb": 124
+    },
+    {
+      "label": "self/gate-0359",
+      "medianSeconds": 0.62,
+      "rssMb": 158
+    },
+    {
+      "label": "self/provenance-0359",
+      "medianSeconds": 0.58,
+      "rssMb": 128
+    },
+    {
+      "label": "self/workspaces",
+      "medianSeconds": 0.2,
+      "rssMb": 76
+    },
+    {
+      "label": "nuts/status",
+      "medianSeconds": 7.13,
+      "rssMb": 526,
+      "gitSubprocesses": 449
+    },
+    {
+      "label": "nuts/attention",
+      "medianSeconds": 7.46,
+      "rssMb": 526,
+      "gitSubprocesses": 449
+    },
+    {
+      "label": "nuts/tasks",
+      "medianSeconds": 0.39,
+      "rssMb": 90
+    },
+    {
+      "label": "nuts/gate-0002",
+      "medianSeconds": 0.29,
+      "rssMb": 91
+    },
+    {
+      "label": "nuts/provenance-0002",
+      "medianSeconds": 0.51,
+      "rssMb": 95
+    },
+    {
+      "label": "translator/status",
+      "medianSeconds": 2.78,
+      "rssMb": 208,
+      "gitSubprocesses": 258
+    },
+    {
+      "label": "translator/tasks",
+      "medianSeconds": 0.5,
+      "rssMb": 116
+    },
+    {
+      "label": "translator/gate-0543",
+      "medianSeconds": 0.25,
+      "rssMb": 93
+    },
+    {
+      "label": "media/status",
+      "medianSeconds": 0.44,
+      "rssMb": 87,
+      "gitSubprocesses": 38
+    },
+    {
+      "label": "media/tasks",
+      "medianSeconds": 0.24,
+      "rssMb": 84
+    },
+    {
+      "label": "release/status",
+      "medianSeconds": 0.69,
+      "rssMb": 92,
+      "gitSubprocesses": 130
+    },
+    {
+      "label": "release/tasks",
+      "medianSeconds": 0.22,
+      "rssMb": 77
+    }
+  ],
+  "notes": [
+    "Nuts Garden and Translator Agent copies are read-only disposable clones with their .agentic journals copied; no real downstream repository was modified.",
+    "The first status after copying can retry because of the diagnostic snapshot; measured runs were warm.",
+    "The task gate cases are legacy/blocked gates; their fast time is not evidence that a full historical proof is cheap.",
+    "Self/status includes 211 active/archived task files and a 3.4 MB evidence journal with no managed workspaces."
+  ]
+}

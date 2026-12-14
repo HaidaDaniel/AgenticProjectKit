@@ -119,6 +119,68 @@ exist; it died mid-settlement), or to follow the operator repair procedure for
 the journal as a whole. APK never rewrites or deletes journal history. The
 `--record` external-result path writes no run records by design.
 
+## Linux process recovery after APK death
+
+On Linux, local shell verification runs in a private process group under a
+guardian. Before admitting the shell, APK records the guardian PID, exact
+kernel start ticks, boot ID and PID namespace in a bounded, checkout-local
+receipt journal under `.agentic/runs/verification-processes/`. The receipt is
+synchronized before APK opens the control gate. A durable run-bound header
+precedes the guarded started record; a header without child identities means
+no check was admitted, whereas an expected but missing or malformed receipt
+is unresolved. Losing the parent pipe before
+the gate opens launches no command. Losing the pipe after admission triggers
+group termination and escalation while the guardian still owns the group
+identity. The shell cannot inherit the guardian's control or result channel.
+
+After an unexpected APK exit, use the same checkout and task:
+
+```sh
+apk task verify <task-id> --check-files-only --owner <agent-id>
+```
+
+The run settlement inspects guardian receipts from that checkout. It does
+not use saved PIDs to send signals. A current guardian, a surviving session
+member (including in a different process group), uncertain process visibility,
+an invalid receipt or a different host/PID namespace leaves the interrupted
+run unsettled with a diagnostic. If the guardian cannot respond before
+the runner's bounded termination deadline, the CLI returns a failure and
+leaves recovery pending rather than issuing an unverified signal. While a dead
+run has unresolved containment, the same task cannot launch further checks.
+Once the session is gone, rerunning the command settles the old run without
+replaying its commands. Running without `--check-files-only` performs the
+normally selected checks. Parallel live runs remain separate.
+
+This applies to Linux with accessible procfs and a filesystem that supports
+the durable receipt writes. Linux PIDs in a container can remain visible as
+zombies until its init reaps them; zombies are not surviving work. A process
+group does not contain a check that deliberately changes its process group or
+session. To detect a descendant that calls `setsid` or otherwise leaves the
+recorded group while keeping its inherited environment, the guarded shell
+receives an opaque `APK_VERIFICATION_RUN_TOKEN` environment marker; recovery
+scans readable `/proc/<pid>/environ` entries and reports a survivor that still
+carries the marker.
+
+The detection is deliberately bounded, not absolute. A descendant re-executed
+with a cleared environment (`setsid env -i …`), a non-dumpable/setuid helper, an
+environment that procfs does not expose, or a process re-executed with an
+environment from which the marker was removed is indistinguishable from an
+unrelated process. In that case
+APK can settle the run without reporting a survivor even though the process
+remains; it does not claim that the tree is orphan-free. APK never kills from a
+saved PID, so an out-of-band operator may need to inspect the host and
+terminate the reported or suspected process, then rerun recovery. A guardian
+independently killed or stopped, host/PID namespace changes and inaccessible
+procfs can likewise require platform/operator inspection. APK leaves detected
+uncertainty visible instead of attempting an unverified kill. The existing
+timeout/cancel handling remains on macOS and Windows; automatic cleanup after
+abnormal parent death is not provided there, and no platform other than Linux
+claims guardian containment. Builtin APK operations are outside the guarded
+default shell runner.
+
+Keep these receipts when diagnosing or preserving a checkout; they are
+local process observations, not PASS evidence or reusable signal authority.
+
 ## Concurrent runs and run ownership
 
 Verification runs are owned per run ID, and the journal records ownership

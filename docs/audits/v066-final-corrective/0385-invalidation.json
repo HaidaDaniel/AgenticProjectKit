@@ -1,0 +1,49 @@
+{
+  "commit": "3e642ed77df9ddbe3e8561024346c2885ee0f7b7",
+  "rows": [
+    {
+      "scenario": "quiet",
+      "complete": true,
+      "diagnostics": [],
+      "authority": "unchanged",
+      "result": "returned"
+    },
+    {
+      "scenario": "publication-lock",
+      "complete": true,
+      "diagnostics": [],
+      "authority": "Lifecycle journal inputs changed during the ownership read.",
+      "result": "Diagnostic snapshot unavailable: inputs changed during capture (lifecycle ownership journals); retry with a new invocation."
+    },
+    {
+      "scenario": "task-lock",
+      "complete": true,
+      "diagnostics": [],
+      "authority": "unchanged",
+      "result": "Diagnostic snapshot unavailable: inputs changed during capture (.tasks); retry with a new invocation."
+    },
+    {
+      "scenario": "journal",
+      "complete": true,
+      "diagnostics": [],
+      "authority": "unchanged",
+      "result": "Diagnostic snapshot unavailable: inputs changed during capture (.agentic/evidence.jsonl); retry with a new invocation."
+    },
+    {
+      "scenario": "malformed-intent",
+      "complete": false,
+      "diagnostics": [
+        "Pending workspace removal intent is unreadable; lifecycle source coverage cannot be proven."
+      ],
+      "authority": "Lifecycle journal source inventory changed or is incomplete.",
+      "result": "Diagnostic snapshot unavailable: inputs changed during capture (lifecycle ownership journals); retry with a new invocation."
+    },
+    {
+      "scenario": "task-ABA",
+      "complete": true,
+      "diagnostics": [],
+      "authority": "unchanged",
+      "result": "Diagnostic snapshot unavailable: inputs changed during capture (.tasks); retry with a new invocation."
+    }
+  ]
+}

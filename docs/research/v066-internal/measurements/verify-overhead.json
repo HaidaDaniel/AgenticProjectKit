@@ -1,0 +1,9 @@
+{
+  "environment": {"node": "24.22.3", "fixture": "disposable Git repository with one claimed task and one automated check command `true`"},
+  "runs": [
+    {"run": 1, "seconds": 0.49, "rssMb": 83},
+    {"run": 2, "seconds": 0.47, "rssMb": 83},
+    {"run": 3, "seconds": 0.64, "rssMb": 84}
+  ],
+  "note": "Includes task file/scope checks, evidence and run-journal appends and the Linux guardian path; not a full test-suite execution."
+}

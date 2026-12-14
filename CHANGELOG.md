@@ -12,6 +12,10 @@ version. During pre-tag work, the package may advance while this entry continues
 the previous validated release. See the [release index](docs/releases/index.md) for the
 canonical version marker and promotion chronology.
 
+## Candidate under qualification
+
+The [v0.6.6 candidate](docs/releases/v0.6.6.md) covers task history, interrupted verification, workspace removal and worker issuance. Publication is pending.
+
 ## Unreleased work
 
 There is no `Unreleased` section. Proposed and active work belongs in task contracts and

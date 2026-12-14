@@ -1,6 +1,7 @@
+import { historicalCompletionFormats } from "./completion-format.js";
 import { withDiagnosticSnapshot, type TaskDiagnosticSnapshot } from "./diagnostics.js";
 import { writeAnalyticsSummary } from "../analytics/index.js";
-import { summarizeStatus } from "../status/index.js";
+import { readStatusSnapshot, summarizeStatus } from "../status/index.js";
 import { buildAttentionView } from "../status/attention.js";
 import type { ConfigReader } from "../config/file.js";
 import { execFile, spawn } from "node:child_process";
@@ -8,6 +9,9 @@ import { createHash } from "node:crypto";
 import fsPromises, { appendFile, chmod, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, symlink, unlink, utimes, writeFile } from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
 import { assertLifecycleSourceInventory, listLifecycleSources, readLifecycleDirectoryFiles, readLifecycleTextFiles } from "../repository/lifecycle-sources.js";
+import { captureLifecycleSource, PRESERVED_LIFECYCLE_DIRECTORY, publishLifecycleSnapshot, serializePreservedLifecycle } from "../repository/lifecycle-preservation.js";
+import { publishLifecycleRemovalIntent, readLifecycleRemovalIntent } from "../repository/lifecycle-removal.js";
+import { withLifecyclePublication } from "../repository/lifecycle-publication.js";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -121,12 +125,14 @@ import {
   renderDogfoodResult,
   startDogfoodSession,
   writeTaskFile,
+  proveTaskCompletionOwner,
   type TaskClaimBaseline,
   type ProjectTaskFile,
   type ProjectTask,
   type TaskEvidenceRecord,
   type LocalLockMetadata,
 } from "./index.js";
+import { createVerificationGuardianJournal, inspectVerificationGuardians, parseVerificationGuardianJournal, recordVerificationGuardian, VERIFICATION_PROCESS_RECEIPTS } from "./verification-processes.js";
 import { PROCESS_START, type ProcessLiveness } from "./lock.js";
 import { isGateEligibleEvidence } from "./gate.js";
 import {
@@ -153,7 +159,7 @@ import {
 } from "./claim-recovery.js";
 import { withCommonTaskLock } from "./common-lock.js";
 import { acquireTaskReservation, branchReservationId, forceReleaseTaskReservation, readTaskReservation, rebindTaskReservation } from "../workspaces/reservations.js";
-import { createWorkspace, listCommonGitWorktreeInventory, listWorkspaceStatuses, prepareWorkspace, readAllWorkspaceRecords, removeWorkspace, workspaceRecordPath } from "../workspaces/index.js";
+import { createWorkspace, listCommonGitWorktreeInventory, listWorkspaceStatuses, prepareWorkspace, preserveWorkspaceLifecycle, readAllWorkspaceRecords, removeWorkspace, workspaceRecordPath } from "../workspaces/index.js";
 import { adoptWorkspace } from "../workspaces/adoption.js";
 import {
   claimTask,
@@ -7109,7 +7115,7 @@ test("verification escalates timeout and cancellation to kill SIGTERM-ignoring d
     };
     const waitForDeath = async (pid: number): Promise<boolean> => {
       for (let attempt = 0; attempt < 60; attempt += 1) {
-        if (!processIsAlive(pid)) return true;
+        if (process.platform === "linux" ? !(await linuxVerificationProcessRunning(pid)) : !processIsAlive(pid)) return true;
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
       return false;
@@ -7160,7 +7166,11 @@ test("verification escalates timeout and cancellation to kill SIGTERM-ignoring d
       commandTimeoutMs: 5_000,
       signal: controller.signal,
     });
-    setTimeout(() => controller.abort(), 400);
+    // Wait for durable admission evidence before cancelling; a fixed delay can
+    // race the bounded receipt write on a loaded host and would prove only that
+    // pre-admission cancellation launches nothing.
+    assert.equal(await waitForFile(cancelPidFile, 10_000), true);
+    controller.abort();
     const cancelled = await pending;
     assert.equal(cancelled.commandsRun[0]?.processOutcome?.kind, "cancelled");
     const cancelPid = Number(await readFile(cancelPidFile, "utf8"));
@@ -8358,6 +8368,8 @@ test("build-current rejects no-op builds and ignored dist output", async () => {
     await git("commit", "--quiet", "-m", "initial stale-output fixture");
 
     await assert.rejects(() => execFileAsync("sh", ["-c", packagedDistCheckCommand("pnpm build")], { cwd: directory }));
+    await assert.rejects(execFileAsync("sh", ["-c", `git() { return 73; }; ${packagedDistCheckCommand("true")}`], { cwd: directory }),
+      (error: NodeJS.ErrnoException) => String(error.code) === "73", "empty stdout must not mask a failed Git invocation");
     const noOpStatus = await execFileAsync("git", ["status", "--porcelain", "--untracked-files=all", "--ignored=matching", "--", "dist"], { cwd: directory });
     assert.match(noOpStatus.stdout, /D dist\/index\.js/);
 
@@ -10012,6 +10024,274 @@ test("done task gate fails closed for legacy completions without a record", asyn
     assert.equal(gate.comparisonKnown, false);
     assert.ok(gate.blockers.some((blocker) => blocker.includes("no completion record")));
     assert.ok(gate.blockers.some((blocker) => blocker.includes("legacy or unknown completion")));
+    assert.equal((await buildTaskProvenance(directory, ".tasks", gate.taskId)).completionFormat, "legacy/unknown");
+  });
+});
+
+test("preserved lifecycle receipts re-prove a done task after its workspace journals are removed", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupDoneTaskRepository(directory);
+    const implementSha = await completeCommittedDoneTask(directory);
+
+    // Simulate a lifecycle store that belongs to a linked workspace: move the
+    // authoritative evidence and baseline journals out of the primary checkout
+    // and publish an immutable receipt bound to that disposable workspace.
+    const workspace = join(directory, "preserved-workspace");
+    await mkdir(join(workspace, ".agentic"), { recursive: true });
+    for (const name of ["evidence.jsonl", "task-baselines.jsonl"]) {
+      await rename(join(directory, ".agentic", name), join(workspace, ".agentic", name));
+    }
+    const source = {
+      repositoryId: `repository:${createHash("sha256").update(directory).digest("hex")}`,
+      workspaceId: "ws-preserved-fixture",
+      worktreeId: `worktree:${"b".repeat(64)}`,
+      taskId: "0007",
+      branch: "preserved-fixture",
+      registrationHead: implementSha,
+    };
+    const snapshot = await captureLifecycleSource(workspace, source);
+    const published = await publishLifecycleSnapshot(join(directory, ".git"), serializePreservedLifecycle(snapshot));
+    assert.equal(published.reused, false);
+    await rm(workspace, { recursive: true, force: true });
+
+    const discovery = await listLifecycleSources(directory);
+    assert.equal(discovery.complete, true, discovery.diagnostics.join("; "));
+    assert.ok(discovery.sources.some((entry) => entry.preserved !== undefined), "preserved receipt must be admitted as a source");
+
+    const gate = await evaluateTaskCompletionGate({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007" });
+    assert.equal(gate.passed, true, renderTaskCompletionGate(gate));
+    assert.equal(gate.subject.headSha, implementSha);
+
+    // Repeated publication is idempotent and must not create a second receipt.
+    const again = await publishLifecycleSnapshot(join(directory, ".git"), serializePreservedLifecycle(snapshot));
+    assert.equal(again.reused, true);
+    assert.equal((await readdir(join(directory, ".git", PRESERVED_LIFECYCLE_DIRECTORY)))
+      .filter((name) => name.endsWith(".json")).length, 1);
+  });
+});
+
+test("a preserved receipt that conflicts with a live record fails closed instead of winning by age", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupDoneTaskRepository(directory);
+    await completeCommittedDoneTask(directory);
+    const sourceEvidence = (await readFile(join(directory, ".agentic", "evidence.jsonl"), "utf8"))
+      .split("\n").filter((line) => line.trim() !== "")[0]!;
+    const tampered = { ...JSON.parse(sourceEvidence), summary: "tampered preserved copy" };
+    const workspace = join(directory, "conflicting-workspace");
+    await mkdir(join(workspace, ".agentic"), { recursive: true });
+    await writeFile(join(workspace, ".agentic", "evidence.jsonl"), `${JSON.stringify(tampered)}\n`, "utf8");
+    const source = {
+      repositoryId: `repository:${createHash("sha256").update(directory).digest("hex")}`,
+      workspaceId: "ws-conflicting-fixture",
+      worktreeId: `worktree:${"f".repeat(64)}`,
+      taskId: "0007",
+      branch: "conflicting-fixture",
+      registrationHead: "0123456789abcdef0123456789abcdef01234567",
+    };
+    await publishLifecycleSnapshot(
+      join(directory, ".git"),
+      serializePreservedLifecycle(await captureLifecycleSource(workspace, source)),
+    );
+    await rm(workspace, { recursive: true, force: true });
+
+    await assert.rejects(
+      () => readTaskEvidenceWithSources(directory, "0007"),
+      /conflict/i,
+    );
+    await assert.rejects(
+      () => evaluateTaskCompletionGate({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007" }),
+      /conflict/i,
+    );
+  });
+});
+
+test("a malformed preserved receipt fails historical completion closed instead of being ignored", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupDoneTaskRepository(directory);
+    await completeCommittedDoneTask(directory);
+    const archiveDirectory = join(directory, ".git", PRESERVED_LIFECYCLE_DIRECTORY);
+    await mkdir(archiveDirectory, { recursive: true, mode: 0o700 });
+    await writeFile(join(archiveDirectory, `${"c".repeat(64)}.json`), "{\"protocol\":\"apk-lifecycle-preservation-v1\"}\n", { mode: 0o600 });
+
+    const discovery = await listLifecycleSources(directory);
+    assert.equal(discovery.complete, false);
+    assert.ok(discovery.diagnostics.some((line) => /preserved lifecycle receipt/i.test(line)));
+  });
+});
+
+test("end-to-end completed workspace survives preservation and removal with a provable historical gate", { timeout: 120_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    const git = async (cwd: string, ...args: string[]) => execFileAsync("git", args, { cwd });
+    await git(directory, "init", "--quiet");
+    await git(directory, "config", "user.email", "apk@example.test");
+    await git(directory, "config", "user.name", "APK");
+    await writeFile(join(directory, ".gitignore"), ".agentic/\n");
+    await mkdir(join(directory, ".tasks"), { recursive: true });
+    await mkdir(join(directory, "src"), { recursive: true });
+    await writeFile(join(directory, "src", "seed.ts"), "export const seed = true;\n");
+    await writeTaskFile(join(directory, ".tasks", "0007-e2e.md"), {
+      ...TASK,
+      id: "0007",
+      title: "End-to-end preserved evidence",
+      risk: "medium",
+      dependsOn: [],
+      allowedFiles: ["src/**", ".tasks/0007-*", "docs/progress.md"],
+      verificationCommands: ["pass"],
+    });
+    await git(directory, "add", "-A");
+    await git(directory, "commit", "--quiet", "-m", "initial");
+    await registerAgent(directory, { id: "owner-a", developer: "alice", platform: "generic", model: "fixture" });
+    await registerAgent(directory, { id: "reviewer-a", developer: "bob", platform: "generic", model: "fixture" });
+
+    const prepared = await prepareWorkspace({ rootDirectory: directory, taskId: "0007", owner: "owner-a", name: "e2e" });
+    const workspace = prepared.checkoutPath;
+    await writeFile(join(workspace, "src", "impl.ts"), "export const impl = true;\n", "utf8");
+    await git(workspace, "add", "-A");
+    await git(workspace, "commit", "--quiet", "-m", "implement 0007");
+    const verification = await verifyTask({
+      rootDirectory: workspace, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a",
+      runCommand: async () => 0,
+    });
+    await recordTaskReview({
+      rootDirectory: workspace, taskDirectory: ".tasks", taskId: "0007",
+      reviewer: "reviewer-a", outcome: "pass", implementationRunId: verification.runId,
+    });
+    await doneTask({ rootDirectory: workspace, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" });
+    await git(workspace, "add", "-A");
+    await git(workspace, "commit", "--quiet", "-m", "done 0007");
+    await git(directory, "merge", "--ff-only", prepared.record.branch);
+
+    const removed = await removeWorkspace({ rootDirectory: directory, id: prepared.record.id, apply: true });
+    assert.equal(removed.removed, true);
+    const receipts = (await readdir(join(directory, ".git", PRESERVED_LIFECYCLE_DIRECTORY)))
+      .filter((name) => name.endsWith(".json"));
+    assert.equal(receipts.length, 1);
+
+    const discovery = await listLifecycleSources(directory);
+    assert.equal(discovery.complete, true, discovery.diagnostics.join("; "));
+    assert.ok(discovery.sources.some((source) => source.preserved !== undefined));
+    const gate = await evaluateTaskCompletionGate({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007" });
+    assert.equal(gate.passed, true, renderTaskCompletionGate(gate));
+  });
+});
+
+test("workspace cleanup publishes preserved lifecycle before removing the worktree", async () => {
+  await withTempDirectory(async (directory) => {
+    const { created } = await setupCanonicalCleanupFixture(directory);
+    // Real APK workspaces ignore their runtime journals; this fixture predates
+    // the generated ignore rules, so exclude them locally instead of making
+    // the worktree dirty for cleanup.
+    await appendFile(join(directory, ".git", "info", "exclude"), ".agentic/\n", "utf8");
+    await registerAgent(created.record.worktreePath, { id: "workspace-agent", developer: "alice", platform: "generic", model: "fixture" });
+    const removed = await removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true });
+    assert.equal(removed.removed, true);
+    const receipts = (await readdir(join(directory, ".git", PRESERVED_LIFECYCLE_DIRECTORY)))
+      .filter((name) => name.endsWith(".json"));
+    assert.equal(receipts.length, 1);
+    const discovery = await listLifecycleSources(directory);
+    assert.equal(discovery.complete, true, discovery.diagnostics.join("; "));
+    assert.ok(discovery.sources.some((entry) => entry.preserved !== undefined));
+  });
+});
+
+test("workspace preservation previews, publishes exact bytes, and is idempotent", async () => {
+  await withTempDirectory(async (directory) => {
+    const { created } = await setupCanonicalCleanupFixture(directory);
+    await registerAgent(created.record.worktreePath, { id: "workspace-agent", developer: "alice", platform: "generic", model: "fixture" });
+    const archiveDirectory = join(directory, ".git", PRESERVED_LIFECYCLE_DIRECTORY);
+
+    const preview = await preserveWorkspaceLifecycle({ rootDirectory: directory, id: created.record.id });
+    assert.equal(preview.applied, false);
+    assert.ok(preview.files.length > 0);
+    await assert.rejects(readdir(archiveDirectory), /ENOENT/);
+
+    const applied = await preserveWorkspaceLifecycle({ rootDirectory: directory, id: created.record.id, apply: true });
+    assert.equal(applied.applied, true);
+    assert.equal(applied.cleanupAuthorized, false);
+    assert.ok(applied.path);
+    assert.equal(applied.path!.endsWith(`${applied.digest}.json`), true);
+    const receipt = await stat(applied.path!);
+    assert.equal(receipt.mode & 0o777, 0o600);
+    const directoryStat = await stat(archiveDirectory);
+    assert.equal(directoryStat.mode & 0o777, 0o700);
+
+    const replay = await preserveWorkspaceLifecycle({ rootDirectory: directory, id: created.record.id, apply: true });
+    assert.equal(replay.reused, true);
+    assert.equal((await readdir(archiveDirectory)).filter((name) => name.endsWith(".json")).length, 1);
+  });
+});
+
+test("workspace preservation refuses unsettled verification and hardlinked receipts", async () => {
+  await withTempDirectory(async (directory) => {
+    const { created } = await setupCanonicalCleanupFixture(directory);
+    const workspace = created.record.worktreePath;
+    await appendVerificationRunRecord(workspace, {
+      event: "started",
+      taskId: "0007",
+      runId: "verify-preserve-unsettled",
+      owner: "owner-a",
+      process: { pid: process.pid, processStart: new Date().toISOString() },
+    });
+    await assert.rejects(
+      () => preserveWorkspaceLifecycle({ rootDirectory: directory, id: created.record.id, apply: true }),
+      /unsettled verification run/,
+    );
+    const records = await readVerificationRunRecords(workspace, "0007");
+    await appendVerificationRunRecord(workspace, {
+      event: "terminal",
+      taskId: "0007",
+      runId: "verify-preserve-unsettled",
+      owner: "owner-a",
+      process: records[0]!.process,
+      outcome: "fail",
+      endTime: new Date().toISOString(),
+      reason: "fixture settled",
+    });
+    const applied = await preserveWorkspaceLifecycle({ rootDirectory: directory, id: created.record.id, apply: true });
+    assert.equal(applied.applied, true);
+    const alias = `${applied.path}.alias`;
+    await fsPromises.link(applied.path!, alias);
+    const discovery = await listLifecycleSources(directory);
+    assert.equal(discovery.complete, false);
+    assert.ok(discovery.diagnostics.some((line) => /single-link|identity|receipt/i.test(line)));
+  });
+});
+
+test("a legacy done dependency does not block a dependent task's own gate", async () => {
+  await withTempDirectory(async (directory) => {
+    const git = async (...args: string[]) => {
+      await execFileAsync("git", args, { cwd: directory });
+    };
+    await git("init", "--quiet");
+    await git("config", "user.email", "codex@example.test");
+    await git("config", "user.name", "Codex");
+    await mkdir(join(directory, ".tasks"), { recursive: true });
+    await mkdir(join(directory, "src"), { recursive: true });
+    await writeTaskFile(join(directory, ".tasks", "0001-legacy-done.md"), {
+      ...TASK, id: "0001", title: "Legacy done", state: "done", owner: "codex-owner",
+      dependsOn: [], allowedFiles: ["src/**"], verificationCommands: ["pass"],
+    });
+    await writeTaskFile(join(directory, ".tasks", "0002-dependent.md"), {
+      ...TASK, id: "0002", title: "Dependent", state: "todo", owner: "none",
+      dependsOn: ["0001"], allowedFiles: ["src/**"], verificationCommands: ["pass"],
+    });
+    await git("add", ".");
+    await git("commit", "--quiet", "-m", "initial");
+    await registerAgent(directory, { id: "codex-owner", developer: "alice", platform: "codex", model: "gpt-5" });
+    await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0002", owner: "codex-owner" });
+    await writeFile(join(directory, "src", "dependent.ts"), "export const dependent = true;\n", "utf8");
+    await git("add", "src/dependent.ts");
+    await git("commit", "--quiet", "-m", "implement 0002");
+    const verification = await verifyTask({
+      rootDirectory: directory, taskDirectory: ".tasks", taskId: "0002", owner: "codex-owner",
+      runCommand: async () => 0,
+    });
+    assert.equal(verification.passed, true);
+    const gate = await evaluateTaskCompletionGate({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0002" });
+    assert.equal(gate.passed, true, renderTaskCompletionGate(gate));
+    const legacy = await evaluateTaskCompletionGate({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0001" });
+    assert.equal(legacy.passed, false);
+    assert.ok(legacy.blockers.some((blocker) => blocker.includes("no completion record")));
   });
 });
 
@@ -10291,7 +10571,10 @@ test("done task persists a completion-time policy snapshot", async () => {
     await completeCommittedDoneTask(directory);
 
     const completion = await completionRecord(directory, "0007");
-    assert.deepEqual(completion.completionTimeSnapshot, {
+    // 0375 pins the ownership trail in the completion-time snapshot.
+    const { ownershipTrailDigest, ...policySnapshot } = completion.completionTimeSnapshot ?? {};
+    assert.match(ownershipTrailDigest ?? "", /^[a-f0-9]{64}$/);
+    assert.deepEqual(policySnapshot, {
       agentIds: ["codex-owner", "codex-reviewer"],
       dependencyIds: [],
       decisionIds: [],
@@ -10306,6 +10589,52 @@ test("done task persists a completion-time policy snapshot", async () => {
     });
     assert.equal(gate.passed, true, renderTaskCompletionGate(gate));
     assert.deepEqual(gate.resourceUsageAtEval, { passesUsed: 1, frontierPasses: 0, frontierRuns: 0 });
+  });
+});
+
+test("F08 historical Gate refuses a completion whose pinned ownership trail no longer matches", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupDoneTaskRepository(directory);
+    await completeCommittedDoneTask(directory);
+    const before = await evaluateTaskCompletionGate({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007" });
+    assert.equal(before.passed, true, renderTaskCompletionGate(before));
+    const pinned = (await completionRecord(directory, "0007")).completionTimeSnapshot?.ownershipTrailDigest;
+    assert.match(pinned ?? "", /^[a-f0-9]{64}$/);
+    const journal = join(directory, TASK_EVIDENCE_PATH);
+    const original = await readFile(journal, "utf8");
+    assert.equal(original.split(pinned!).length, 2, "the pinned digest occurs exactly once");
+    await writeFile(journal, original.replace(pinned!, "0".repeat(64)));
+    const after = await evaluateTaskCompletionGate({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007" });
+    assert.equal(after.passed, false);
+    assert.match(renderTaskCompletionGate(after), /completion ownership cannot be proven: ownership history disagrees with the completion snapshot/);
+  });
+});
+
+function ownershipRecord(baselineId: string, phase: "claim" | "epoch", time: string): TaskClaimBaseline {
+  return {
+    baselineId, taskId: "0042", taskFile: ".tasks/0042-proof.md", owner: "proof-owner", phase,
+    time, repository: "git", headSha: "a".repeat(40), ...(phase === "epoch" ? { epochId: `epoch:${baselineId}` } : {}),
+  } as unknown as TaskClaimBaseline;
+}
+
+test("F08 ownership proof refuses a wrong pinned digest and disagreeing chains", async () => {
+  await withTempDirectory(async (directory) => {
+    await execFileAsync("git", ["init", "--quiet"], { cwd: directory });
+    const claim = ownershipRecord("baseline:claim", "claim", "2026-01-01T00:00:01.000Z");
+    const epochA = ownershipRecord("baseline:epoch-a", "epoch", "2026-01-01T00:00:02.000Z");
+    const epochB = ownershipRecord("baseline:epoch-b", "epoch", "2026-01-01T00:00:02.000Z");
+    const bound = ownershipRecord("baseline:bound", "epoch", "2026-01-01T00:00:03.000Z");
+    const prove = (chains: TaskClaimBaseline[][], pinnedDigest?: string) => proveTaskCompletionOwner({
+      rootDirectory: directory, taskId: "0042", taskFile: ".tasks/0042-proof.md", baselineId: "baseline:bound",
+      owner: "proof-owner", time: "2026-01-01T00:00:04.000Z", chains, ...(pinnedDigest ? { pinnedDigest } : {}),
+    });
+    // Controls: each chain alone, and identical copies, are provable.
+    const digest = await prove([[claim, epochA, bound]]);
+    assert.match(digest, /^[a-f0-9]{64}$/);
+    assert.match(await prove([[claim, epochB, bound]]), /^[a-f0-9]{64}$/);
+    assert.equal(await prove([[claim, epochA, bound], [claim, epochA, bound]], digest), digest);
+    await assert.rejects(prove([[claim, epochA, bound]], "f".repeat(64)), /ownership history disagrees with the completion snapshot/);
+    await assert.rejects(prove([[claim, epochA, bound], [claim, epochB, bound]]), /ownership history is missing or ambiguous/);
   });
 });
 
@@ -11388,6 +11717,32 @@ test("migrateAgentLogs converts legacy files to sharded layout", async () => {
       () => readFile(join(directory, ".agentic", "agents.jsonl"), "utf8"),
       /ENOENT/,
     );
+    const shard = join(directory, ".agentic", "runs", "2026-05-04_unknown_codex-a.jsonl");
+    const copied = await readFile(shard, "utf8");
+    // Recreate the journal left by a stop after the run shard was published
+    // and before legacy retirement. Retrying must not duplicate the record.
+    const legacy = join(directory, ".agentic", "runs.jsonl");
+    await writeFile(legacy, copied);
+    const retried = await migrateAgentLogs(directory, { removeLegacy: true });
+    assert.equal(retried.runEventsSkipped, 1);
+    assert.equal(await readFile(shard, "utf8"), copied);
+    await assert.rejects(stat(legacy), { code: "ENOENT" });
+  });
+});
+
+test("legacy migration observes the writer protocol before copying or removing journals", async () => {
+  await withTempDirectory(async (directory) => {
+    await initClaimRepo(directory);
+    const common = await gitCommonDirectory(directory);
+    await writeFile(join(common, "apk-lifecycle-writer"), "unknown-protocol\n");
+    const journal = join(directory, ".agentic", "agents.jsonl");
+    const original = '{"id":"legacy","platform":"codex","model":"fixture"}\n';
+    await mkdir(dirname(journal), { recursive: true });
+    await writeFile(journal, original);
+
+    await assert.rejects(migrateAgentLogs(directory, { removeLegacy: true }), /Unsupported lifecycle writer protocol/);
+    assert.equal(await readFile(journal, "utf8"), original);
+    await assert.rejects(stat(join(dirname(journal), "agents", "legacy.json")), { code: "ENOENT" });
   });
 });
 
@@ -14080,6 +14435,126 @@ async function setupDiagnosticRepo(directory: string, count = 6) {
   return { options, git };
 }
 
+test("status treats an absent optional task archive as complete when recapturing publication churn", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupDiagnosticRepo(directory, 1);
+    await assert.rejects(stat(join(directory, ".tasks/archive")), { code: "ENOENT" });
+    let calls = 0;
+    await readStatusSnapshot(directory, ".tasks", async (snapshot) => {
+      await allTaskFiles(directory, ".tasks", snapshot);
+      const view = await summarizeStatus(directory, snapshot);
+      if (++calls === 1) {
+        const lock = join(directory, ".git/apk-lifecycle-publication.lock");
+        await writeFile(lock, "");
+        await unlink(lock);
+      }
+      return view;
+    });
+    assert.equal(calls, 2);
+  });
+});
+
+test("status recapture discards stale bytes and never repeats mixed or incomplete authority failures", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupDiagnosticRepo(directory, 1);
+    const journal = join(directory, TASK_EVIDENCE_PATH);
+    let calls = 0;
+    const length = await readStatusSnapshot(directory, ".tasks", async (snapshot) => {
+      const bytes = await snapshot.readBytes(directory, journal);
+      if (++calls === 1) await appendFile(journal, "\n");
+      return bytes.length;
+    });
+    assert.equal(calls, 2);
+    assert.equal(length, (await readFile(journal)).length);
+
+    calls = 0;
+    await assert.rejects(readStatusSnapshot(directory, ".tasks", async (snapshot) => {
+      calls++;
+      await snapshot.lifecycleSources(directory);
+      await appendFile(journal, "\n");
+      await appendFile(join(directory, ".agentic/config.json"), "\n");
+    }), /inputs changed during capture/);
+    assert.equal(calls, 1);
+
+    calls = 0;
+    await assert.rejects(readStatusSnapshot(directory, ".tasks", async (snapshot) => {
+      calls++;
+      await snapshot.lifecycleSources(directory);
+      await writeFile(join(directory, ".git/apk-lifecycle-removal.json"), "{");
+    }), /source inventory is incomplete/);
+    assert.equal(calls, 1);
+  });
+});
+
+test("status and attention report incomplete authority and never discard known damage on lock churn", async () => {
+  for (const bad of [".git/apk-lifecycle-removal.json", ".git/apk-lifecycle-preservation/invalid.json", ".agentic/evidence.jsonl"]) {
+    await withTempDirectory(async (directory) => {
+      await setupDiagnosticRepo(directory, 1);
+      const path = join(directory, bad);
+      await mkdir(dirname(path), { recursive: true });
+      await writeFile(path, "{", { mode: 0o600 });
+      const warning = bad.startsWith(".git") ? /Lifecycle source discovery is incomplete/ : /gate unavailable/;
+      assert.match((await summarizeStatus(directory)).warnings.join(" "), warning);
+      assert.match((await buildAttentionView(directory, ".tasks")).diagnostics.join(" "), warning);
+      let calls = 0;
+      await assert.rejects(readStatusSnapshot(directory, ".tasks", async (snapshot) => {
+        calls++;
+        const summary = await summarizeStatus(directory, snapshot);
+        await unlink(path);
+        const lock = join(directory, ".tasks/.apk.lock");
+        await writeFile(lock, "");
+        await unlink(lock);
+        return summary;
+      }), /Diagnostic snapshot unavailable/);
+      assert.equal(calls, 1, bad);
+    });
+  }
+});
+
+for (const [source, reason] of [
+  [TASK_EVIDENCE_PATH, /evidence.*incomplete/i],
+  [TASK_RECOVERIES_PATH, /recovery history is incomplete/i],
+] as const) {
+  test(`Live Gate and fresh diagnostic captures block incomplete linked ${source} without intervening commits`, async () => {
+    await withTempDirectory(async (directory) => {
+      const primary = join(directory, "primary"), linked = join(directory, "linked");
+      const { options, git } = await setupDiagnosticRepo(primary, 1);
+      await git("worktree", "add", "--detach", linked, "HEAD");
+      await writeFile(join(primary, "src/owned.txt"), "verified change\n");
+      assert.equal((await verifyTask({ ...options, runCommand: async () => 0 })).passed, true);
+      assert.equal((await evaluateTaskCompletionGate(options)).passed, true);
+      const journal = join(linked, source);
+      await mkdir(dirname(journal), { recursive: true });
+      let calls = 0;
+      const view = await readStatusSnapshot(primary, ".tasks", async (snapshot) => {
+        const summary = await summarizeStatus(primary, snapshot);
+        if (++calls === 1) {
+          assert.equal(summary.activeTasks[0].gate.status, "pass");
+          await mkdir(journal);
+        }
+        return summary;
+      });
+      assert.equal(calls, 2);
+      assert.equal(view.activeTasks[0].gate.status, "blocked");
+      const gate = await evaluateTaskCompletionGate(options);
+      assert.equal(gate.passed, false);
+      assert.match(gate.blockers.join(" "), reason);
+      const attention = await buildAttentionView(primary, ".tasks");
+      assert.match(attention.items[0].blockers.join(" "), reason);
+      assert.doesNotMatch(attention.items[0].nextAction, /mark done/i);
+      await assert.rejects(doneTask(options), reason);
+      await rm(journal, { recursive: true });
+      assert.equal((await evaluateTaskCompletionGate(options)).passed, true);
+      if (source === TASK_RECOVERIES_PATH) return;
+      const baseline = join(linked, TASK_BASELINES_PATH);
+      await mkdir(baseline);
+      assert.equal((await evaluateTaskCompletionGate(options)).passed, false);
+      await rm(baseline, { recursive: true });
+      assert.equal((await evaluateTaskCompletionGate(options)).passed, true);
+    });
+  });
+}
+
 test("diagnostic snapshots share inventory journals registry and candidate without changing gate or provenance", async () => {
   await withTempDirectory(async (directory) => {
     const fixture = await setupDiagnosticRepo(directory);
@@ -15503,15 +15978,25 @@ async function initClaimRepo(directory: string): Promise<{ taskPath: string }> {
   return { taskPath };
 }
 
-async function setupCanonicalCleanupFixture(directory: string): Promise<{ created: Awaited<ReturnType<typeof createWorkspace>>; linked: string }> {
+async function setupCanonicalCleanupFixture(directory: string, options: { trackedArchive?: boolean } = {}): Promise<{ created: Awaited<ReturnType<typeof createWorkspace>>; linked: string }> {
   const { taskPath } = await initClaimRepo(directory);
   await execFileAsync("git", ["rm", "--cached", relative(directory, taskPath)], { cwd: directory });
+  if (options.trackedArchive) {
+    await mkdir(join(directory, ".tasks", "archive"), { recursive: true });
+    await writeFile(join(directory, ".tasks", "archive", ".keep"), "");
+    await appendFile(join(directory, ".gitignore"), "\n.tasks/archive/.apk.lock\n");
+    await execFileAsync("git", ["add", ".gitignore", ".tasks/archive/.keep"], { cwd: directory });
+  }
   await execFileAsync("git", ["commit", "--quiet", "-m", "remove task from the workspace baseline"], { cwd: directory });
   await registerAgent(directory, { id: "owner-a", platform: "generic", model: "fixture" });
   const { task } = await loadTaskFile(taskPath);
   await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" });
   const created = await createWorkspace({ rootDirectory: directory, taskId: "0007", owner: "owner-a", name: "cleanup" });
   await writeTaskFile(taskPath, { ...task, state: "done", owner: "owner-a" }, directory);
+  // A real terminal transition releases the shared reservation; cleanup now
+  // requires that terminal proof instead of treating a stale reservation as
+  // harmless coordination state.
+  await forceReleaseTaskReservation(directory, "0007", "owner-a");
   const linked = await createLinkedClaimCheckout(directory);
   return { created, linked };
 }
@@ -16071,6 +16556,337 @@ test("full cleanup from a linked checkout retires the canonical record", { timeo
     const removed = await removeWorkspace({ rootDirectory: linked, id: created.record.id, apply: true });
     assert.equal(removed.removed, true);
     assert.equal((await readAllWorkspaceRecords(directory)).records.length, 0);
+  });
+});
+
+async function gitCommonDirectory(directory: string): Promise<string> {
+  const { stdout } = await execFileAsync("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd: directory });
+  return stdout.trim();
+}
+
+async function trackedDirectory(checkout: string): Promise<string> {
+  const { stdout } = await execFileAsync("git", ["ls-files"], { cwd: checkout });
+  const nested = stdout.split("\n").find((path) => path.includes("/"));
+  assert.ok(nested, "fixture checkout needs a tracked subdirectory");
+  return join(checkout, dirname(nested));
+}
+
+test("N1 recovery accepts only the sealed .git pointer after native registration removal", { timeout: 60_000, skip: process.platform !== "linux" || process.getuid?.() === 0 }, async () => {
+  await withTempDirectory(async (directory) => {
+    const { created, linked } = await setupCanonicalCleanupFixture(directory);
+    const workspace = created.record.worktreePath;
+    const common = await gitCommonDirectory(directory);
+    const pointer = join(workspace, ".git");
+    const original = await readFile(pointer);
+    const other = await readFile(join(linked, ".git"));
+    const cleanup = () => removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true });
+    // Keep .git regardless of readdir order. The seal still needs a writable task directory.
+    await mkdir(join(workspace, ".tasks"), { recursive: true });
+    await chmod(workspace, 0o555);
+    try {
+      await assert.rejects(cleanup(), /native worktree removal returned an error/);
+      assert.deepEqual(await readFile(pointer), original);
+    } finally {
+      await chmod(workspace, 0o755);
+    }
+    const sealed = await readLifecycleRemovalIntent(common);
+    assert.ok(sealed?.nativeStarted && sealed.registration);
+    assert.equal(sealed.phase, "preserved");
+    assert.equal(original.toString(), `gitdir: ${sealed.registration.path}\n`);
+    await assert.rejects(fsPromises.lstat(sealed.registration.path), { code: "ENOENT" });
+
+    for (const changed of [other, Buffer.from(`gitdir: ${sealed.registration.path}/../other\n`),
+      Buffer.from(`gitdir: ${sealed.registration.path} \n`), Buffer.concat([original, Buffer.from("notes")])]) {
+      await writeFile(pointer, changed);
+      await assert.rejects(cleanup(), /neither tracked content .* nor preserved lifecycle bytes .*\.git/);
+      assert.deepEqual(await readFile(pointer), changed);
+      assert.deepEqual(await readLifecycleRemovalIntent(common), sealed);
+    }
+    await unlink(pointer);
+    await symlink(join(linked, ".git"), pointer);
+    await assert.rejects(cleanup(), /\.git|symbolic link/);
+    assert.equal(await fsPromises.readlink(pointer), join(linked, ".git"));
+    await unlink(pointer);
+    await writeFile(pointer, original);
+    assert.equal((await cleanup()).removed, true);
+    assert.equal(await readLifecycleRemovalIntent(common), undefined);
+    assert.equal((await readAllWorkspaceRecords(directory)).records.length, 0);
+    assert.deepEqual(await readFile(join(linked, ".git")), other);
+    await assert.rejects(fsPromises.lstat(workspace), { code: "ENOENT" });
+  });
+});
+
+test("C1 a failed native removal fences only its checkout and resumes from proof", { timeout: 60_000, skip: process.platform !== "linux" || process.getuid?.() === 0 }, async () => {
+  await withTempDirectory(async (directory) => {
+    const { created, linked } = await setupCanonicalCleanupFixture(directory);
+    const workspace = created.record.worktreePath;
+    const commonDirectory = await gitCommonDirectory(directory);
+    const beforeRemovalAdmin = (await execFileAsync("git", ["rev-parse", "--absolute-git-dir"], { cwd: workspace })).stdout.trim();
+    assert.ok(beforeRemovalAdmin);
+    const backupAdmin = join(commonDirectory, "fixture-administration-backup");
+    await fsPromises.cp(beforeRemovalAdmin, backupAdmin, { recursive: true });
+    const locked = await trackedDirectory(workspace);
+    await chmod(locked, 0o555);
+    try {
+      await assert.rejects(removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true }), /native worktree removal returned an error.*Only this checkout stays fenced/s);
+      const common = await gitCommonDirectory(directory);
+      const intent = await readLifecycleRemovalIntent(common);
+      assert.equal(intent?.phase, "preserved");
+      assert.equal(intent?.nativeStarted, true);
+      // Unrelated writers keep publishing; readers use the receipt, not the residue.
+      await registerAgent(directory, { id: "bystander", platform: "generic", model: "fixture" });
+      const discovery = await listLifecycleSources(directory, true);
+      assert.equal(discovery.complete, true, discovery.diagnostics.join("; "));
+      assert.equal(discovery.sources.some((source) => source.root === intent?.worktreePath), false);
+      const status = await summarizeStatus(directory);
+      assert.equal(status.pendingRemoval?.state, "native-interrupted");
+      assert.match(status.pendingRemoval?.next ?? "", new RegExp(`cleanup ${created.record.id} --apply`));
+      await assert.rejects(removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true, rollback: true }), /Rollback is refused once native removal .* has started/);
+      // Still failing cause: actionable, still scoped, intent retained; the
+      // partial residue is back at the checkout path.
+      await assert.rejects(removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true }), /could not be deleted \(EACCES\)\. Verified residue remains at /);
+      assert.ok(await readLifecycleRemovalIntent(common));
+      assert.ok(await stat(locked));
+      assert.deepEqual((await readdir(dirname(workspace))).filter((name) => name.startsWith(".removing-")), []);
+    } finally {
+      await chmod(locked, 0o755).catch(() => undefined);
+    }
+    // Residue that is neither tracked content nor receipt bytes is never
+    // deleted; the refused residue also returns to the checkout path.
+    await writeFile(join(workspace, "operator-notes.txt"), "keep me\n");
+    await assert.rejects(removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true }), /neither tracked content .* nor preserved lifecycle bytes \(operator-notes\.txt\)/);
+    assert.equal(await readFile(join(workspace, "operator-notes.txt"), "utf8"), "keep me\n");
+    await rm(join(workspace, "operator-notes.txt"));
+    const sealed = await readLifecycleRemovalIntent(await gitCommonDirectory(directory));
+    assert.ok(sealed?.registration);
+    const originalAdmin = sealed.registration.path;
+    const parkedAdmin = join(commonDirectory, "fixture-original-administration");
+    const adminSurvived = await rename(originalAdmin, parkedAdmin).then(() => true, (error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return false;
+      throw error;
+    });
+    try {
+      await mkdir(originalAdmin);
+      await writeFile(join(originalAdmin, "gitdir"), "unrelated checkout\n");
+      await assert.rejects(removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true }), /matching registration|inventory|complete/i);
+      assert.ok(await stat(locked));
+      await rm(originalAdmin, { recursive: true });
+      await fsPromises.symlink(join(commonDirectory, "absent-admin"), originalAdmin);
+      await assert.rejects(removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true }), /matching registration|inventory|complete|symbolic link/i);
+      assert.ok(await stat(locked));
+      await rm(originalAdmin);
+      await fsPromises.cp(backupAdmin, originalAdmin, { recursive: true });
+      await assert.rejects(removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true }), /original sealed Git administration witness/);
+      assert.ok(await stat(locked));
+    } finally {
+      await rm(originalAdmin, { recursive: true, force: true });
+      if (adminSurvived) await rename(parkedAdmin, originalAdmin);
+    }
+    const conflicting = join(linked, ".agentic", "evidence.jsonl");
+    const original = await appendTaskEvidence(directory, {
+      id: "late-conflict",
+      taskId: "0007",
+      runId: "late-conflict",
+      agent: "bystander",
+      gateEligible: false,
+      type: "report",
+      result: "pass",
+      subject: {
+        taskId: "0007", repository: "none",
+        baselineId: "unknown", candidateId: "candidate:unknown", worktreeId: "worktree:unknown",
+      },
+    });
+    await mkdir(dirname(conflicting), { recursive: true });
+    await writeFile(conflicting, `${JSON.stringify({ ...original, summary: "different fixture evidence" })}\n`);
+    const sealedGeneration = (await stat(workspace, { bigint: true })).ino;
+    await assert.rejects(removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true }), /conflicting or ambiguous records/i);
+    assert.equal((await stat(workspace, { bigint: true })).ino, sealedGeneration);
+    assert.ok(await stat(locked));
+    await rm(conflicting);
+    const parked = `${linked}-parked`;
+    await rename(linked, parked);
+    try {
+      const before = await stat(workspace, { bigint: true });
+      await assert.rejects(removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true }), /inventory|coverage|complete/i);
+      const after = await stat(workspace, { bigint: true });
+      assert.equal(after.ino, before.ino);
+      assert.ok(await stat(locked));
+      assert.deepEqual((await readdir(dirname(workspace))).filter((name) => name.startsWith(".removing-")), []);
+    } finally {
+      await rename(parked, linked);
+    }
+    // Replace the quarantine after its contents were verified, while the
+    // final publication guard is being acquired. Neither tree may be retired.
+    const quarantine = join(dirname(workspace), `.removing-${created.record.id}`);
+    const parkedResidue = `${quarantine}-original`;
+    const originalLink = fsPromises.link;
+    let replaced = false;
+    fsPromises.link = async (from, to) => {
+      if (!replaced && String(to).endsWith("apk-lifecycle-publication.lock")
+        && JSON.parse(await readFile(String(from), "utf8")).command === "workspace recovery removal") {
+        await rename(quarantine, parkedResidue);
+        await mkdir(quarantine);
+        await writeFile(join(quarantine, "new-fixture"), "keep");
+        replaced = true;
+      }
+      return originalLink(from, to);
+    };
+    syncBuiltinESMExports();
+    try {
+      await assert.rejects(removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true }), /Cannot restore the original workspace safely/);
+    } finally {
+      fsPromises.link = originalLink;
+      syncBuiltinESMExports();
+    }
+    assert.equal(replaced, true);
+    assert.equal(await readFile(join(quarantine, "new-fixture"), "utf8"), "keep");
+    assert.equal((await stat(parkedResidue, { bigint: true })).ino, sealedGeneration);
+    assert.deepEqual(await readLifecycleRemovalIntent(commonDirectory), sealed);
+    await rename(quarantine, join(directory, "retained-fixture"));
+    await rename(parkedResidue, quarantine);
+    const resumed = await removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true });
+    assert.equal(resumed.removed, true);
+    assert.equal(await readLifecycleRemovalIntent(await gitCommonDirectory(directory)), undefined);
+    assert.equal((await readAllWorkspaceRecords(directory)).records.length, 0);
+    assert.equal((await summarizeStatus(directory)).pendingRemoval, undefined);
+    await assert.rejects(removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true }), /Workspace record not found/);
+  });
+});
+
+test("C1 an unverifiable native removal stays fenced without technical quiescence", { timeout: 60_000, skip: process.platform !== "linux" || process.getuid?.() === 0 }, async () => {
+  await withTempDirectory(async (directory) => {
+    const { created } = await setupCanonicalCleanupFixture(directory);
+    const workspace = created.record.worktreePath;
+    const common = await gitCommonDirectory(directory);
+    const locked = await trackedDirectory(workspace);
+    await chmod(locked, 0o555);
+    try {
+      await assert.rejects(removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true }), /native worktree removal returned an error/);
+    } finally {
+      await chmod(locked, 0o755).catch(() => undefined);
+    }
+    const interrupted = await readLifecycleRemovalIntent(common);
+    assert.ok(interrupted?.nativeAttempt);
+    const unverifiable = { ...interrupted };
+    delete unverifiable.nativeAttempt;
+    await publishLifecycleRemovalIntent(common, unverifiable);
+    const status = await summarizeStatus(directory);
+    assert.equal(status.pendingRemoval?.state, "native-unverifiable");
+    assert.match(status.pendingRemoval?.next ?? "", /no supported destructive recovery/);
+    await assert.rejects(removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true }), /unsettled.*No additional Git operation was started/s);
+    await assert.rejects(removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true, rollback: true }), /unsettled/);
+    assert.deepEqual(await readLifecycleRemovalIntent(common), unverifiable);
+    assert.equal((await readAllWorkspaceRecords(directory)).records.length, 1);
+  });
+});
+
+test("C1 a sealed checkout refuses its own writers while other checkouts publish, until rollback", { timeout: 30_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    const { created, linked } = await setupCanonicalCleanupFixture(directory);
+    const workspace = created.record.worktreePath;
+    const common = await gitCommonDirectory(directory);
+    const { stdout: head } = await execFileAsync("git", ["rev-parse", "HEAD"], { cwd: workspace });
+    const admin = (await execFileAsync("git", ["rev-parse", "--absolute-git-dir"], { cwd: workspace })).stdout.trim();
+    const adminInfo = await stat(admin, { bigint: true });
+    const info = await stat(workspace, { bigint: true });
+    const record = (await readAllWorkspaceRecords(directory)).records.find((entry) => entry.id === created.record.id)!;
+    await publishLifecycleRemovalIntent(common, {
+      version: 1, workspaceId: record.id, worktreePath: await fsPromises.realpath(workspace),
+      binding: createHash("sha256").update(JSON.stringify(record)).digest("hex"),
+      generation: `${info.dev}:${info.ino}`, head: head.trim(), phase: "sealed", receipt: null, nativeStarted: false,
+      registration: { path: admin, generation: `${adminInfo.dev}:${adminInfo.ino}:${adminInfo.birthtimeNs}` },
+    });
+    await assert.rejects(withLifecyclePublication(workspace, "fixture writer", async () => assert.fail("sealed checkout published")), /lifecycle writes here are fenced/);
+    const legacy = join(workspace, ".agentic", "agents.jsonl");
+    const legacyAgent = '{"id":"sealed-legacy","platform":"codex","model":"fixture"}\n';
+    await mkdir(dirname(legacy), { recursive: true });
+    await writeFile(legacy, legacyAgent);
+    await assert.rejects(migrateAgentLogs(workspace, { removeLegacy: true }), /lifecycle writes here are fenced/);
+    assert.equal(await readFile(legacy, "utf8"), legacyAgent);
+    await assert.rejects(stat(join(dirname(legacy), "agents", "sealed-legacy.json")), { code: "ENOENT" });
+    await withLifecyclePublication(linked, "fixture writer", async () => undefined);
+    await registerAgent(directory, { id: "bystander", platform: "generic", model: "fixture" });
+    const preview = await removeWorkspace({ rootDirectory: directory, id: record.id });
+    assert.match(preview.reason, /pending removal \(sealed\)/);
+    const parkedAdmin = join(common, "fixture-original-administration");
+    await rename(admin, parkedAdmin);
+    try {
+      await fsPromises.cp(parkedAdmin, admin, { recursive: true });
+      await assert.rejects(removeWorkspace({ rootDirectory: directory, id: record.id, apply: true, rollback: true }),
+        /original sealed Git administration witness/);
+      assert.ok(await readLifecycleRemovalIntent(common));
+    } finally {
+      await rm(admin, { recursive: true, force: true });
+      await rename(parkedAdmin, admin);
+    }
+    const rolledBack = await removeWorkspace({ rootDirectory: directory, id: record.id, apply: true, rollback: true });
+    assert.equal(rolledBack.removed, false);
+    assert.equal(await readLifecycleRemovalIntent(common), undefined);
+    assert.deepEqual((await migrateAgentLogs(workspace, { removeLegacy: true })).agentsWritten, ["sealed-legacy"]);
+    await assert.rejects(stat(legacy), { code: "ENOENT" });
+    await withLifecyclePublication(workspace, "fixture writer", async () => undefined);
+    await writeFile(join(common, "apk-lifecycle-removal.json"), "{\n", { flag: "wx", mode: 0o600 });
+    const unresolved = (await listWorkspaceStatuses(directory)).find((entry) => entry.id === record.id);
+    assert.equal(unresolved?.safeToCleanup, false);
+    assert.match(unresolved?.reason ?? "", /pending removal intent can be read/);
+    assert.equal((await summarizeStatus(directory)).pendingRemoval?.state, "unreadable");
+  });
+});
+
+test("C1 the removal seal waits for an archived-task writer in the target checkout", { timeout: 60_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    const { created } = await setupCanonicalCleanupFixture(directory, { trackedArchive: true });
+    const workspace = created.record.worktreePath;
+    const common = await gitCommonDirectory(directory);
+    const hold = (path: string) => {
+      let release!: () => void;
+      let acquired!: () => void;
+      const ready = new Promise<void>((resolveReady) => { acquired = resolveReady; });
+      const done = withLocalMutationLock({ path, kind: "task-mutation", command: "fixture writer", timeoutMs: 20_000, retryMs: 10 }, async () => {
+        acquired();
+        await new Promise<void>((resolveHeld) => { release = resolveHeld; });
+      });
+      return { ready, done, release: () => release() };
+    };
+    // Hold the active-task lock so cleanup passes its eligibility checks and
+    // then waits at the seal; an archived-task writer is admitted meanwhile.
+    const active = hold(join(workspace, ".tasks", ".apk.lock"));
+    await active.ready;
+    const cleanup = removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true }).then(
+      () => undefined, (error: Error) => error);
+    await new Promise((resolveWait) => setTimeout(resolveWait, 1_500));
+    const archived = hold(join(workspace, ".tasks", "archive", ".apk.lock"));
+    await archived.ready;
+    active.release();
+    await active.done;
+    const refusal = await cleanup;
+    archived.release();
+    await archived.done;
+    // The seal never published while the archived writer held its lock.
+    assert.ok(refusal instanceof Error);
+    assert.doesNotMatch(refusal.message, /Complete Git status|changed before it could be sealed/);
+    assert.equal(await readLifecycleRemovalIntent(common), undefined);
+    assert.ok(await stat(workspace));
+    const removed = await removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true });
+    assert.equal(removed.removed, true);
+  });
+});
+
+test("C1 resume refuses a different directory at the sealed workspace path", { timeout: 30_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    const { created } = await setupCanonicalCleanupFixture(directory);
+    const workspace = created.record.worktreePath;
+    const common = await gitCommonDirectory(directory);
+    const { stdout: head } = await execFileAsync("git", ["rev-parse", "HEAD"], { cwd: workspace });
+    const record = (await readAllWorkspaceRecords(directory)).records.find((entry) => entry.id === created.record.id)!;
+    await publishLifecycleRemovalIntent(common, {
+      version: 1, workspaceId: record.id, worktreePath: await fsPromises.realpath(workspace),
+      binding: createHash("sha256").update(JSON.stringify(record)).digest("hex"),
+      generation: "1:1", head: head.trim(), phase: "preserved", receipt: null, nativeStarted: false,
+    });
+    await assert.rejects(removeWorkspace({ rootDirectory: directory, id: record.id, apply: true }), /A different directory now occupies/);
+    assert.ok(await readLifecycleRemovalIntent(common));
+    assert.ok(await stat(workspace));
   });
 });
 
@@ -18948,6 +19764,303 @@ test("task verify help text matches proven window behavior", async () => {
   });
 });
 
+async function linuxVerificationProcessRunning(pid: number): Promise<boolean> {
+  try {
+    const info = await readFile(`/proc/${pid}/stat`, "utf8");
+    return !/^\s*[ZX]\s/.test(info.slice(info.lastIndexOf(")") + 1));
+  } catch (error) {
+    if (error instanceof Error && "code" in error && (error.code === "ENOENT" || error.code === "ESRCH")) return false;
+    throw error;
+  }
+}
+
+async function waitForLinuxVerificationProcessStop(pid: number): Promise<void> {
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    if (!(await linuxVerificationProcessRunning(pid))) return;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  assert.fail(`owned Linux process ${pid} survived recovery`);
+}
+
+test("guardian cannot launch a verification command if APK dies before publishing GO", { skip: process.platform !== "linux", timeout: 30_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    const marker = join(directory, "never-launched");
+    const guardianModule = new URL("./verification-processes.js", import.meta.url).href;
+    const program = `
+      import { spawnVerificationGuardian } from ${JSON.stringify(guardianModule)};
+      const guardian = spawnVerificationGuardian("touch never-launched", process.cwd(), 100, process.env, "test-pre-go-death");
+      guardian.once("spawn", () => console.log(guardian.pid));
+    `;
+    const parent = spawn(process.execPath, ["--input-type=module", "-e", program], { cwd: directory, stdio: ["ignore", "pipe", "inherit"] });
+    const exit = waitForExit(parent, 20_000);
+    const pid = await new Promise<number>((resolve, reject) => {
+      parent.stdout.once("data", (bytes) => resolve(Number(String(bytes).trim())));
+      parent.once("exit", () => reject(new Error("parent never spawned the guardian")));
+    });
+    assert.ok(Number.isSafeInteger(pid) && pid > 1);
+    parent.kill("SIGKILL");
+    assert.equal((await exit).signal, "SIGKILL");
+    await waitForLinuxVerificationProcessStop(pid);
+    await assert.rejects(stat(marker), /ENOENT/);
+  });
+});
+
+test("guardian recovery never signals a reused process ID and remains repeatable", { skip: process.platform !== "linux", timeout: 30_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    const unrelated = spawn(process.execPath, ["-e", "setInterval(()=>{},1000)"], { detached: true, stdio: "ignore" });
+    const exit = waitForExit(unrelated, 20_000);
+    try {
+      await new Promise<void>((resolve, reject) => { unrelated.once("spawn", resolve); unrelated.once("error", reject); });
+      assert.ok(unrelated.pid);
+      const runId = "test-reused-guardian";
+      await createVerificationGuardianJournal(directory, runId);
+      const receipt = await recordVerificationGuardian(directory, runId, unrelated.pid);
+      assert.match(await inspectVerificationGuardians(directory, runId) ?? "", /still running/);
+      const receipts = join(directory, VERIFICATION_PROCESS_RECEIPTS);
+      const [file] = await readdir(receipts);
+      assert.ok(file);
+      // Controlled fixture: this receipt names an earlier start tick for the
+      // same numerical PID. Recovery must not signal the live test process.
+      const lines = [{ schema: 1, runId }, { ...receipt, runId, ticks: String(BigInt(receipt.ticks) + 1n) }];
+      await writeFile(join(receipts, file), lines.map((line) => JSON.stringify(line)).join("\n") + "\n");
+      assert.equal(await inspectVerificationGuardians(directory, runId), undefined);
+      assert.equal(await inspectVerificationGuardians(directory, runId), undefined);
+      assert.equal(await linuxVerificationProcessRunning(unrelated.pid), true);
+    } finally {
+      unrelated.kill("SIGKILL");
+      await exit;
+    }
+  });
+});
+
+test("verification admission waits for the shared task fence instead of publishing around it", { timeout: 30_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    await setupClaimedVerificationTask(directory, [{
+      id: "check",
+      type: "automated",
+      required: true,
+      environment: "local",
+      profile: "deterministic",
+      command: "pass",
+    }]);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    let held!: () => void;
+    const acquired = new Promise<void>((resolve) => { held = resolve; });
+    const holder = withCommonTaskLock(directory, "0007", "fixture-hold", async () => {
+      held();
+      await gate;
+    });
+    await acquired;
+    let ran = false;
+    const pending = verifyTask({
+      rootDirectory: directory,
+      taskDirectory: ".tasks",
+      taskId: "0007",
+      owner: "agent-a",
+      runCommand: async () => {
+        ran = true;
+        return 0;
+      },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    assert.equal(ran, false, "verification must not execute while the shared task fence is held");
+    release();
+    await holder;
+    const result = await pending;
+    assert.equal(ran, true);
+    assert.equal(result.passed, true, result.diagnostics.join("; "));
+  });
+});
+
+test("guardian identity from another boot or PID namespace is unresolved", { skip: process.platform !== "linux" }, async () => {
+  await withTempDirectory(async (directory) => {
+    const unrelated = spawn(process.execPath, ["-e", "setInterval(()=>{},1000)"], { detached: true, stdio: "ignore" });
+    const exit = waitForExit(unrelated, 20_000);
+    try {
+      await new Promise<void>((resolve, reject) => { unrelated.once("spawn", resolve); unrelated.once("error", reject); });
+      const runId = "test-foreign-guardian-host";
+      await createVerificationGuardianJournal(directory, runId);
+      const receipt = await recordVerificationGuardian(directory, runId, unrelated.pid!);
+      const receipts = join(directory, VERIFICATION_PROCESS_RECEIPTS);
+      const [file] = await readdir(receipts);
+      const lines = [{ schema: 1, runId }, { ...receipt, runId, boot: "00000000-0000-0000-0000-000000000000" }];
+      await writeFile(join(receipts, file!), lines.map((line) => JSON.stringify(line)).join("\n") + "\n");
+      assert.match(await inspectVerificationGuardians(directory, runId) ?? "", /boot or PID namespace/);
+      assert.equal(await linuxVerificationProcessRunning(unrelated.pid!), true);
+    } finally {
+      unrelated.kill("SIGKILL");
+      await exit;
+    }
+  });
+});
+
+test("guarded verification treats a lost receipt as unresolved", { skip: process.platform !== "linux" }, async () => {
+  await withTempDirectory(async (directory) => {
+    const runId = "test-expected-guardian";
+    await createVerificationGuardianJournal(directory, runId);
+    assert.equal(await inspectVerificationGuardians(directory, runId, true), undefined);
+    const receipts = join(directory, VERIFICATION_PROCESS_RECEIPTS);
+    const [file] = await readdir(receipts);
+    assert.ok(file);
+    const relativePath = `${VERIFICATION_PROCESS_RECEIPTS}/${file}`;
+    const content = await readFile(join(receipts, file), "utf8");
+    assert.deepEqual(parseVerificationGuardianJournal(relativePath, content), { runId, processes: [] });
+    assert.throws(() => parseVerificationGuardianJournal(`${relativePath}.other`, content), /matching path/);
+    assert.throws(() => parseVerificationGuardianJournal(relativePath, content + "{\n"), /Invalid JSON/);
+    await writeFile(join(receipts, file), "");
+    assert.match(await inspectVerificationGuardians(directory, runId, true) ?? "", /Incomplete/);
+    await unlink(join(receipts, file));
+    assert.match(await inspectVerificationGuardians(directory, runId, true) ?? "", /expected guarded verification receipt is missing/i);
+  });
+});
+
+test("verification returns bounded failure when its guardian is externally stopped", { skip: process.platform !== "linux", timeout: 30_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    const marker = join(directory, "CHECK_RUNNING");
+    const command = `node -e "require('fs').writeFileSync('${marker}', 'running');setInterval(()=>{},1000)"`;
+    await setupSignalVerificationRepo(directory, command);
+    const child = spawnSignalVerification(directory, ["task", "verify", "0007", "--owner", "agent-a", "--command-timeout-ms", "2500"]);
+    const exit = waitForExit(child, 10_000);
+    let output = "";
+    child.stdout?.on("data", (chunk) => { output += String(chunk); });
+    child.stderr?.on("data", (chunk) => { output += String(chunk); });
+    let guardianPid: number | undefined;
+    try {
+      assert.equal(await waitForFile(marker, 5_000), true, output);
+      const records = await readVerificationRunRecords(directory, "0007");
+      assert.equal(records[0]?.linuxGuarded, true);
+      const receipts = join(directory, VERIFICATION_PROCESS_RECEIPTS);
+      const [file] = await readdir(receipts);
+      assert.ok(file);
+      const [, line] = (await readFile(join(receipts, file), "utf8")).split("\n");
+      const identity = JSON.parse(line!);
+      assert.equal(identity.runId, records[0]?.runId);
+      assert.match(await inspectVerificationGuardians(directory, identity.runId) ?? "", /still running/);
+      guardianPid = Number(identity.pid);
+      process.kill(guardianPid, "SIGSTOP");
+      assert.equal((await exit).code, 1, output);
+      assert.match(output, /left unsettled.*unresolved Linux verification processes/);
+      assert.equal((await readVerificationRunRecords(directory, "0007")).length, 1);
+      assert.equal(await linuxVerificationProcessRunning(guardianPid), true);
+      const retry = spawnSignalVerification(directory, ["task", "verify", "0007", "--owner", "agent-a"]);
+      let retryOutput = "";
+      retry.stdout?.on("data", (chunk) => { retryOutput += String(chunk); });
+      assert.equal((await waitForExit(retry, 10_000)).code, 1);
+      assert.match(retryOutput, /New checks were not launched/);
+      process.kill(guardianPid, "SIGCONT"); // Resume only this test fixture's guardian.
+      await waitForLinuxVerificationProcessStop(guardianPid);
+      guardianPid = undefined;
+      const recovery = spawnSignalVerification(directory, ["task", "verify", "0007", "--owner", "agent-a", "--check-files-only"]);
+      assert.equal((await waitForExit(recovery, 10_000)).code, 0);
+      const recovered = await readVerificationRunRecords(directory, "0007");
+      assert.equal(recovered.find((entry) => entry.event === "terminal" && entry.runId === records[0]?.runId)?.outcome, "interrupted");
+    } finally {
+      if (guardianPid !== undefined) {
+        try { process.kill(guardianPid, "SIGCONT"); } catch { /* Fixture exited. */ }
+      }
+    }
+  });
+});
+
+test("verification detects a survivor in another group of its Linux session without signalling it", { skip: process.platform !== "linux", timeout: 30_000 }, async (t) => {
+  try { await execFileAsync("python3", ["--version"]); } catch { t.skip("python3 process-group fixture unavailable"); return; }
+  await withTempDirectory(async (directory) => {
+    await writeFile(join(directory, "subgroup.py"), [
+      "import os, pathlib, time",
+      "os.setpgid(0, 0)",
+      "pathlib.Path('CHECK_RUNNING').write_text(str(os.getpid()))",
+      "deadline = time.monotonic() + 15",
+      "while time.monotonic() < deadline and not pathlib.Path('SUBGROUP_RELEASE').exists():",
+      "    time.sleep(0.05)",
+    ].join("\n"));
+    const command = "python3 subgroup.py & while [ ! -s CHECK_RUNNING ]; do sleep 0.05; done";
+    await setupSignalVerificationRepo(directory, command);
+    const child = spawnSignalVerification(directory, ["task", "verify", "0007", "--owner", "agent-a", "--command-timeout-ms", "3000"]);
+    let output = "";
+    child.stdout?.on("data", (chunk) => { output += String(chunk); });
+    child.stderr?.on("data", (chunk) => { output += String(chunk); });
+    let subgroupPid: number | undefined;
+    try {
+      assert.equal((await waitForExit(child, 15_000)).code, 1, output);
+      subgroupPid = Number(await readFile(join(directory, "CHECK_RUNNING"), "utf8"));
+      assert.match(output, /still occupies a recorded verification session/);
+      assert.equal(await linuxVerificationProcessRunning(subgroupPid), true);
+      assert.equal((await readVerificationRunRecords(directory, "0007")).length, 1);
+    } finally {
+      await writeFile(join(directory, "SUBGROUP_RELEASE"), "");
+      if (subgroupPid) await waitForLinuxVerificationProcessStop(subgroupPid);
+    }
+  });
+});
+
+test("verification detects a descendant that escaped into a new session via its inherited run marker", { skip: process.platform !== "linux", timeout: 30_000 }, async (t) => {
+  try { await execFileAsync("setsid", ["--help"]); } catch { t.skip("setsid fixture unavailable"); return; }
+  await withTempDirectory(async (directory) => {
+    await writeFile(join(directory, "daemon.py"), [
+      "import os, pathlib, time",
+      "pathlib.Path('CHECK_RUNNING').write_text(str(os.getpid()))",
+      "deadline = time.monotonic() + 15",
+      "while time.monotonic() < deadline and not pathlib.Path('DAEMON_RELEASE').exists():",
+      "    time.sleep(0.05)",
+    ].join("\n"));
+    const command = "setsid python3 daemon.py & while [ ! -s CHECK_RUNNING ]; do sleep 0.05; done";
+    await setupSignalVerificationRepo(directory, command);
+    const child = spawnSignalVerification(directory, ["task", "verify", "0007", "--owner", "agent-a", "--command-timeout-ms", "3000"]);
+    let output = "";
+    child.stdout?.on("data", (chunk) => { output += String(chunk); });
+    child.stderr?.on("data", (chunk) => { output += String(chunk); });
+    let daemonPid: number | undefined;
+    try {
+      assert.equal((await waitForExit(child, 15_000)).code, 1, output);
+      daemonPid = Number(await readFile(join(directory, "CHECK_RUNNING"), "utf8"));
+      assert.match(output, /environment marker/);
+      assert.equal(await linuxVerificationProcessRunning(daemonPid), true);
+      assert.equal((await readVerificationRunRecords(directory, "0007")).length, 1);
+    } finally {
+      await writeFile(join(directory, "DAEMON_RELEASE"), "");
+      if (daemonPid) await waitForLinuxVerificationProcessStop(daemonPid);
+    }
+  });
+});
+
+test("verification leaves an unsettled run when its guardian is SIGKILLed and never signals the orphan", { skip: process.platform !== "linux", timeout: 30_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    const marker = join(directory, "CHECK_RUNNING");
+    const command = `node -e "require('fs').writeFileSync('${marker.replace(/\\/g, "/")}', String(process.pid));setInterval(()=>{},1000)"`;
+    await setupSignalVerificationRepo(directory, command);
+    const child = spawnSignalVerification(directory, ["task", "verify", "0007", "--owner", "agent-a", "--command-timeout-ms", "60000"]);
+    let output = "";
+    child.stdout?.on("data", (chunk) => { output += String(chunk); });
+    child.stderr?.on("data", (chunk) => { output += String(chunk); });
+    let orphanPid: number | undefined;
+    try {
+      assert.equal(await waitForFile(marker, 10_000), true, output);
+      const [started] = await readVerificationRunRecords(directory, "0007");
+      const receipts = join(directory, VERIFICATION_PROCESS_RECEIPTS);
+      const [file] = await readdir(receipts);
+      const [, line] = (await readFile(join(receipts, file!), "utf8")).split("\n");
+      const identity = JSON.parse(line!);
+      assert.equal(identity.runId, started?.runId);
+      orphanPid = Number((await readFile(marker, "utf8")).trim());
+      process.kill(Number(identity.pid), "SIGKILL");
+      assert.equal((await waitForExit(child, 15_000)).code, 1, output);
+      assert.match(output, /containment unresolved|unresolved Linux verification process/i);
+      assert.equal((await readVerificationRunRecords(directory, "0007")).length, 1);
+      assert.equal(await linuxVerificationProcessRunning(orphanPid), true);
+    } finally {
+      if (orphanPid) {
+        try { process.kill(orphanPid, "SIGKILL"); } catch { /* Already gone. */ }
+        await waitForLinuxVerificationProcessStop(orphanPid);
+      }
+    }
+    const recovery = spawnSignalVerification(directory, ["task", "verify", "0007", "--owner", "agent-a", "--check-files-only"]);
+    assert.equal((await waitForExit(recovery, 60_000)).code, 0);
+    const records = await readVerificationRunRecords(directory, "0007");
+    assert.equal(records.find((entry) => entry.event === "terminal" && entry.outcome === "interrupted")?.runId, records[0]?.runId);
+  });
+});
+
 test("CLI SIGKILL leaves an unsettled verification run that the next verify settles as interrupted", { skip: process.platform === "win32", timeout: 90_000 }, async () => {
   await withTempDirectory(async (directory) => {
     const pidFile = join(directory, "CHECK_RUNNING");
@@ -18966,7 +20079,12 @@ test("CLI SIGKILL leaves an unsettled verification run that the next verify sett
     }
     child.kill("SIGKILL");
     const exit = await waitForExit(child, 15_000);
-    killQuietly(orphanPid);
+    if (process.platform === "linux") {
+      assert.ok(orphanPid);
+      await waitForLinuxVerificationProcessStop(orphanPid);
+    } else {
+      killQuietly(orphanPid);
+    }
     assert.equal(exit.signal, "SIGKILL");
     assert.equal(exit.code, null);
 
@@ -18978,6 +20096,20 @@ test("CLI SIGKILL leaves an unsettled verification run that the next verify sett
     assert.equal(unsettled[0]?.owner, "agent-a");
     assert.equal(unsettled[0]?.agent?.id, "agent-a");
     assert.equal(unsettled[0]?.outcome, undefined);
+    if (process.platform === "linux") {
+      const receipts = join(directory, VERIFICATION_PROCESS_RECEIPTS);
+      const [file] = await readdir(receipts);
+      assert.ok(file);
+      const [, receiptLine] = (await readFile(join(receipts, file), "utf8")).split("\n");
+      const receipt = JSON.parse(receiptLine!);
+      assert.equal(receipt.runId, unsettled[0]?.runId);
+      assert.match(receipt.ticks, /^\d+$/);
+      // The guardian can outlive the killed APK by the bounded drain/stop
+      // interval; wait for its own process identity to clear before asserting
+      // that recovery reports no survivor.
+      await waitForLinuxVerificationProcessStop(receipt.pid);
+      assert.equal(await inspectVerificationGuardians(directory, receipt.runId), undefined);
+    }
     await assert.rejects(readFile(join(directory, ".agentic", "evidence.jsonl")), /ENOENT/);
     const runEvents = await readRunLog(directory);
     assert.equal(runEvents.filter((event) => event.event === "verify").length, 0);
@@ -19239,3 +20371,181 @@ test("verification treats transient lock artifacts as bookkeeping instead of can
     assert.equal(verification.passed, true, "transient lock artifacts must not flip the candidate subject or fail the run");
   });
 });
+
+test("historical completion format does not turn missing or incomplete evidence into proof", () => {
+  assert.equal(historicalCompletionFormats(["0001"], [], true).get("0001"), "legacy/unknown");
+  assert.equal(historicalCompletionFormats(["0001"], [], false).get("0001"), "evidence-unavailable");
+});
+
+for (const scenario of ["direct", "release", "blocked-todo", "multiple", "recovery", "epoch", "unproven", "pending", "pre-mutation-intent", "abandoned-intent", "missing-recovery", "unrelated-recovery", "malformed-recovery", "preserved"] as const) {
+  test(`F08 completion ownership: ${scenario}`, async () => {
+    await withTempDirectory(async (directory) => {
+      await setupDoneTaskRepository(directory);
+      const original = "codex-owner";
+      const successor = "successor";
+      const last = "last-owner";
+      for (const id of [successor, last]) {
+        await registerAgent(directory, { id, platform: "generic", model: "fixture" });
+      }
+      const taskId = "0007";
+      let root = directory;
+      let workspace: Awaited<ReturnType<typeof prepareWorkspace>> | undefined;
+      if (scenario === "preserved") {
+        await writeFile(join(root, ".gitignore"), ".agentic/\n.apk-workspaces/\n");
+        await execFileAsync("git", ["add", ".gitignore"], { cwd: root });
+        await execFileAsync("git", ["commit", "-qm", "ignore fixture runtime"], { cwd: root });
+        workspace = await prepareWorkspace({ rootDirectory: directory, taskId, owner: original, name: "f08" });
+        root = workspace.checkoutPath;
+      }
+      const options = { rootDirectory: root, taskDirectory: ".tasks", taskId };
+      const git = async (...args: string[]) => execFileAsync("git", args, { cwd: root });
+      if (!workspace) await claimTask({ ...options, owner: original });
+      const initial = await readTaskBaseline(root, taskId);
+      assert.equal(initial?.owner, original);
+      await mkdir(join(root, "src"), { recursive: true });
+      await writeFile(join(root, "src", "early.ts"), "export const fromA = true;\n");
+      await git("add", "src/early.ts");
+      await git("commit", "-qm", "contribution from A");
+
+      if (scenario === "pre-mutation-intent" || scenario === "abandoned-intent") {
+        const transactionId = "recovery-tx:fixture";
+        const intent = {
+          protocol: "apk-task-recovery-v1", id: `${transactionId}:intent`,
+          transactionId, status: "intent", taskId, actor: "fixture-operator",
+          reason: "Fixture interruption before publish", fromOwner: original, toOwner: successor,
+          previousState: "doing", nextState: "doing", time: new Date().toISOString(),
+        };
+        const journal = join(root, TASK_RECOVERIES_PATH);
+        await writeFile(journal, `${JSON.stringify(intent)}\n`);
+        if (scenario === "abandoned-intent") {
+          await appendFile(journal, `${JSON.stringify({
+            ...intent, id: `${transactionId}:abandoned`, status: "abandoned",
+            reason: "Fixture: stale recovery was abandoned", time: new Date().toISOString(),
+          })}\n`);
+        }
+      }
+      let owner = original;
+      if (scenario === "recovery" || scenario === "pending" || scenario === "missing-recovery" || scenario === "preserved") {
+        await recoverTaskClaim({ ...options, actor: "fixture-operator", reason: "Authorized transfer", fromOwner: original, toOwner: successor });
+        owner = successor;
+        if (scenario === "pending") {
+          const journal = join(root, TASK_RECOVERIES_PATH);
+          const events = (await readFile(journal, "utf8")).trim().split("\n");
+          assert.match(events.at(-1) ?? "", /"status":"committed"/);
+          await writeFile(journal, `${events.slice(0, -1).join("\n")}\n`);
+        } else if (scenario === "missing-recovery") {
+          await unlink(join(root, TASK_RECOVERIES_PATH));
+        }
+      } else if (scenario === "unproven") {
+        // Simulate a local state/reservation disagreement with no handoff history.
+        await forceReleaseTaskReservation(root, taskId, original);
+        await acquireTaskReservation(root, taskId, successor);
+        const path = join(root, ".tasks/0007-gated-done-task.md");
+        const { task } = await loadTaskFile(path);
+        await writeTaskFile(path, { ...task, owner: successor }, root);
+        owner = successor;
+      } else if (scenario === "malformed-recovery") {
+        await blockTask({ ...options, owner: original });
+        await releaseTask({ ...options, owner: original });
+        await claimTask({ ...options, owner: successor });
+        owner = successor;
+        const history = await readTaskBaselineHistory(root, taskId);
+        const blocked = history.find((entry) => entry.phase === "block")!;
+        const claim = history.at(-1)!;
+        const transactionId = "recovery-tx:malformed-fixture";
+        const intent = {
+          protocol: "apk-task-recovery-v1", id: `${transactionId}:intent`,
+          transactionId, status: "intent", taskId, actor: "fixture-operator",
+          reason: "Fixture with invalid release reference", fromOwner: original, toOwner: successor,
+          previousState: "doing", nextState: "doing", time: blocked.time,
+        };
+        const settlement = { ...intent, id: `${transactionId}:committed`, status: "committed",
+          releasedBaselineId: blocked.baselineId, claimedBaselineId: claim.baselineId, time: claim.time };
+        await writeFile(join(root, TASK_RECOVERIES_PATH), `${JSON.stringify(intent)}\n${JSON.stringify(settlement)}\n`);
+      } else if (scenario !== "direct" && scenario !== "pre-mutation-intent") {
+        await releaseTask({ ...options, owner: original });
+        if (scenario === "blocked-todo") {
+          await blockTask({ ...options, owner: last });
+          await releaseTask({ ...options, owner: last });
+        }
+        if (scenario === "unrelated-recovery") {
+          // An interrupted new claim can leave an orphan reservation.
+          await acquireTaskReservation(root, taskId, last);
+          await recoverTaskClaim({ ...options, actor: "fixture-operator",
+            reason: "Recover the unowned orphan reservation", toOwner: successor });
+          const runs = join(root, ".agentic/runs");
+          for (const name of (await readdir(runs)).filter((file) => file.endsWith(".jsonl"))) {
+            const path = join(runs, name);
+            const lines = (await readFile(path, "utf8")).trim().split("\n");
+            const retained = lines.filter((line) => {
+              const event = JSON.parse(line);
+              return event.task !== taskId || event.agent !== original || event.event !== "release";
+            });
+            if (retained.length !== lines.length) await writeFile(path, `${retained.join("\n")}\n`);
+          }
+        } else {
+          await claimTask({ ...options, owner: successor });
+        }
+        owner = successor;
+        if (scenario === "multiple") {
+          await blockTask({ ...options, owner });
+          await releaseTask({ ...options, owner });
+          await claimTask({ ...options, owner: last });
+          owner = last;
+        }
+        if (scenario === "epoch") await startTaskEpoch({ ...options, owner, reason: "Renew verification epoch" });
+      }
+
+      await writeFile(join(root, "src", "late.ts"), "export const fromFinalOwner = true;\n");
+      await git("add", "src/late.ts");
+      await git("commit", "-qm", "contribution from final owner");
+      const verification = await verifyTask({ ...options, owner, runCommand: async () => 0 });
+      assert.equal(verification.passed, true);
+      await recordTaskReview({ ...options, reviewer: "codex-reviewer", outcome: "pass", implementationRunId: verification.runId });
+      const live = await evaluateTaskCompletionGate(options);
+      if (scenario !== "epoch") assert.equal(live.subject.baselineId, initial?.baselineId);
+      assert.deepEqual(live.changedFiles, ["src/early.ts", "src/late.ts"]);
+
+      if (scenario === "unproven" || scenario === "pending" || scenario === "missing-recovery" || scenario === "pre-mutation-intent" || scenario === "unrelated-recovery" || scenario === "malformed-recovery") {
+        assert.equal(live.passed, false, renderTaskCompletionGate(live));
+        assert.match(live.blockers.join(" "), /completion ownership cannot be proven/);
+        await assert.rejects(doneTask({ ...options, owner }), /completion ownership cannot be proven/);
+        assert.equal((await readTaskEvidence(root, taskId)).filter((record) => record.type === "completion").length, 0);
+        assert.notEqual((await loadTaskFile(join(root, ".tasks/0007-gated-done-task.md"))).task.state, "done");
+        return;
+      }
+      assert.equal(live.passed, true, renderTaskCompletionGate(live));
+      await doneTask({ ...options, owner });
+      const completions = (await readTaskEvidence(root, taskId)).filter((record) => record.type === "completion");
+      assert.equal(completions.length, 1);
+      assert.equal(completions[0].subject.baselineId, live.subject.baselineId);
+      assert.deepEqual(completions[0].evidenceSet, live.evidenceIds);
+
+      if (workspace) {
+        await git("add", ".tasks/0007-gated-done-task.md");
+        await git("commit", "-qm", "complete transferred task");
+        await execFileAsync("git", ["merge", "--ff-only", workspace.record.branch], { cwd: directory });
+        await preserveWorkspaceLifecycle({ rootDirectory: directory, id: workspace.record.id, apply: true });
+        const removed = await removeWorkspace({ rootDirectory: directory, id: workspace.record.id, apply: true });
+        assert.equal(removed.removed, true, removed.reason);
+      }
+      const historical = await evaluateTaskCompletionGate({ ...options, rootDirectory: workspace ? directory : root });
+      assert.equal(historical.passed, true, renderTaskCompletionGate(historical));
+      assert.deepEqual(historical.evidenceIds, live.evidenceIds);
+      if (scenario === "recovery") {
+        // Simulate an older APK completion with no ownership pin. Keep the
+        // candidate, evidence set, and completion identity intact.
+        const path = join(root, ".agentic/evidence.jsonl");
+        const journal = await readFile(path, "utf8");
+        const records = journal.trim().split("\n").map((line) => JSON.parse(line));
+        const completion = records.find((record) => record.id === completions[0].id);
+        delete completion.completionTimeSnapshot.ownershipTrailDigest;
+        await writeFile(path, `${records.map((record) => JSON.stringify(record)).join("\n")}\n`);
+        const legacy = await evaluateTaskCompletionGate(options);
+        assert.equal(legacy.passed, true, renderTaskCompletionGate(legacy));
+        assert.deepEqual(legacy.subject, historical.subject);
+        assert.deepEqual(legacy.evidenceIds, historical.evidenceIds);
+      }
+    });
+  });
+}

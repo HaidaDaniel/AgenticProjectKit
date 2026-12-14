@@ -1,0 +1,25 @@
+{
+  "before": {
+    "complete": true,
+    "sources": 2
+  },
+  "afterMove": {
+    "complete": false,
+    "sources": 1,
+    "diagnostics": [
+      "Preserved lifecycle receipt 615209eaec2109eb2fc97c956bbc2f1a8b7ae83e52d5df9e1eb0a9ee3c07a109 was refused: Preserved lifecycle receipt belongs to another repository identity.."
+    ]
+  },
+  "clone": {
+    "complete": true,
+    "sources": 2,
+    "diagnostics": []
+  },
+  "foreignCopy": {
+    "complete": false,
+    "sources": 2,
+    "diagnostics": [
+      "Preserved lifecycle receipt 615209eaec2109eb2fc97c956bbc2f1a8b7ae83e52d5df9e1eb0a9ee3c07a109 was refused: Preserved lifecycle receipt belongs to another repository identity.."
+    ]
+  }
+}
