@@ -36,7 +36,7 @@ import {
   writeTaskFile,
   type ProjectTask,
 } from "./index.js";
-import { claimTask, doneTask, releaseTask, startTaskEpoch } from "./workflow.js";
+import { blockTask, claimTask, doneTask, releaseTask, startTaskEpoch } from "./workflow.js";
 import { withDiagnosticSnapshot } from "./diagnostics.js";
 import { readPreservationVerificationRuns, VERIFICATION_RUNS_PATH } from "./verification-runs.js";
 import {
@@ -482,6 +482,83 @@ test("merged lineage: a foreign commit of content that was dirty before that tas
     assert.equal((await verifyReaderFilesOnly(directory)).passed, false);
   });
 });
+
+test("merged lineage: 18 proven commits overflow the 16-commit projection even below the path bound", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupLineageRepository(directory);
+    await claimAndReleaseReader(directory);
+    const task = { rootDirectory: directory, taskDirectory: ".tasks", taskId: "0008", owner: "agent-b" };
+    await claimTask(task);
+    for (let index = 0; index < 17; index++) {
+      const path = `docs/task-b/${index}.md`;
+      await writeFile(join(directory, path), "change\n");
+      await git(directory, "add", "--", path);
+      await git(directory, "commit", "--quiet", "-m", "bounded chain");
+    }
+    assert.ok((await verifyTask({ ...task, runCommand: async () => 0 })).passed);
+    await doneTask(task);
+    await git(directory, "add", "--", ".tasks/0008-bounded-task.md");
+    await git(directory, "commit", "--quiet", "-m", "terminal bookkeeping");
+    await reclaimReader(directory);
+    const baseline = await readTaskBaseline(directory, "0007");
+    assert.equal(baseline?.lineageStatus, "intervening");
+    assert.match(baseline?.lineageDiagnostic ?? "", /18 commits \/ 18 file entries.*16 commits \/ 128 files/);
+    assert.equal(baseline?.provenOtherTaskCommits?.length, 16);
+    assert.equal((await verifyReaderFilesOnly(directory)).passed, false);
+  });
+});
+
+for (const scenario of ["exact", "overlap", "changed", "unpinned"] as const) {
+  test(`merged epoch: blocked legacy competing claim without a tracked anchor card - ${scenario}`, async () => {
+    await withTempDirectory(async (directory) => {
+      await setupLineageRepository(directory);
+      const path = ".tasks/0009-legacy.md";
+      const legacy = {
+        ...fixtureTask("0009", "Legacy"),
+        allowedFiles: [scenario === "overlap" ? "docs/task-b/**" : "docs/legacy/**"],
+      };
+      await writeTaskFile(join(directory, path), legacy);
+      const claim = { rootDirectory: directory, taskDirectory: ".tasks", taskId: "0009", owner: "agent-b" };
+      await claimTask(claim);
+      await blockTask({ ...claim, reason: "historical block without a journal handoff" });
+      // Model a pre-snapshot claim and a Markdown-only block in this disposable repository.
+      const [record] = await readBaselineLines(directory);
+      assert.equal(record?.phase, "claim");
+      const original = omitFields(record!, "taskContractSnapshot");
+      await writeBaselineLines(directory, [scenario === "unpinned" ? omitFields(original, "taskContractHash") : original]);
+      if (scenario === "changed") {
+        await writeTaskFile(join(directory, path), { ...legacy, state: "blocked", allowedFiles: ["docs/changed/**"] });
+      }
+      await git(directory, "add", "--", path);
+      await git(directory, "commit", "--quiet", "-m", "publish blocked card");
+      await claimAndReleaseReader(directory);
+      const branch = await git(directory, "branch", "--show-current");
+      await git(directory, "checkout", "-qb", "dependency");
+      await completeTaskB(directory);
+      await git(directory, "checkout", "-q", branch);
+      await git(directory, "merge", "--quiet", "--no-ff", "dependency", "-m", "merge dependency");
+      await reclaimReader(directory);
+      const before = await readBaselineLines(directory);
+      const epoch = () => startTaskEpoch({
+        rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a",
+        reason: "check pinned competing scope",
+      });
+      if (scenario !== "exact") {
+        await assert.rejects(epoch, scenario === "overlap" ? /compatible with active task 0009/ : /Cannot establish the scope of active task 0009/);
+        assert.deepEqual(await readBaselineLines(directory), before);
+        return;
+      }
+      const proof = await epoch();
+      assert.ok(proof.mergedPredecessorDigest);
+      assert.ok(proof.carriedForwardFiles?.some(({ path }) => path === "docs/task-b/change.md"));
+      assert.equal((await readTaskBaseline(directory, "0007"))?.baselineId, proof.baselineId);
+      const records = await readBaselineLines(directory);
+      assert.deepEqual(records[0], original);
+      await writeBaselineLines(directory, records.slice(1));
+      assert.match((await readTaskBaseline(directory, "0007"))?.lineageDiagnostic ?? "", /epoch predecessor/i);
+    });
+  });
+}
 
 test("merged lineage: proven foreign attribution beyond the output bound fails closed with bounded output", async () => {
   await withTempDirectory(async (directory) => {

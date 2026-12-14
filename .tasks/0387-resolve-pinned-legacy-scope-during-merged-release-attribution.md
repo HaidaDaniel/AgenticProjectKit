@@ -1,7 +1,7 @@
 # Task 0387 - Resolve pinned legacy scope during merged release attribution
 
-State: todo
-Owner: none
+State: doing
+Owner: codex-0387-attribution
 Mode: maintenance
 Lane: implementation
 Scope: tasks,attribution

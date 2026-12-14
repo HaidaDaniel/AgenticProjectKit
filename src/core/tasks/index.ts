@@ -6122,6 +6122,36 @@ async function proveMirroredEpochAmendment(
   return undefined;
 }
 
+// A legacy claim can predate the first commit of its task file. A pinned
+// material contract suffices to test competing scope, never to end the claim.
+async function historicalCompetingContract(
+  rootDirectory: string,
+  claim: TaskClaimBaseline,
+  target: string,
+  baselines: readonly TaskClaimBaseline[],
+  recoveredPins: string[],
+): Promise<ProjectTask> {
+  if (claim.taskContractSnapshot !== undefined) return parseTaskContractSnapshot(claim.taskContractSnapshot);
+  const { headSha, taskFile, taskContractHash: pin } = claim;
+  if (claim.repository !== "git" || !headSha) throw new Error("Missing Git claim anchor.");
+  const entry = await gitTreeEntryFingerprint(rootDirectory, headSha, taskFile);
+  if (entry === "unreadable") throw new Error("Unreadable claim tree.");
+  if (entry !== "missing") return parseTaskMarkdown(await gitOutput(rootDirectory, ["show", `${headSha}:${taskFile}`]));
+
+  if (claim.phase !== "claim" || !pin || !/^[0-9a-f]{64}$/.test(claim.dirtyFiles[taskFile] ?? "")
+    || baselines.some((record) => record.taskId === claim.taskId && record !== claim)
+    || !(await gitCommitIsAncestor(rootDirectory, headSha, target))
+    || !(await gitTreeEntryFingerprint(rootDirectory, target, taskFile)).startsWith("entry:100644 blob ")) {
+    throw new Error("Missing claim card without a verifiable pinned target contract.");
+  }
+  const task = parseTaskMarkdown(await gitOutput(rootDirectory, ["show", `${target}:${taskFile}`]));
+  if (task.id !== claim.taskId || task.state !== "blocked" || task.owner !== "none" || taskContractHash(task) !== pin) {
+    throw new Error("Blocked target contract does not match the legacy claim.");
+  }
+  recoveredPins.push(hashCandidatePart({ claim, target }));
+  return task;
+}
+
 type TaskBaselineLineage = Pick<TaskClaimBaseline, "lineageStatus" | "lineageDiagnostic" | "lineageHeadSha" | "provenOtherTaskCommits" | "mergeCommits"> & {
   foreignProofDigest?: string;
 };
@@ -6242,6 +6272,7 @@ async function resolveTaskBaselineLineageOnce(
     }
   }
 
+  const recoveredPins: string[] = [];
   const activeTasks = taskFiles
     .filter(({ task }) => task.state === "doing" || task.state === "review");
   if (historical) {
@@ -6260,8 +6291,7 @@ async function resolveTaskBaselineLineageOnce(
       ));
       if (terminal) continue;
       try {
-        const task = last.taskContractSnapshot ? parseTaskContractSnapshot(last.taskContractSnapshot)
-          : parseTaskMarkdown(await gitOutput(rootDirectory, ["show", `${last.headSha}:${last.taskFile}`]));
+        const task = await historicalCompetingContract(rootDirectory, last, currentHead, baselineRecords, recoveredPins);
         if (task.id !== taskId) throw new Error("The task contract does not match the lifecycle record.");
         activeTasks.push({ task: { ...task, state: "doing", owner: last.owner }, path: join(rootDirectory, last.taskFile) });
       } catch (error: unknown) {
@@ -6581,7 +6611,7 @@ async function resolveTaskBaselineLineageOnce(
     || provenPathCount > pathLimit
   ) {
     return lineageFailure(
-      `Proven task attribution exceeds the bounded output limit (${commitLimit} commits / ${pathLimit} files); scope fails closed.`,
+      `Proven task attribution (${proven.length} commits / ${provenPathCount} file entries) exceeds the bounded output limit (${commitLimit} commits / ${pathLimit} files); scope fails closed.`,
       "intervening",
       boundCommitAttributions(proven),
     );
@@ -6898,6 +6928,7 @@ async function resolveTaskBaselineLineageOnce(
       completions: [...proofByCommit].map(([sha, proof]) => [sha, proof.completionProof]),
       mirroredAmendments: [...approvedMirrors],
       reconciliationDigest,
+      ...(recoveredPins.length ? { recoveredPins: recoveredPins.sort() } : {}),
     }) } : {}),
   };
 }
