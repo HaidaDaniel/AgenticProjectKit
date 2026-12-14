@@ -1,0 +1,38 @@
+[
+  {
+    "taskId": "0354",
+    "id": "evidence-1796687849326-qk2hhw",
+    "completionLineSha256": "96b77d17619031b328d8144b62b51b250fc348a24c8d2cb930b847c7c247995d",
+    "completedTaskSha256": "7214fc4e7caff5eeda53a3cd2f042d5bf62824da74e5603db8d9667e986f9f07",
+    "historicalGate": "BLOCKED",
+    "soleBlocker": "- Task 0354 is done but its completion record carries no completion-time policy snapshot (legacy/unknown); historical completion fails closed.",
+    "releaseShaRegressions": "pending"
+  },
+  {
+    "taskId": "0355",
+    "id": "evidence-1796694963704-6exz4u",
+    "completionLineSha256": "28c424b1e65d9baab615d91ca54c6613eb6abb1cdbb2edac0fe8e51d71089e9e",
+    "completedTaskSha256": "21569b679ad42cdfb29315e6cea16681e941931552de802fa092b85a8d4776cb",
+    "historicalGate": "BLOCKED",
+    "soleBlocker": "- Task 0355 is done but its completion record carries no completion-time policy snapshot (legacy/unknown); historical completion fails closed.",
+    "releaseShaRegressions": "pending"
+  },
+  {
+    "taskId": "0356",
+    "id": "evidence-1796719685692-0xmn3o",
+    "completionLineSha256": "475e89d7e684b411db198edafb4414f6c7211d6e26ee68f8cdf8cbd23414e9ce",
+    "completedTaskSha256": "8ca8774bc953a0dbf918d3913c56da2abd9287e55856506f70ce844cf71c2e97",
+    "historicalGate": "BLOCKED",
+    "soleBlocker": "- Task 0356 is done but its completion record carries no completion-time policy snapshot (legacy/unknown); historical completion fails closed.",
+    "releaseShaRegressions": "pending"
+  },
+  {
+    "taskId": "0362",
+    "id": "evidence-1796735809522-d0c1e9",
+    "completionLineSha256": "8d084f0114c515f6d559476caae6a836a6f173112edca7e83f148190f4c0ae27",
+    "completedTaskSha256": "ce398c2fff16638aba9b647d7e3ac02f5b95b81dd65f6f42e1a08ac0cfab221c",
+    "historicalGate": "BLOCKED",
+    "soleBlocker": "- Task 0362 is done but its completion record carries no completion-time policy snapshot (legacy/unknown); historical completion fails closed.",
+    "releaseShaRegressions": "pending"
+  }
+]

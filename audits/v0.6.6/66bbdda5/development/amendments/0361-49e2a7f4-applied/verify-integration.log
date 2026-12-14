@@ -1,0 +1,218 @@
+Task: 0361
+Run: verify-1797251032533-85hazo
+Changed files: 175
+File scope: fail
+Scope attribution: baseline=baseline:733e1c80cacf0b0320b09c4c11486574987f34b9ea259ac8a75666c83d512b00 lineage=intervening
+  - excluded commit 69b1cc7ee1f5 task=0376 kind=task-candidate files=docs/audits/v066-0376-regression-foundation.md,docs/progress.md,docs/research/v066-roadmap/repro/archive-qualification.py,docs/research/v066-roadmap/repro/publication-qualification.py,src/core/tasks/lifecycle-worktree.test.ts
+  - excluded commit 53ea830f58da task=0376 kind=task-candidate files=docs/research/v066-roadmap/repro/archive-qualification.py,docs/research/v066-roadmap/repro/publication-qualification.py,docs/research/v066-roadmap/repro/qualification_io.py
+  - excluded commit 9aa12a768659 task=0376 kind=task-candidate files=docs/research/v066-roadmap/repro/archive-qualification.py,docs/research/v066-roadmap/repro/publication-qualification.py,docs/research/v066-roadmap/repro/qualification_io.py
+  - excluded commit 0521d9871387 task=0379 kind=task-candidate files=dist/core/work/contract.js,docs/progress.md,docs/task-system.md,src/cli/cli.test.ts,src/core/work/contract.ts
+  - excluded commit 3f6d8cdbb97c task=0377 kind=task-candidate files=dist/core/agents/index.js,dist/core/repository/lifecycle-limits.js,dist/core/repository/lifecycle-preservation.js,dist/core/repository/lifecycle-sources.js,dist/core/status/workers.js,dist/core/tasks/claim-recovery.js,dist/core/tasks/diagnostics.js,dist/core/tasks/evidence.js,dist/core/tasks/gate.js,dist/core/tasks/index.js,dist/core/tasks/reconciliation.js,dist/core/work/session.js,docs/audits/v066-0377-authority-qualification.md,docs/progress.md,docs/task-system.md,src/core/agents/index.ts,src/core/repository/lifecycle-limits.ts,src/core/repository/lifecycle-preservation.ts,src/core/repository/lifecycle-sources.ts,src/core/status/workers.ts,src/core/tasks/claim-recovery.ts,src/core/tasks/diagnostics.ts,src/core/tasks/evidence.ts,src/core/tasks/gate.ts,src/core/tasks/index.ts,src/core/tasks/lifecycle-worktree.test.ts,src/core/tasks/reconciliation.ts,src/core/work/session.ts
+  - excluded commit 4e110d71e4d0 task=0377 kind=task-candidate files=docs/audits/v066-0377-authority-qualification.md
+  - excluded commit d11e526141f9 task=0380 kind=task-candidate files=.github/workflows/quality.yml,docs/progress.md
+  - excluded commit 2cf89d5626f5 task=0380 kind=completion-bookkeeping files=.tasks/0380-qualify-exact-release-candidate-sha-in-hosted-quality.md
+  - excluded commit c61c10b1c5b3 task=0381 kind=task-candidate files=dist/core/work/contract.js,src/cli/cli.test.ts,src/core/work/contract.ts
+  - excluded commit 753961c39c66 task=0381 kind=task-candidate files=docs/audits/v066-c5-worker-package-qualification.md,docs/progress.md,docs/task-system.md
+  - excluded commit dcbed2ff01fb task=0381 kind=task-candidate files=dist/core/work/contract.js,dist/core/work/index.js,src/cli/cli.test.ts,src/core/work/contract.ts,src/core/work/index.ts
+  - excluded commit 17ccd0fc6656 task=0381 kind=task-candidate files=docs/audits/v066-c5-worker-package-qualification.md,docs/task-system.md
+  - excluded commit 6194584d6e04 task=0381 kind=completion-bookkeeping files=.tasks/0381-carry-complete-authoritative-task-content-in-worker-packages.md
+  - excluded commit bfb438a212c4 task=0382 kind=task-candidate files=.github/workflows/quality.yml,docs/decisions.md,docs/engineering/testing-strategy.md,docs/progress.md,package.json
+  - excluded commit a16818950345 task=0382 kind=task-candidate files=docs/audits/v066-c6-hosted-quality-qualification.md
+  - excluded commit 6116aba4fed5 task=0382 kind=task-candidate files=docs/audits/v066-c6-hosted-quality-qualification.md,docs/decisions.md,docs/progress.md
+Out of allowed files:
+  - .husky/pre-push
+  - dist/cli/command-registry.js
+  - dist/cli/commands/workspaces.js
+  - dist/core/repository/lifecycle-publication.js
+  - dist/core/repository/lifecycle-removal.js
+  - dist/core/status/attention.js
+  - dist/core/status/index.js
+  - dist/core/tasks/dogfood.js
+  - dist/core/tasks/package-contract.js
+  - dist/core/tasks/review.js
+  - dist/core/tasks/verification-processes.js
+  - dist/core/tasks/verification-runs.js
+  - dist/core/tasks/workflow.js
+  - dist/core/workspaces/index.js
+  - dist/core/workspaces/reservations.js
+  - docs/audits/v066-0378-publication-qualification.md
+  - docs/audits/v066-final-corrective/0361-reconciliation.md
+  - docs/audits/v066-final-corrective/0361.proposed.diff
+  - docs/audits/v066-final-corrective/0361.proposed.md
+  - docs/audits/v066-final-corrective/0383-boundaries.json
+  - docs/audits/v066-final-corrective/0383-destination-proof.json
+  - docs/audits/v066-final-corrective/0383-dynamic-evidence.json
+  - docs/audits/v066-final-corrective/0383-help-amendment-preview.txt
+  - docs/audits/v066-final-corrective/0383-help-amendment.diff
+  - docs/audits/v066-final-corrective/0383-mutation-amendment-preview.txt
+  - docs/audits/v066-final-corrective/0383-mutation-amendment.diff
+  - docs/audits/v066-final-corrective/0383-publication.md
+  - docs/audits/v066-final-corrective/0383-result-order.json
+  - docs/audits/v066-final-corrective/0383-review-replay.json
+  - docs/audits/v066-final-corrective/0385-amendment-preview.txt
+  - docs/audits/v066-final-corrective/0385-amendment.diff
+  - docs/audits/v066-final-corrective/0385-availability.md
+  - docs/audits/v066-final-corrective/0385-coverage.mjs
+  - docs/audits/v066-final-corrective/0385-final.md
+  - docs/audits/v066-final-corrective/0385-gate-amendment-preview.txt
+  - docs/audits/v066-final-corrective/0385-gate-amendment.diff
+  - docs/audits/v066-final-corrective/0385-git-parity.json
+  - docs/audits/v066-final-corrective/0385-invalidation.json
+  - docs/audits/v066-final-corrective/0385-observations.md
+  - docs/audits/v066-final-corrective/0385-owner.md
+  - docs/audits/v066-final-corrective/0385-plan.md
+  - docs/audits/v066-final-corrective/0385-regressions.md
+  - docs/audits/v066-final-corrective/0385-review-refusal.json
+  - docs/audits/v066-final-corrective/a18-observe.cjs
+  - docs/audits/v066-final-corrective/a18-recovery.cjs
+  - docs/audits/v066-final-corrective/a18-run.sh
+  - docs/audits/v066-final-corrective/a18-summary.py
+  - docs/audits/v066-final-corrective/a18.py
+  - docs/audits/v066-final-corrective/architecture-metrics.cjs
+  - docs/audits/v066-final-corrective/architecture.json
+  - docs/audits/v066-final-corrective/architecture.md
+  - docs/audits/v066-final-corrective/delta-review.md
+  - docs/audits/v066-final-corrective/findings.md
+  - docs/audits/v066-final-corrective/observations/0383-matrix.jsonl
+  - docs/audits/v066-final-corrective/observations/0383-migration-interruption.jsonl
+  - docs/audits/v066-final-corrective/observations/0383-shard-change.jsonl
+  - docs/audits/v066-final-corrective/observations/0385-detail-100.json
+  - docs/audits/v066-final-corrective/observations/0385-detail-24.json
+  - docs/audits/v066-final-corrective/observations/37feb68/0383-matrix.jsonl
+  - docs/audits/v066-final-corrective/observations/37feb68/0383-migration-interruption.jsonl
+  - docs/audits/v066-final-corrective/observations/37feb68/0383-shard-change.jsonl
+  - docs/audits/v066-final-corrective/observations/37feb68/archive-100.json
+  - docs/audits/v066-final-corrective/observations/37feb68/archive-31.json
+  - docs/audits/v066-final-corrective/observations/37feb68/archive-32.json
+  - docs/audits/v066-final-corrective/observations/37feb68/archive-33.json
+  - docs/audits/v066-final-corrective/observations/37feb68/conflict.json
+  - docs/audits/v066-final-corrective/observations/37feb68/registration.jsonl
+  - docs/audits/v066-final-corrective/observations/37feb68/removal-retry.json
+  - docs/audits/v066-final-corrective/observations/37feb68/review-interrupt.jsonl
+  - docs/audits/v066-final-corrective/observations/37feb68/worker-boundaries.json
+  - docs/audits/v066-final-corrective/observations/37feb68/worker-interrupt.jsonl
+  - docs/audits/v066-final-corrective/observations/37feb68/writer.json
+  - docs/audits/v066-final-corrective/observations/3f2723d/0383-matrix.jsonl
+  - docs/audits/v066-final-corrective/observations/3f2723d/0383-migration-interruption.jsonl
+  - docs/audits/v066-final-corrective/observations/3f2723d/0383-shard-change.jsonl
+  - docs/audits/v066-final-corrective/observations/3f2723d/archive-100.json
+  - docs/audits/v066-final-corrective/observations/3f2723d/archive-31.json
+  - docs/audits/v066-final-corrective/observations/3f2723d/archive-32.json
+  - docs/audits/v066-final-corrective/observations/3f2723d/archive-33.json
+  - docs/audits/v066-final-corrective/observations/3f2723d/conflict.json
+  - docs/audits/v066-final-corrective/observations/3f2723d/registration.jsonl
+  - docs/audits/v066-final-corrective/observations/3f2723d/removal-retry.json
+  - docs/audits/v066-final-corrective/observations/3f2723d/review-interrupt.jsonl
+  - docs/audits/v066-final-corrective/observations/3f2723d/worker-boundaries.json
+  - docs/audits/v066-final-corrective/observations/3f2723d/worker-interrupt.jsonl
+  - docs/audits/v066-final-corrective/observations/3f2723d/writer.json
+  - docs/audits/v066-final-corrective/observations/admitted.json
+  - docs/audits/v066-final-corrective/observations/admitted.jsonl.gz
+  - docs/audits/v066-final-corrective/observations/archive-100.json
+  - docs/audits/v066-final-corrective/observations/archive-31.json
+  - docs/audits/v066-final-corrective/observations/archive-32.json
+  - docs/audits/v066-final-corrective/observations/archive-33.json
+  - docs/audits/v066-final-corrective/observations/conflict.json
+  - docs/audits/v066-final-corrective/observations/events.jsonl.gz
+  - docs/audits/v066-final-corrective/observations/final-admitted.json
+  - docs/audits/v066-final-corrective/observations/final-admitted.jsonl.gz
+  - docs/audits/v066-final-corrective/observations/final-events.jsonl.gz
+  - docs/audits/v066-final-corrective/observations/final-summary.json
+  - docs/audits/v066-final-corrective/observations/gate-integrity.json
+  - docs/audits/v066-final-corrective/observations/gate-ownership.json
+  - docs/audits/v066-final-corrective/observations/owner-admitted.json
+  - docs/audits/v066-final-corrective/observations/owner-admitted.jsonl.gz
+  - docs/audits/v066-final-corrective/observations/owner-events.jsonl.gz
+  - docs/audits/v066-final-corrective/observations/owner-summary.json
+  - docs/audits/v066-final-corrective/observations/pre-push.jsonl
+  - docs/audits/v066-final-corrective/observations/recovery.json
+  - docs/audits/v066-final-corrective/observations/registration.jsonl
+  - docs/audits/v066-final-corrective/observations/review-interrupt.jsonl
+  - docs/audits/v066-final-corrective/observations/summary.json
+  - docs/audits/v066-final-corrective/observations/worker-boundaries.json
+  - docs/audits/v066-final-corrective/observations/worker-interrupt.jsonl
+  - docs/audits/v066-final-corrective/observations/writer.json
+  - docs/audits/v066-final-corrective/replay/0383-matrix.cjs
+  - docs/audits/v066-final-corrective/replay/0383-matrix.py
+  - docs/audits/v066-final-corrective/replay/0383-migration-interruption.py
+  - docs/audits/v066-final-corrective/replay/0383-publication-barrier.cjs
+  - docs/audits/v066-final-corrective/replay/0383-shard-change.py
+  - docs/audits/v066-final-corrective/replay/0384-dots.py
+  - docs/audits/v066-final-corrective/replay/0384-faults-final.py
+  - docs/audits/v066-final-corrective/replay/0384-review-fault.py
+  - docs/audits/v066-final-corrective/replay/gate-integrity.py
+  - docs/audits/v066-final-corrective/replay/git-parity.py
+  - docs/audits/v066-final-corrective/replay/registration.py
+  - docs/audits/v066-final-corrective/replay/removal-retry.py
+  - docs/audits/v066-final-corrective/replay/run.sh
+  - docs/audits/v066-final-corrective/worker-amendment-preview.txt
+  - docs/audits/v066-final-corrective/worker-amendment.diff
+  - docs/audits/v066-final-corrective/worker-issuance.md
+  - docs/audits/v066-final-corrective/worker-preflight.json
+  - docs/audits/v066-final-corrective/worker-recovery.json
+  - docs/audits/v066-n1/README.md
+  - docs/audits/v066-n1/controls.json
+  - docs/audits/v066-n1/evidence/0361-7f3d7b66.jsonl
+  - docs/audits/v066-n1/evidence/0361.json
+  - docs/audits/v066-n1/evidence/0383-5a9af57e.jsonl
+  - docs/audits/v066-n1/evidence/0383-88585fc0.jsonl
+  - docs/audits/v066-n1/evidence/0384-7acc7c4c.jsonl
+  - docs/audits/v066-n1/evidence/0385-3fba1a00.jsonl
+  - docs/audits/v066-n1/evidence/0385-929f31b1.jsonl
+  - docs/audits/v066-n1/evidence/amendments.json
+  - docs/audits/v066-n1/evidence/archive.json
+  - docs/audits/v066-n1/evidence/first-proc-quality.log.gz
+  - docs/audits/v066-n1/evidence/legacy.json
+  - docs/audits/v066-n1/evidence/original-completion-records.jsonl
+  - docs/audits/v066-n1/readonly-root.ts.txt
+  - docs/cli-commands.md
+  - docs/product/maturity-and-compatibility.md
+  - docs/research/v066-roadmap/0361-amendment-preview.txt
+  - scripts/check-docs-consistency.test.mjs
+  - src/cli/command-registry.ts
+  - src/cli/command.test.ts
+  - src/cli/commands/workspaces.ts
+  - src/core/config/mutation-boundary.test.ts
+  - src/core/repository/lifecycle-publication.ts
+  - src/core/repository/lifecycle-removal.ts
+  - src/core/status/attention.ts
+  - src/core/status/index.ts
+  - src/core/tasks/dogfood.ts
+  - src/core/tasks/package-contract.ts
+  - src/core/tasks/review.ts
+  - src/core/tasks/task.test.ts
+  - src/core/tasks/verification-processes.ts
+  - src/core/tasks/verification-runs.ts
+  - src/core/tasks/workflow.ts
+  - src/core/workspaces/index.ts
+  - src/core/workspaces/reservations.ts
+Forbidden files touched:
+  - src/cli/command-registry.ts
+  - src/cli/command.test.ts
+  - src/cli/commands/workspaces.ts
+  - src/core/config/mutation-boundary.test.ts
+  - src/core/repository/lifecycle-publication.ts
+  - src/core/repository/lifecycle-removal.ts
+  - src/core/status/attention.ts
+  - src/core/status/index.ts
+  - src/core/tasks/dogfood.ts
+  - src/core/tasks/package-contract.ts
+  - src/core/tasks/review.ts
+  - src/core/tasks/task.test.ts
+  - src/core/tasks/verification-processes.ts
+  - src/core/tasks/verification-runs.ts
+  - src/core/tasks/workflow.ts
+  - src/core/workspaces/index.ts
+  - src/core/workspaces/reservations.ts
+Diagnostics:
+  - Proven task attribution exceeds the bounded output limit (16 commits / 128 files); scope fails closed.
+Commands: skipped
+Checks:
+  - not-run release-check (required): file scope failed
+  - not-run dist-parity (required): file scope failed
+  - not-run candidate-install (required): file scope failed
+  - not-run independent-review (required): file scope failed
+Evidence: 4 record(s)
+Result: fail
+Next: fix failures and rerun verify; if the failure is environmental or repeats, inspect pnpm exec apk task gate 0361 and record a blocker with pnpm exec apk block 0361 --owner codex-v066-release-preview --reason "<reason>"
+

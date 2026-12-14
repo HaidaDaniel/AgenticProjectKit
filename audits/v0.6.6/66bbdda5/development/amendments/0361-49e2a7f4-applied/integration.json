@@ -1,0 +1,41 @@
+{
+  "status": "BLOCKED",
+  "integrationHead": "cb6bec25cf34d64091997219d5fdb20225aaf71f",
+  "amendmentCommit": "40df204682777a03b012bb9b70817a4492c89b42",
+  "frozenParent": "66bbdda5c8f66c8ae58cc91d6d8f6267a2b222f9",
+  "tree": "a056d66ca81f383a10d1664486508a3ad9c7eb11",
+  "source": "7b6513a5dc572fbcde3ab9f0b39341f35f0b54ac",
+  "dist": "8aa266102be8e204f0926665f939479de5b3df4b",
+  "onlyChangedPathFromFrozen": ".tasks/0361-qualify-the-lifecycle-sprint-externally-and-release-v066.md",
+  "cardSha256": "461f0c926ef7bd283692adc86d2b31b81d7ffa462455b69316a0af2076a4f5c2",
+  "cardBlob": "4d3bd70c96d75ed69d74b2d215d7352c6ea15b69",
+  "predecessorCommits": 79,
+  "merges": [
+    "cb6bec25cf34d64091997219d5fdb20225aaf71f",
+    "904aad77e45abb39196ff238508b9ee8435dc889"
+  ],
+  "provenance": {
+    "baselineId": "baseline:733e1c80cacf0b0320b09c4c11486574987f34b9ea259ac8a75666c83d512b00",
+    "diagnostics": [
+      "Proven task attribution exceeds the bounded output limit (16 commits / 128 files); scope fails closed."
+    ],
+    "lineageStatus": "intervening"
+  },
+  "reportedAttributedPaths": 175,
+  "reportedExcludedCommits": 16,
+  "failedRecoveryLeftJournalsUnchanged": true,
+  "task0221": {
+    "phase": "claim",
+    "claimHead": "cc58a395d5206e5627b7d7608e553b82aed147a5",
+    "snapshotStored": false,
+    "cardPresentAtClaimHead": false,
+    "card": ".tasks/0221-add-explicit-audited-task-contract-amendments.md",
+    "firstCardCommit": "6846f30cb08dd0868033f20c2c8baea8eff812d9",
+    "blockCommit": "14e71b4165f06295008927ab79d58073ecc6b742",
+    "trackedState": "blocked"
+  },
+  "releaseCandidate": null,
+  "releaseCheck": "not run",
+  "hostedQuality": "not run",
+  "releaseReview": "not run"
+}

@@ -1,0 +1,229 @@
+Task: 0361
+Gate: blocked
+Subject: baseline=baseline:733e1c80cacf0b0320b09c4c11486574987f34b9ea259ac8a75666c83d512b00 candidate=candidate:001e1628042308278132b36dc9ac68cf7e45dbdb8cfe9ee06fe839de76afe1ef worktree=worktree:3d72767fc69cc59a498f2ce1808d3760d14b216398be7f55b249ada8991efc3e
+Changed files: 175
+Scope attribution: baseline=baseline:733e1c80cacf0b0320b09c4c11486574987f34b9ea259ac8a75666c83d512b00 lineage=intervening
+  - excluded commit 69b1cc7ee1f5 task=0376 kind=task-candidate files=docs/audits/v066-0376-regression-foundation.md,docs/progress.md,docs/research/v066-roadmap/repro/archive-qualification.py,docs/research/v066-roadmap/repro/publication-qualification.py,src/core/tasks/lifecycle-worktree.test.ts
+  - excluded commit 53ea830f58da task=0376 kind=task-candidate files=docs/research/v066-roadmap/repro/archive-qualification.py,docs/research/v066-roadmap/repro/publication-qualification.py,docs/research/v066-roadmap/repro/qualification_io.py
+  - excluded commit 9aa12a768659 task=0376 kind=task-candidate files=docs/research/v066-roadmap/repro/archive-qualification.py,docs/research/v066-roadmap/repro/publication-qualification.py,docs/research/v066-roadmap/repro/qualification_io.py
+  - excluded commit 0521d9871387 task=0379 kind=task-candidate files=dist/core/work/contract.js,docs/progress.md,docs/task-system.md,src/cli/cli.test.ts,src/core/work/contract.ts
+  - excluded commit 3f6d8cdbb97c task=0377 kind=task-candidate files=dist/core/agents/index.js,dist/core/repository/lifecycle-limits.js,dist/core/repository/lifecycle-preservation.js,dist/core/repository/lifecycle-sources.js,dist/core/status/workers.js,dist/core/tasks/claim-recovery.js,dist/core/tasks/diagnostics.js,dist/core/tasks/evidence.js,dist/core/tasks/gate.js,dist/core/tasks/index.js,dist/core/tasks/reconciliation.js,dist/core/work/session.js,docs/audits/v066-0377-authority-qualification.md,docs/progress.md,docs/task-system.md,src/core/agents/index.ts,src/core/repository/lifecycle-limits.ts,src/core/repository/lifecycle-preservation.ts,src/core/repository/lifecycle-sources.ts,src/core/status/workers.ts,src/core/tasks/claim-recovery.ts,src/core/tasks/diagnostics.ts,src/core/tasks/evidence.ts,src/core/tasks/gate.ts,src/core/tasks/index.ts,src/core/tasks/lifecycle-worktree.test.ts,src/core/tasks/reconciliation.ts,src/core/work/session.ts
+  - excluded commit 4e110d71e4d0 task=0377 kind=task-candidate files=docs/audits/v066-0377-authority-qualification.md
+  - excluded commit d11e526141f9 task=0380 kind=task-candidate files=.github/workflows/quality.yml,docs/progress.md
+  - excluded commit 2cf89d5626f5 task=0380 kind=completion-bookkeeping files=.tasks/0380-qualify-exact-release-candidate-sha-in-hosted-quality.md
+  - excluded commit c61c10b1c5b3 task=0381 kind=task-candidate files=dist/core/work/contract.js,src/cli/cli.test.ts,src/core/work/contract.ts
+  - excluded commit 753961c39c66 task=0381 kind=task-candidate files=docs/audits/v066-c5-worker-package-qualification.md,docs/progress.md,docs/task-system.md
+  - excluded commit dcbed2ff01fb task=0381 kind=task-candidate files=dist/core/work/contract.js,dist/core/work/index.js,src/cli/cli.test.ts,src/core/work/contract.ts,src/core/work/index.ts
+  - excluded commit 17ccd0fc6656 task=0381 kind=task-candidate files=docs/audits/v066-c5-worker-package-qualification.md,docs/task-system.md
+  - excluded commit 6194584d6e04 task=0381 kind=completion-bookkeeping files=.tasks/0381-carry-complete-authoritative-task-content-in-worker-packages.md
+  - excluded commit bfb438a212c4 task=0382 kind=task-candidate files=.github/workflows/quality.yml,docs/decisions.md,docs/engineering/testing-strategy.md,docs/progress.md,package.json
+  - excluded commit a16818950345 task=0382 kind=task-candidate files=docs/audits/v066-c6-hosted-quality-qualification.md
+  - excluded commit 6116aba4fed5 task=0382 kind=task-candidate files=docs/audits/v066-c6-hosted-quality-qualification.md,docs/decisions.md,docs/progress.md
+Dependencies: 0354,0355,0356,0357,0358,0359,0360,0362,0363,0364,0365,0366,0367,0368,0369,0370,0371,0372,0373,0374,0375,0376,0377,0378,0379,0380,0381,0382,0383,0384,0385,0386
+Policy blockers: 0
+Verification:
+  - release-check: missing (missing)
+  - dist-parity: missing (missing)
+  - candidate-install: missing (missing)
+  - independent-review: missing (missing)
+Review: missing independent review evidence
+Review budget: max=8; used=0; granted=0; effective=8; exhausted=false; frontier=0/1 passes, 0/1 runs
+Evidence set: none
+Blockers:
+  - Baseline-aware Git comparison could not be established; gate-eligible evidence is blocked.
+  - Scope violation: .husky/pre-push.
+  - Scope violation: dist/cli/command-registry.js.
+  - Scope violation: dist/cli/commands/workspaces.js.
+  - Scope violation: dist/core/repository/lifecycle-publication.js.
+  - Scope violation: dist/core/repository/lifecycle-removal.js.
+  - Scope violation: dist/core/status/attention.js.
+  - Scope violation: dist/core/status/index.js.
+  - Scope violation: dist/core/tasks/dogfood.js.
+  - Scope violation: dist/core/tasks/package-contract.js.
+  - Scope violation: dist/core/tasks/review.js.
+  - Scope violation: dist/core/tasks/verification-processes.js.
+  - Scope violation: dist/core/tasks/verification-runs.js.
+  - Scope violation: dist/core/tasks/workflow.js.
+  - Scope violation: dist/core/workspaces/index.js.
+  - Scope violation: dist/core/workspaces/reservations.js.
+  - Scope violation: docs/audits/v066-0378-publication-qualification.md.
+  - Scope violation: docs/audits/v066-final-corrective/0361-reconciliation.md.
+  - Scope violation: docs/audits/v066-final-corrective/0361.proposed.diff.
+  - Scope violation: docs/audits/v066-final-corrective/0361.proposed.md.
+  - Scope violation: docs/audits/v066-final-corrective/0383-boundaries.json.
+  - Scope violation: docs/audits/v066-final-corrective/0383-destination-proof.json.
+  - Scope violation: docs/audits/v066-final-corrective/0383-dynamic-evidence.json.
+  - Scope violation: docs/audits/v066-final-corrective/0383-help-amendment-preview.txt.
+  - Scope violation: docs/audits/v066-final-corrective/0383-help-amendment.diff.
+  - Scope violation: docs/audits/v066-final-corrective/0383-mutation-amendment-preview.txt.
+  - Scope violation: docs/audits/v066-final-corrective/0383-mutation-amendment.diff.
+  - Scope violation: docs/audits/v066-final-corrective/0383-publication.md.
+  - Scope violation: docs/audits/v066-final-corrective/0383-result-order.json.
+  - Scope violation: docs/audits/v066-final-corrective/0383-review-replay.json.
+  - Scope violation: docs/audits/v066-final-corrective/0385-amendment-preview.txt.
+  - Scope violation: docs/audits/v066-final-corrective/0385-amendment.diff.
+  - Scope violation: docs/audits/v066-final-corrective/0385-availability.md.
+  - Scope violation: docs/audits/v066-final-corrective/0385-coverage.mjs.
+  - Scope violation: docs/audits/v066-final-corrective/0385-final.md.
+  - Scope violation: docs/audits/v066-final-corrective/0385-gate-amendment-preview.txt.
+  - Scope violation: docs/audits/v066-final-corrective/0385-gate-amendment.diff.
+  - Scope violation: docs/audits/v066-final-corrective/0385-git-parity.json.
+  - Scope violation: docs/audits/v066-final-corrective/0385-invalidation.json.
+  - Scope violation: docs/audits/v066-final-corrective/0385-observations.md.
+  - Scope violation: docs/audits/v066-final-corrective/0385-owner.md.
+  - Scope violation: docs/audits/v066-final-corrective/0385-plan.md.
+  - Scope violation: docs/audits/v066-final-corrective/0385-regressions.md.
+  - Scope violation: docs/audits/v066-final-corrective/0385-review-refusal.json.
+  - Scope violation: docs/audits/v066-final-corrective/a18-observe.cjs.
+  - Scope violation: docs/audits/v066-final-corrective/a18-recovery.cjs.
+  - Scope violation: docs/audits/v066-final-corrective/a18-run.sh.
+  - Scope violation: docs/audits/v066-final-corrective/a18-summary.py.
+  - Scope violation: docs/audits/v066-final-corrective/a18.py.
+  - Scope violation: docs/audits/v066-final-corrective/architecture-metrics.cjs.
+  - Scope violation: docs/audits/v066-final-corrective/architecture.json.
+  - Scope violation: docs/audits/v066-final-corrective/architecture.md.
+  - Scope violation: docs/audits/v066-final-corrective/delta-review.md.
+  - Scope violation: docs/audits/v066-final-corrective/findings.md.
+  - Scope violation: docs/audits/v066-final-corrective/observations/0383-matrix.jsonl.
+  - Scope violation: docs/audits/v066-final-corrective/observations/0383-migration-interruption.jsonl.
+  - Scope violation: docs/audits/v066-final-corrective/observations/0383-shard-change.jsonl.
+  - Scope violation: docs/audits/v066-final-corrective/observations/0385-detail-100.json.
+  - Scope violation: docs/audits/v066-final-corrective/observations/0385-detail-24.json.
+  - Scope violation: docs/audits/v066-final-corrective/observations/37feb68/0383-matrix.jsonl.
+  - Scope violation: docs/audits/v066-final-corrective/observations/37feb68/0383-migration-interruption.jsonl.
+  - Scope violation: docs/audits/v066-final-corrective/observations/37feb68/0383-shard-change.jsonl.
+  - Scope violation: docs/audits/v066-final-corrective/observations/37feb68/archive-100.json.
+  - Scope violation: docs/audits/v066-final-corrective/observations/37feb68/archive-31.json.
+  - Scope violation: docs/audits/v066-final-corrective/observations/37feb68/archive-32.json.
+  - Scope violation: docs/audits/v066-final-corrective/observations/37feb68/archive-33.json.
+  - Scope violation: docs/audits/v066-final-corrective/observations/37feb68/conflict.json.
+  - Scope violation: docs/audits/v066-final-corrective/observations/37feb68/registration.jsonl.
+  - Scope violation: docs/audits/v066-final-corrective/observations/37feb68/removal-retry.json.
+  - Scope violation: docs/audits/v066-final-corrective/observations/37feb68/review-interrupt.jsonl.
+  - Scope violation: docs/audits/v066-final-corrective/observations/37feb68/worker-boundaries.json.
+  - Scope violation: docs/audits/v066-final-corrective/observations/37feb68/worker-interrupt.jsonl.
+  - Scope violation: docs/audits/v066-final-corrective/observations/37feb68/writer.json.
+  - Scope violation: docs/audits/v066-final-corrective/observations/3f2723d/0383-matrix.jsonl.
+  - Scope violation: docs/audits/v066-final-corrective/observations/3f2723d/0383-migration-interruption.jsonl.
+  - Scope violation: docs/audits/v066-final-corrective/observations/3f2723d/0383-shard-change.jsonl.
+  - Scope violation: docs/audits/v066-final-corrective/observations/3f2723d/archive-100.json.
+  - Scope violation: docs/audits/v066-final-corrective/observations/3f2723d/archive-31.json.
+  - Scope violation: docs/audits/v066-final-corrective/observations/3f2723d/archive-32.json.
+  - Scope violation: docs/audits/v066-final-corrective/observations/3f2723d/archive-33.json.
+  - Scope violation: docs/audits/v066-final-corrective/observations/3f2723d/conflict.json.
+  - Scope violation: docs/audits/v066-final-corrective/observations/3f2723d/registration.jsonl.
+  - Scope violation: docs/audits/v066-final-corrective/observations/3f2723d/removal-retry.json.
+  - Scope violation: docs/audits/v066-final-corrective/observations/3f2723d/review-interrupt.jsonl.
+  - Scope violation: docs/audits/v066-final-corrective/observations/3f2723d/worker-boundaries.json.
+  - Scope violation: docs/audits/v066-final-corrective/observations/3f2723d/worker-interrupt.jsonl.
+  - Scope violation: docs/audits/v066-final-corrective/observations/3f2723d/writer.json.
+  - Scope violation: docs/audits/v066-final-corrective/observations/admitted.json.
+  - Scope violation: docs/audits/v066-final-corrective/observations/admitted.jsonl.gz.
+  - Scope violation: docs/audits/v066-final-corrective/observations/archive-100.json.
+  - Scope violation: docs/audits/v066-final-corrective/observations/archive-31.json.
+  - Scope violation: docs/audits/v066-final-corrective/observations/archive-32.json.
+  - Scope violation: docs/audits/v066-final-corrective/observations/archive-33.json.
+  - Scope violation: docs/audits/v066-final-corrective/observations/conflict.json.
+  - Scope violation: docs/audits/v066-final-corrective/observations/events.jsonl.gz.
+  - Scope violation: docs/audits/v066-final-corrective/observations/final-admitted.json.
+  - Scope violation: docs/audits/v066-final-corrective/observations/final-admitted.jsonl.gz.
+  - Scope violation: docs/audits/v066-final-corrective/observations/final-events.jsonl.gz.
+  - Scope violation: docs/audits/v066-final-corrective/observations/final-summary.json.
+  - Scope violation: docs/audits/v066-final-corrective/observations/gate-integrity.json.
+  - Scope violation: docs/audits/v066-final-corrective/observations/gate-ownership.json.
+  - Scope violation: docs/audits/v066-final-corrective/observations/owner-admitted.json.
+  - Scope violation: docs/audits/v066-final-corrective/observations/owner-admitted.jsonl.gz.
+  - Scope violation: docs/audits/v066-final-corrective/observations/owner-events.jsonl.gz.
+  - Scope violation: docs/audits/v066-final-corrective/observations/owner-summary.json.
+  - Scope violation: docs/audits/v066-final-corrective/observations/pre-push.jsonl.
+  - Scope violation: docs/audits/v066-final-corrective/observations/recovery.json.
+  - Scope violation: docs/audits/v066-final-corrective/observations/registration.jsonl.
+  - Scope violation: docs/audits/v066-final-corrective/observations/review-interrupt.jsonl.
+  - Scope violation: docs/audits/v066-final-corrective/observations/summary.json.
+  - Scope violation: docs/audits/v066-final-corrective/observations/worker-boundaries.json.
+  - Scope violation: docs/audits/v066-final-corrective/observations/worker-interrupt.jsonl.
+  - Scope violation: docs/audits/v066-final-corrective/observations/writer.json.
+  - Scope violation: docs/audits/v066-final-corrective/replay/0383-matrix.cjs.
+  - Scope violation: docs/audits/v066-final-corrective/replay/0383-matrix.py.
+  - Scope violation: docs/audits/v066-final-corrective/replay/0383-migration-interruption.py.
+  - Scope violation: docs/audits/v066-final-corrective/replay/0383-publication-barrier.cjs.
+  - Scope violation: docs/audits/v066-final-corrective/replay/0383-shard-change.py.
+  - Scope violation: docs/audits/v066-final-corrective/replay/0384-dots.py.
+  - Scope violation: docs/audits/v066-final-corrective/replay/0384-faults-final.py.
+  - Scope violation: docs/audits/v066-final-corrective/replay/0384-review-fault.py.
+  - Scope violation: docs/audits/v066-final-corrective/replay/gate-integrity.py.
+  - Scope violation: docs/audits/v066-final-corrective/replay/git-parity.py.
+  - Scope violation: docs/audits/v066-final-corrective/replay/registration.py.
+  - Scope violation: docs/audits/v066-final-corrective/replay/removal-retry.py.
+  - Scope violation: docs/audits/v066-final-corrective/replay/run.sh.
+  - Scope violation: docs/audits/v066-final-corrective/worker-amendment-preview.txt.
+  - Scope violation: docs/audits/v066-final-corrective/worker-amendment.diff.
+  - Scope violation: docs/audits/v066-final-corrective/worker-issuance.md.
+  - Scope violation: docs/audits/v066-final-corrective/worker-preflight.json.
+  - Scope violation: docs/audits/v066-final-corrective/worker-recovery.json.
+  - Scope violation: docs/audits/v066-n1/README.md.
+  - Scope violation: docs/audits/v066-n1/controls.json.
+  - Scope violation: docs/audits/v066-n1/evidence/0361-7f3d7b66.jsonl.
+  - Scope violation: docs/audits/v066-n1/evidence/0361.json.
+  - Scope violation: docs/audits/v066-n1/evidence/0383-5a9af57e.jsonl.
+  - Scope violation: docs/audits/v066-n1/evidence/0383-88585fc0.jsonl.
+  - Scope violation: docs/audits/v066-n1/evidence/0384-7acc7c4c.jsonl.
+  - Scope violation: docs/audits/v066-n1/evidence/0385-3fba1a00.jsonl.
+  - Scope violation: docs/audits/v066-n1/evidence/0385-929f31b1.jsonl.
+  - Scope violation: docs/audits/v066-n1/evidence/amendments.json.
+  - Scope violation: docs/audits/v066-n1/evidence/archive.json.
+  - Scope violation: docs/audits/v066-n1/evidence/first-proc-quality.log.gz.
+  - Scope violation: docs/audits/v066-n1/evidence/legacy.json.
+  - Scope violation: docs/audits/v066-n1/evidence/original-completion-records.jsonl.
+  - Scope violation: docs/audits/v066-n1/readonly-root.ts.txt.
+  - Scope violation: docs/cli-commands.md.
+  - Scope violation: docs/product/maturity-and-compatibility.md.
+  - Scope violation: docs/research/v066-roadmap/0361-amendment-preview.txt.
+  - Scope violation: scripts/check-docs-consistency.test.mjs.
+  - Scope violation: src/cli/command-registry.ts.
+  - Scope violation: src/cli/command.test.ts.
+  - Scope violation: src/cli/commands/workspaces.ts.
+  - Scope violation: src/core/config/mutation-boundary.test.ts.
+  - Scope violation: src/core/repository/lifecycle-publication.ts.
+  - Scope violation: src/core/repository/lifecycle-removal.ts.
+  - Scope violation: src/core/status/attention.ts.
+  - Scope violation: src/core/status/index.ts.
+  - Scope violation: src/core/tasks/dogfood.ts.
+  - Scope violation: src/core/tasks/package-contract.ts.
+  - Scope violation: src/core/tasks/review.ts.
+  - Scope violation: src/core/tasks/task.test.ts.
+  - Scope violation: src/core/tasks/verification-processes.ts.
+  - Scope violation: src/core/tasks/verification-runs.ts.
+  - Scope violation: src/core/tasks/workflow.ts.
+  - Scope violation: src/core/workspaces/index.ts.
+  - Scope violation: src/core/workspaces/reservations.ts.
+  - Forbidden file touched: src/cli/command-registry.ts.
+  - Forbidden file touched: src/cli/command.test.ts.
+  - Forbidden file touched: src/cli/commands/workspaces.ts.
+  - Forbidden file touched: src/core/config/mutation-boundary.test.ts.
+  - Forbidden file touched: src/core/repository/lifecycle-publication.ts.
+  - Forbidden file touched: src/core/repository/lifecycle-removal.ts.
+  - Forbidden file touched: src/core/status/attention.ts.
+  - Forbidden file touched: src/core/status/index.ts.
+  - Forbidden file touched: src/core/tasks/dogfood.ts.
+  - Forbidden file touched: src/core/tasks/package-contract.ts.
+  - Forbidden file touched: src/core/tasks/review.ts.
+  - Forbidden file touched: src/core/tasks/task.test.ts.
+  - Forbidden file touched: src/core/tasks/verification-processes.ts.
+  - Forbidden file touched: src/core/tasks/verification-runs.ts.
+  - Forbidden file touched: src/core/tasks/workflow.ts.
+  - Forbidden file touched: src/core/workspaces/index.ts.
+  - Forbidden file touched: src/core/workspaces/reservations.ts.
+  - missing verification evidence for check release-check.
+  - missing verification evidence for check dist-parity.
+  - missing verification evidence for check candidate-install.
+  - missing verification evidence for check independent-review.
+  - Missing current live evidence.
+  - Missing current report evidence.
+  - Missing current evidence evidence.
+  - Missing current manual evidence.
+  - Missing independent review evidence.
+Diagnostics:
+  - Proven task attribution exceeds the bounded output limit (16 commits / 128 files); scope fails closed.
+  - Lifecycle metadata was read from 9 linked Git worktrees; task identity remained bound to its canonical worktree, baseline, and candidate.
+

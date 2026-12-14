@@ -1,0 +1,29 @@
+{
+  "previewCommit": "0fe7c845812b452a0113ab29d8ac63fbe0a1cdd2",
+  "previewSha256": "f43dd8b2cb1fa692b9b858d95ef0fcbf1a81ea86da10fa33681e71a62d9fb780",
+  "sourceProposalSha256": "faadcd4bd3ab22aa84a903cda7bdbb2dfac7b129e64a99edc5bf47aa5902faa5",
+  "auditCommit": "7f149335e17311e369043fcfedd37b319180539a",
+  "recheckedUTC": "2026-12-14T12:21:19.909Z",
+  "ownerUnchanged": true,
+  "sharedAgentAndReservationMatched": true,
+  "claim": "baseline:8afcb1138fda668bf38e9059929dc1fd5836e78e1972c53ffa10797e604d6398",
+  "baselineId": "baseline:733e1c80cacf0b0320b09c4c11486574987f34b9ea259ac8a75666c83d512b00",
+  "epochId": "epoch:b2e099f69cad1b62caa69b8704aed43dc5939723fe08be78e5e0bde9e0972306",
+  "predecessorBaselineId": "baseline:e6412730158311eb0b9d3fa574169ac76d4b3cbe446cd519dd686c7a84a0166c",
+  "predecessorEpochId": "epoch:13b11b1957e4305fd8f23096d92e102f55590ac22292c127f00ddaf695383864",
+  "headSha": "29b14b00fa74e2b1675bf8e4f22ddf46ea4b07ae",
+  "time": "2026-12-14T12:21:33.611Z",
+  "taskFile": ".tasks/0361-qualify-the-lifecycle-sprint-externally-and-release-v066.md",
+  "taskContractHash": "642b99414699c0d3871f50d2d43130777818363449fddff9710e336ff1cd7a7f",
+  "epochPublicationDigest": "7052544c8b42076440b0e0d576235bbdb72f5abaf27a7554eca03cda9795365e",
+  "epochLineSha256": "bddcedff6793c5b0261ce808b71e127f083fe7745da96be740bb3f09160e17ab",
+  "amendment": {
+    "amendmentId": "f7471ffd0405f2a99ba5188f62d461e397607510da7d01beb9ae46a5fbfc1714",
+    "approvalDigest": "49e2a7f44992515cdbc4037b0365d3df78b1a25f7da468dcd53ac12042f94cda",
+    "diffSha256": "b2ffc4eb93f4825609711e1f69f30d553d6ac8a432de7bb8447288b634855bb6",
+    "fromContractHash": "0246259ec7338378247f702cda7bc20f61d9c32adfeea967e69065c2da313218",
+    "toContractHash": "642b99414699c0d3871f50d2d43130777818363449fddff9710e336ff1cd7a7f",
+    "reason": "Bind 0361 to prerequisites through 0386, the accepted Dots conditional delta verdict, four exact legacy exceptions and separate release authorization",
+    "time": "2026-12-14T12:21:33.611Z"
+  }
+}
