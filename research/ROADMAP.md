@@ -11,3 +11,5 @@ No active tasks created. High-priority work: collect evidence without touching a
 The [consolidated recommendation](v0.6.7/IMPLEMENTATION-RECOMMENDATION.md) records measured results, prototype gates, the R07 neutral-host gap and the proposed task order. Next R09 → R08 → R10 → R11; no implementation tasks created.
 
 R04 now has a five-case isolated proof/view model and a concrete integrated prototype plan. This is not an APK behavior change or evidence that long-task production availability improved.
+
+R09: independently measured sparse multipliers; the larger practical opportunity to validate first is avoiding invalidated long runs, not shaving small status time. Continue R08, R10, R11 and then consolidated v0.6.8.
