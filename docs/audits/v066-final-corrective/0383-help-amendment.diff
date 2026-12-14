@@ -1,0 +1,12 @@
+--- a/.tasks/0383-coordinate-lifecycle-publication-and-recovery-authority.md
++++ b/.tasks/0383-coordinate-lifecycle-publication-and-recovery-authority.md
+@@ -38,6 +38,9 @@
+ - src/core/workspaces/reservations.ts
+ - src/core/workspaces/adoption.ts
+ - src/cli/commands/workspaces.ts
++- src/cli/command-registry.ts
++- docs/cli-commands.md
++- docs/task-system.md
+ - src/core/tasks/index.ts
+ - src/core/tasks/workflow.ts
+ - src/core/tasks/review.ts

@@ -1,0 +1,1 @@
+{"diagnostic": "Agent shard changed during migration; legacy journals are retained. Retry migration.", "exit": 1, "retry": 0, "legacyRetiredAfterRetry": true}

@@ -1,0 +1,370 @@
+{
+  "initialCandidate": "ab8b8799a504a7b0042487dbc9b2b7e1d05c4e53",
+  "diagnosticRun": "verify-1797170240090-z45dra",
+  "diagnosticOnly": true,
+  "observations": [
+    "# pass 36",
+    "# fail 0",
+    "FAIL CLI work coordinates implementation, review, fixer, and gate roles",
+    "FAIL CLI concurrent worker results append one terminal result",
+    "FAIL every shipped filesystem mutation site has an explicit boundary decision",
+    "FAIL lifecycle sources: discovery stops at the linked worktree bound and reports incompleteness",
+    "tests 1306",
+    "pass 1302",
+    "fail 4"
+  ],
+  "prior": [
+    {
+      "run": "work-1797171034304-y6ojqj",
+      "results": [
+        {
+          "exit": 1,
+          "diagnostic": "Error: Lifecycle journal inputs changed during the ownership read."
+        },
+        {
+          "exit": 1,
+          "diagnostic": ""
+        }
+      ],
+      "count": 1
+    },
+    {
+      "run": "work-1797171035809-chl32b",
+      "results": [
+        {
+          "exit": 0,
+          "diagnostic": ""
+        },
+        {
+          "exit": 1,
+          "diagnostic": "Error: Lifecycle journal inputs changed during the ownership read."
+        }
+      ],
+      "count": 1
+    },
+    {
+      "run": "work-1797171037712-536kgs",
+      "results": [
+        {
+          "exit": 0,
+          "diagnostic": ""
+        },
+        {
+          "exit": 1,
+          "diagnostic": "Error: Lifecycle journal inputs changed during the ownership read."
+        }
+      ],
+      "count": 1
+    },
+    {
+      "run": "work-1797171039147-iayrzz",
+      "results": [
+        {
+          "exit": 0,
+          "diagnostic": ""
+        },
+        {
+          "exit": 1,
+          "diagnostic": "Error: Worker result already recorded for run work-1797171039147-iayrzz."
+        }
+      ],
+      "count": 1
+    },
+    {
+      "run": "work-1797171042760-mi1by4",
+      "results": [
+        {
+          "exit": 0,
+          "diagnostic": ""
+        },
+        {
+          "exit": 1,
+          "diagnostic": "Error: Worker result already recorded for run work-1797171042760-mi1by4."
+        }
+      ],
+      "count": 1
+    },
+    {
+      "run": "work-1797171044514-0wk143",
+      "results": [
+        {
+          "exit": 0,
+          "diagnostic": ""
+        },
+        {
+          "exit": 1,
+          "diagnostic": "Error: Lifecycle journal inputs changed during the ownership read."
+        }
+      ],
+      "count": 1
+    },
+    {
+      "run": "work-1797171046538-ogril5",
+      "results": [
+        {
+          "exit": 1,
+          "diagnostic": "Error: Worker result already recorded for run work-1797171046538-ogril5."
+        },
+        {
+          "exit": 1,
+          "diagnostic": ""
+        }
+      ],
+      "count": 1
+    },
+    {
+      "run": "work-1797171047989-zgr2nn",
+      "results": [
+        {
+          "exit": 0,
+          "diagnostic": ""
+        },
+        {
+          "exit": 1,
+          "diagnostic": "Error: Worker result already recorded for run work-1797171047989-zgr2nn."
+        }
+      ],
+      "count": 1
+    }
+  ],
+  "corrected": [
+    {
+      "run": "work-1797171334497-pq6zi2",
+      "results": [
+        {
+          "exit": 1,
+          "diagnostic": "Error: Worker result already recorded for run work-1797171334497-pq6zi2."
+        },
+        {
+          "exit": 1,
+          "diagnostic": ""
+        }
+      ],
+      "count": 1
+    },
+    {
+      "run": "work-1797171335737-qlyrl1",
+      "results": [
+        {
+          "exit": 0,
+          "diagnostic": ""
+        },
+        {
+          "exit": 1,
+          "diagnostic": "Error: Worker result already recorded for run work-1797171335737-qlyrl1."
+        }
+      ],
+      "count": 1
+    },
+    {
+      "run": "work-1797171337129-ioqmiw",
+      "results": [
+        {
+          "exit": 0,
+          "diagnostic": ""
+        },
+        {
+          "exit": 1,
+          "diagnostic": "Error: Worker result already recorded for run work-1797171337129-ioqmiw."
+        }
+      ],
+      "count": 1
+    },
+    {
+      "run": "work-1797171338406-jmx0te",
+      "results": [
+        {
+          "exit": 0,
+          "diagnostic": ""
+        },
+        {
+          "exit": 1,
+          "diagnostic": "Error: Worker result already recorded for run work-1797171338406-jmx0te."
+        }
+      ],
+      "count": 1
+    },
+    {
+      "run": "work-1797171339706-0r6tzj",
+      "results": [
+        {
+          "exit": 0,
+          "diagnostic": ""
+        },
+        {
+          "exit": 1,
+          "diagnostic": "Error: Worker result already recorded for run work-1797171339706-0r6tzj."
+        }
+      ],
+      "count": 1
+    },
+    {
+      "run": "work-1797171340806-c7hsyc",
+      "results": [
+        {
+          "exit": 1,
+          "diagnostic": "Error: Worker result already recorded for run work-1797171340806-c7hsyc."
+        },
+        {
+          "exit": 1,
+          "diagnostic": ""
+        }
+      ],
+      "count": 1
+    },
+    {
+      "run": "work-1797171342008-838nrg",
+      "results": [
+        {
+          "exit": 0,
+          "diagnostic": ""
+        },
+        {
+          "exit": 1,
+          "diagnostic": "Error: Worker result already recorded for run work-1797171342008-838nrg."
+        }
+      ],
+      "count": 1
+    },
+    {
+      "run": "work-1797171343326-33kc2w",
+      "results": [
+        {
+          "exit": 1,
+          "diagnostic": "Error: Worker result already recorded for run work-1797171343326-33kc2w."
+        },
+        {
+          "exit": 1,
+          "diagnostic": ""
+        }
+      ],
+      "count": 1
+    },
+    {
+      "run": "work-1797171344901-gwsr5n",
+      "results": [
+        {
+          "exit": 1,
+          "diagnostic": "Error: Worker result already recorded for run work-1797171344901-gwsr5n."
+        },
+        {
+          "exit": 1,
+          "diagnostic": ""
+        }
+      ],
+      "count": 1
+    },
+    {
+      "run": "work-1797171346639-kcin36",
+      "results": [
+        {
+          "exit": 1,
+          "diagnostic": "Error: Worker result already recorded for run work-1797171346639-kcin36."
+        },
+        {
+          "exit": 1,
+          "diagnostic": ""
+        }
+      ],
+      "count": 1
+    },
+    {
+      "run": "work-1797171348315-9d5vm3",
+      "results": [
+        {
+          "exit": 1,
+          "diagnostic": "Error: Worker result already recorded for run work-1797171348315-9d5vm3."
+        },
+        {
+          "exit": 1,
+          "diagnostic": ""
+        }
+      ],
+      "count": 1
+    },
+    {
+      "run": "work-1797171349934-601fva",
+      "results": [
+        {
+          "exit": 1,
+          "diagnostic": "Error: Worker result already recorded for run work-1797171349934-601fva."
+        },
+        {
+          "exit": 1,
+          "diagnostic": ""
+        }
+      ],
+      "count": 1
+    }
+  ],
+  "telemetry": [
+    {
+      "command": "manual",
+      "exit": 1,
+      "locks": [
+        "task-coordination",
+        "evidence-append",
+        "lifecycle-publication",
+        "lifecycle-publication"
+      ],
+      "type": "report",
+      "run": "record-1797171355347-xpu4j8",
+      "gateEligible": true,
+      "replay": "inspect before retry"
+    },
+    {
+      "command": "review",
+      "exit": 1,
+      "locks": [
+        "task-review-budget",
+        "task-coordination",
+        "evidence-append",
+        "lifecycle-publication",
+        "lifecycle-publication"
+      ],
+      "type": "review",
+      "run": "review-1797171353794-e8he3x",
+      "gateEligible": true,
+      "replay": "duplicate refused"
+    },
+    {
+      "command": "worker",
+      "exit": 1,
+      "locks": [
+        "task-coordination",
+        "evidence-append",
+        "lifecycle-publication",
+        "lifecycle-publication"
+      ],
+      "type": "report",
+      "run": "work-1797171354075-8syua0",
+      "gateEligible": false,
+      "replay": "duplicate refused"
+    },
+    {
+      "command": "decision",
+      "exit": 1,
+      "locks": [
+        "task-coordination",
+        "evidence-append",
+        "lifecycle-publication",
+        "lifecycle-publication"
+      ],
+      "type": "human-decision",
+      "run": "decision-1797171358712-w4qyt1",
+      "gateEligible": true,
+      "replay": "inspect before retry"
+    }
+  ],
+  "targeted": [
+    "ok 1 - CLI work coordinates implementation, review, fixer, and gate roles",
+    "ok 2 - CLI concurrent worker results append one terminal result",
+    "ok 3 - CLI work never accepts an incomplete issued session",
+    "ok 4 - CLI worker results reject unsafe run ids before filesystem access",
+    "# pass 4",
+    "# fail 0",
+    "ok 1 - lifecycle sources: discovery stops at the linked worktree bound and reports incompleteness",
+    "# pass 1",
+    "# fail 0"
+  ]
+}

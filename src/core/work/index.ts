@@ -1,5 +1,6 @@
-import { createHash } from "node:crypto";
-import { mkdir, readFile, readdir, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import { withLifecycleAdmission, withLifecyclePublication } from "../repository/lifecycle-publication.js";
+import { createHash, randomUUID } from "node:crypto";
+import { link, mkdir, open, readFile, readdir, realpath, rename, rm, stat, unlink, writeFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 
 import { appendRunLog, requireAgent } from "../agents/index.js";
@@ -22,8 +23,9 @@ import {
   type TaskReviewOutcome,
   type TaskReviewPreparation,
 } from "../tasks/review.js";
-import { claimTask, reviewTask } from "../tasks/workflow.js";
-import { findTaskFile, loadTaskFile, type ProjectTask } from "../tasks/index.js";
+import { withCommonTaskLock } from "../tasks/common-lock.js";
+import { claimTask, requireTaskActor, reviewTask } from "../tasks/workflow.js";
+import { assessTaskContractPin, taskContractSnapshot, findTaskFile, loadTaskFile, withTaskMutationLock, type ProjectTask } from "../tasks/index.js";
 import type { TaskEvidenceCandidateSubject } from "../tasks/evidence.js";
 import {
   createWorkerPackage,
@@ -40,7 +42,7 @@ import {
   type WorkerHandoff,
   type WorkerReviewBinding,
 } from "./contract.js";
-import { readActiveWorkerSession, withWorkerReviewLifecycleLock } from "./session.js";
+import { readActiveWorkerSession, withWorkerReviewLifecycleLock, WORK_SESSION_DIRECTORY } from "./session.js";
 
 export * from "./contract.js";
 
@@ -110,8 +112,6 @@ export interface WorkerRunActivation {
   activatedAt: string;
 }
 
-const WORK_SESSION_DIRECTORY = ".agentic/sessions/work";
-
 function resolveLevel(task: ProjectTask, level: WorkLevel): ContextLevel {
   if (level !== "auto") {
     return level;
@@ -139,10 +139,6 @@ function issuedSessionDirectory(rootDirectory: string, taskId: string, runId: st
 
 function issuedActivationPath(rootDirectory: string, taskId: string, runId: string): string {
   return join(issuedSessionDirectory(rootDirectory, taskId, runId), "activation.json");
-}
-
-function packageHash(workerPackage: WorkerPackage): string {
-  return hashText(serializeWorkerPackage(workerPackage));
 }
 
 function provenanceForSubject(subject: TaskEvidenceCandidateSubject, resourceId?: string): WorkerProvenance {
@@ -188,6 +184,7 @@ function pathExists(path: string): Promise<boolean> {
 
 async function persistIssuedWorkerRun(options: {
   rootDirectory: string;
+  taskDirectory: string;
   taskId: string;
   runId: string;
   owner: string;
@@ -197,104 +194,129 @@ async function persistIssuedWorkerRun(options: {
   issuedAt: string;
   worktreeLocationId: string;
   writePrompt?: string;
-}): Promise<{ packagePath: string; metadataPath: string; promptPath?: string }> {
-  validateWorkerRunId(options.runId);
-  const directory = issuedSessionDirectory(options.rootDirectory, options.taskId, options.runId);
-  const parent = join(options.rootDirectory, WORK_SESSION_DIRECTORY, options.taskId);
-  await resolveContainedAgenticPath(options.rootDirectory, relative(options.rootDirectory, parent).replace(/\\/g, "/"), "directory");
-  await mkdir(parent, { recursive: true });
-  if (await pathExists(directory)) {
-    throw new Error(`Worker run collision: issued run ${options.runId} already exists; existing session is immutable.`);
-  }
-  const temporaryDirectory = join(parent, `.${options.runId}.tmp-${Math.random().toString(36).slice(2, 8)}`);
-  let temporaryCreated = false;
-  try {
-    await mkdir(temporaryDirectory);
-    temporaryCreated = true;
-    const packagePath = join(temporaryDirectory, "package.json");
-    const metadataPath = join(temporaryDirectory, "metadata.json");
-    const packageContent = `${serializeWorkerPackage(options.workerPackage)}\n`;
-    const metadata: IssuedWorkerRunMetadata = {
-      protocol: WORKER_PROTOCOL,
+}): Promise<{ packagePath: string; metadataPath: string; packageHash: string; promptPath?: string }> {
+  const packageContent = serializeWorkerPackage(options.workerPackage);
+  const metadata: IssuedWorkerRunMetadata = {
+    protocol: WORKER_PROTOCOL,
+    taskId: options.taskId,
+    runId: options.runId,
+    owner: options.owner,
+    target: options.target,
+    ...(options.workerPackage.provenance.resourceId ? { resourceId: options.workerPackage.provenance.resourceId } : {}),
+    role: options.workerPackage.role,
+    issuedAt: options.issuedAt,
+    ...(options.workerPackage.provenance.baselineId ? { baselineId: options.workerPackage.provenance.baselineId } : {}),
+    ...(options.workerPackage.provenance.candidateId ? { candidateId: options.workerPackage.provenance.candidateId } : {}),
+    ...(options.workerPackage.provenance.worktreeId ? { worktreeId: options.workerPackage.provenance.worktreeId } : {}),
+    comparisonKnown: options.comparisonKnown,
+    worktreeLocationId: options.worktreeLocationId,
+    packageHash: hashText(packageContent),
+    issuedSubject: provenanceForSubject({
       taskId: options.taskId,
-      runId: options.runId,
-      owner: options.owner,
-      target: options.target,
-      ...(options.workerPackage.provenance.resourceId ? { resourceId: options.workerPackage.provenance.resourceId } : {}),
-      role: options.workerPackage.role,
-      issuedAt: options.issuedAt,
-      ...(options.workerPackage.provenance.baselineId ? { baselineId: options.workerPackage.provenance.baselineId } : {}),
-      ...(options.workerPackage.provenance.candidateId ? { candidateId: options.workerPackage.provenance.candidateId } : {}),
-      ...(options.workerPackage.provenance.worktreeId ? { worktreeId: options.workerPackage.provenance.worktreeId } : {}),
-      comparisonKnown: options.comparisonKnown,
-      worktreeLocationId: options.worktreeLocationId,
-      packageHash: packageHash(options.workerPackage),
-      issuedSubject: provenanceForSubject({
-        taskId: options.taskId,
-        repository: options.workerPackage.provenance.repository ?? "none",
-        ...(options.workerPackage.provenance.headSha ? { headSha: options.workerPackage.provenance.headSha } : {}),
-        baselineId: options.workerPackage.provenance.baselineId ?? "unknown",
-        candidateId: options.workerPackage.provenance.candidateId ?? "unknown",
-        worktreeId: options.workerPackage.provenance.worktreeId ?? "unknown",
-      }, options.workerPackage.provenance.resourceId),
-    };
-    await writeFile(packagePath, packageContent, { encoding: "utf8", flag: "wx" });
-    await writeFile(metadataPath, `${JSON.stringify(metadata)}\n`, { encoding: "utf8", flag: "wx" });
-    let promptPath: string | undefined;
-    if (options.writePrompt !== undefined) {
-      promptPath = join(temporaryDirectory, "prompt.md");
-      await writeFile(promptPath, options.writePrompt, { encoding: "utf8", flag: "wx" });
+      repository: options.workerPackage.provenance.repository ?? "none",
+      ...(options.workerPackage.provenance.headSha ? { headSha: options.workerPackage.provenance.headSha } : {}),
+      baselineId: options.workerPackage.provenance.baselineId ?? "unknown",
+      candidateId: options.workerPackage.provenance.candidateId ?? "unknown",
+      worktreeId: options.workerPackage.provenance.worktreeId ?? "unknown",
+    }, options.workerPackage.provenance.resourceId),
+  };
+  const metadataContent = `${JSON.stringify(metadata)}\n`;
+  return withTaskMutationLock(options.rootDirectory, options.taskDirectory, "worker session staging", options.taskId, async () => {
+    validateWorkerRunId(options.runId);
+    const directory = issuedSessionDirectory(options.rootDirectory, options.taskId, options.runId);
+    const parent = join(options.rootDirectory, WORK_SESSION_DIRECTORY, options.taskId);
+    await resolveContainedAgenticPath(options.rootDirectory, relative(options.rootDirectory, parent).replace(/\\/g, "/"), "directory");
+    await mkdir(parent, { recursive: true });
+    if (await pathExists(directory)) {
+      throw new Error(`Worker run collision: issued run ${options.runId} already exists; existing session is immutable.`);
     }
+    const temporaryDirectory = join(parent, `.${options.runId}.tmp-${Math.random().toString(36).slice(2, 8)}`);
+    let temporaryCreated = false;
     try {
-      await rename(temporaryDirectory, directory);
-      temporaryCreated = false;
+      await mkdir(temporaryDirectory);
+      temporaryCreated = true;
+      const packagePath = join(temporaryDirectory, "package.json");
+      const metadataPath = join(temporaryDirectory, "metadata.json");
+      await writeFile(packagePath, `${packageContent}\n`, { encoding: "utf8", flag: "wx" });
+      await writeFile(metadataPath, metadataContent, { encoding: "utf8", flag: "wx" });
+      let promptPath: string | undefined;
+      if (options.writePrompt !== undefined) {
+        promptPath = join(temporaryDirectory, "prompt.md");
+        await writeFile(promptPath, options.writePrompt, { encoding: "utf8", flag: "wx" });
+      }
+      try {
+        await withLifecyclePublication(options.rootDirectory, "worker session publication", async () => {
+          await resolveContainedAgenticPath(options.rootDirectory, relative(options.rootDirectory, parent).replace(/\\/g, "/"), "directory");
+          if (await pathExists(directory)) throw new Error(`Worker run collision: issued run ${options.runId} already exists; existing session is immutable.`);
+          await rename(temporaryDirectory, directory);
+        });
+        temporaryCreated = false;
+      } catch (error: unknown) {
+        if (await pathExists(directory)) {
+          throw new Error(`Worker run collision: issued run ${options.runId} already exists; existing session is immutable.`);
+        }
+        throw error;
+      }
+      const finalPackagePath = join(directory, "package.json");
+      const finalMetadataPath = join(directory, "metadata.json");
+      const finalPromptPath = options.writePrompt === undefined ? undefined : join(directory, "prompt.md");
+      return {
+        packageHash: metadata.packageHash,
+        packagePath: relative(options.rootDirectory, finalPackagePath).replace(/\\/g, "/"),
+        metadataPath: relative(options.rootDirectory, finalMetadataPath).replace(/\\/g, "/"),
+        ...(finalPromptPath ? { promptPath: relative(options.rootDirectory, finalPromptPath).replace(/\\/g, "/") } : {}),
+      };
     } catch (error: unknown) {
-      if (await pathExists(directory)) {
-        throw new Error(`Worker run collision: issued run ${options.runId} already exists; existing session is immutable.`);
+      if (temporaryCreated) {
+        await rm(temporaryDirectory, { recursive: true, force: true });
       }
       throw error;
     }
-    const finalPackagePath = join(directory, "package.json");
-    const finalMetadataPath = join(directory, "metadata.json");
-    const finalPromptPath = options.writePrompt === undefined ? undefined : join(directory, "prompt.md");
-    return {
-      packagePath: relative(options.rootDirectory, finalPackagePath).replace(/\\/g, "/"),
-      metadataPath: relative(options.rootDirectory, finalMetadataPath).replace(/\\/g, "/"),
-      ...(finalPromptPath ? { promptPath: relative(options.rootDirectory, finalPromptPath).replace(/\\/g, "/") } : {}),
-    };
-  } catch (error: unknown) {
-    if (temporaryCreated) {
-      await rm(temporaryDirectory, { recursive: true, force: true });
-    }
-    throw error;
-  }
+  });
 }
 
 async function activateIssuedWorkerRun(options: {
   rootDirectory: string;
+  taskDirectory: string;
   taskId: string;
   runId: string;
-  workerPackage: WorkerPackage;
+  packageHash: string;
 }): Promise<string> {
-  validateWorkerRunId(options.runId);
-  const path = issuedActivationPath(options.rootDirectory, options.taskId, options.runId);
-  await resolveContainedAgenticPath(options.rootDirectory, relative(options.rootDirectory, path).replace(/\\/g, "/"), "file");
+  const { rootDirectory, taskDirectory, taskId, runId, packageHash } = options;
+  validateWorkerRunId(runId);
+  const marker = `${WORK_SESSION_DIRECTORY}/${taskId}/${runId}/activation.json`;
+  const temporary = `${marker}.${randomUUID()}.tmp`;
   const activation: WorkerRunActivation = {
-    protocol: WORKER_PROTOCOL,
-    taskId: options.taskId,
-    runId: options.runId,
-    packageHash: packageHash(options.workerPackage),
-    activatedAt: new Date().toISOString(),
+    protocol: WORKER_PROTOCOL, taskId, runId, packageHash, activatedAt: new Date().toISOString(),
   };
-  try {
-    await writeFile(path, `${JSON.stringify(activation)}\n`, { encoding: "utf8", flag: "wx" });
-  } catch (error: unknown) {
-    if (error && typeof error === "object" && "code" in error && error.code === "EEXIST") {
-      throw new Error(`Worker run ${options.runId} is already activated; issued sessions are immutable.`);
+  // T fences checkout removal while the private file is prepared. Only the
+  // exclusive link publishes an active session, including on a lost response.
+  return withTaskMutationLock(rootDirectory, taskDirectory, "worker activation", taskId, async () => {
+    const stage = await resolveContainedAgenticPath(rootDirectory, temporary, "file");
+    const fd = await open(stage, "wx", 0o600);
+    try {
+      try {
+        await fd.writeFile(`${JSON.stringify(activation)}\n`);
+        await fd.sync();
+      } finally {
+        await fd.close();
+      }
+      await withLifecyclePublication(rootDirectory, "worker activation publication", async () => {
+        const path = await resolveContainedAgenticPath(rootDirectory, marker, "file");
+        await resolveContainedAgenticPath(rootDirectory, temporary, "file");
+        await link(stage, path).catch((error: NodeJS.ErrnoException) => {
+          if (error.code !== "EEXIST") throw error;
+          throw new Error(`Worker run ${runId} is already activated; issued sessions are immutable.`);
+        });
+      });
+      return marker;
+    } finally {
+      await resolveContainedAgenticPath(rootDirectory, temporary, "file");
+      await unlink(stage).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== "ENOENT") throw error;
+      });
     }
-    throw error;
-  }
-  return relative(options.rootDirectory, path).replace(/\\/g, "/");
+  });
 }
 
 async function readIssuedWorkerRun(
@@ -337,11 +359,11 @@ async function readIssuedWorkerRun(
   const issuedSubject = raw.issuedSubject;
   if (
     raw.protocol !== WORKER_PROTOCOL ||
-    raw.taskId !== taskId ||
-    raw.runId !== runId ||
+    raw.taskId !== taskId || workerPackage.task.id !== taskId ||
+    raw.runId !== runId || workerPackage.provenance.runId !== runId ||
     typeof raw.owner !== "string" ||
     typeof raw.target !== "string" ||
-    (raw.resourceId !== undefined && typeof raw.resourceId !== "string") ||
+    raw.resourceId !== workerPackage.provenance.resourceId ||
     raw.role !== workerPackage.role ||
     typeof raw.issuedAt !== "string" ||
     typeof raw.packageHash !== "string" ||
@@ -366,7 +388,7 @@ async function readIssuedWorkerRun(
   ) {
     throw new Error(`Issued worker run metadata subject mismatch: ${runId}.`);
   }
-  if (raw.packageHash !== packageHash(workerPackage)) {
+  if (raw.packageHash !== hashText(serializeWorkerPackage(workerPackage))) {
     throw new Error(`Issued worker package hash mismatch: ${runId}.`);
   }
   if (activation.packageHash !== raw.packageHash) {
@@ -648,60 +670,80 @@ async function sameWorktreeWarnings(
   return [...new Set(warnings)];
 }
 
+// A lost response after activation must not spend another run. A fresh run
+// is permitted after terminal evidence or a change of candidate.
+async function rejectDuplicateIssuance(options: WorkOptions, role: WorkerRole, subject: TaskEvidenceCandidateSubject): Promise<void> {
+  const parent = join(options.rootDirectory, WORK_SESSION_DIRECTORY, subject.taskId);
+  if (!await pathExists(parent)) return;
+  const terminal = new Set((await readTaskEvidence(options.rootDirectory, subject.taskId))
+    .filter((record) => record.workerProtocol === WORKER_PROTOCOL || record.type === "review").map((record) => record.runId));
+  for (const entry of await readdir(parent, { withFileTypes: true })) {
+    if (!entry.isDirectory() || entry.name.startsWith(".") || terminal.has(entry.name)) continue;
+    if (!await pathExists(issuedActivationPath(options.rootDirectory, subject.taskId, entry.name))) continue;
+    const { metadata, workerPackage } = await readIssuedWorkerRun(options.rootDirectory, subject.taskId, entry.name);
+    if (metadata.owner !== options.owner || metadata.target !== options.target || metadata.resourceId !== options.resourceId
+      || (metadata.role !== role && (options.role !== undefined || metadata.role !== "implement"))
+      || workerPackage.provenance.baselineId !== subject.baselineId || workerPackage.provenance.candidateId !== subject.candidateId
+      || workerPackage.provenance.worktreeId !== subject.worktreeId || workerPackage.provenance.headSha !== subject.headSha) continue;
+    throw new Error(`Worker run ${entry.name} is already active. Inspect ${WORK_SESSION_DIRECTORY}/${subject.taskId}/${entry.name}/package.json and task ownership before submitting its result. A released task needs an explicit claim first.`);
+  }
+}
+
 /**
  * Serialize review issuance with review evidence recording for one task. The
  * inner implementation re-reads the task after the lock is acquired so a
  * concurrent caller cannot issue against stale budget or candidate state.
  */
 export async function startWork(options: WorkOptions): Promise<WorkResult> {
+  return withLifecycleAdmission(options.rootDirectory, () => startAdmittedWork(options));
+}
+
+async function startAdmittedWork(options: WorkOptions): Promise<WorkResult> {
   const config = await readAgenticConfigFile(options.rootDirectory);
   const taskFile = await findTaskFile(options.rootDirectory, options.taskId, config.taskDirectory);
   const { task } = await loadTaskFile(taskFile);
   const role = options.role ?? await resolveWorkRole(options.rootDirectory, task);
-  const selectedResource = options.resourceId
+  const selectedResource = options.resourceId !== undefined
     ? config.resources?.workers.find((worker) => worker.id === options.resourceId)
     : undefined;
   const needsBudgetLock = role === "review" || selectedResource?.costClass === "scarce-frontier";
-  if (!needsBudgetLock) return startWorkUnlocked(options);
+  const issue = () => withCommonTaskLock(options.rootDirectory, task.id, "worker issuance",
+    () => issueCoordinatedWork(options, needsBudgetLock));
+  if (!needsBudgetLock) return issue();
   return withTaskReviewBudgetLock(
     options.rootDirectory,
     task.id,
-    () => startWorkUnlocked(options),
+    issue,
   );
 }
 
-async function startWorkUnlocked(options: WorkOptions): Promise<WorkResult> {
+async function issueCoordinatedWork(options: WorkOptions, budgetHeld: boolean): Promise<WorkResult> {
   const config = await readAgenticConfigFile(options.rootDirectory);
-  const selectedResource = options.resourceId
+  const selectedResource = options.resourceId !== undefined
     ? config.resources?.workers.find((worker) => worker.id === options.resourceId)
     : undefined;
-  if (options.resourceId && !selectedResource) {
+  if (options.resourceId !== undefined && !selectedResource) {
     throw new Error(`Unknown worker resource: ${options.resourceId}. Configure a validated resource before issuing work.`);
   }
   const agent = await requireAgent(options.rootDirectory, options.owner);
-  let taskFile = await findTaskFile(options.rootDirectory, options.taskId, config.taskDirectory);
+  requireTaskActor(agent.id);
+  const taskFile = await findTaskFile(options.rootDirectory, options.taskId, config.taskDirectory);
   let { task } = await loadTaskFile(taskFile);
   const role = options.role ?? await resolveWorkRole(options.rootDirectory, task);
   if (!role) {
     throw new Error(`Task ${task.id} has no pending worker role; run apk task gate ${task.id} or apk done ${task.id} --owner ${options.owner}.`);
   }
-  requireWorkRole(task, options.owner, options.target, role);
-  let claimed = false;
-
-  if (task.state === "todo") {
-    task = await claimTask({
-      rootDirectory: options.rootDirectory,
-      taskDirectory: config.taskDirectory,
-      taskId: options.taskId,
-      owner: options.owner,
-    });
-    taskFile = await findTaskFile(options.rootDirectory, options.taskId, config.taskDirectory);
-    claimed = true;
+  if (!budgetHeld && (role === "review" || selectedResource?.costClass === "scarce-frontier")) {
+    throw new Error("Worker role or cost changed during admission. Retry with the current configuration.");
   }
-
+  requireWorkRole(task, options.owner, options.target, role);
+  // The registry validates protocol support. Role aliases and availability
+  // belong to execution routing, not the explicit resource identity binding.
+  const claimed = task.state === "todo";
+  const projected = claimed ? { ...task, state: "doing" as const, owner: options.owner } : task;
   const promptInput = buildTaskPromptInput(
     options.target,
-    task,
+    projected,
     resolveLevel(task, options.level),
     {
       docsDirectory: config.docsDirectory,
@@ -710,11 +752,6 @@ async function startWorkUnlocked(options: WorkOptions): Promise<WorkResult> {
     },
   );
   const runId = workRunId();
-  const candidate = await captureTaskCompletionCandidate({
-    rootDirectory: options.rootDirectory,
-    taskDirectory: config.taskDirectory,
-    taskId: task.id,
-  });
   const handoff = role === "fix"
     ? await resolveLatestHandoff(options.rootDirectory, task.id)
     : undefined;
@@ -750,134 +787,161 @@ async function startWorkUnlocked(options: WorkOptions): Promise<WorkResult> {
       throw new Error(`Canonical verification is not current for task ${task.id}; run pnpm exec apk task verify ${task.id} --owner ${task.owner} before issuing a review worker package.`);
     }
   }
+  const draft = createWorkerPackage(projected, promptInput.context, {
+    role, runId,
+    ...(selectedResource ? { resourceId: selectedResource.id, resourceCostClass: selectedResource.costClass,
+      resourceFamily: config.resources?.models.find((model) => model.id === selectedResource.modelId)?.family } : {}),
+    ...(handoff ? { handoff } : {}),
+  });
+  const initialPrompt = role === "review" ? "" : renderTaskPrompt(promptInput);
+  const directory = issuedSessionDirectory(options.rootDirectory, task.id, runId);
+  await resolveContainedAgenticPath(options.rootDirectory, relative(options.rootDirectory, directory).replace(/\\/g, "/"), "directory");
+  if (await pathExists(directory)) throw new Error(`Worker run collision: issued run ${runId} already exists.`);
+  const capture = () => captureTaskCompletionCandidate({
+    rootDirectory: options.rootDirectory, taskDirectory: config.taskDirectory, taskId: task.id,
+  });
+  // Release preserves the baseline and may leave an unfinished package.
+  // Never reacquire the claim merely to discover that package.
+  if (claimed && await pathExists(join(options.rootDirectory, WORK_SESSION_DIRECTORY, task.id))) {
+    await rejectDuplicateIssuance(options, role, (await capture()).subject);
+  }
   let reviewPreparation: TaskReviewPreparation | undefined;
+  let publishing = claimed;
   try {
+    if (claimed) {
+      task = await claimTask({
+        rootDirectory: options.rootDirectory, taskDirectory: config.taskDirectory,
+        taskId: options.taskId, owner: options.owner, coordinationHeld: true, expectedContract: draft.contractSnapshot,
+      });
+    }
+    const candidate = await capture();
+    if (taskContractSnapshot(candidate.task) !== draft.contractSnapshot
+      || candidate.task.owner !== task.owner || candidate.task.state !== task.state) {
+      throw new Error("Task changed during worker issuance.");
+    }
+    const pin = await assessTaskContractPin(options.rootDirectory, task, candidate.baseline);
+    if (pin.mismatch) throw new Error(pin.mismatch);
+    await rejectDuplicateIssuance(options, role, candidate.subject);
+    publishing = true;
     reviewPreparation = role === "review"
       ? await prepareTaskReview({
-      rootDirectory: options.rootDirectory,
-      taskDirectory: config.taskDirectory,
-      taskId: task.id,
-      reviewer: options.owner,
-      reviewRunId: runId,
-      origin: "worker",
-      workerRunId: runId,
-      ...(options.resourceId ? { resourceId: options.resourceId } : {}),
-      ...(selectedResource ? { resourceCostClass: selectedResource.costClass } : {}),
-      })
+          rootDirectory: options.rootDirectory,
+          taskDirectory: config.taskDirectory,
+          taskId: task.id,
+          reviewer: options.owner,
+          reviewRunId: runId,
+          origin: "worker",
+          workerRunId: runId,
+          ...(options.resourceId ? { resourceId: options.resourceId } : {}),
+          ...(selectedResource ? { resourceCostClass: selectedResource.costClass } : {}),
+        })
       : undefined;
     if (reviewPreparation && options.afterReviewPreparation) {
       await options.afterReviewPreparation(reviewPreparation);
     }
-  const prompt = reviewPreparation?.prompt ?? renderTaskPrompt(promptInput);
-  const subject = reviewPreparation?.subject ?? candidate.subject;
-  const workerPackage = createWorkerPackage(task, promptInput.context, {
-    role,
-    runId,
-    ...(options.resourceId ? { resourceId: options.resourceId } : {}),
-    ...(selectedResource ? { resourceCostClass: selectedResource.costClass } : {}),
-    repository: subject.repository,
-    ...(subject.headSha ? { headSha: subject.headSha } : {}),
-    baselineId: subject.baselineId,
-    candidateId: subject.candidateId,
-    worktreeId: subject.worktreeId,
-    ...(reviewPreparation ? {
-      review: {
-        reviewRunId: reviewPreparation.reviewRunId,
-        taskId: task.id,
-        reviewer: reviewPreparation.reviewer,
-        baselineId: reviewPreparation.subject.baselineId,
-        repository: reviewPreparation.subject.repository,
-        ...(reviewPreparation.subject.headSha ? { headSha: reviewPreparation.subject.headSha } : {}),
-        candidateId: reviewPreparation.subject.candidateId,
-        worktreeId: reviewPreparation.subject.worktreeId,
-        changedFiles: reviewPreparation.changedFiles,
-      } satisfies WorkerReviewBinding,
-    } : {}),
-    ...(handoff ? { handoff } : {}),
-  });
-  const worktreeId = await worktreeLocationId(options.rootDirectory);
-  const issuedAt = new Date().toISOString();
-  const persisted = await persistIssuedWorkerRun({
-    rootDirectory: options.rootDirectory,
-    taskId: task.id,
-    runId,
-    owner: options.owner,
-    target: options.target,
-    workerPackage,
-    comparisonKnown: reviewPreparation ? true : candidate.comparisonKnown,
-    issuedAt,
-    worktreeLocationId: worktreeId,
-    ...(options.writeSession ? { writePrompt: prompt } : {}),
-  });
-  if (role === "review" && options.beforeReviewActivation) {
-    await options.beforeReviewActivation();
-  }
-  if (role === "review" && task.state === "doing") {
-    task = await reviewTask({
+    const prompt = reviewPreparation?.prompt ?? initialPrompt;
+    const subject = reviewPreparation?.subject ?? candidate.subject;
+    const workerPackage = parseWorkerPackage({
+      ...draft,
+      provenance: { ...draft.provenance, ...provenanceForSubject(subject, options.resourceId) },
+      ...(reviewPreparation ? {
+        review: {
+          reviewRunId: reviewPreparation.reviewRunId,
+          taskId: task.id,
+          reviewer: reviewPreparation.reviewer,
+          baselineId: reviewPreparation.subject.baselineId,
+          repository: reviewPreparation.subject.repository,
+          ...(reviewPreparation.subject.headSha ? { headSha: reviewPreparation.subject.headSha } : {}),
+          candidateId: reviewPreparation.subject.candidateId,
+          worktreeId: reviewPreparation.subject.worktreeId,
+          changedFiles: reviewPreparation.changedFiles,
+        } satisfies WorkerReviewBinding,
+      } : {}),
+    });
+    const worktreeId = await worktreeLocationId(options.rootDirectory);
+    const issuedAt = new Date().toISOString();
+    const persisted = await persistIssuedWorkerRun({
       rootDirectory: options.rootDirectory,
       taskDirectory: config.taskDirectory,
       taskId: task.id,
-      owner: task.owner,
-    });
-  }
-  if (role === "review" && reviewPreparation) {
-    const confirmedCandidate = await captureTaskCompletionCandidate({
-      rootDirectory: options.rootDirectory,
-      taskDirectory: config.taskDirectory,
-      taskId: task.id,
-    });
-    if (
-      !sameCandidateSubject(confirmedCandidate.subject, reviewPreparation.subject)
-      || JSON.stringify([...confirmedCandidate.changedFiles].sort()) !== JSON.stringify([...reviewPreparation.changedFiles].sort())
-    ) {
-      throw new Error(`Review candidate changed during issuance for task ${task.id}; the issued review run remains inactive. Prepare a fresh review package.`);
-    }
-  }
-  const warnings = await sameWorktreeWarnings(options.rootDirectory, task.id, worktreeId);
-
-  await appendRunLog(options.rootDirectory, {
-    event: "work",
-    agent,
-    task: task.id,
-    runId,
-    state: task.state,
-    outcome: "ok",
-    reason: `worker package ${persisted.packagePath}`,
-  });
-  const nextRole = role === "review"
-    ? undefined
-    : await nextWorkerRoleAfterResult(options.rootDirectory, config.taskDirectory, task, {
-      protocol: WORKER_PROTOCOL,
-      taskId: task.id,
-      role,
       runId,
-      status: "completed",
+      owner: options.owner,
+      target: options.target,
+      workerPackage,
+      comparisonKnown: reviewPreparation ? true : candidate.comparisonKnown,
+      issuedAt,
+      worktreeLocationId: worktreeId,
+      ...(options.writeSession ? { writePrompt: prompt } : {}),
     });
-  const next = workNextCommands(task, options.target, options.owner, runId, role);
-  const activate = () => activateIssuedWorkerRun({
-    rootDirectory: options.rootDirectory,
-    taskId: task.id,
-    runId,
-    workerPackage,
-  });
-  const activationPath = role === "review"
-    ? await withWorkerReviewLifecycleLock(options.rootDirectory, task.id, runId, activate)
-    : await activate();
+    if (role === "review" && options.beforeReviewActivation) {
+      await options.beforeReviewActivation();
+    }
+    if (role === "review" && task.state === "doing") {
+      task = await reviewTask({
+        rootDirectory: options.rootDirectory,
+        taskDirectory: config.taskDirectory,
+        taskId: task.id,
+        owner: task.owner,
+        coordinationHeld: true,
+      });
+    }
+    const warnings = await sameWorktreeWarnings(options.rootDirectory, task.id, worktreeId);
 
-  return {
-    task,
-    runId,
-    workerPackage,
-    prompt,
-    claimed,
-    ...(persisted.promptPath ? { sessionPath: persisted.promptPath } : {}),
-    packagePath: persisted.packagePath,
-    metadataPath: persisted.metadataPath,
-    activationPath,
-    ...(nextRole === undefined ? {} : { nextRole }),
-    next,
-    warnings,
-  };
+    await appendRunLog(options.rootDirectory, {
+      event: "work",
+      agent,
+      task: task.id,
+      runId,
+      state: task.state,
+      outcome: "ok",
+      reason: `worker package ${persisted.packagePath}`,
+    });
+    const nextRole = role === "review"
+      ? undefined
+      : await nextWorkerRoleAfterResult(options.rootDirectory, config.taskDirectory, task, {
+        protocol: WORKER_PROTOCOL,
+        taskId: task.id,
+        role,
+        runId,
+        status: "completed",
+      });
+    const next = workNextCommands(task, options.target, options.owner, runId, role);
+    {
+      const confirmedCandidate = await capture();
+      if (
+        taskContractSnapshot(confirmedCandidate.task) !== draft.contractSnapshot
+        || confirmedCandidate.task.owner !== task.owner || confirmedCandidate.task.state !== task.state
+        || !sameCandidateSubject(confirmedCandidate.subject, subject)
+        || JSON.stringify([...confirmedCandidate.changedFiles].sort()) !== JSON.stringify([...(reviewPreparation?.changedFiles ?? candidate.changedFiles)].sort())
+      ) {
+        throw new Error(`Worker candidate changed during issuance for task ${task.id}; the issued run remains inactive.`);
+      }
+    }
+    const activate = () => activateIssuedWorkerRun({
+      rootDirectory: options.rootDirectory,
+      taskDirectory: config.taskDirectory,
+      taskId: task.id,
+      runId,
+      packageHash: persisted.packageHash,
+    });
+    const activationPath = role === "review"
+      ? await withWorkerReviewLifecycleLock(options.rootDirectory, task.id, runId, activate)
+      : await activate();
+
+    return {
+      task,
+      runId,
+      workerPackage,
+      prompt,
+      claimed,
+      ...(persisted.promptPath ? { sessionPath: persisted.promptPath } : {}),
+      packagePath: persisted.packagePath,
+      metadataPath: persisted.metadataPath,
+      activationPath,
+      ...(nextRole === undefined ? {} : { nextRole }),
+      next,
+      warnings,
+    };
   } catch (error: unknown) {
     if (reviewPreparation) {
       try {
@@ -889,7 +953,9 @@ async function startWorkUnlocked(options: WorkOptions): Promise<WorkResult> {
         // Preserve the original issuance failure; cleanup remains fail-closed.
       }
     }
-    throw error;
+    if (!publishing) throw error;
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new Error(`${reason} Inspect task provenance for ${runId}. If inactive, correct the cause and retry apk work with the same owner, target, resource, level and --role ${role}. An existing claim is retained.`, { cause: error });
   }
 }
 
@@ -899,7 +965,19 @@ export async function recordWorkerResult(options: {
   owner: string;
   result: string | WorkerResult;
 }): Promise<WorkerRunResult> {
-  const result = parseWorkerResult(options.result);
+  return withLifecycleAdmission(options.rootDirectory, () => {
+    const result = parseWorkerResult(options.result);
+    const record = () => recordWorkerResultAdmitted(options, result);
+    // Review results already take budget then common task coordination.
+    // Other reports need the same task ordering from capture through append.
+    return result.role === "review" ? record()
+      : withCommonTaskLock(options.rootDirectory, result.taskId, "worker result", record);
+  });
+}
+
+async function recordWorkerResultAdmitted(
+  options: Parameters<typeof recordWorkerResult>[0], result: WorkerResult,
+): Promise<WorkerRunResult> {
   const agent = await requireAgent(options.rootDirectory, options.owner);
   const taskFile = await findTaskFile(options.rootDirectory, result.taskId, options.taskDirectory);
   const { task } = await loadTaskFile(taskFile);
@@ -947,11 +1025,6 @@ export async function recordWorkerResult(options: {
       throw new Error(`Worker review result provenance does not match the issued review subject.`);
     }
     const resourceId = issued.workerPackage.provenance.resourceId;
-    const resourceConfig = resourceId ? await readAgenticConfigFile(options.rootDirectory) : undefined;
-    const resource = resourceId ? resourceConfig?.resources?.workers.find((worker) => worker.id === resourceId) : undefined;
-    const resourceFamily = resource
-      ? resourceConfig?.resources?.models.find((model) => model.id === resource.modelId)?.family
-      : undefined;
     // The worker package is the issuance-time source of truth. A missing class
     // stays unknown so gate accounting fails closed instead of reclassifying
     // historical spend from the current registry.
@@ -978,7 +1051,6 @@ export async function recordWorkerResult(options: {
       workerStatus: result.status,
       resourceId,
       resourceCostClass,
-      resourceFamily,
     });
     evidence = review.evidence;
   } else {

@@ -1,5 +1,31 @@
 # Progress
 
+Task 0386 completed on reviewed candidate `7f4d9b1` for Dots N1/C1 on `4220006`. The [recovery qualification](audits/v066-n1/README.md) covers the sealed Git pointer after partial removal. The release hold remains in force.
+
+Tasks 0383–0385 define the final v0.6.6 corrective sprint against Dots subject
+`13de98a`. Task 0383 completed on `2e6e02e` with independent review and both gates passing. The [findings ledger](audits/v066-final-corrective/findings.md)
+maps the independent and local evidence to the task contracts. Task 0384 completed on `06bca32` with independent review and both gates passing. Task 0385 completed on `62a1487` with independent review and both gates passing. The [delta review handoff](audits/v066-final-corrective/delta-review.md) records the remaining limits. Release hold continues pending independent approval and an operator decision.
+
+Task 0380 adds the same-repository exact candidate head job to Quality for
+the v0.6.6 feature branch. The existing PR merge job and main push job still
+run the same checks. All jobs share pins, checks and read-only permissions.
+The job summary records the checked full SHA, event SHA, run and attempt.
+Local fixtures passed the original event revision, exact PR head, mismatched
+SHA, malformed SHA and missing head SHA cases. The actual hosted run for the
+integrated candidate belongs to 0361.
+
+Task 0382 selects the exact release-candidate Quality job by the repository variable `APK_RELEASE_CANDIDATE_BRANCH`, merges coverage incrementally so `pnpm quality:ci` fits the default Node heap, and raises the Quality job timeout to 45 minutes (canonical runs took 19 to 26 minutes locally). The hosted run on the integrated candidate stays with 0361 and needs the operator to set the variable. See the [C6 qualification](audits/v066-c6-hosted-quality-qualification.md).
+
+Task 0381 carries complete acceptance criteria, verification entries and file rules in worker packages (audit A06). Before the fix, 38 of 381 APK task contracts could not issue a package because one of those items was longer than 320 characters or multiline; after it, all 381 issue packages whose constraints equal the parsed task. See the [C5 qualification](audits/v066-c5-worker-package-qualification.md).
+
+Task 0378 is done under the operator-approved corrective amendment after the independent audit of `ada152b`. Removal now seals only its target checkout, preserved receipts replace a removed checkout's live journals for readers, interrupted native removals resume from proof, the repository-wide publication guard covers only individual writes, and cleanup stays available past the 32-worktree operating bound. See the [publication qualification](audits/v066-0378-publication-qualification.md).
+
+Task 0377 is done. It separates live and archived source budgets and shares validated archive inputs during read-only commands. See the [coverage and measurement report](audits/v066-0377-authority-qualification.md).
+
+Task 0379 is done and corrects F09 by flattening line breaks in the worker goal summary while retaining the full goal in task metadata and the generated prompt.
+
+Task 0376 is done under the accepted v0.6.6 roadmap. Its disposable archive and publication fixtures establish checkpoint outcomes for the authority and writer coordination contracts.
+
 Task 0375 is done at candidate `c929d58`. The corrected historical Gate re-proves the original Research C completion for 0373 after the supported owner transfer. See the [F08/F09 follow-up](audits/2026-12-12-v066-corrective-findings/f08-f09.md).
 
 Tasks 0350 and 0351 are done: merged verification epochs bind and replay a bounded predecessor DAG, blocked integrations can recover through an operator-approved amendment epoch, and coverage is restored with unchanged thresholds. Candidate `8d7ede6` passed canonical verification, hosted Quality 47554460769 and independent review. The latest validated release is v0.6.5, which ships this recovery. The live Nuts Garden 0210 task remains unchanged.

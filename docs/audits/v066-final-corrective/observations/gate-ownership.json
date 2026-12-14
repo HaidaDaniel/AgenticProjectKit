@@ -1,0 +1,113 @@
+{
+  "buildDigest": "abd6cf851b29fa2f364689f0a744476a338a182521fa44cd3d8c3dbb3618cbae",
+  "stages": [
+    {
+      "stage": "live",
+      "proof": [
+        "Subject: baseline=baseline:aeae59a8d69aabfdf9bb55090f5b8b0a284ceef19ba68d46693ba8702cc6b55d candidate=candidate:1733695095da4ed02921aa8e740065e2140ce0b59be3df563414cf48c21d5d6e worktree=worktree:6fdafaf052a06bacbaa77fc3a254b4ad7fa18b427521c8239c94758881da5e78",
+        "Evidence set: evidence-1797207863008-tuac0h"
+      ],
+      "refusals": [
+        {
+          "mode": "directory",
+          "exit": 1,
+          "reason": "- Lifecycle evidence source discovery was incomplete.",
+          "status": "blocked",
+          "attention": "resolve: Lifecycle evidence source discovery was incomplete.",
+          "doneExit": 1,
+          "originalRestored": true
+        },
+        {
+          "mode": "recovery-directory",
+          "exit": 1,
+          "reason": "- Task 0001 completion ownership cannot be proven: recovery history is incomplete.",
+          "status": "blocked",
+          "attention": "resolve: Task 0001 completion ownership cannot be proven: recovery history is incomplete.",
+          "doneExit": 1,
+          "originalRestored": true
+        },
+        {
+          "mode": "dangling",
+          "exit": 1,
+          "reason": "- Lifecycle evidence source discovery was incomplete.",
+          "status": "blocked",
+          "attention": "resolve: Lifecycle evidence source discovery was incomplete.",
+          "doneExit": 1,
+          "originalRestored": true
+        },
+        {
+          "mode": "oversize",
+          "exit": 1,
+          "reason": "- Lifecycle evidence source discovery was incomplete.",
+          "status": "blocked",
+          "attention": "resolve: Lifecycle evidence source discovery was incomplete.",
+          "doneExit": 1,
+          "originalRestored": true
+        },
+        {
+          "mode": "conflict",
+          "exit": 1,
+          "reason": "Lifecycle metadata conflict for evidence-1797207863008-tuac0h between worktree:current and worktree:172888e148c2; refusing ambiguous shared state.",
+          "status": "unavailable",
+          "attention": "inspect task 0001 evidence and worker-session diagnostics; retry attention",
+          "doneExit": 1,
+          "originalRestored": true
+        },
+        {
+          "mode": "unavailable",
+          "exit": 1,
+          "reason": "- Lifecycle evidence source discovery was incomplete.",
+          "status": "blocked",
+          "attention": "resolve: Lifecycle evidence source discovery was incomplete.",
+          "doneExit": 1,
+          "originalRestored": true
+        }
+      ]
+    },
+    {
+      "stage": "historical",
+      "proof": [
+        "Subject: baseline=baseline:aeae59a8d69aabfdf9bb55090f5b8b0a284ceef19ba68d46693ba8702cc6b55d candidate=candidate:1733695095da4ed02921aa8e740065e2140ce0b59be3df563414cf48c21d5d6e worktree=worktree:6fdafaf052a06bacbaa77fc3a254b4ad7fa18b427521c8239c94758881da5e78",
+        "Evidence set: evidence-1797207874494-nwcuy1"
+      ],
+      "refusals": [
+        {
+          "mode": "directory",
+          "exit": 1,
+          "reason": "- Historical completion for task 0001 cannot be proven because lifecycle source discovery is incomplete. worktree:172888e148c2: Lifecycle metadata .agentic/evidence.jsonl is not a regular file and was refused.",
+          "originalRestored": true
+        },
+        {
+          "mode": "recovery-directory",
+          "exit": 1,
+          "reason": "- Task 0001 completion ownership cannot be proven: recovery history is incomplete.",
+          "originalRestored": true
+        },
+        {
+          "mode": "dangling",
+          "exit": 1,
+          "reason": "- Historical completion for task 0001 cannot be proven because lifecycle source discovery is incomplete. worktree:172888e148c2: Lifecycle metadata .agentic/evidence.jsonl is a symbolic link and was refused.",
+          "originalRestored": true
+        },
+        {
+          "mode": "oversize",
+          "exit": 1,
+          "reason": "- Historical completion for task 0001 cannot be proven because lifecycle source discovery is incomplete. worktree:172888e148c2: Lifecycle metadata .agentic/evidence.jsonl exceeds the 8388608-byte safety bound.",
+          "originalRestored": true
+        },
+        {
+          "mode": "conflict",
+          "exit": 1,
+          "reason": "Lifecycle metadata conflict for evidence-1797207863008-tuac0h between worktree:current and worktree:172888e148c2; refusing ambiguous shared state.",
+          "originalRestored": true
+        },
+        {
+          "mode": "unavailable",
+          "exit": 1,
+          "reason": "- Historical completion for task 0001 cannot be proven because lifecycle source discovery is incomplete. Skipped an unavailable Git worktree registration (worktree:172888e148c2). Skipped an unavailable Git worktree registration (worktree:172888e148c2",
+          "originalRestored": true
+        }
+      ]
+    }
+  ]
+}

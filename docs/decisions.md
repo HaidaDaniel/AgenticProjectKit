@@ -2900,7 +2900,7 @@ Status: accepted in task 0359.
 
 A linked checkout owns its own baseline/epoch chain and its verification process identities. Appending raw baselines to the primary checkout's active journal flattens independent chains and may invalidate historical proofs. Making a checkout-local verification journal active in another checkout could also change recovery authority.
 
-`apk workspaces preserve <id>` inventories an exact native-registered APK-owned source, validates the existing bounded authoritative merged readers, and hashes bytes by relative path. `--apply` publishes a repository-local, content-addressed JSON receipt under the canonical Git common directory: one virtual source with the original UTF-8 journal bytes, per-file SHA-256, source identity and registered HEAD. It rechecks source bytes before publication, uses exclusive, synchronized staging, and reads exact bytes back. Identical content reuses the receipt only if it is a single-link, owner-private regular file inside an owner-private directory. If interrupted after exclusive link publication but before unlinking its staging name, a second link remains and reuse refuses. First stop writers; inspect ownership/mode, real containment, device/inode and digest of both names without following symlinks. Only if a specific private `.snapshot-*.tmp` is proven to be the exact interrupted staging alias of the same intact receipt may an operator unlink that staging name alone and retry. Leave the receipt and every unknown alias intact; no blanket deletion or automatic orphan cleanup. Apply currently requires verifiable POSIX ownership and permissions. The receipt is never fetched from another repository, is not portable through Git commits, and can contain private fields verbatim. Never publish receipts to a branch or share them as review evidence; report hashes and sanitized outcomes instead.
+`apk workspaces preserve <id>` inventories an exact native-registered APK-owned source, validates the existing bounded authoritative merged readers, and hashes bytes by relative path. `--apply` publishes a repository-local, content-addressed JSON receipt under the canonical Git common directory: one virtual source with the original UTF-8 journal bytes, per-file SHA-256, source identity and registered HEAD. It rechecks source bytes before publication, uses exclusive, synchronized staging, and reads exact bytes back. Identical content reuses the receipt only if it is a single-link, owner-private regular file inside an owner-private directory. If interrupted after exclusive link publication but before unlinking its staging name, a second link remains and reuse refuses. First stop writers; inspect ownership/mode, real containment, device/inode and digest of both names without following symlinks. A current writer stages `.apk-lifecycle-snapshot-*.tmp` in the Git common directory; earlier writers staged `.snapshot-*.tmp` in the preservation directory. Only if a specific private staging name is proven to be the exact interrupted alias of the same intact receipt may an operator unlink that staging name alone and retry. Leave the receipt and every unknown alias intact; no blanket deletion or automatic orphan cleanup. Apply currently requires verifiable POSIX ownership and permissions. The receipt is never fetched from another repository, is not portable through Git commits, and can contain private fields verbatim. Never publish receipts to a branch or share them as review evidence; report hashes and sanitized outcomes instead.
 
 Lifecycle readers admit each receipt as a separate immutable source: original path bytes, per-file size and SHA-256, protocol and source binding are validated; receipts are bounded per file, per snapshot and in total; an unexpected, duplicate, malformed, conflicting or unreadable receipt makes discovery incomplete rather than silently absent. Evidence, recoveries, reconciliations, agent/run records and verification runs merge by their canonical identities with identical cross-source records deduplicated and true conflicts refused. Baseline/epoch journals are still validated as independent source chains before merge; historical Gate reads the merged baseline for a done task, so a baseline that lived only in the removed checkout or its receipt remains authoritative. Differential diagnostics and source labels are retained. A missing completion or snapshot still fails closed; no legacy or preserved record becomes a synthetic PASS.
 
@@ -2970,3 +2970,39 @@ qualification and separate operator publication authorization.
 
 The [Research D package](research/v066-roadmap/README.md) records the alternatives,
 migration, targets and acceptance criteria for these proposals.
+
+## ADR-0146 - Hosted release-candidate selection by repository variable and incremental coverage merge
+
+Status: accepted in task 0382 under the operator-approved v0.6.6 corrective roadmap (C6).
+
+The exact release-candidate Quality job from 0380 is selected by the repository
+variable `APK_RELEASE_CANDIDATE_BRANCH` instead of a branch name in the
+workflow. It still runs only for same-repository pull requests and still checks
+out and asserts the pull request head SHA. An unset or empty variable selects no
+release-candidate job; the operator sets and clears it per release.
+
+`test:coverage` passes `--merge-async` to c8. On a 7 GB Linux host, the
+synchronous merge of about 3.5 GB of V8 coverage aborted with exit 134 on the
+default Node heap after all tests passed; with the incremental merge the same
+command completes with a peak resident size of about 0.5 GB. Thresholds,
+reporters, include and exclude sets and the test list are unchanged. Raising the
+Node heap was rejected: it hides growth and depends on host memory.
+
+Both Quality jobs time out after 45 minutes. Canonical `pnpm quality:ci` took
+19 to 26 minutes locally, which left no margin under the former 20-minute
+limit. The measurements are in the
+[C6 qualification](audits/v066-c6-hosted-quality-qualification.md).
+
+## ADR-0147 - Bind worker issuance to the material task and exclusive activation
+
+The owner can claim a todo task through worker issuance. Validating a subset of constraint lengths before that transition left independent deterministic rejection paths in target selection and package parsing. The producer now constructs a consumer-validated draft with the same material snapshot used by claims. Claim checks it again under the checkout task lock. The full snapshot preserves typed verification and approval requirements while legacy v1 packages keep their original hash.
+
+The existing review budget lock precedes common task coordination when needed. Common coordination serializes claim, candidate binding, duplicate checks, package publication and activation with ownership changes and results. The checkout task lock fences staging against removal. The review lifecycle lock also protects review activation against orphan cleanup. The common publication guard covers only short publications. A synced private activation file becomes visible by exclusive link. Retrying an inactive issuance reuses the claim and creates a new run. Successful activation is the durable authorization and budget boundary. An existing unresolved activation for the same assignment and candidate prevents duplicate issuance. The recovery instructions and limitations are in [the task system](task-system.md#interrupted-worker-issuance).
+
+## 0385 Diagnostic recapture and qualification integrity
+
+Only status and attention may replay a failed read-only projection, once, when a typed transient version change is detected before five seconds elapse. A second attempt repeats discovery, all reads and final validation with a new invocation-local snapshot. A failed second attempt emits no partial projection. The elapsed limit governs starting another capture. Each read still has its own work bounds. Gate, verification and other lifecycle operations keep their single-attempt semantics.
+
+Workspace inspections precede the ownership reads so slow Git inspections do not extend journal invalidation. The closing witness retains directory timestamps for absent inputs and transient create/remove cycles. A short-lived task lock is indistinguishable from a transient task using only the final directory metadata. Discarding and recapturing handles that case without deleting witnesses. Incomplete discovery, conflicting records and damaged preservation receipts cannot establish valid authority. No new coordination domain or persistent cache is introduced.
+
+A build-current command must propagate Git failure before checking the captured status. Keep all existing tracked, untracked and ignored dist checks. Earlier completion contracts retain their original command text. The 0385 evidence includes a separate conservative coverage comparison because incremental and batch V8 range merging can yield different branch counts.

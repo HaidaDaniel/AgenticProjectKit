@@ -2,12 +2,13 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 import { appendRunLog, durationSinceLastClaim, listAgents, normalizeReasonText, REASON_STORAGE_LIMIT, readAuthoritativeRunLog, requireAgent, } from "../agents/index.js";
 import { acquireTaskReservationDetailed, currentTaskCheckoutId, forceReleaseTaskReservation, legacyTaskCheckoutId, readTaskReservation, releaseTaskReservation, reservationCheckoutBinding, resolveReservationContext, TaskReservationError } from "../workspaces/reservations.js";
+import { withLifecycleAdmission } from "../repository/lifecycle-publication.js";
 import { withCommonTaskLock } from "./common-lock.js";
 import { appendTaskEvidence, readTaskEvidence } from "./evidence.js";
 import { captureTaskCompletionCandidate, evaluateTaskCompletionGate, TaskCompletionGateError, } from "./gate.js";
 import { listTaskHumanDecisions } from "./review.js";
 import { readTaskReconciliation } from "./reconciliation.js";
-import { allTaskFiles, findTaskFile, ensureTaskBaseline, loadTaskFile, normalizeRepoPath, proveTaskCompletionOwner, readMergedTaskBaselineHistory, recordTaskHandoff, startTaskVerificationEpoch, taskContractHash, taskContractSnapshot, withTaskMutationLock, writeTaskFile, } from "./index.js";
+import { allTaskFiles, assessTaskContractPin, parseTaskContractSnapshot, readTaskBaseline, findTaskFile, ensureTaskBaseline, loadTaskFile, normalizeRepoPath, proveTaskCompletionOwner, readMergedTaskBaselineHistory, recordTaskHandoff, startTaskVerificationEpoch, taskContractHash, taskContractSnapshot, withTaskMutationLock, writeTaskFile, } from "./index.js";
 import { resolveContainedRepositoryPath } from "../config/paths.js";
 import { requireLifecycleCheckoutRoot } from "../repository/lifecycle-sources.js";
 async function withTaskLock(rootDirectory, taskDirectory, command, taskId, run) {
@@ -224,24 +225,39 @@ async function transitionLocked(options, event, update) {
     });
 }
 async function transition(options, event, update) {
-    await requireLifecycleCheckoutRoot(options.rootDirectory, { allowNonGit: true });
-    return withCommonTaskLock(options.rootDirectory, options.taskId, event, () => transitionLocked(options, event, update), options.coordination);
+    return withLifecycleAdmission(options.rootDirectory, () => withCommonTaskLock(options.rootDirectory, options.taskId, event, () => transitionLocked(options, event, update), options.coordination));
+}
+/** A registry id must also be representable as a task owner and evidence agent. */
+export function requireTaskActor(owner) {
+    if (owner === "none" || !owner.trim() || owner.length > 120) {
+        throw new Error("A task actor must have a registered id other than none, at most 120 characters.");
+    }
 }
 export async function claimTask(options) {
-    await requireLifecycleCheckoutRoot(options.rootDirectory, { allowNonGit: true });
-    // Lock order: the shared task coordination lock serializes claim against
-    // recovery and sibling checkouts, then the shared reservation is acquired,
-    // then the checkout-local task mutation lock guards the file write.
+    // Acquire the reservation after checkout admission while holding the task
+    // coordination and checkout mutation locks.
+    requireTaskActor(options.owner);
     let reserved = false;
     const run = async () => {
+        // Plain claim may be needed to start a corrective epoch. An auto-claim
+        // promises an issuable contract and cannot cross an existing pin.
+        if (options.expectedContract !== undefined) {
+            const projected = parseTaskContractSnapshot(options.expectedContract);
+            const baseline = await readTaskBaseline(options.rootDirectory, options.taskId);
+            const pin = await assessTaskContractPin(options.rootDirectory, projected, baseline);
+            if (pin.mismatch)
+                throw new Error(pin.mismatch);
+        }
         try {
-            const acquired = await acquireTaskReservationDetailed(options.rootDirectory, options.taskId, options.owner);
-            // Only release a reservation that this attempt created. An idempotent
-            // existing reservation belongs to the active claim and must survive a
-            // failed duplicate transition.
-            reserved = acquired?.created === true;
-            return await transitionLocked(options, "claim", (task) => {
+            return await transitionLocked(options, "claim", async (task) => {
                 requireState(task, ["todo"]);
+                if (options.expectedContract !== undefined && options.expectedContract !== taskContractSnapshot(task)) {
+                    throw new Error("Task contract changed during preflight. Retry with the current contract.");
+                }
+                const acquired = await acquireTaskReservationDetailed(options.rootDirectory, task.id, options.owner);
+                // An existing reservation belongs to its original claim and cannot
+                // be rolled back by this invocation.
+                reserved = acquired?.created === true;
                 return {
                     ...task,
                     state: "doing",
@@ -279,13 +295,13 @@ export async function claimTask(options) {
             throw error;
         }
     };
-    if (options.coordinationHeld)
-        return run();
-    return withCommonTaskLock(options.rootDirectory, options.taskId, "claim", run, options.coordination);
+    return withLifecycleAdmission(options.rootDirectory, () => options.coordinationHeld
+        ? run()
+        : withCommonTaskLock(options.rootDirectory, options.taskId, "claim", run, options.coordination));
 }
 export async function startTaskEpoch(options) {
     await requireLifecycleCheckoutRoot(options.rootDirectory);
-    return withCommonTaskLock(options.rootDirectory, options.taskId, "epoch", () => withTaskLock(options.rootDirectory, options.taskDirectory, "epoch", options.taskId, async () => {
+    return withLifecycleAdmission(options.rootDirectory, () => withCommonTaskLock(options.rootDirectory, options.taskId, "epoch", () => withTaskLock(options.rootDirectory, options.taskDirectory, "epoch", options.taskId, async () => {
         const agent = await requireAgent(options.rootDirectory, options.owner);
         const taskPath = await findTaskFile(options.rootDirectory, options.taskId, options.taskDirectory);
         const { task } = await loadTaskFile(taskPath);
@@ -302,7 +318,7 @@ export async function startTaskEpoch(options) {
             reason: options.reason,
             ...(options.contractAmendment ? { contractAmendment: options.contractAmendment } : {}),
         });
-    }), options.coordination);
+    }), options.coordination));
 }
 export async function releaseTask(options) {
     const task = await transition(options, "release", (current) => {
@@ -332,7 +348,7 @@ export async function blockTask(options) {
     });
 }
 export async function reviewTask(options) {
-    return transition(options, "review", (task) => {
+    return (options.coordinationHeld ? transitionLocked : transition)(options, "review", (task) => {
         requireState(task, ["doing"]);
         requireOwner(task, options.owner);
         return {
@@ -478,8 +494,7 @@ async function resumeDoneTask(options, agent, task) {
     return task;
 }
 export async function doneTask(options) {
-    await requireLifecycleCheckoutRoot(options.rootDirectory, { allowNonGit: true });
-    return withCommonTaskLock(options.rootDirectory, options.taskId, "done", () => withTaskLock(options.rootDirectory, options.taskDirectory, "done", options.taskId, async () => {
+    return withLifecycleAdmission(options.rootDirectory, () => withCommonTaskLock(options.rootDirectory, options.taskId, "done", () => withTaskLock(options.rootDirectory, options.taskDirectory, "done", options.taskId, async () => {
         const agent = await requireAgent(options.rootDirectory, options.owner);
         const taskPath = await findTaskFile(options.rootDirectory, options.taskId, options.taskDirectory);
         const { task } = await loadTaskFile(taskPath);
@@ -682,7 +697,7 @@ export async function doneTask(options) {
                 + `the terminal reservation is kept held so re-running the done transition appends the missing run-log event.`);
         }
         return nextTask;
-    }), options.coordination);
+    }), options.coordination));
 }
 export async function cancelTask(options) {
     return transition(options, "cancel", (task) => {

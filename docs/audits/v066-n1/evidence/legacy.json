@@ -1,0 +1,29 @@
+{
+  "sha256": "ec9144e79e5360018e9ad5c3c45d9eaf339e6896cf4f0f2d0ac7315e0cb5f77a",
+  "records": [
+    {
+      "task": "0354",
+      "id": "evidence-1796687849326-qk2hhw",
+      "lineSha256": "96b77d17619031b328d8144b62b51b250fc348a24c8d2cb930b847c7c247995d",
+      "withNewlineSha256": "ea4399bafa60dc2d1b4890dd408e8756b63884e761393346556728c8897acc74"
+    },
+    {
+      "task": "0355",
+      "id": "evidence-1796694963704-6exz4u",
+      "lineSha256": "28c424b1e65d9baab615d91ca54c6613eb6abb1cdbb2edac0fe8e51d71089e9e",
+      "withNewlineSha256": "c62b3403a36e32a25ef01d62adb4d7e1364550d4175cd728a25fe845ba86ffab"
+    },
+    {
+      "task": "0356",
+      "id": "evidence-1796719685692-0xmn3o",
+      "lineSha256": "475e89d7e684b411db198edafb4414f6c7211d6e26ee68f8cdf8cbd23414e9ce",
+      "withNewlineSha256": "0adb2005461e2206a2abddce8f5504e75b9a3ce1b6fac2ed90bc9d2010ee775f"
+    },
+    {
+      "task": "0362",
+      "id": "evidence-1796735809522-d0c1e9",
+      "lineSha256": "8d084f0114c515f6d559476caae6a836a6f173112edca7e83f148190f4c0ae27",
+      "withNewlineSha256": "6d5976b46b6fa327f251f6eb734f076aa40430bf6fe82fa7892a1b918eed4588"
+    }
+  ]
+}

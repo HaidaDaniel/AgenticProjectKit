@@ -1,8 +1,9 @@
-import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 import { resolveContainedAgenticPath } from "../config/paths.js";
 import { observedExecFile } from "../perf/index.js";
 import { assertLifecycleSourceInventory, listLifecycleSources, readLifecycleDirectoryFiles, readLifecycleTextFiles } from "../repository/lifecycle-sources.js";
+import { withLifecycleAdmission, withLifecyclePublication } from "../repository/lifecycle-publication.js";
 export const AGENTS_PATH = ".agentic/agents.jsonl";
 export const RUNS_PATH = ".agentic/runs.jsonl";
 export const AGENTS_DIRECTORY = ".agentic/agents";
@@ -182,36 +183,15 @@ async function readLegacyAgents(rootDirectory) {
     return (await readJsonlFile(join(rootDirectory, AGENTS_PATH)))
         .map((agent) => canonicalAgent(agent));
 }
-async function writeAgentShard(rootDirectory, agent, allowIdenticalExisting) {
-    const path = agentPath(rootDirectory, agent.id);
-    const content = stableAgentJson(agent);
+async function writeAgentShard(rootDirectory, id, content) {
+    const path = agentPath(rootDirectory, id);
     await resolveContainedAgenticPath(rootDirectory, relative(rootDirectory, path).replace(/\\/g, "/"), "file");
     await mkdir(dirname(path), { recursive: true });
-    try {
-        await writeFile(path, content, {
-            encoding: "utf8",
-            flag: "wx",
-        });
-        return "written";
-    }
-    catch (error) {
-        if (error &&
-            typeof error === "object" &&
-            "code" in error &&
-            error.code === "EEXIST" &&
-            allowIdenticalExisting) {
-            const existing = canonicalAgent(JSON.parse(await readFile(path, "utf8")));
-            if (stableAgentJson(existing) === content) {
-                return "skipped";
-            }
-            throw new Error(`Agent shard conflict: ${agent.id}`);
-        }
-        throw error;
-    }
+    await writeFile(path, content, { encoding: "utf8", flag: "wx" });
 }
 export async function listAgents(rootDirectory, diagnosticSnapshot) {
     const load = async () => {
-        const discovery = await listLifecycleSources(rootDirectory);
+        const discovery = await (diagnosticSnapshot?.lifecycleSources(rootDirectory) ?? listLifecycleSources(rootDirectory));
         const byId = new Map();
         for (const source of discovery.sources) {
             const sharded = await readShardedAgents(source.root);
@@ -243,27 +223,45 @@ export async function registerAgent(rootDirectory, input) {
     if (input.model.trim().length === 0) {
         throw new Error("Model must not be empty.");
     }
-    const shardedExisting = await readShardedAgents(rootDirectory);
-    const legacyExisting = (await readLegacyAgents(rootDirectory))
-        .filter((agent) => !shardedExisting.some((candidate) => candidate.id === agent.id));
-    if ([...shardedExisting, ...legacyExisting].some((agent) => agent.id === input.id)) {
-        throw new Error(`Agent already registered: ${input.id}`);
-    }
-    const agent = {
-        id: input.id,
-        developer: await detectDeveloperId(rootDirectory, input.developer),
-        platform: input.platform,
-        model: input.model.trim(),
-        label: input.label?.trim() || input.id,
-        created: input.created ?? new Date().toISOString(),
-    };
-    await writeAgentShard(rootDirectory, agent, false);
-    await appendRunLog(rootDirectory, {
-        event: "register",
-        agent,
-        outcome: "ok",
+    return withLifecycleAdmission(rootDirectory, async () => {
+        const agent = {
+            id: input.id,
+            developer: await detectDeveloperId(rootDirectory, input.developer),
+            platform: input.platform,
+            model: input.model.trim(),
+            label: input.label?.trim() || input.id,
+            created: input.created ?? new Date().toISOString(),
+        };
+        const content = stableAgentJson(agent);
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+            const legacy = await logFileWitness(rootDirectory, AGENTS_PATH);
+            const directory = await agentShardDirectoryVersion(rootDirectory);
+            const [sharded, records] = await Promise.all([readShardedAgents(rootDirectory), readLegacyAgents(rootDirectory)]);
+            if ([...sharded, ...records].some((record) => record.id === input.id)) {
+                throw new Error(`Agent already registered: ${input.id}`);
+            }
+            const published = await withLifecyclePublication(rootDirectory, "agent register", async () => {
+                if (await logFileWitness(rootDirectory, AGENTS_PATH) !== legacy
+                    || await agentShardDirectoryVersion(rootDirectory) !== directory)
+                    return false;
+                await writeAgentShard(rootDirectory, agent.id, content);
+                await appendRunLog(rootDirectory, { event: "register", agent, outcome: "ok" });
+                return true;
+            });
+            if (published)
+                return agent;
+        }
+        throw new Error("Agent registration inventory kept changing before publication. Retry registration.");
     });
-    return agent;
+}
+async function agentShardDirectoryVersion(rootDirectory) {
+    const path = await resolveContainedAgenticPath(rootDirectory, AGENTS_DIRECTORY, "directory");
+    const info = await lstat(path, { bigint: true }).catch((error) => {
+        if (isMissingFileError(error))
+            return undefined;
+        throw error;
+    });
+    return info && `${info.dev}:${info.ino}:${info.mtimeNs}:${info.ctimeNs}`;
 }
 async function readShardedRunLog(rootDirectory, agentsById) {
     const directory = join(rootDirectory, RUNS_DIRECTORY);
@@ -281,7 +279,7 @@ async function readLegacyRunLog(rootDirectory, agentsById) {
 }
 export async function readRunLog(rootDirectory, diagnosticSnapshot) {
     const load = async () => {
-        const discovery = await listLifecycleSources(rootDirectory);
+        const discovery = await (diagnosticSnapshot?.lifecycleSources(rootDirectory) ?? listLifecycleSources(rootDirectory));
         const agents = await listAgents(rootDirectory, diagnosticSnapshot);
         const agentsById = new Map(agents.map((agent) => [agent.id, agent]));
         const events = [];
@@ -358,20 +356,25 @@ export async function readAuthoritativeRunLog(rootDirectory, knownSources) {
 }
 async function writeRunEvent(rootDirectory, event, dedupe) {
     const path = runShardPath(rootDirectory, event);
+    const relativePath = relative(rootDirectory, path).replace(/\\/g, "/");
     const line = stableEventJson(event);
-    await resolveContainedAgenticPath(rootDirectory, relative(rootDirectory, path).replace(/\\/g, "/"), "file");
-    await mkdir(dirname(path), { recursive: true });
-    if (dedupe) {
-        const existing = new Set((await readJsonlFile(path)).map((entry) => stableEventJson(entry)));
-        if (existing.has(line)) {
-            return "skipped";
+    const witness = dedupe ? await logFileWitness(rootDirectory, relativePath) : undefined;
+    const alreadyCopied = dedupe && (await readJsonlFile(path))
+        .some((entry) => stableEventJson(entry) === line);
+    return withLifecyclePublication(rootDirectory, "run log append", async () => {
+        await resolveContainedAgenticPath(rootDirectory, relativePath, "file");
+        if (dedupe && await logFileWitness(rootDirectory, relativePath) !== witness) {
+            throw new Error("Run shard changed during migration; legacy journals are retained. Retry migration.");
         }
-    }
-    await writeFile(path, `${line}\n`, {
-        encoding: "utf8",
-        flag: "a",
+        if (alreadyCopied)
+            return "skipped";
+        await mkdir(dirname(path), { recursive: true });
+        await writeFile(path, `${line}\n`, {
+            encoding: "utf8",
+            flag: "a",
+        });
+        return "written";
     });
-    return "written";
 }
 export async function appendRunLog(rootDirectory, input) {
     const event = {
@@ -409,6 +412,24 @@ export async function durationSinceLastClaim(rootDirectory, taskId, agentId, now
     return Math.max(0, Math.round((now.getTime() - claimTime) / 1000));
 }
 export async function migrateAgentLogs(rootDirectory, options = {}) {
+    return withLifecycleAdmission(rootDirectory, () => migrateAdmittedAgentLogs(rootDirectory, options.removeLegacy ?? false));
+}
+async function logFileWitness(rootDirectory, relativePath) {
+    const path = await resolveContainedAgenticPath(rootDirectory, relativePath, "file");
+    const info = await lstat(path, { bigint: true }).catch((error) => {
+        if (isMissingFileError(error))
+            return undefined;
+        throw error;
+    });
+    if (!info)
+        return undefined;
+    if (!info.isFile() || info.nlink !== 1n)
+        throw new Error(`Unsafe log file: ${relativePath}`);
+    return `${info.dev}:${info.ino}:${info.size}:${info.mtimeNs}:${info.ctimeNs}`;
+}
+async function migrateAdmittedAgentLogs(rootDirectory, removeLegacy) {
+    const inputPaths = [RUNS_PATH, AGENTS_PATH];
+    const witnesses = await withLifecyclePublication(rootDirectory, "agent migrate-logs admission", () => Promise.all(inputPaths.map((path) => logFileWitness(rootDirectory, path))));
     const legacyAgents = await readLegacyAgents(rootDirectory);
     const agentsById = new Map(legacyAgents.map((agent) => [agent.id, agent]));
     const legacyEvents = await readLegacyRunLog(rootDirectory, agentsById);
@@ -417,13 +438,23 @@ export async function migrateAgentLogs(rootDirectory, options = {}) {
     let runEventsWritten = 0;
     let runEventsSkipped = 0;
     for (const agent of legacyAgents) {
-        const result = await writeAgentShard(rootDirectory, agent, true);
-        if (result === "written") {
-            agentsWritten.push(agent.id);
+        const path = agentPath(rootDirectory, agent.id);
+        const relativePath = relative(rootDirectory, path).replace(/\\/g, "/");
+        const content = stableAgentJson(agent);
+        const witness = await logFileWitness(rootDirectory, relativePath);
+        if (witness) {
+            const existing = canonicalAgent(JSON.parse(await readFile(path, "utf8")));
+            if (stableAgentJson(existing) !== content)
+                throw new Error(`Agent shard conflict: ${agent.id}`);
         }
-        else {
-            agentsSkipped.push(agent.id);
-        }
+        await withLifecyclePublication(rootDirectory, "agent migrate-logs registration", async () => {
+            if (await logFileWitness(rootDirectory, relativePath) !== witness) {
+                throw new Error("Agent shard changed during migration; legacy journals are retained. Retry migration.");
+            }
+            if (!witness)
+                await writeAgentShard(rootDirectory, agent.id, content);
+        });
+        (witness ? agentsSkipped : agentsWritten).push(agent.id);
     }
     for (const event of legacyEvents) {
         const result = await writeRunEvent(rootDirectory, event, true);
@@ -434,18 +465,24 @@ export async function migrateAgentLogs(rootDirectory, options = {}) {
             runEventsSkipped += 1;
         }
     }
-    if (options.removeLegacy) {
-        await resolveContainedAgenticPath(rootDirectory, AGENTS_PATH, "file");
-        await resolveContainedAgenticPath(rootDirectory, RUNS_PATH, "file");
-        await rm(join(rootDirectory, AGENTS_PATH), { force: true });
-        await rm(join(rootDirectory, RUNS_PATH), { force: true });
+    if (removeLegacy) {
+        await withLifecyclePublication(rootDirectory, "agent migrate-logs retirement", async () => {
+            const current = await Promise.all(inputPaths.map((path) => logFileWitness(rootDirectory, path)));
+            if (current.some((witness, index) => witness !== witnesses[index])) {
+                throw new Error("Legacy logs changed during migration; copied shards are retained. Retry migration.");
+            }
+            // Remove the run journal first. It can still need the legacy agent
+            // metadata for canonicalization if migration stops between deletions.
+            for (const path of inputPaths)
+                await rm(join(rootDirectory, path), { force: true });
+        });
     }
     return {
         agentsWritten,
         agentsSkipped,
         runEventsWritten,
         runEventsSkipped,
-        removedLegacy: options.removeLegacy ?? false,
+        removedLegacy: removeLegacy,
     };
 }
 export function renderAgentsTable(agents) {

@@ -12,7 +12,7 @@ const WORKSPACES_HELP_TEXT = [
     "  apk workspaces inventory [--json] [--paths]",
     "  apk workspaces adopt <workspace-id> --task <task-id> --owner <agent-id> --actor <operator-id> [--authorization <sha256>] [--apply] [--json]",
     "  apk workspaces preserve <workspace-id> [--apply] [--json]",
-    "  apk workspaces cleanup <workspace-id> [--apply] [--target <local-branch>] [--json]",
+    "  apk workspaces cleanup <workspace-id> [--apply [--rollback]] [--target <local-branch>] [--json]",
     "",
     "Safe Git worktree lifecycle for parallel top-level workers.",
     "Successful creation prints the usable checkout path; failures print bounded diagnostics and no success receipt.",
@@ -213,10 +213,10 @@ async function runPreserve(argv) {
     return 0;
 }
 async function runCleanup(argv) {
-    rejectUnknown(argv, ["--apply", "--target", "--json"]);
+    rejectUnknown(argv, ["--apply", "--rollback", "--target", "--json"]);
     const positional = positionalArgs(argv, ["--target"]);
     if (positional.length !== 1) {
-        throw new Error("Usage: apk workspaces cleanup <workspace-id> [--apply] [--target <local-branch>] [--json]");
+        throw new Error("Usage: apk workspaces cleanup <workspace-id> [--apply [--rollback]] [--target <local-branch>] [--json]");
     }
     const targetIndex = argv.indexOf("--target");
     if (targetIndex !== -1 && (targetIndex === argv.length - 1 || argv[targetIndex + 1].startsWith("-"))) {
@@ -226,6 +226,7 @@ async function runCleanup(argv) {
         rootDirectory: resolve(process.cwd()),
         id: positional[0],
         apply: argv.includes("--apply"),
+        rollback: argv.includes("--rollback"),
         ...(targetIndex !== -1 ? { target: argv[targetIndex + 1] } : {}),
     });
     console.log(renderRemoveWorkspaceResult(result, argv.includes("--json")));

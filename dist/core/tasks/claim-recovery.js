@@ -1,3 +1,4 @@
+import { withLifecycleAdmission, withLifecyclePublication } from "../repository/lifecycle-publication.js";
 import { createHash } from "node:crypto";
 import { appendFile, lstat, mkdir } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
@@ -148,12 +149,17 @@ function recoveryRecordId(transactionId, status) {
     return `${transactionId}:${status}`;
 }
 async function appendRecoveryRecord(rootDirectory, record) {
-    const auditPath = join(rootDirectory, TASK_RECOVERIES_PATH);
-    await resolveContainedAgenticPath(rootDirectory, TASK_RECOVERIES_PATH, "file");
-    await mkdir(dirname(auditPath), { recursive: true });
-    await appendFile(auditPath, `${JSON.stringify(record)}\n`, "utf8");
+    return withLifecyclePublication(rootDirectory, "task recovery journal append", async () => {
+        const auditPath = join(rootDirectory, TASK_RECOVERIES_PATH);
+        await resolveContainedAgenticPath(rootDirectory, TASK_RECOVERIES_PATH, "file");
+        await mkdir(dirname(auditPath), { recursive: true });
+        await appendFile(auditPath, `${JSON.stringify(record)}\n`, "utf8");
+    });
 }
-export async function readTaskRecoveries(rootDirectory, discovery) {
+export async function readTaskRecoveries(rootDirectory, discovery, snapshot) {
+    if (!discovery && snapshot) {
+        return snapshot.memo(rootDirectory, "task-recoveries", async () => (readTaskRecoveries(rootDirectory, await snapshot.lifecycleSources(rootDirectory))));
+    }
     const merged = await readMergedLifecycleJsonl({
         rootDirectory,
         relativePath: TASK_RECOVERIES_PATH,
@@ -520,6 +526,9 @@ async function recoverTerminalReservation(options, inspection) {
     }, { timeoutMs: 0 });
 }
 export async function recoverTaskClaim(options) {
+    return withLifecycleAdmission(options.rootDirectory, () => recoverAdmittedTaskClaim(options));
+}
+async function recoverAdmittedTaskClaim(options) {
     if (options.actor.trim().length === 0)
         throw new TaskClaimRecoveryError(["An explicit operator --actor is required."]);
     if (options.reason.trim().length === 0)
@@ -835,6 +844,9 @@ export async function recoverTaskClaim(options) {
  * classification is a permanent operator decision.
  */
 export async function classifyDuplicateTaskCompletions(options) {
+    return withLifecycleAdmission(options.rootDirectory, () => classifyAdmittedDuplicateCompletions(options));
+}
+async function classifyAdmittedDuplicateCompletions(options) {
     if (options.actor.trim().length === 0)
         throw new TaskClaimRecoveryError(["An explicit operator --actor is required."]);
     if (options.reason.trim().length === 0)

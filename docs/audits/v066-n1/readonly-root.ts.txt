@@ -1,0 +1,24 @@
+test("N1 readonly checkout root", async () => {
+  await withTempDirectory(async (directory) => {
+    const { created, linked } = await setupCanonicalCleanupFixture(directory);
+    const workspace = created.record.worktreePath;
+    const pointer = join(workspace, ".git");
+    const saved = await readFile(pointer);
+    const admin = saved.toString().slice(8).trim();
+    const cleanup = () => removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true });
+    await mkdir(join(workspace, ".tasks"), { recursive: true });
+    await chmod(workspace, 0o555);
+    try {
+      await assert.rejects(cleanup(), /native worktree removal returned an error/);
+      assert.deepEqual(await readFile(pointer), saved);
+      await assert.rejects(stat(admin), {code:"ENOENT"});
+      console.log("unchanged .git and absent administration");
+    } finally {
+      await chmod(workspace, 0o755);
+    }
+    assert.equal((await cleanup()).removed, true);
+    assert.equal(await readLifecycleRemovalIntent(await gitCommonDirectory(directory)), undefined);
+    assert.equal((await readAllWorkspaceRecords(directory)).records.length, 0);
+    assert.ok(await stat(join(linked,".git")));
+  });
+});

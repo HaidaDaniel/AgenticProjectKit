@@ -1,3 +1,4 @@
+import { withLifecycleAdmission, withLifecycleCheckoutAdmission } from "../repository/lifecycle-publication.js";
 import type { HistoricalCompletionFormat } from "./completion-format.js";
 import type { TaskDiagnosticSnapshot } from "./diagnostics.js";
 import { spawn, type ChildProcess } from "node:child_process";
@@ -31,7 +32,7 @@ import {
 } from "./apk-verification.js";
 import { taskEvidenceCategoryBlockers, taskEvidenceCategoryRemediation } from "./policy.js";
 import {
-  assertLifecycleCheckoutRoot, assertLifecycleSourceInventory, lifecycleGitArgs, lifecycleGitEnvironment,
+  LifecycleInputChanged, assertLifecycleCheckoutRoot, assertLifecycleSourceInventory, lifecycleGitArgs, lifecycleGitEnvironment,
   listLifecycleSources, readLifecycleTextFiles, rejectGitAuthorityOverrides, requireCompleteGitHistory,
   requireLifecycleCheckoutRoot, type LifecycleSourceDiscovery,
 } from "../repository/lifecycle-sources.js";
@@ -43,7 +44,7 @@ import {
   VERIFICATION_RUNS_PATH,
   type VerificationRunCheckout,
 } from "./verification-runs.js";
-import { createVerificationGuardianJournal, inspectVerificationGuardians, recordVerificationGuardian, spawnVerificationGuardian } from "./verification-processes.js";
+import { inspectVerificationGuardians, recordVerificationGuardian, spawnVerificationGuardian } from "./verification-processes.js";
 import { withCommonTaskLock } from "./common-lock.js";
 import { inspectArchiveGitSafety } from "./archive-git-safety.js";
 import { observedExecFile, withPerfSpan } from "../perf/index.js";
@@ -63,6 +64,7 @@ const MAX_TASK_ATTRIBUTION_FILES = 512;
 const MAX_TASK_EPOCH_COMMITS = 4096;
 const MAX_MERGED_EPOCH_PROOFS = 16;
 const MAX_LEGACY_EPOCH_CLOCK_DRIFT_MS = 1000;
+export const MAX_TASK_CONTRACT_UNITS = 100_000;
 const MAX_LEGACY_EPOCH_IDENTITY_BYTES = 100_000;
 const MAX_LEGACY_EPOCH_HASH_ATTEMPTS = 10_000;
 const MAX_TASK_ATTRIBUTION_OUTPUT_COMMITS = 16;
@@ -1187,27 +1189,33 @@ async function createTaskFileExclusive(
 }
 
 async function readTaskInventoryDirectory(
-  read: () => Promise<string[]>,
+  rootDirectory: string,
   directory: string,
+  snapshot?: TaskDiagnosticSnapshot,
 ): Promise<string[]> {
-  try {
-    return await read();
-  } catch (error: unknown) {
-    const code = error && typeof error === "object" && "code" in error ? String(error.code) : "unknown";
-    if (code === "ENOENT") {
-      try {
-        await lstat(directory);
-      } catch (lstatError: unknown) {
-        const lstatCode = lstatError && typeof lstatError === "object" && "code" in lstatError
-          ? String(lstatError.code)
-          : "unknown";
-        if (lstatCode === "ENOENT") return [];
-        throw new Error(`Task inventory unavailable (${directory}): ${lstatCode}.`, { cause: lstatError });
+  // Resolve verified absence before memoization. A missing archive is an
+  // empty inventory, whereas a dangling link or unreadable directory fails.
+  const load = async () => {
+    try {
+      return await readdir(directory);
+    } catch (error: unknown) {
+      const code = error && typeof error === "object" && "code" in error ? String(error.code) : "unknown";
+      if (code === "ENOENT") {
+        try {
+          await lstat(directory);
+        } catch (lstatError: unknown) {
+          const lstatCode = lstatError && typeof lstatError === "object" && "code" in lstatError
+            ? String(lstatError.code)
+            : "unknown";
+          if (lstatCode === "ENOENT") return [];
+          throw new Error(`Task inventory unavailable (${directory}): ${lstatCode}.`, { cause: lstatError });
+        }
+        throw new Error(`Task inventory unavailable (${directory}): path exists but cannot be read as a directory.`, { cause: error });
       }
-      throw new Error(`Task inventory unavailable (${directory}): path exists but cannot be read as a directory.`, { cause: error });
+      throw new Error(`Task inventory unavailable (${directory}): ${code}.`, { cause: error });
     }
-    throw new Error(`Task inventory unavailable (${directory}): ${code}.`, { cause: error });
-  }
+  };
+  return snapshot ? snapshot.memo(rootDirectory, `directory:${directory}`, load) : load();
 }
 
 export async function listTaskFiles(
@@ -1218,10 +1226,7 @@ export async function listTaskFiles(
   assertTaskDirectoryInput(taskDirectory);
   return withPerfSpan("task-config", "task.list", async () => {
     const directory = join(rootDirectory, taskDirectory);
-    const entries = await readTaskInventoryDirectory(
-      () => diagnosticSnapshot?.memo(rootDirectory, `directory:${directory}`, () => readdir(directory)) ?? readdir(directory),
-      directory,
-    );
+    const entries = await readTaskInventoryDirectory(rootDirectory, directory, diagnosticSnapshot);
     const files: ProjectTaskFile[] = [];
 
     for (const entry of entries.filter((name) => name.endsWith(".md")).sort()) {
@@ -1245,10 +1250,7 @@ export async function listArchivedTaskFiles(
   return withPerfSpan("task-config", "task.archive-list", async () => {
     const archiveDirectory = join(rootDirectory, taskDirectory, "archive");
     const excluded = new Set(excludedPaths.map((path) => normalizeRepoPath(path)));
-    const entries = await readTaskInventoryDirectory(
-      () => diagnosticSnapshot?.memo(rootDirectory, `directory:${archiveDirectory}`, () => readdir(archiveDirectory)) ?? readdir(archiveDirectory),
-      archiveDirectory,
-    );
+    const entries = await readTaskInventoryDirectory(rootDirectory, archiveDirectory, diagnosticSnapshot);
     const files: ProjectTaskFile[] = [];
 
     for (const entry of entries.filter((name) => name.endsWith(".md")).sort()) {
@@ -1789,10 +1791,7 @@ export async function findTaskFile(
   assertTaskDirectoryInput(taskDirectory);
   diagnosticSnapshot?.assertLocation(rootDirectory, taskDirectory);
   const directory = join(rootDirectory, taskDirectory);
-  const entries = await readTaskInventoryDirectory(
-    () => diagnosticSnapshot?.memo(rootDirectory, `directory:${directory}`, () => readdir(directory)) ?? readdir(directory),
-    directory,
-  );
+  const entries = await readTaskInventoryDirectory(rootDirectory, directory, diagnosticSnapshot);
   const match = entries.find((entry) => entry.startsWith(`${taskId}-`) && entry.endsWith(".md"));
 
   if (match) {
@@ -1800,10 +1799,7 @@ export async function findTaskFile(
   }
 
   const archiveDirectory = join(directory, "archive");
-  const archiveEntries = await readTaskInventoryDirectory(
-    () => diagnosticSnapshot?.memo(rootDirectory, `directory:${archiveDirectory}`, () => readdir(archiveDirectory)) ?? readdir(archiveDirectory),
-    archiveDirectory,
-  );
+  const archiveEntries = await readTaskInventoryDirectory(rootDirectory, archiveDirectory, diagnosticSnapshot);
   const archiveMatch = archiveEntries.find((entry) =>
     entry.startsWith(`${taskId}-`) && entry.endsWith(".md"),
   );
@@ -2347,15 +2343,20 @@ export async function withTaskMutationLock<T>(
   run: () => Promise<T>,
   lockOptions: { timeoutMs?: number; retryMs?: number } = {},
 ): Promise<T> {
-  await assertTaskStorageContained(rootDirectory, taskDirectory);
-  const lockPath = join(rootDirectory, taskDirectory, ".apk.lock");
-  return withLocalMutationLock({
-    path: lockPath,
-    kind: "task-mutation",
-    command,
-    taskId,
-    ...lockOptions,
-  }, run);
+  // The checkout-local task lock is the operation boundary. Workspace removal
+  // seals a checkout under this same lock, so the repository-wide publication
+  // guard is taken only by the short journal writes inside `run`.
+  return withLifecycleAdmission(rootDirectory, async () => {
+    await assertTaskStorageContained(rootDirectory, taskDirectory);
+    const lockPath = join(rootDirectory, taskDirectory, ".apk.lock");
+    return withLocalMutationLock({
+      path: lockPath,
+      kind: "task-mutation",
+      command,
+      taskId,
+      ...lockOptions,
+    }, () => withLifecycleCheckoutAdmission(rootDirectory, run));
+  });
 }
 
 /** Create a task while the caller already holds the task mutation lock. */
@@ -3342,7 +3343,7 @@ function normalizeBaseline(value: unknown, lineNumber: number): TaskClaimBaselin
   if (raw.taskContractSnapshot !== undefined && taskContractSnapshot === undefined) {
     issues.push(`Baseline line ${lineNumber}.taskContractSnapshot must be a string when provided.`);
   }
-  if (taskContractSnapshot !== undefined && taskContractSnapshot.length > 100_000) {
+  if (taskContractSnapshot !== undefined && taskContractSnapshot.length > MAX_TASK_CONTRACT_UNITS) {
     issues.push(`Baseline line ${lineNumber}.taskContractSnapshot must be at most 100000 characters.`);
   }
   if (taskContractSnapshot !== undefined && taskContractHash && hashCandidatePart(taskContractSnapshot) !== taskContractHash) {
@@ -3367,10 +3368,10 @@ function normalizeBaseline(value: unknown, lineNumber: number): TaskClaimBaselin
       if (schemaVersion !== 1) issues.push(`Baseline line ${lineNumber}.contractAmendment.schemaVersion must be 1.`);
       const fromSnapshot = amendment.fromSnapshot;
       const toSnapshot = amendment.toSnapshot;
-      if (typeof fromSnapshot !== "string" || fromSnapshot.length > 100_000) {
+      if (typeof fromSnapshot !== "string" || fromSnapshot.length > MAX_TASK_CONTRACT_UNITS) {
         issues.push(`Baseline line ${lineNumber}.contractAmendment.fromSnapshot must be a string of at most 100000 characters.`);
       }
-      if (typeof toSnapshot !== "string" || toSnapshot.length > 100_000) {
+      if (typeof toSnapshot !== "string" || toSnapshot.length > MAX_TASK_CONTRACT_UNITS) {
         issues.push(`Baseline line ${lineNumber}.contractAmendment.toSnapshot must be a string of at most 100000 characters.`);
       }
       if (typeof fromSnapshot === "string" && typeof toSnapshot === "string") {
@@ -3550,7 +3551,7 @@ export async function captureTaskBaseline(
   }
   const contractHash = epoch?.taskContractHash ?? taskContractHash;
   const contractSnapshot = epoch?.taskContractSnapshot ?? taskContractSnapshot;
-  if (contractSnapshot !== undefined && contractSnapshot.length > 100_000) {
+  if (contractSnapshot !== undefined && contractSnapshot.length > MAX_TASK_CONTRACT_UNITS) {
     throw new Error("Task contract snapshot exceeds the 100000-character safety bound.");
   }
   if (contractSnapshot !== undefined && contractHash && hashCandidatePart(contractSnapshot) !== contractHash) {
@@ -3770,14 +3771,11 @@ export interface PinnedCommitProvenance {
 export async function validatePinnedCommitProvenance(
   rootDirectory: string,
   pinnedHeadSha: string,
+  diagnosticSnapshot?: TaskDiagnosticSnapshot,
 ): Promise<PinnedCommitProvenance> {
   let currentHeadSha: string | undefined;
   try {
-    currentHeadSha = (await observedExecFile(
-      "git",
-      lifecycleGitArgs(["rev-parse", "--verify", "HEAD"]),
-      { cwd: rootDirectory, env: lifecycleGitEnvironment(), windowsHide: true },
-    )).stdout.trim() || undefined;
+    currentHeadSha = (await gitOutput(rootDirectory, ["rev-parse", "--verify", "HEAD"], diagnosticSnapshot)).trim() || undefined;
   } catch {
     currentHeadSha = undefined;
   }
@@ -3785,11 +3783,7 @@ export async function validatePinnedCommitProvenance(
     return { retained: false, ancestor: false, diagnostic: "Current HEAD cannot be resolved; historical completion fails closed." };
   }
   try {
-    await observedExecFile(
-      "git",
-      lifecycleGitArgs(["cat-file", "-e", `${pinnedHeadSha}^{commit}`]),
-      { cwd: rootDirectory, env: lifecycleGitEnvironment(), windowsHide: true },
-    );
+    await gitOutput(rootDirectory, ["cat-file", "-e", `${pinnedHeadSha}^{commit}`], diagnosticSnapshot);
   } catch {
     return {
       currentHeadSha,
@@ -3798,7 +3792,9 @@ export async function validatePinnedCommitProvenance(
       diagnostic: `Pinned completion commit ${shortenSha(pinnedHeadSha)} is not retained as a commit object in this repository; historical completion fails closed.`,
     };
   }
-  const ancestor = await gitCommitIsAncestor(rootDirectory, pinnedHeadSha, currentHeadSha);
+  const head = currentHeadSha;
+  const ancestry = () => gitCommitIsAncestor(rootDirectory, pinnedHeadSha, head);
+  const ancestor = await (diagnosticSnapshot?.memo(rootDirectory, `pinned-ancestor:${pinnedHeadSha}:${head}`, ancestry) ?? ancestry());
   return {
     currentHeadSha,
     retained: true,
@@ -4001,10 +3997,12 @@ async function readMergedTaskBaselineData(
     const files = await readLifecycleTextFiles(rootDirectory, TASK_BASELINES_PATH, diagnosticSnapshot, discovery);
     const chains: TaskClaimBaseline[][] = [];
     const byId = new Map<string, { record: TaskClaimBaseline; source: string }>();
+    const parsedArchives = new Map<string, TaskClaimBaseline[]>();
     for (const file of files.files) {
       let records: TaskClaimBaseline[];
       try {
-        records = parseTaskBaselineRecords(file.content);
+        records = (file.source.preserved && parsedArchives.get(file.content)) || parseTaskBaselineRecords(file.content);
+        if (file.source.preserved) parsedArchives.set(file.content, records);
       } catch (error: unknown) {
         if (error instanceof TaskBaselineFormatError) {
           throw new TaskBaselineFormatError(error.issues.map((issue) => `${file.source.label}: ${issue}`));
@@ -4029,7 +4027,7 @@ async function readMergedTaskBaselineData(
       .sort((left, right) => left.time.localeCompare(right.time) || left.baselineId.localeCompare(right.baselineId));
     return { records, chains, complete: files.complete, diagnostics: files.diagnostics };
   };
-  return diagnosticSnapshot && !discovery
+  return diagnosticSnapshot && (!discovery || discovery === await diagnosticSnapshot.lifecycleSources(rootDirectory))
     ? diagnosticSnapshot.memo(rootDirectory, "merged-baseline-data", load)
     : load();
 }
@@ -4824,7 +4822,10 @@ export function taskContractSnapshot(task: ProjectTask): string {
   return renderTaskMarkdown({ ...task, state: "doing", owner: "none", notes: [] });
 }
 
-function parseTaskContractSnapshot(snapshot: string): ProjectTask {
+export function parseTaskContractSnapshot(snapshot: string): ProjectTask {
+  if (snapshot.length > MAX_TASK_CONTRACT_UNITS) {
+    throw new Error("Task contract snapshot exceeds the 100000-character safety bound.");
+  }
   const task = parseTaskMarkdown(snapshot.replace(/^State: doing$/m, "State: todo"));
   if (taskContractSnapshot(task) !== snapshot) {
     throw new Error("Task contract snapshot is not in canonical material-contract form.");
@@ -5804,6 +5805,7 @@ export async function proveTaskCompletionOwner(options: {
   time: string;
   chains: readonly TaskClaimBaseline[][];
   pinnedDigest?: string;
+  diagnosticSnapshot?: TaskDiagnosticSnapshot;
 }): Promise<string> {
   const { taskId, baselineId, owner, time, rootDirectory } = options;
   const refuse = (reason: string): never => {
@@ -5879,7 +5881,7 @@ export async function proveTaskCompletionOwner(options: {
     return refuse(`the final active claim does not name ${owner}`);
   }
   const { readTaskRecoveries } = await import("./claim-recovery.js");
-  const recoveries = await readTaskRecoveries(rootDirectory);
+  const recoveries = await readTaskRecoveries(rootDirectory, undefined, options.diagnosticSnapshot);
   if (!recoveries.complete) return refuse("recovery history is incomplete");
   const records = recoveries.records.filter((record) => record.taskId === taskId && record.time <= time
     && record.previousState !== "done" && record.previousState !== "canceled");
@@ -5942,7 +5944,7 @@ export async function proveTaskCompletionOwner(options: {
 
     // An orphan/blocked recovery can confirm a later transition. It cannot
     // stand in for an earlier owner's unrecorded relinquishment.
-    runLog ??= await readAuthoritativeRunLog(rootDirectory);
+    runLog ??= await readAuthoritativeRunLog(rootDirectory, await options.diagnosticSnapshot?.lifecycleSources(rootDirectory));
     const taskEvents = runLog.filter((event) => event.task === taskId && event.outcome === "ok");
     const claimUpperBound = transfers[index + 1]?.handoffs[0]?.time ?? time;
     const releaseUpperBound = releases[1]?.time ?? to.time;
@@ -6120,15 +6122,45 @@ async function proveMirroredEpochAmendment(
   return undefined;
 }
 
+type TaskBaselineLineage = Pick<TaskClaimBaseline, "lineageStatus" | "lineageDiagnostic" | "lineageHeadSha" | "provenOtherTaskCommits" | "mergeCommits"> & {
+  foreignProofDigest?: string;
+};
+
+const LINEAGE_READ_ATTEMPTS = 4;
+
+/**
+ * The ownership read is read-only and witnessed: an attempt that observes a
+ * concurrent journal append is discarded and repeated (bounded). A returned
+ * result is always one whose own inputs stayed unchanged for its whole read,
+ * exactly as for a single attempt; persistent churn still fails closed.
+ */
 async function resolveTaskBaselineLineage(
   rootDirectory: string,
   authoritative: TaskClaimBaseline,
   taskRecords: readonly TaskClaimBaseline[],
   diagnosticSnapshot?: TaskDiagnosticSnapshot,
   historical?: { headSha: string; dirtyPaths: string[]; task: ProjectTask; targetTask: ProjectTask; approvals: readonly TaskClaimBaseline[] },
-): Promise<Pick<TaskClaimBaseline, "lineageStatus" | "lineageDiagnostic" | "lineageHeadSha" | "provenOtherTaskCommits" | "mergeCommits"> & {
-  foreignProofDigest?: string;
-}> {
+): Promise<TaskBaselineLineage> {
+  // Only repeat this witnessed read, never a mutating command. Diagnostic
+  // snapshots manage their own capture and cannot reuse a failed attempt.
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await resolveTaskBaselineLineageOnce(rootDirectory, authoritative, taskRecords, diagnosticSnapshot, historical);
+    } catch (error) {
+      if (!(error instanceof LifecycleInputChanged)) throw error;
+      if (diagnosticSnapshot || attempt >= LINEAGE_READ_ATTEMPTS) return lineageFailure(error.message, "unresolved");
+      await new Promise((resolveDelay) => setTimeout(resolveDelay, 100 * 2 ** (attempt - 1) + Math.floor(Math.random() * 100)));
+    }
+  }
+}
+
+async function resolveTaskBaselineLineageOnce(
+  rootDirectory: string,
+  authoritative: TaskClaimBaseline,
+  taskRecords: readonly TaskClaimBaseline[],
+  diagnosticSnapshot?: TaskDiagnosticSnapshot,
+  historical?: { headSha: string; dirtyPaths: string[]; task: ProjectTask; targetTask: ProjectTask; approvals: readonly TaskClaimBaseline[] },
+): Promise<TaskBaselineLineage> {
   if (authoritative.repository !== "git" || !authoritative.headSha) {
     return {
       lineageStatus: "unresolved",
@@ -6139,7 +6171,7 @@ async function resolveTaskBaselineLineage(
   let liveHead: string;
   try {
     await requireTaskGitHistory(rootDirectory, diagnosticSnapshot);
-    liveHead = (await gitOutput(rootDirectory, ["rev-parse", "HEAD"])).trim();
+    liveHead = (await gitOutput(rootDirectory, ["rev-parse", "HEAD"], diagnosticSnapshot)).trim();
   } catch (error: unknown) {
     return lineageFailure(`Current Git HEAD is unreadable (${error instanceof Error ? error.message : String(error)}).`, "unresolved");
   }
@@ -6158,7 +6190,9 @@ async function resolveTaskBaselineLineage(
   let discovery: LifecycleSourceDiscovery | undefined;
   try {
     const loadAuthority = async () => {
-      const inventory = dagCommits.length > 0 ? await listLifecycleSources(rootDirectory, true) : undefined;
+      const inventory = dagCommits.length > 0
+        ? await (diagnosticSnapshot?.lifecycleSources(rootDirectory) ?? listLifecycleSources(rootDirectory, true))
+        : undefined;
       const baselines = await readMergedTaskBaselineData(rootDirectory, diagnosticSnapshot, inventory);
       if (!baselines.complete) throw new Error(`Incomplete lifecycle baseline discovery: ${baselines.diagnostics.join(" ")}`);
       const evidence = await readTaskEvidenceWithSources(rootDirectory, undefined, diagnosticSnapshot, inventory);
@@ -6179,6 +6213,7 @@ async function resolveTaskBaselineLineage(
       taskFiles = taskFiles.map((entry) => entry.task.id === authoritative.taskId ? { ...entry, ...historicalTask } : entry);
     }
   } catch (error: unknown) {
+    if (error instanceof LifecycleInputChanged) throw error;
     return lineageFailure(`Canonical task attribution evidence is unreadable (${error instanceof Error ? error.message : String(error)}).`, "unresolved");
   }
 
@@ -6850,6 +6885,7 @@ async function resolveTaskBaselineLineage(
       if (diagnosticSnapshot) diagnosticSnapshot.witnessLifecycleInventory(discovery);
       else await assertLifecycleSourceInventory(rootDirectory, discovery);
     } catch (error: unknown) {
+      if (error instanceof LifecycleInputChanged) throw error;
       return lineageFailure(error instanceof Error ? error.message : String(error), "unresolved");
     }
   }
@@ -8404,6 +8440,10 @@ function unknownTaskEvidenceSubject(
 }
 
 export async function verifyTask(options: TaskVerifyOptions): Promise<TaskVerifyResult> {
+  return withLifecycleAdmission(options.rootDirectory, () => verifyAdmittedTask(options));
+}
+
+async function verifyAdmittedTask(options: TaskVerifyOptions): Promise<TaskVerifyResult> {
   const taskPath = await findTaskFile(
     options.rootDirectory,
     options.taskId,
@@ -8468,9 +8508,8 @@ export async function verifyTask(options: TaskVerifyOptions): Promise<TaskVerify
   // holds through native worktree removal. Cleanup therefore either observes
   // an unsettled run and refuses, or completes before this block can begin.
   const verificationLock = { timeoutMs: 60_000 } as const;
-  const settlement = await withCommonTaskLock(options.rootDirectory, task.id, "verification-admission", async () => {
-    if (linuxGuarded) await createVerificationGuardianJournal(options.rootDirectory, runId);
-    return startVerificationRun(options.rootDirectory, {
+  const settlement = await withCommonTaskLock(options.rootDirectory, task.id, "verification-admission", () => (
+    startVerificationRun(options.rootDirectory, {
       taskId: task.id,
       runId,
       owner: task.owner,
@@ -8478,8 +8517,8 @@ export async function verifyTask(options: TaskVerifyOptions): Promise<TaskVerify
       process: runProcess,
       checkout: runCheckout,
       ...(linuxGuarded ? { linuxGuarded: true } : {}),
-    });
-  }, verificationLock);
+    })
+  ), verificationLock);
   diagnostics.push(...settlement.diagnostics);
   // Keep live concurrent runs admissible. A known dead verify with an
   // unresolved Linux session is different: its old check can still mutate
@@ -8936,6 +8975,12 @@ const MANUAL_EVIDENCE_REFERENCE_MAX_LENGTH = TASK_VERIFICATION_REFERENCE_MAX_LEN
 export async function recordManualVerification(
   options: RecordManualVerificationOptions,
 ): Promise<RecordManualVerificationResult> {
+  return withLifecycleAdmission(options.rootDirectory, () =>
+    withCommonTaskLock(options.rootDirectory, options.taskId, "manual verification", () =>
+      recordManualVerificationAdmitted(options)));
+}
+
+async function recordManualVerificationAdmitted(options: Parameters<typeof recordManualVerification>[0]): Promise<RecordManualVerificationResult> {
   const taskPath = await findTaskFile(
     options.rootDirectory,
     options.taskId,

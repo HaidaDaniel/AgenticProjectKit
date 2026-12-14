@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { ProjectTask, TaskVerificationCheck } from "./index.js";
 
 export const PACKAGED_DIST_CHECK_ID = "build-current";
-const DIST_STATUS_CHECK = 'test -z "$(git status --porcelain --untracked-files=all --ignored=matching -- dist)"';
+const DIST_STATUS_CHECK = 'dist_status=$(git status --porcelain --untracked-files=all --ignored=matching -- dist) && test -z "$dist_status"';
 export const PACKAGED_DIST_BUILD_COMMAND = "pnpm build";
 export const PACKAGED_DIST_CHECK_COMMAND = packagedDistCheckCommand(PACKAGED_DIST_BUILD_COMMAND);
 

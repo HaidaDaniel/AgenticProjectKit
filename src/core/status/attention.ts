@@ -1,11 +1,14 @@
-import { withDiagnosticSnapshot, type TaskDiagnosticSnapshot } from "../tasks/diagnostics.js";
+import type { TaskDiagnosticSnapshot } from "../tasks/diagnostics.js";
 import { type ProjectTask } from "../tasks/index.js";
 import { resolveTaskPolicy } from "../tasks/policy.js";
 import { projectWorkers, renderWorkerLine, type WorkerAttentionEntry } from "./workers.js";
 export { WORKER_SEMANTIC_STATES, renderWorkersView, type WorkerSemanticState, type WorkerAttentionEntry } from "./workers.js";
+import { type PendingLifecycleRemovalView } from "../repository/lifecycle-sources.js";
 import {
-  summarizeStatus,
+  renderPendingRemoval,
+  readStatusSnapshot,
   readStatusTaskInventory,
+  summarizeStatus,
   type ActiveTaskStatus,
   type StatusSummary,
 } from "./index.js";
@@ -38,6 +41,8 @@ export interface AttentionItem {
 export interface AttentionView {
   workers: WorkerAttentionEntry[];
   items: AttentionItem[];
+  /** Repository-level recovery that needs an operator, ahead of task items. */
+  removals?: PendingLifecycleRemovalView[];
   diagnostics: string[];
 }
 
@@ -161,7 +166,7 @@ export async function buildAttentionView(
   rootDirectory: string,
   taskDirectory: string,
 ): Promise<AttentionView> {
-  return withDiagnosticSnapshot(rootDirectory, taskDirectory, (snapshot) => buildCapturedAttention(rootDirectory, taskDirectory, snapshot));
+  return readStatusSnapshot(rootDirectory, taskDirectory, (snapshot) => buildCapturedAttention(rootDirectory, taskDirectory, snapshot));
 }
 
 async function buildCapturedAttention(rootDirectory: string, taskDirectory: string, diagnosticSnapshot: TaskDiagnosticSnapshot): Promise<AttentionView> {
@@ -217,16 +222,20 @@ async function buildCapturedAttention(rootDirectory: string, taskDirectory: stri
     ...(workers.length === 0 ? ["No declared resource registry; worker occupancy is unavailable."] : []),
   ];
 
-  return { workers, items, diagnostics };
+  return { workers, items, ...(summary.pendingRemoval ? { removals: [summary.pendingRemoval] } : {}), diagnostics };
 }
 
 export function renderAttentionView(view: AttentionView, json = false): string {
   if (json) {
     return `${JSON.stringify(view, null, 2)}\n`;
   }
+  const removals = view.removals ?? [];
   const lines = [
-    `Attention: ${view.items.length} item(s); workers: ${view.workers.length}`,
+    `Attention: ${view.items.length + removals.length} item(s); workers: ${view.workers.length}`,
   ];
+  for (const removal of removals) {
+    lines.push(`- [P1] ${renderPendingRemoval(removal)}`);
+  }
   for (const item of view.items) {
     lines.push(`- [${item.priority}] ${item.taskId} "${item.title}" (${item.state}/${item.owner}) ${item.reason}`);
     lines.push(`    next=${item.nextAction} assurance=${item.assurance} (${item.assuranceStatus}) review=${item.review.status}${item.review.outcome ? `/${item.review.outcome}` : ""}${item.review.reviewer ? ` by ${item.review.reviewer}` : ""} escalation=${item.reviewEscalation} needs-human=${item.needsHuman} budget=${item.reviewBudget} runs=${item.runs}`);

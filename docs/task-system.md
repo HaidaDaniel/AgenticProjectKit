@@ -401,7 +401,7 @@ pnpm exec apk task verify <task-id> --record --owner <task-owner> \
 
 Both paths preserve check ID, registered owner, run ID, baseline, candidate, worktree, repository HEAD, result, and freshness. A recording made while the candidate changes is retained but is not gate-eligible. Failures, unselected checks, unavailable results, stale subjects, and non-pass records remain history and cannot satisfy the per-check result or benchmark category; the gate requires a current passing `benchmark` record for the explicitly declared check. Report, manual, live, artifact, or ordinary automated-test evidence cannot substitute based on check ID or text. APK proves declaration, execution or external-record provenance, result status, and candidate freshness; it does not validate benchmark methodology, workload quality, or scientific validity.
 
-Lifecycle journals remain checkout-local files, but APK reads the registered linked worktrees of the same Git repository so that task state and supporting metadata do not silently diverge. The current checkout remains authoritative for its own claim/epoch baseline, candidate, and gate subject. Baselines, evidence, agents, run events, and worker sessions from linked worktrees are merged for visibility, foreign-active-task attribution, and completed-history proofs. Identical duplicate records are collapsed; a conflicting evidence or baseline identity fails closed. Unavailable or pruned linked worktrees are skipped with bounded diagnostics; malformed lifecycle records still fail closed so corrupt or partially written journals cannot be silently ignored. Discovery is bounded to 32 worktrees including the current checkout and to 64 MiB of lifecycle text. A task with no local baseline receives an explicit diagnostic when a claim/epoch exists only in another linked worktree; evidence may be inspected there but cannot become current in the wrong checkout.
+Lifecycle journals remain checkout-local files, but APK reads the registered linked worktrees of the same Git repository so that task state and supporting metadata do not silently diverge. The current checkout remains authoritative for its own claim/epoch baseline, candidate, and gate subject. Baselines, evidence, agents, run events, and worker sessions from linked worktrees are merged for visibility, foreign-active-task attribution, and completed-history proofs. Identical duplicate records are collapsed; a conflicting evidence or baseline identity fails closed. Unavailable or pruned linked worktrees are skipped with bounded diagnostics; malformed lifecycle records still fail closed so corrupt or partially written journals cannot be silently ignored. Live discovery is bounded to 32 worktrees including the current checkout and to 64 MiB of active lifecycle text per read. Preserved sources have a separate bounded inventory, encoded-byte and decoded-payload budget. Diagnostic commands share a witnessed source view for one invocation. Archive witnesses bind to the checkout’s Git common directory, and an incomplete view cannot authorize Gate. A task with no local baseline receives an explicit diagnostic when a claim/epoch exists only in another linked worktree; evidence may be inspected there but cannot become current in the wrong checkout.
 
 Release and block publish the task state before the handoff record; a handoff failure restores the prior state, and a trailing handoff on a doing/review task is reported as intervening rather than clean. A terminal done/canceled task with an orphan reservation can be released by an explicit actor/reason recovery that changes no lifecycle state, proves the exact reservation identity, refuses a live sibling checkout, journals intent/committed records and is idempotent. See ADR-0122.
 
@@ -661,7 +661,8 @@ Adding ignore rules cannot untrack files Git already tracks. After writing, init
 `pnpm exec apk work <task-id> --owner <agent-id> --target <agent>` connects the existing task workflow:
 
 - validates the owner is registered;
-- claims a todo task or continues a task already doing under the same owner;
+- validates the target, selected context, configured resource binding, applicable budgets and projected package before claiming a todo task. Auto-claim checks the prior baseline or epoch pin on released tasks and rechecks the material contract while holding the task lock. The sentinel `none` cannot act as an owner. Worker and dogfood actors must fit the 120-unit evidence identity limit. Dogfood validates its own inputs and destination before auto-claim as well
+- continues an existing claim subject to the role and ownership rules
 - renders the task prompt;
 - persists every issued package and metadata through a private temporary directory followed by an atomic rename to `.agentic/sessions/work/<task-id>/<run-id>/`; an existing run ID is an explicit collision and is never deleted or overwritten; the run is accepted only after the final `activation.json` marker is written; `--write-session` additionally writes `prompt.md`;
 - omitting `--role` resolves the next role from the current canonical gate projection: current failed review -> `fix`, missing/stale/failed canonical verification -> `verify`, missing independent review -> `review`, otherwise no worker role; an implementation owner receives an actionable independent-review command instead of a silent fallback;
@@ -669,6 +670,16 @@ Adding ignore rules cannot untrack files Git already tracks. After writing, init
 - prints next commands for `pnpm exec apk task verify`, `pnpm exec apk review`, and `pnpm exec apk done`.
 
 It does not launch external AI agents.
+
+### Interrupted worker issuance
+
+A claim can survive a failed command. Inspect `apk task provenance <task-id> --json` in the issuing checkout. Check the task owner, exact run ID, activation status and any terminal evidence. The CLI issues packages without launching a worker. A work log entry or package directory alone gives no authorization to submit a result.
+
+* If activation is absent, correct the reported problem and retry `apk work` in the original checkout with the same owner, target, level, resource selection and explicit role. For a failed auto-claim use `--role implement`. Automatic role selection on a doing task may select verification. Retry creates a fresh run bound to the current candidate. It leaves earlier inactive directories untouched and retains the existing claim.
+* If activation succeeded but the command failed or the response was lost, use the existing run and its package. Read `.agentic/sessions/work/<task-id>/<run-id>/package.json` and submit the result against that run. A retry for the same unfinished assignment and candidate can report an active run or exhausted budget. It does not authorize a second run. Review retries use the original reviewer. If an unfinished run survived release of the task, explicitly reclaim the unchanged task with its original owner before submitting the existing result. Check provenance before retrying result submission.
+* For an unreadable marker, conflicting identity, failed hash check, changed owner or uncertain outcome, preserve the files and resolve the reported inconsistency before continuing. Never delete or fabricate activation, claim or review metadata to obtain another run. The automatic retry procedure covers absent activation and intact existing sessions. Corrupt historical metadata requires separate investigation.
+
+Activation uses a private file in the run directory. APK writes and syncs the bytes before linking the final name exclusively. A filesystem without hard-link support will refuse publication. A process interruption can leave a staging name or an inactive directory. Neither is an activation. The original marker remains authoritative if cleanup of the temporary name fails. These guarantees cover process interruption on cooperating local filesystems. They do not guarantee durability against arbitrary hardware or filesystem failure.
 
 ## Model-agnostic worker handoff
 
@@ -888,7 +899,11 @@ Pinned-tag upgrades, legacy config/task-contract migrations, and unpinned extern
 Doctor and init/adopt share bounded index inspection for APK operational files and generated reports. Reports distinguish agent/run records, evidence/baselines/reviews/sessions, generated docs, and other operational paths. Counts exclude `.gitkeep` and untracked ignored files; sizes are indexed blob bytes, with symlink link text counted without following targets. Incomplete, unavailable and non-Git outcomes are explicit and never reported as clean zero. These are advisory diagnostics and do not change task gates or evidence trust. See [tracked operational artifacts](adoption-flow.md#tracked-operational-artifacts) for limits, byte semantics, and manual backup/ignore/path-specific untracking guidance. Existing ignore rules do not untrack files, and untracking does not erase history or provide cross-machine handoff for unfinished work.
 
 
-Worker package goal summaries are limited to 320 characters. When a canonical task goal exceeds that limit, package creation emits an explicitly marked summary ending in `… [full goal: task contract]`; it preserves Unicode character boundaries and emits a single-line summary. The task Markdown and generated execution prompt retain the complete goal, and the current task file remains in worker context. Short single-line goals are unchanged. This producer normalization does not relax external `apk-worker-v1` parser bounds or change acceptance criteria, constraints, provenance, or the canonical task contract.
+New `apk-worker-v1` packages include `contractSnapshot`, the canonical material task Markdown bound by the package hash. Read it with `parseTaskContractSnapshot` and `getTaskVerification` for full scope, approval requirements and typed checks, including required flags, APK operations, environment, profile and evidence. The flat verification strings display commands, instructions or operation names and do not encode the complete check policy. APK checks the supplied summaries and constraint projection against the snapshot. Older v1 sessions without a snapshot retain their original decoding and hash. Do not infer missing historical verification semantics from a later task file.
+
+The material bound is 100,000 UTF-16 code units, excluding Notes and normalizing lifecycle state and owner. The file itself may be longer. Title and goal summaries occupy at most 320 units each and preserve Unicode character boundaries. The canonical snapshot retains both in full. Task IDs are limited to 120 units and resource IDs to 160 for worker exchange. An explicit resource ID must be nonempty and exist in the validated registry. A declared model family must fit the same 160-unit evidence envelope. Both review result entrypoints take the family and cost from the issued package. A missing historical family remains unknown. Execution routing separately evaluates role aliases, capacity and availability.
+
+Authority lists preserve multiline items without truncation. The combined projection is bounded by the material limit. Snapshot-backed lists can exceed 1,024 entries. Legacy packages retain the 1,024-item bound and their 64 context paths of at most 320 units each. New selected context paths and review change paths have separate aggregate limits of 200,000 units per list, with at most 100,000 nonempty entries and 100,000 units per entry. Dogfood retains its single-line metadata limits, including 160 units for the task ID and 320 units for the normalized task goal.
 
 Invocation-local diagnostic snapshots accept an optional `configReader` in `withDiagnosticSnapshot`. It defaults to the ordinary UTF-8 config read, so production behavior is unchanged; tests can inject a bounded reader to simulate a configuration change during capture without patching global `node:fs/promises` bindings. This keeps the configuration-change consistency assertion deterministic and avoids cross-test interference from `syncBuiltinESMExports()` monkeypatching.
 
@@ -943,3 +958,105 @@ preserve the repository-local journals and Git worktree state. Use tagged
 `v0.6.5` and the candidate in a disposable copy first. Do not mix old and new
 mutating clients; seeing an additive record with an older reader does not qualify
 old writes, rollback, or new recovery/cleanup formats.
+
+### Lifecycle writer compatibility and interrupted workspace cleanup
+
+Use one APK writer version per Git common directory, including all linked
+worktrees. Mutators that understand the lifecycle writer marker refuse an
+unknown protocol. Released v0.6.3–v0.6.5 binaries ignore the marker. Stop any
+older APK writer processes and replace their binaries before using this
+protocol. The marker does not exclude external Git commands, editors, or
+marker-blind binaries.
+
+Cleanup seals only the workspace it removes. It publishes one durable intent
+in the Git common directory (`apk-lifecycle-removal.json`) while holding that
+checkout's task lock and, for that instant only, the repository-wide
+publication guard. From then on supported writers inside that checkout are
+refused; writers in every other checkout continue. Cleanups run one at a time.
+`apk status`, `apk attention` and `apk workspaces list` report a pending
+removal with its state and any supported next action.
+
+The intent moves through two phases. In `sealed`, the checkout's live
+journals stay authoritative and nothing has been preserved yet. In
+`preserved`, the verified receipt in the common directory replaces the
+checkout's live journals for every reader, so Gate, verification attribution
+and completion elsewhere stay consistent while native Git deletes files. The
+intent file is a witnessed discovery input: a phase change during a read
+invalidates that read.
+
+Native removal reuses the verification process guardian. On Linux, cleanup
+records the guardian's PID, start ticks, boot ID, PID namespace and an attempt
+token before Git starts. The guardian monitors the cleanup process through a control pipe.
+An interruption requests termination. Recovery still has to prove quiescence.
+A running removal has no fixed wall-clock deadline.
+
+Rerun `apk workspaces cleanup <id> --apply` from the primary checkout to
+resume. It never trusts residual file equality on its own:
+
+| State | Recovery |
+| --- | --- |
+| `sealed` | Re-run the cleanup eligibility checks against the frozen checkout, then preserve and continue; or `--rollback`. |
+| `preserved`, native removal not started | Require the original directory generation and registration, then continue; or `--rollback` if the live lifecycle bytes still equal the receipt. |
+| `native-running` (guardian or supervised descendant present) | Keep the fence. Retry after it finishes. |
+| `native-interrupted` (attempt proven quiescent) | Require the original seal binding, the verified receipt, the original directory generation (a different directory at the path is refused) and a registration that, if present, still names the sealed head. Every residual entry must be tracked content at the sealed head (byte-identical blob or symlink target), byte-identical receipt content or the checkout's verified original Git pointer. Any other entry is listed and refused; move or delete it deliberately. APK proves complete current source authority before moving the checkout to a contained `.removing-<workspace-id>` sibling and rechecks authority after verifying the residue there, before deleting it. On verification failure APK attempts to restore the checkout path and reports where the residue remains. APK checks source authority before retiring the matching unlocked Git administration entry and again before settlement. |
+| `native-unverifiable` (missing identity, other boot or PID namespace, inspection failure) | Keep the checkout, intent and receipt. Resume requires technical proof that the original guardian and its native operation have stopped. If that proof is permanently unavailable, destructive recovery stays unsupported. |
+
+The seal records the original Git administration directory identity. If Git
+removed that entry but left the checkout pointer, recovery accepts only a
+regular, single-link `.git` file containing exactly `gitdir: `, the sealed
+absolute path and a final LF. The original administration entry must be
+proven absent or still match the seal. A replacement at the same path cannot
+authorize removal. Pending intents from
+older builds can lack that witness. An intact pre-native checkout can use
+the guarded rollback path. A native-started intent without the witness
+stays fenced with no supported destructive recovery.
+
+If verification or deletion fails after quarantine, APK attempts to restore
+the remaining files to the original checkout path. Restoration can fail.
+Inspect the reported location, including the contained
+`.removing-<workspace-id>` directory if it remains. Keep the receipt and the
+intent. After resolving the cause, a supported retry verifies the remaining
+files again. After settlement, repeating cleanup reports the missing record.
+
+`apk workspaces cleanup <id> --apply --rollback` abandons a `sealed` or
+`preserved` removal while the original checkout and registration are intact
+and, for `preserved`, the live lifecycle bytes still equal the receipt.
+Rollback is unavailable once native removal may have started, even if the
+directory and registration survive. Tracked content may already be gone.
+
+Fresh destructive cleanup requires the Linux guardian. An interrupted
+attempt can stay fenced indefinitely after a reboot, a PID namespace change
+or loss of access to the original guardian identity. There is no operator
+override for missing technical proof. Other cleanups cannot start while the
+intent is pending. Preserve the original state for inspection. Never delete
+the intent or prune registrations by hand to bypass a refusal.
+
+### Live worktree bound
+
+Lifecycle commands read every live linked worktree, bounded at 32 sources
+(the primary included) plus the per-file and total byte budgets. `apk status`
+warns from 28 live worktrees; `apk workspaces prepare` refuses a workspace
+that would exceed 32. If a repository exceeds the bound anyway (for example
+through `git worktree add`), Gate, verification and completion fail closed
+until it is reduced, but `apk workspaces list`, `preserve` and `cleanup`
+run under a recovery bound of 128 sources with the same byte budgets and
+complete coverage. Above that ceiling, reduce excess non-APK registrations
+through their owning workflows before retrying cleanup.
+
+### Repository relocation, backup and restore
+
+Lifecycle identity is bound to the repository path: the repository identity
+is derived from the absolute Git common directory. After a move or copy,
+claims, reservations, verification attribution and historical Gate for the
+existing history refuse in the new location, and `apk status` reports the
+path the workspace records were created for. Moving the repository back to
+that path restores access unchanged. APK does not migrate identity, and a
+copy at another path starts a separate lifecycle history.
+
+Back up and restore a repository as a whole, at the same absolute path, with
+no APK writer running: the primary checkout, every linked worktree and the Git
+common directory, which holds the preservation receipts, reservations, the
+writer marker and any removal intent. Restoring only part of that set, or to
+another path, is outside the supported boundary. Upgrade with the same rule
+as above: stop writers, keep one writer version per common directory, and
+keep the writer marker.

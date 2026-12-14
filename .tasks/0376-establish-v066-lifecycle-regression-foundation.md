@@ -1,7 +1,7 @@
 # Task 0376 - Establish v0.6.6 lifecycle regression foundation
 
-State: todo
-Owner: none
+State: done
+Owner: codex-v066-foundation
 Mode: maintenance
 Lane: bugfix
 Type: bugfix

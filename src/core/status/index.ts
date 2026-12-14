@@ -1,7 +1,9 @@
-import { withDiagnosticSnapshot, type TaskDiagnosticSnapshot } from "../tasks/diagnostics.js";
+import { countLiveWorktreeRegistrations, LIFECYCLE_WORKTREE_WARNING, MAX_LIFECYCLE_RECOVERY_WORKTREES, MAX_LIFECYCLE_WORKTREES, readLifecycleWriterProtocolWarning, readPendingLifecycleRemoval, type PendingLifecycleRemovalView } from "../repository/lifecycle-sources.js";
+import { DiagnosticSnapshotError, withDiagnosticSnapshot, type TaskDiagnosticSnapshot } from "../tasks/diagnostics.js";
 import { constants } from "node:fs";
-import { open, opendir } from "node:fs/promises";
+import { lstat, open, opendir } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 
 import { readRunLog, REASON_DISPLAY_LIMIT, summarizeReasonText, type RunLogEvent } from "../agents/index.js";
 import { syncAgentExports } from "../sync/index.js";
@@ -19,7 +21,7 @@ import {
 } from "../tasks/index.js";
 import { TASK_EVIDENCE_LOCK_PATH } from "../tasks/evidence.js";
 import { inspectLocalMutationLock, renderLocalLockInspection } from "../tasks/lock.js";
-import { listCommonGitWorktreeInventory, listWorkspaceStatuses } from "../workspaces/index.js";
+import { detectRepositoryRelocation, listCommonGitWorktreeInventory, listWorkspaceStatuses } from "../workspaces/index.js";
 
 const MAX_ACTIVE_TASKS = 32;
 const MAX_STATUS_BLOCKERS = 8;
@@ -121,6 +123,8 @@ export interface StatusSummary {
   };
   latestRun?: RunLogEvent;
   activeTasks: ActiveTaskStatus[];
+  /** Unresolved workspace removal (one at a time per repository). */
+  pendingRemoval?: PendingLifecycleRemovalView;
   warnings: string[];
   coverage?: {
     selected: number;
@@ -370,6 +374,7 @@ async function summarizeActiveTask(
     });
   } catch (error: unknown) {
     const message = capStatusText(error instanceof Error ? error.message.split("\n")[0] : String(error));
+    diagnosticSnapshot?.markIncomplete();
     warnings.push(`task status warning: ${file.task.id}: gate unavailable: ${message}`);
     return {
       id: file.task.id,
@@ -410,6 +415,7 @@ async function summarizeActiveTask(
       provenance = await buildTaskProvenance(rootDirectory, taskDirectory, file.task.id, diagnosticSnapshot);
     } catch (error: unknown) {
       const message = capStatusText(error instanceof Error ? error.message.split("\n")[0] : String(error));
+      diagnosticSnapshot?.markIncomplete();
       warnings.push(`task provenance warning: ${file.task.id}: ${message}`);
     }
   }
@@ -483,10 +489,42 @@ async function summarizeActiveTask(
   };
 }
 
+/** Only status and attention can replay their read-only projection. The
+ * failed snapshot has already been disposed, including all memoized bytes. */
+export async function readStatusSnapshot<T>(
+  rootDirectory: string,
+  taskDirectory: string | undefined,
+  project: (snapshot: TaskDiagnosticSnapshot) => Promise<T>,
+): Promise<T> {
+  const started = performance.now();
+  try {
+    return await withDiagnosticSnapshot(rootDirectory, taskDirectory, project);
+  } catch (error) {
+    if (!(error instanceof DiagnosticSnapshotError && error.transient)) throw error;
+    // One verification publishes several times. An immediate second read
+    // often collides with its next write. Directory activity is a scheduling
+    // hint only. Never use it to validate or reuse the prior projection.
+    const common = error.publicationDirectory;
+    if (common) {
+      let previous = (await lstat(common, { bigint: true })).ctimeNs;
+      let quietSince = performance.now();
+      for (let probe = 0; probe < 16 && performance.now() - started < 4_500; probe++) {
+        await delay(200);
+        const current = (await lstat(common, { bigint: true })).ctimeNs;
+        if (current !== previous) quietSince = performance.now();
+        else if (performance.now() - quietSince >= 800) break;
+        previous = current;
+      }
+    }
+    if (performance.now() - started >= 5_000) throw error;
+    return withDiagnosticSnapshot(rootDirectory, taskDirectory, project);
+  }
+}
+
 export async function summarizeStatus(rootDirectory: string, diagnosticSnapshot?: TaskDiagnosticSnapshot): Promise<StatusSummary> {
   return diagnosticSnapshot
     ? summarizeCapturedStatus(rootDirectory, diagnosticSnapshot)
-    : withDiagnosticSnapshot(rootDirectory, undefined, (snapshot) => summarizeCapturedStatus(rootDirectory, snapshot));
+    : readStatusSnapshot(rootDirectory, undefined, (snapshot) => summarizeCapturedStatus(rootDirectory, snapshot));
 }
 
 async function summarizeCapturedStatus(rootDirectory: string, diagnosticSnapshot: TaskDiagnosticSnapshot): Promise<StatusSummary> {
@@ -500,9 +538,53 @@ async function summarizeCapturedStatus(rootDirectory: string, diagnosticSnapshot
   let nextTask: StatusSummary["nextTask"];
   const activeTaskStatuses: ActiveTaskStatus[] = [];
   let coverage: StatusSummary["coverage"];
+  const liveWorktrees = await countLiveWorktreeRegistrations(rootDirectory).catch(() => undefined);
+  const pendingRemoval = await readPendingLifecycleRemoval(rootDirectory, liveWorktrees);
+  const writerProtocol = await readLifecycleWriterProtocolWarning(rootDirectory);
+  const relocation = await detectRepositoryRelocation(rootDirectory).catch(() => undefined);
 
   if (!configExists) {
     warnings.push("config missing; using defaults");
+  }
+  if (writerProtocol) warnings.push(writerProtocol);
+  if (relocation) warnings.push(relocation);
+  if (liveWorktrees !== undefined && liveWorktrees >= LIFECYCLE_WORKTREE_WARNING) {
+    warnings.push(liveWorktrees > MAX_LIFECYCLE_WORKTREES
+      ? `${liveWorktrees} live worktrees exceed the ${MAX_LIFECYCLE_WORKTREES}-worktree lifecycle bound. ${liveWorktrees > MAX_LIFECYCLE_RECOVERY_WORKTREES ? `Reduce excess registrations through their owning workflows before APK cleanup (recovery ceiling ${MAX_LIFECYCLE_RECOVERY_WORKTREES}).` : "Inspect eligible integrated workspaces for APK cleanup."}`
+      : `${liveWorktrees} of ${MAX_LIFECYCLE_WORKTREES} live worktrees used; new workspaces are refused at the bound, clean up integrated workspaces.`);
+  }
+
+  // Inspect workspaces before opening the ownership journals. Their Git
+  // queries must not extend the journal validation window.
+  const workspaceWarnings: string[] = [];
+  workspaceWarnings.push(...await localLockWarnings(rootDirectory, config.taskDirectory));
+
+  try {
+    const workspaces = await listWorkspaceStatuses(rootDirectory);
+    for (const workspace of workspaces) {
+      if (!workspace.safeToCleanup) {
+        workspaceWarnings.push(`workspace ${workspace.id} (task ${workspace.taskId}) ${workspace.state}: ${capStatusText(workspace.reason)}; next: ${capStatusText(workspace.nextAction)}`);
+      }
+    }
+  } catch (error: unknown) {
+    workspaceWarnings.push(`workspace status warning: ${capStatusText(error instanceof Error ? error.message.split("\n")[0] : String(error))}`);
+  }
+
+  try {
+    const inventory = await listCommonGitWorktreeInventory(rootDirectory);
+    for (const diagnostic of inventory.diagnostics) workspaceWarnings.push(`worktree inventory warning: ${capStatusText(diagnostic)}`);
+    for (const entry of inventory.entries) {
+      if (entry.state === "managed" || entry.state === "primary") continue;
+      if (entry.state === "unmanaged-external" || entry.state === "unmanaged-internal") continue;
+      workspaceWarnings.push(`worktree ${entry.worktreeId.slice(0, 16)} ${entry.state}: ${capStatusText(entry.reason)}`);
+    }
+  } catch (error: unknown) {
+    workspaceWarnings.push(`worktree inventory warning: ${capStatusText(error instanceof Error ? error.message.split("\n")[0] : String(error))}`);
+  }
+
+  const sync = await syncAgentExports(rootDirectory);
+  if (sync.hasDrift) {
+    workspaceWarnings.push("generated instructions out of sync");
   }
 
   try {
@@ -557,40 +639,17 @@ async function summarizeCapturedStatus(rootDirectory: string, diagnosticSnapshot
       warnings.push(`active task status truncated at ${MAX_ACTIVE_TASKS} tasks; detailed projection incomplete; omitted=${coverage.omitted}; omitted actionable=${coverage.omittedActionable}${inventory.complete ? "" : " (parsed inventory only)"}`);
     }
   } catch (error: unknown) {
+    diagnosticSnapshot?.markIncomplete();
     warnings.push(`task parse warning: ${error instanceof Error ? error.message.split("\n")[0] : String(error)}`);
   }
 
-  warnings.push(...await localLockWarnings(rootDirectory, config.taskDirectory));
-
-  try {
-    const workspaces = await listWorkspaceStatuses(rootDirectory);
-    for (const workspace of workspaces) {
-      if (!workspace.safeToCleanup) {
-        warnings.push(`workspace ${workspace.id} (task ${workspace.taskId}) ${workspace.state}: ${capStatusText(workspace.reason)}; next: ${capStatusText(workspace.nextAction)}`);
-      }
-    }
-  } catch (error: unknown) {
-    warnings.push(`workspace status warning: ${capStatusText(error instanceof Error ? error.message.split("\n")[0] : String(error))}`);
-  }
-
-  try {
-    const inventory = await listCommonGitWorktreeInventory(rootDirectory);
-    for (const diagnostic of inventory.diagnostics) warnings.push(`worktree inventory warning: ${capStatusText(diagnostic)}`);
-    for (const entry of inventory.entries) {
-      if (entry.state === "managed" || entry.state === "primary") continue;
-      if (entry.state === "unmanaged-external" || entry.state === "unmanaged-internal") continue;
-      warnings.push(`worktree ${entry.worktreeId.slice(0, 16)} ${entry.state}: ${capStatusText(entry.reason)}`);
-    }
-  } catch (error: unknown) {
-    warnings.push(`worktree inventory warning: ${capStatusText(error instanceof Error ? error.message.split("\n")[0] : String(error))}`);
-  }
-
-  const sync = await syncAgentExports(rootDirectory);
-  if (sync.hasDrift) {
-    warnings.push("generated instructions out of sync");
-  }
-
+  warnings.push(...workspaceWarnings);
   const runs = await readRunLog(rootDirectory, diagnosticSnapshot);
+  const sources = await diagnosticSnapshot.lifecycleSources(rootDirectory);
+  if (!sources.complete) {
+    warnings.push("Lifecycle source discovery is incomplete. Historical authority cannot be established.");
+    for (const detail of sources.diagnostics.slice(0, 3)) warnings.push(capStatusText(detail));
+  }
 
   return {
     mode: config.defaultMode,
@@ -605,6 +664,7 @@ async function summarizeCapturedStatus(rootDirectory: string, diagnosticSnapshot
     },
     latestRun: runs.at(-1),
     activeTasks: activeTaskStatuses,
+    ...(pendingRemoval ? { pendingRemoval } : {}),
     coverage,
     warnings,
   };
@@ -646,6 +706,10 @@ function renderActiveTaskDetail(task: ActiveTaskStatus): string[] {
   ];
 }
 
+export function renderPendingRemoval(removal: PendingLifecycleRemovalView): string {
+  return `Pending workspace removal: ${removal.workspaceId} [${removal.state}] ${removal.detail}; only that checkout is fenced. next=${removal.next}`;
+}
+
 export function renderStatus(summary: StatusSummary, options: { detail?: boolean } = {}): string {
   const tasks = TASK_STATES
     .map((state) => `${state}:${summary.taskCounts[state]}`)
@@ -664,6 +728,7 @@ export function renderStatus(summary: StatusSummary, options: { detail?: boolean
         ? summary.activeTasks.flatMap((task) => renderActiveTaskDetail(task))
         : summary.activeTasks.map(renderActiveTaskCompact))
       : ["- none"]),
+    ...(summary.pendingRemoval ? [renderPendingRemoval(summary.pendingRemoval)] : []),
     `Warnings: ${summary.warnings.length === 0 ? "none" : summary.warnings.join("; ")}`,
     "",
   ].join("\n");

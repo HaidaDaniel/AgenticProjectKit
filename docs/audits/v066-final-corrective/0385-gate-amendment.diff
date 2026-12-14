@@ -1,0 +1,15 @@
+diff --git a/.tasks/0385-restore-diagnostic-availability-and-qualification-integrity.md b/.tasks/0385-restore-diagnostic-availability-and-qualification-integrity.md
+index fd6cd8f..79c7763 100644
+--- a/.tasks/0385-restore-diagnostic-availability-and-qualification-integrity.md
++++ b/.tasks/0385-restore-diagnostic-availability-and-qualification-integrity.md
+@@ -40,8 +40,10 @@ Restore diagnostic availability and qualification integrity for the final v0.6.6
+ - src/core/tasks/index.ts
+ - src/core/tasks/workflow.ts
+ - src/core/tasks/evidence.ts
++- src/core/tasks/gate.ts
+ - src/core/tasks/lifecycle-worktree.test.ts
+ - .github/workflows/quality.yml
++- .husky/pre-push
+ - scripts/**
+ - package.json
+ - docs/audits/v066-final-corrective/**
