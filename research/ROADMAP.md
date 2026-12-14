@@ -17,3 +17,5 @@ R09: independently measured sparse multipliers; the larger practical opportunity
 R08 does not recommend destructive compaction for v0.6.8. Profile per-receipt framing and normalization before considering a rebuildable sidecar.
 
 R10: prefer explicit preflight and existing resume over a general run cache. No cross-SHA, hosted/local or reviewer substitutions.
+
+R11 splits developer wait, independent checks and avoidable work; consolidated v0.6.8 before beginning delegation research.
