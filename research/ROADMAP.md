@@ -1,0 +1,9 @@
+# Research order, updated after R01
+
+**PROPOSED.** This program makes no release commitments.
+
+1. **v0.6.7:** R01 narrows the immediate proposal to a guided capacity and preview view over existing checks. Put R04 next: real 18/16 attribution refusal, independent of worktree capacity. R06 follows to establish what missing legacy authority cannot prove; R05 then assesses the substitution observed in 0361→0388 without reusing ownership or laundering scope. R02/R03/R07 evaluate recovery and the exact blast radius before making any stronger operational claim.
+2. **v0.6.8:** R09 measure first; R08 retention/compaction, R10 verification reuse and R11 workflow overhead follow from measurements and proof parity. No new authoritative store unless alternatives fail and the owner approves.
+3. **v0.7.0:** R12/R15 reuse current task model and qualify real isolation; R14 then compares adapter capabilities and R13 execution flow; R16/R17 onboarding and publication remain separate; R18 is the final measured comparison. No new harness, cross-repo scheduler, or hardware/inference management.
+
+No active tasks created. High-priority work: collect evidence without touching active checkouts. If original local journals are unavailable, label the gap and move to the next independent question.

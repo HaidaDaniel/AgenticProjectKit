@@ -1,0 +1,30 @@
+# APK continuous architecture research
+
+**Scope:** post-v0.6.6 technical research only. Separate from independent release audits, task contracts and production. See [roadmap](ROADMAP.md), [decisions](DECISIONS.md), [open questions](OPEN-QUESTIONS.md) and [architecture inventory](BASELINE.md).
+
+| ID / topic | Target | Priority | Status | Confidence | Depends on |
+|---|---|---|---|---|---|
+| [R01](v0.6.7/worktree-lifecycle/RESEARCH.md) · Worktree lifecycle/capacity | v0.6.7 | P0 | READY_FOR_IMPLEMENTATION_PLANNING (только диагностика) | Высокая по границам; средняя по эффекту UX | – |
+| R04 · Attribution scaling | v0.6.7 | P0 | QUEUED | – | – |
+| R05 · Supersession / baseline renewal | v0.6.7 | P0 | QUEUED | – | R04, R06 |
+| R06 · Historical provenance | v0.6.7 | P0 | QUEUED | – | – |
+| R02 · Reboot recovery | v0.6.7 | P1 | QUEUED | – | R01 |
+| R03 · Blocker isolation | v0.6.7 | P1 | QUEUED | – | R01, R02 |
+| R07 · Process churn | v0.6.7 | P1 | QUEUED | – | R02 |
+| R08 · Retention / compaction | v0.6.8 | P1 | QUEUED | – | R09 |
+| R09 · Performance scaling | v0.6.8 | P1 | QUEUED | – | R01, R04 |
+| R10 · Verification reuse | v0.6.8 | P1 | QUEUED | – | R09 |
+| R11 · Workflow overhead | v0.6.8 | P1 | QUEUED | – | R09, R10 |
+| R12 · Delegation model | v0.7.0 | P2 | QUEUED | – | – |
+| R13 · Static / dynamic delegation | v0.7.0 | P2 | QUEUED | – | R12, R15 |
+| R14 · Harness adapters | v0.7.0 | P2 | QUEUED | – | R12 |
+| R15 · Worker authority / isolation | v0.7.0 | P2 | QUEUED | – | R01, R12 |
+| R16 · Onboarding / identity | v0.7.0 | P2 | QUEUED | – | – |
+| R17 · Publication branches | v0.7.0 | P2 | QUEUED | – | R16 |
+| R18 · Experimental qualification | v0.7.0 | P2 | QUEUED | – | R12–R15 |
+
+| Completed | Exact analyzed SHA | Evidence / recommendation | Last publication | Next |
+|---|---|---|---|---|
+| R01 | `51019449393cf337a1e673926853df79176ae186` | [Results](v0.6.7/worktree-lifecycle/EVIDENCE.md): expose current capacity and preview routes; no auto-cleanup or higher operating cap | [Commit history for the report](https://github.com/HaidaDaniel/AgenticProjectKit/commits/dots/audit/research/v0.6.7/worktree-lifecycle/RESEARCH.md) | R04 on the 16-commit projection; then R06 and R05 |
+
+Queued entries have no analyzed SHA or recommendation. Apply a delta review when a later exact tree touches any source, test, contract or measurement input; mark STALE where a conclusion no longer has current evidence. Git path history is the authoritative pointer to the publication commit, avoiding a self-referential SHA inside the same commit.
