@@ -67,7 +67,7 @@ Record the validated v0.6.6 Git release on main and synchronize the stable tag a
 
 - `{"id":"docs-tests","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"pnpm test:docs"}`
 - `{"id":"docs-consistency","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"node scripts/check-docs-consistency.mjs"}`
-- `{"id":"release-binding","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"test \"$(git rev-parse refs/tags/v0.6.6)\" = 36660a86664778b1e54621bb91d0f921e0a475d9 && test \"$(git rev-parse v0.6.6^{commit})\" = 51019449393cf337a1e673926853df79176ae186 && git diff --exit-code v0.6.6 HEAD -- docs/releases/v0.6.6.md dist src package.json pnpm-lock.yaml"}`
+- `{"id":"release-binding","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"test \"$(git rev-parse v0.6.6 v0.6.6^{})\" = \"$(printf '%s\\n' 36660a86664778b1e54621bb91d0f921e0a475d9 51019449393cf337a1e673926853df79176ae186)\" && git diff --quiet v0.6.6 HEAD -- docs/releases/v0.6.6.md dist src package.json pnpm-lock.yaml"}`
 
 ## Documentation updates
 
