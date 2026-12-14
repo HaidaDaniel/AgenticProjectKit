@@ -6,7 +6,7 @@
 |---|---|---|---|---|---|
 | [R01](v0.6.7/worktree-lifecycle/RESEARCH.md) · Worktree lifecycle/capacity | v0.6.7 | P0 | READY_FOR_IMPLEMENTATION_PLANNING (только диагностика) | Высокая по границам; средняя по эффекту UX | – |
 | [R04](v0.6.7/attribution-scaling/RESEARCH.md) · Attribution scaling | v0.6.7 | P0 | PROTOTYPE_REQUIRED | Высокая для причины отказа; не измерена цена расширенного proof | – |
-| R05 · Supersession / baseline renewal | v0.6.7 | P0 | QUEUED | – | R04, R06 |
+| [R05](v0.6.7/task-supersession/RESEARCH.md) · Supersession / baseline renewal | v0.6.7 | P0 | READY_FOR_IMPLEMENTATION_PLANNING (runbook/preview only) | Высокая по случаю 0361→0388; средняя по обобщению | R04, R06 |
 | [R06](v0.6.7/historical-provenance/RESEARCH.md) · Historical provenance | v0.6.7 | P0 | READY_FOR_IMPLEMENTATION_PLANNING (diagnostics only) | Высокая по семантике; подлинный локальный handoff не доступен | – |
 | R02 · Reboot recovery | v0.6.7 | P1 | QUEUED | – | R01 |
 | R03 · Blocker isolation | v0.6.7 | P1 | QUEUED | – | R01, R02 |
@@ -30,5 +30,7 @@
 | R04 | `51019449393cf337a1e673926853df79176ae186` | Separate proof from bounded diagnostics in a parity prototype; keep safety ceilings until measured | [Report history](https://github.com/HaidaDaniel/AgenticProjectKit/commits/dots/audit/research/v0.6.7/attribution-scaling/RESEARCH.md) | R06, then R05 |
 
 | R06 | `51019449393cf337a1e673926853df79176ae186` | Preserve unresolved claims; provide read-only missing-witness triage | [Report history](https://github.com/HaidaDaniel/AgenticProjectKit/commits/dots/audit/research/v0.6.7/historical-provenance/RESEARCH.md) | R05 |
+
+| R05 | `51019449393cf337a1e673926853df79176ae186` | Reuse block + independent claim; compare obligations and candidate authority without transferring earlier PASS | [Report history](https://github.com/HaidaDaniel/AgenticProjectKit/commits/dots/audit/research/v0.6.7/task-supersession/RESEARCH.md) | R02, then R03 and R07 |
 
 Queued entries have no analyzed SHA or recommendation. Apply a delta review when a later exact tree touches any source, test, contract or measurement input; mark STALE where a conclusion no longer has current evidence. Git path history is the authoritative pointer to the publication commit, avoiding a self-referential SHA inside the same commit.
