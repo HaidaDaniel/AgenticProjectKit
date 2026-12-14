@@ -1,5 +1,7 @@
 # Progress
 
+Task 0386 addresses Dots N1/C1 on `4220006`. The [recovery qualification](audits/v066-n1/README.md) covers the sealed Git pointer after partial removal. The release hold remains in force.
+
 Tasks 0383–0385 define the final v0.6.6 corrective sprint against Dots subject
 `13de98a`. Task 0383 completed on `2e6e02e` with independent review and both gates passing. The [findings ledger](audits/v066-final-corrective/findings.md)
 maps the independent and local evidence to the task contracts. Task 0384 completed on `06bca32` with independent review and both gates passing. Task 0385 completed on `62a1487` with independent review and both gates passing. The [delta review handoff](audits/v066-final-corrective/delta-review.md) records the remaining limits. Release hold continues pending independent approval and an operator decision.

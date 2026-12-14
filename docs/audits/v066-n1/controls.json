@@ -1,0 +1,274 @@
+{
+  "sha256": {
+    "src/core/workspaces/index.ts": "b8d81ef156afe28e5ad3eb13e2fad06d21b8731621bcff558dc5a091a69894ce",
+    "src/core/tasks/task.test.ts": "3f429ee3885060dd7f247550264c593927227323d6da78d67fd0ed8869a8f066",
+    "dist/core/workspaces/index.js": "84831cc1342ca2582d7c52af66f344ba6766946880d2ac485a80787d5504cc47"
+  },
+  "matrix": [
+    {
+      "build": "13de98a",
+      "git": "2.43.0",
+      "fs": "ext4",
+      "tests": {
+        "C1 a failed native removal fences only its checkout and resumes from proof": "ok",
+        "N1 readonly checkout root": "ok"
+      }
+    },
+    {
+      "build": "13de98a",
+      "git": "2.43.0",
+      "fs": "tmpfs",
+      "tests": {
+        "C1 a failed native removal fences only its checkout and resumes from proof": "ok",
+        "N1 readonly checkout root": "ok"
+      }
+    },
+    {
+      "build": "13de98a",
+      "git": "2.53.0",
+      "fs": "ext4",
+      "tests": {
+        "C1 a failed native removal fences only its checkout and resumes from proof": "ok",
+        "N1 readonly checkout root": "ok"
+      }
+    },
+    {
+      "build": "13de98a",
+      "git": "2.53.0",
+      "fs": "tmpfs",
+      "tests": {
+        "C1 a failed native removal fences only its checkout and resumes from proof": "ok",
+        "N1 readonly checkout root": "ok"
+      }
+    },
+    {
+      "build": "4220006",
+      "git": "2.43.0",
+      "fs": "ext4",
+      "tests": {
+        "C1 a failed native removal fences only its checkout and resumes from proof": "ok",
+        "N1 readonly checkout root": "not ok"
+      }
+    },
+    {
+      "build": "4220006",
+      "git": "2.43.0",
+      "fs": "tmpfs",
+      "tests": {
+        "C1 a failed native removal fences only its checkout and resumes from proof": "not ok",
+        "N1 readonly checkout root": "not ok"
+      }
+    },
+    {
+      "build": "4220006",
+      "git": "2.53.0",
+      "fs": "ext4",
+      "tests": {
+        "C1 a failed native removal fences only its checkout and resumes from proof": "ok",
+        "N1 readonly checkout root": "not ok"
+      }
+    },
+    {
+      "build": "4220006",
+      "git": "2.53.0",
+      "fs": "tmpfs",
+      "tests": {
+        "C1 a failed native removal fences only its checkout and resumes from proof": "not ok",
+        "N1 readonly checkout root": "not ok"
+      }
+    },
+    {
+      "build": "candidate",
+      "git": "2.43.0",
+      "fs": "ext4",
+      "tests": {
+        "C1 a failed native removal fences only its checkout and resumes from proof": "ok",
+        "N1 readonly checkout root": "ok"
+      }
+    },
+    {
+      "build": "candidate",
+      "git": "2.43.0",
+      "fs": "tmpfs",
+      "tests": {
+        "C1 a failed native removal fences only its checkout and resumes from proof": "ok",
+        "N1 readonly checkout root": "ok"
+      }
+    },
+    {
+      "build": "candidate",
+      "git": "2.53.0",
+      "fs": "ext4",
+      "tests": {
+        "C1 a failed native removal fences only its checkout and resumes from proof": "ok",
+        "N1 readonly checkout root": "ok"
+      }
+    },
+    {
+      "build": "candidate",
+      "git": "2.53.0",
+      "fs": "tmpfs",
+      "tests": {
+        "C1 a failed native removal fences only its checkout and resumes from proof": "ok",
+        "N1 readonly checkout root": "ok"
+      }
+    },
+    {
+      "build": "fixed",
+      "git": "2.43.0",
+      "fs": "ext4",
+      "tests": {
+        "N1 recovery accepts only the sealed .git pointer after native registration removal": "ok",
+        "C1 a failed native removal fences only its checkout and resumes from proof": "ok"
+      }
+    },
+    {
+      "build": "fixed",
+      "git": "2.43.0",
+      "fs": "tmpfs",
+      "tests": {
+        "N1 recovery accepts only the sealed .git pointer after native registration removal": "ok",
+        "C1 a failed native removal fences only its checkout and resumes from proof": "ok"
+      }
+    },
+    {
+      "build": "fixed",
+      "git": "2.53.0",
+      "fs": "ext4",
+      "tests": {
+        "N1 recovery accepts only the sealed .git pointer after native registration removal": "ok",
+        "C1 a failed native removal fences only its checkout and resumes from proof": "ok"
+      }
+    },
+    {
+      "build": "fixed",
+      "git": "2.53.0",
+      "fs": "tmpfs",
+      "tests": {
+        "N1 recovery accepts only the sealed .git pointer after native registration removal": "ok",
+        "C1 a failed native removal fences only its checkout and resumes from proof": "ok"
+      }
+    }
+  ],
+  "focused": [
+    "F08 historical Gate refuses a completion whose pinned ownership trail no longer matches",
+    "F08 ownership proof refuses a wrong pinned digest and disagreeing chains",
+    "legacy migration observes the writer protocol before copying or removing journals",
+    "C1 a failed native removal fences only its checkout and resumes from proof",
+    "C1 an unverifiable native removal stays fenced without technical quiescence",
+    "C1 a sealed checkout refuses its own writers while other checkouts publish, until rollback",
+    "C1 the removal seal waits for an archived-task writer in the target checkout",
+    "C1 resume refuses a different directory at the sealed workspace path",
+    "F08 completion ownership: direct",
+    "F08 completion ownership: release",
+    "F08 completion ownership: blocked-todo",
+    "F08 completion ownership: multiple",
+    "F08 completion ownership: recovery",
+    "F08 completion ownership: epoch",
+    "F08 completion ownership: unproven",
+    "F08 completion ownership: pending",
+    "F08 completion ownership: pre-mutation-intent",
+    "F08 completion ownership: abandoned-intent",
+    "F08 completion ownership: missing-recovery",
+    "F08 completion ownership: unrelated-recovery",
+    "F08 completion ownership: malformed-recovery",
+    "F08 completion ownership: preserved"
+  ],
+  "controls": {
+    "0383-migration-interruption": {
+      "interruptedExit": 1,
+      "resumedExit": 0,
+      "runCount": 1,
+      "legacyRetired": true
+    },
+    "0383-shard-change": {
+      "diagnostic": "Agent shard changed during migration; legacy journals are retained. Retry migration.",
+      "exit": 1,
+      "retry": 0,
+      "legacyRetiredAfterRetry": true
+    },
+    "conflict": {
+      "buildDigest": "752bc6dab1abba40079841022df8f9ab1210ed1085e843ac244cacfc78befe19",
+      "gateBefore": 1,
+      "cleanupStatus": 1,
+      "removed": false
+    },
+    "registration": {
+      "unavailable": 1,
+      "restored": 0,
+      "registration": "identical",
+      "untracked": "intact",
+      "historical": "pass"
+    },
+    "settle-1": {
+      "buildDigest": "752bc6dab1abba40079841022df8f9ab1210ed1085e843ac244cacfc78befe19",
+      "acknowledged": false,
+      "removed": false,
+      "retained": false,
+      "surviving": false,
+      "writerEntered": true,
+      "writerStatus": 1,
+      "cleanupStatus": 1,
+      "firstFailure": "Native removal of ws-mxn0j0vu-afae3df9 was refused before Git started. Inspect the original checkout and registration before retrying. Lifecycle journal inputs changed during the ownership read.",
+      "retry": 0,
+      "sameHistoricalProof": true
+    },
+    "settle-2": {
+      "buildDigest": "752bc6dab1abba40079841022df8f9ab1210ed1085e843ac244cacfc78befe19",
+      "acknowledged": false,
+      "removed": false,
+      "retained": false,
+      "surviving": false,
+      "writerEntered": true,
+      "writerStatus": 1,
+      "cleanupStatus": 1,
+      "firstFailure": "Native removal of ws-mxn0j5hw-296adda4 was refused before Git started. Inspect the original checkout and registration before retrying. Lifecycle journal inputs changed during the ownership read.",
+      "retry": 0,
+      "sameHistoricalProof": true
+    },
+    "settle-3": {
+      "buildDigest": "752bc6dab1abba40079841022df8f9ab1210ed1085e843ac244cacfc78befe19",
+      "acknowledged": false,
+      "removed": false,
+      "retained": false,
+      "surviving": false,
+      "writerEntered": true,
+      "writerStatus": 1,
+      "cleanupStatus": 1,
+      "firstFailure": "Native removal of ws-mxn0j9zs-0132bfb0 was refused before Git started. Inspect the original checkout and registration before retrying. Lifecycle journal inputs changed during the ownership read.",
+      "retry": 0,
+      "sameHistoricalProof": true
+    },
+    "writer-repeat": {
+      "buildDigest": "752bc6dab1abba40079841022df8f9ab1210ed1085e843ac244cacfc78befe19",
+      "acknowledged": false,
+      "removed": false,
+      "retained": false,
+      "surviving": false,
+      "writerEntered": true,
+      "writerStatus": 1,
+      "cleanupStatus": 1
+    },
+    "writer-settle": {
+      "buildDigest": "752bc6dab1abba40079841022df8f9ab1210ed1085e843ac244cacfc78befe19",
+      "acknowledged": false,
+      "removed": true,
+      "retained": false,
+      "surviving": false,
+      "writerEntered": true,
+      "writerStatus": 1,
+      "cleanupStatus": 0,
+      "sameHistoricalProof": true
+    },
+    "writer": {
+      "buildDigest": "752bc6dab1abba40079841022df8f9ab1210ed1085e843ac244cacfc78befe19",
+      "acknowledged": false,
+      "removed": false,
+      "retained": false,
+      "surviving": false,
+      "writerEntered": true,
+      "writerStatus": 1,
+      "cleanupStatus": 1
+    }
+  }
+}

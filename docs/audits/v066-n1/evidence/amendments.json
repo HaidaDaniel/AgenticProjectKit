@@ -1,0 +1,62 @@
+[
+  {
+    "task": "0361",
+    "epoch": "epoch:13b11b1957e4305fd8f23096d92e102f55590ac22292c127f00ddaf695383864",
+    "baseline": "baseline:e6412730158311eb0b9d3fa574169ac76d4b3cbe446cd519dd686c7a84a0166c",
+    "lineSha256": "fd7689a5b223da5f7659ece0e0da493200ba10eb4e7a93cbde385a282d5c8de0",
+    "preview": "preview-7f3d7b66-approved-applied-29b14b0.txt",
+    "previewSha256": "94106640f626f47482e686c7e256461d0a7a0682b5b2a9f33c1ee98cd52a5b40",
+    "approval": "7f3d7b667485f0fdd9841d3eb7ebc3f69d3eaa911595f1819ec6f0e0fcb3ca56",
+    "amendment": "4e818ddef646b765d7dab47ae0f2d5257b757a9517bfb478dd649b91c48c3509"
+  },
+  {
+    "task": "0383",
+    "epoch": "epoch:4998f5e2b27a5df4fc2630b367afd69d7c125d351b9c0cfa4834d7504fe5ecf8",
+    "baseline": "baseline:cfe9def7b904bbc930f2fa4aa458c8d86334c7a6578ee3426364a99bf512a279",
+    "lineSha256": "f0a03809d51b1162aff167f04cd45c99ffd3a46fcf2421de8e2bd7b5c252d92a",
+    "preview": "0383-help-amendment-preview.txt",
+    "previewSha256": "53889bae4ebcb005cf94f48e0290918c657715cad422e2287472d01b9ef10601",
+    "approval": "5a9af57e5223d0ccce3642ff7810b219e2fbfc0b04cb388846054c02c620e621",
+    "amendment": "e2ea64aff940213d3ee961d0ad483c825a5ba1f7ca7281b2c5d12e6f065fc178"
+  },
+  {
+    "task": "0383",
+    "epoch": "epoch:847cff3677d2dbec51dddaff0bf06ed45c88ae44186d20f716adadd89eb62a3c",
+    "baseline": "baseline:ff498cd49e1a3ba28da7482dc1310e8a8224738366cb49113f78f6409448d1fa",
+    "lineSha256": "f8f68f8320bfe511c5202230c21af9f550de5884b043e8d395021031ea85a7c1",
+    "preview": "0383-mutation-amendment-preview.txt",
+    "previewSha256": "c624808ab02cae6f07aefa98594adbf8bbb399832ab31370f5e9dc277670f713",
+    "approval": "88585fc023174c164053e701de8790a21db69eaacdbbf3fc1217bbc9bf28b831",
+    "amendment": "b2b854a80197976a26ea6744b2a57a1f264bd4b53348511e0659e44948e7bf73"
+  },
+  {
+    "task": "0384",
+    "epoch": "epoch:7ed664a69f1ee37261f0da3396a0dc7054103b2363c32a7bfd1606f543d2d45c",
+    "baseline": "baseline:2dab9c6fbe5531635d5d185cedc0895536485e64a94af86ceda6f8ae02f5fdaa",
+    "lineSha256": "374140d5751b2d15a1915c929ae7619e0e7128a54a44130e6b5d667606b2bb30",
+    "preview": "worker-amendment-preview.txt",
+    "previewSha256": "b6f637df760a6f57e143a5a340f7751ec11cac0f7d156b83208acfeb2c6a74cc",
+    "approval": "7acc7c4cb93f220b76330f057f1c338151edb2c0ebbb53d7ec93ce41906e58a6",
+    "amendment": "86ca574bae9bed5435b02c8c6728293b3ffbcbb3969df73088bdce534d94a4f9"
+  },
+  {
+    "task": "0385",
+    "epoch": "epoch:6f6823094a9afbcba47e6080cf2230c8bdf767b5d295b1254e389f3e36584cbc",
+    "baseline": "baseline:ca654fcb14a7f39388d22da3cb5efe4b7c05a45ba914fb43e01852fffc121750",
+    "lineSha256": "b879734c8e2cacc92c0b830916c4210d02b0d2320eeb48cc707730e4e396f937",
+    "preview": "0385-amendment-preview.txt",
+    "previewSha256": "31275e6f865bafc9905d1eb4ed7c136ab80d3cd3cdc09e2575709dc9e0b70c75",
+    "approval": "3fba1a00037ea24af646b406ddfccc215cb73a0b841cd0fdf0c69df2a4d6b79b",
+    "amendment": "e6cfb4fc8d8db2347189626c11fbed2218b2ddef14aa9767d289983b8b1e20c7"
+  },
+  {
+    "task": "0385",
+    "epoch": "epoch:e92216826dd02d3e52d735aa7b99308775ee45f2fedfb65e4b54f94c55de3ddc",
+    "baseline": "baseline:c178ae2aab22fd1613d992cdc383b5c77e8404d1fb208c20067aabcd33c57cb0",
+    "lineSha256": "d423ced7e821121799164c5d9f1b834fa364b95d27b16f6885c75c5306d01321",
+    "preview": "0385-gate-amendment-preview.txt",
+    "previewSha256": "0260831cfd7e759270e6333083698552ab5f55aaba9dcc3508c7898b235cfb5b",
+    "approval": "929f31b1bc257d16c99c917d29ea2d39d25d59ff7c16ceaa42e774413112e728",
+    "amendment": "df80da6559ea0f050ab8740ea9363910f0ff0829ea91c79ed91b19fe45f73d7b"
+  }
+]

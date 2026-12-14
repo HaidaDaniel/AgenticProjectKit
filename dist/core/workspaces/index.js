@@ -2693,7 +2693,7 @@ async function resumePendingRemoval(context, pending) {
         }
         let verified = false;
         try {
-            const unexplained = await unexplainedRemovalResidue(canonical, pending, files, quarantine, original.admin.path);
+            const unexplained = await unexplainedRemovalResidue(canonical, pending, files, quarantine);
             if (unexplained.length > 0) {
                 throw new WorkspaceSafetyError(`Workspace ${record.id} residue contains ${unexplained.length} path(s) that are neither tracked content at ${pending.head.slice(0, 12)} nor preserved lifecycle bytes (${unexplained.slice(0, 8).join(", ")}).`);
             }
@@ -2905,7 +2905,7 @@ async function removalQuarantinePath(primaryRoot, record) {
     }
     return join(parent, `.removing-${record.id}`);
 }
-async function unexplainedRemovalResidue(canonical, intent, receipt, root, adminPath) {
+async function unexplainedRemovalResidue(canonical, intent, receipt, root) {
     const format = (await git(canonical.primaryRoot, ["rev-parse", "--show-object-format"])).trim() === "sha256" ? "sha256" : "sha1";
     const tree = new Map();
     for (const entry of (await git(canonical.primaryRoot, ["ls-tree", "-r", "-z", "--full-tree", intent.head])).split("\0").filter(Boolean)) {
@@ -2925,6 +2925,10 @@ async function unexplainedRemovalResidue(canonical, intent, receipt, root, admin
             const path = relativeDir ? `${relativeDir}/${entry.name}` : entry.name;
             const absolute = join(root, path);
             const tracked = tree.get(path);
+            if (path === ".git" && !entry.isFile()) {
+                unexplained.push(path);
+                continue;
+            }
             if (entry.isDirectory()) {
                 if (tracked?.mode === "160000") {
                     const submodule = await opendir(absolute);
@@ -2975,9 +2979,13 @@ async function unexplainedRemovalResidue(canonical, intent, receipt, root, admin
             finally {
                 await handle.close();
             }
-            if (path === ".git" && adminPath && /^gitdir: .+\n?$/.test(bytes.toString("utf8"))
-                && resolve(intent.worktreePath, bytes.toString("utf8").slice(8).trim()) === adminPath)
+            // Git can retire the registration before it finishes unlinking the checkout.
+            // Recovery already proved the sealed administration unchanged or absent.
+            if (path === ".git") {
+                if (!intent.registration || !bytes.equals(Buffer.from(`gitdir: ${intent.registration.path}\n`)))
+                    unexplained.push(path);
                 continue;
+            }
             if (tracked && (tracked.mode === "100644" || tracked.mode === "100755") && gitBlobId(format, bytes) === tracked.oid)
                 continue;
             const preserved = receipt.get(path);
