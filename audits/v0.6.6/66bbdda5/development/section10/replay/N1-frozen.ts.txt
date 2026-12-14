@@ -1,0 +1,45 @@
+test("N1 recovery accepts only the sealed .git pointer after native registration removal", { timeout: 60_000, skip: process.platform !== "linux" || process.getuid?.() === 0 }, async () => {
+  await withTempDirectory(async (directory) => {
+    const { created, linked } = await setupCanonicalCleanupFixture(directory);
+    const workspace = created.record.worktreePath;
+    const common = await gitCommonDirectory(directory);
+    const pointer = join(workspace, ".git");
+    const original = await readFile(pointer);
+    const other = await readFile(join(linked, ".git"));
+    const cleanup = () => removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true });
+    // Keep .git regardless of readdir order. The seal still needs a writable task directory.
+    await mkdir(join(workspace, ".tasks"), { recursive: true });
+    await chmod(workspace, 0o555);
+    try {
+      await assert.rejects(cleanup(), /native worktree removal returned an error/);
+      assert.deepEqual(await readFile(pointer), original);
+    } finally {
+      await chmod(workspace, 0o755);
+    }
+    const sealed = await readLifecycleRemovalIntent(common);
+    assert.ok(sealed?.nativeStarted && sealed.registration);
+    assert.equal(sealed.phase, "preserved");
+    assert.equal(original.toString(), `gitdir: ${sealed.registration.path}\n`);
+    await assert.rejects(fsPromises.lstat(sealed.registration.path), { code: "ENOENT" });
+
+    for (const changed of [other, Buffer.from(`gitdir: ${sealed.registration.path}/../other\n`),
+      Buffer.from(`gitdir: ${sealed.registration.path} \n`), Buffer.concat([original, Buffer.from("notes")])]) {
+      await writeFile(pointer, changed);
+      await assert.rejects(cleanup(), /neither tracked content .* nor preserved lifecycle bytes .*\.git/);
+      assert.deepEqual(await readFile(pointer), changed);
+      assert.deepEqual(await readLifecycleRemovalIntent(common), sealed);
+    }
+    await unlink(pointer);
+    await symlink(join(linked, ".git"), pointer);
+    await assert.rejects(cleanup(), /\.git|symbolic link/);
+    assert.equal(await fsPromises.readlink(pointer), join(linked, ".git"));
+    await unlink(pointer);
+    await writeFile(pointer, original);
+    assert.equal((await cleanup()).removed, true);
+    assert.equal(await readLifecycleRemovalIntent(common), undefined);
+    assert.equal((await readAllWorkspaceRecords(directory)).records.length, 0);
+    assert.deepEqual(await readFile(join(linked, ".git")), other);
+    await assert.rejects(fsPromises.lstat(workspace), { code: "ENOENT" });
+  });
+});
+

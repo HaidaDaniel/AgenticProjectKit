@@ -1,0 +1,350 @@
+
+> agentic-project-kit@0.6.5 quality:ci <repo>
+> pnpm quality:static && pnpm test:coverage
+
+
+> agentic-project-kit@0.6.5 quality:static <repo>
+> pnpm typecheck && pnpm lint && pnpm test:docs && node scripts/check-docs-consistency.mjs
+
+
+> agentic-project-kit@0.6.5 typecheck <repo>
+> tsc -p tsconfig.json --noEmit
+
+
+> agentic-project-kit@0.6.5 lint <repo>
+> eslint src
+
+
+> agentic-project-kit@0.6.5 test:docs <repo>
+> node --test scripts/check-docs-consistency.test.mjs scripts/check-test-discovery.test.mjs
+
+TAP version 13
+# Subtest: fresh source runner refuses missing or escaping test paths
+ok 1 - fresh source runner refuses missing or escaping test paths
+  ---
+  duration_ms: 186.35248
+  type: 'test'
+  ...
+# Subtest: quality and release composition execute each full source suite once
+ok 2 - quality and release composition execute each full source suite once
+  ---
+  duration_ms: 16.105402
+  type: 'test'
+  ...
+# Subtest: hosted parity rejects failed Git status even with empty stdout
+ok 3 - hosted parity rejects failed Git status even with empty stdout
+  ---
+  duration_ms: 123.397819
+  type: 'test'
+  ...
+# Subtest: pre-push propagates Git status errors and detects drift after checks
+ok 4 - pre-push propagates Git status errors and detects drift after checks
+  ---
+  duration_ms: 58.149487
+  type: 'test'
+  ...
+# Subtest: source suite selects both CLI layers once and preserves process-boundary scenarios
+ok 5 - source suite selects both CLI layers once and preserves process-boundary scenarios
+  ---
+  duration_ms: 3.42579
+  type: 'test'
+  ...
+# Subtest: planning instructions keep backlog cards separate from numeric task IDs
+ok 6 - planning instructions keep backlog cards separate from numeric task IDs
+  ---
+  duration_ms: 4.56896
+  type: 'test'
+  ...
+# Subtest: planning instructions distinguish document proposals from tasks and canonical truth
+ok 7 - planning instructions distinguish document proposals from tasks and canonical truth
+  ---
+  duration_ms: 3.094494
+  type: 'test'
+  ...
+# Subtest: compact test reporter preserves failures, diagnostics, and captured output
+ok 8 - compact test reporter preserves failures, diagnostics, and captured output
+  ---
+  duration_ms: 0.813544
+  type: 'test'
+  ...
+# Subtest: released state passes with reordered rows; historical release content is exempt
+ok 9 - released state passes with reordered rows; historical release content is exempt
+  ---
+  duration_ms: 21.311113
+  type: 'test'
+  ...
+# Subtest: the release index package/candidate identity must match package metadata
+ok 10 - the release index package/candidate identity must match package metadata
+  ---
+  duration_ms: 9.67703
+  type: 'test'
+  ...
+# Subtest: a pre-tag candidate may advance while stable docs stay on the last validated release
+ok 11 - a pre-tag candidate may advance while stable docs stay on the last validated release
+  ---
+  duration_ms: 7.555382
+  type: 'test'
+  ...
+# Subtest: a missing candidate note fails with an actionable diagnostic
+ok 12 - a missing candidate note fails with an actionable diagnostic
+  ---
+  duration_ms: 6.933001
+  type: 'test'
+  ...
+# Subtest: a candidate note must use the package candidate heading
+ok 13 - a candidate note must use the package candidate heading
+  ---
+  duration_ms: 6.820149
+  type: 'test'
+  ...
+# Subtest: the README quickstart install remains pinned to the validated release
+ok 14 - the README quickstart install remains pinned to the validated release
+  ---
+  duration_ms: 7.353879
+  type: 'test'
+  ...
+# Subtest: the getting-started install remains pinned to the validated release
+ok 15 - the getting-started install remains pinned to the validated release
+  ---
+  duration_ms: 8.805584
+  type: 'test'
+  ...
+# Subtest: historical getting-started walkthrough versions remain exempt
+ok 16 - historical getting-started walkthrough versions remain exempt
+  ---
+  duration_ms: 7.40441
+  type: 'test'
+  ...
+# Subtest: a package candidate below the validated release fails
+ok 17 - a package candidate below the validated release fails
+  ---
+  duration_ms: 7.210946
+  type: 'test'
+  ...
+# Subtest: the validated release sentinel rejects malformed and duplicate values
+ok 18 - the validated release sentinel rejects malformed and duplicate values
+  ---
+  duration_ms: 20.959757
+  type: 'test'
+  ...
+# Subtest: a candidate note cannot claim its unpublished version as the latest validated tag
+ok 19 - a candidate note cannot claim its unpublished version as the latest validated tag
+  ---
+  duration_ms: 15.944589
+  type: 'test'
+  ...
+# Subtest: a candidate note cannot directly claim that its release is already published or available
+ok 20 - a candidate note cannot directly claim that its release is already published or available
+  ---
+  duration_ms: 25.232932
+  type: 'test'
+  ...
+# Subtest: a candidate note may describe future or not-yet-published availability
+ok 21 - a candidate note may describe future or not-yet-published availability
+  ---
+  duration_ms: 6.32215
+  type: 'test'
+  ...
+# Subtest: candidate publication predicates preserve conditional and separate stable-release prose
+ok 22 - candidate publication predicates preserve conditional and separate stable-release prose
+  ---
+  duration_ms: 31.481231
+  type: 'test'
+  ...
+# Subtest: candidate version markup cannot bypass affirmative publication or validation checks
+ok 23 - candidate version markup cannot bypass affirmative publication or validation checks
+  ---
+  duration_ms: 182.27434
+  type: 'test'
+  ...
+# Subtest: a conditional publication subject may wrap across Markdown lines
+ok 24 - a conditional publication subject may wrap across Markdown lines
+  ---
+  duration_ms: 11.390629
+  type: 'test'
+  ...
+# Subtest: a post-publication promotion with matching package and validated versions passes
+ok 25 - a post-publication promotion with matching package and validated versions passes
+  ---
+  duration_ms: 8.186903
+  type: 'test'
+  ...
+# Subtest: a missing README anchor referenced by the maturity policy is reported
+ok 26 - a missing README anchor referenced by the maturity policy is reported
+  ---
+  duration_ms: 7.375049
+  type: 'test'
+  ...
+# Subtest: missing relative targets and missing documented context paths are actionable
+ok 27 - missing relative targets and missing documented context paths are actionable
+  ---
+  duration_ms: 6.645267
+  type: 'test'
+  ...
+# Subtest: completed task rows cannot be labeled planned or todo
+ok 28 - completed task rows cannot be labeled planned or todo
+  ---
+  duration_ms: 6.260889
+  type: 'test'
+  ...
+# Subtest: CLI reference drift is compared with the imported command registry output
+ok 29 - CLI reference drift is compared with the imported command registry output
+  ---
+  duration_ms: 14.710337
+  type: 'test'
+  ...
+# Subtest: SECURITY.md remains optional until present, then in-scope links are checked
+ok 30 - SECURITY.md remains optional until present, then in-scope links are checked
+  ---
+  duration_ms: 12.098632
+  type: 'test'
+  ...
+# Subtest: malformed task metadata is reported without guessing
+ok 31 - malformed task metadata is reported without guessing
+  ---
+  duration_ms: 6.580606
+  type: 'test'
+  ...
+# Subtest: documentation checker accepts five-digit task ids
+ok 32 - documentation checker accepts five-digit task ids
+  ---
+  duration_ms: 5.468825
+  type: 'test'
+  ...
+# Subtest: progress audit links must resolve from tracked files only
+ok 33 - progress audit links must resolve from tracked files only
+  ---
+  duration_ms: 58.208879
+  type: 'test'
+  ...
+# Subtest: live workspace guidance does not recommend arbitrary separate worktrees
+ok 34 - live workspace guidance does not recommend arbitrary separate worktrees
+  ---
+  duration_ms: 12.324285
+  type: 'test'
+  ...
+# Subtest: every tracked source test is executed by the canonical source runner
+ok 35 - every tracked source test is executed by the canonical source runner
+  ---
+  duration_ms: 11.44364
+  type: 'test'
+  ...
+# Subtest: release-gate safety suites cannot silently disappear
+ok 36 - release-gate safety suites cannot silently disappear
+  ---
+  duration_ms: 1.618618
+  type: 'test'
+  ...
+# Subtest: the discovery guard detects a newly added but unselected suite
+ok 37 - the discovery guard detects a newly added but unselected suite
+  ---
+  duration_ms: 0.363036
+  type: 'test'
+  ...
+# Subtest: test:docs runs the discovery guard itself
+ok 38 - test:docs runs the discovery guard itself
+  ---
+  duration_ms: 3.611423
+  type: 'test'
+  ...
+1..38
+# tests 38
+# suites 0
+# pass 38
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1234.383337
+Documentation consistency: pass
+
+> agentic-project-kit@0.6.5 test:coverage <repo>
+> c8 --merge-async --reporter=text --reporter=json-summary --all --include=src/**/*.ts --exclude=src/**/*.test.ts --exclude-after-remap --check-coverage --lines=90 --functions=95 --branches=78 --statements=90 pnpm test:source
+
+
+> agentic-project-kit@0.6.5 test:source <repo>
+> node scripts/test-source.mjs src/core/config/schema.test.ts src/core/proposals/proposals.test.ts src/core/backlog/backlog.test.ts src/core/backlog/promote.test.ts src/core/init/init.test.ts src/core/templates/renderer.test.ts src/core/skills/skills.test.ts src/core/tasks/task.test.ts src/core/tasks/lifecycle-worktree.test.ts src/core/docs/adopt.test.ts src/core/docs/context.test.ts src/core/docs/prompt.test.ts src/core/modes/mode.test.ts src/core/audit/audit.test.ts src/core/quality/quality.test.ts src/core/doctor/doctor.test.ts src/core/sync/sync.test.ts src/core/analytics/analytics.test.ts src/cli/backlog-integration.test.ts src/cli/command.test.ts src/cli/cli.test.ts src/core/audit/lint.test.ts src/core/config/mutation-boundary.test.ts src/core/perf/index.test.ts src/core/security/verdict-oracle.test.ts
+
+{"scenario":"missing review","taskId":"0001","title":"Attention review fixture","state":"doing","owner":"fixture-owner","priority":"P2","reason":"Missing independent review evidence.","needsHuman":false,"nextAction":"request independent review for 0001","blockers":["Missing independent review evidence."],"assurance":"fresh-context","review":{"status":"missing"},"assuranceStatus":"unavailable","reviewEscalation":true,"runs":2,"reviewBudget":"8 passes/1 frontier"}
+{"scenario":"blocked missing review","taskId":"0001","title":"Attention review fixture","state":"blocked","owner":"none","priority":"P2","reason":"missing verification evidence for check check-0.","needsHuman":false,"nextAction":"resolve: missing verification evidence for check check-0.","blockers":["missing verification evidence for check check-0.","Missing independent review evidence."],"assurance":"fresh-context","review":{"status":"missing"},"assuranceStatus":"unavailable","reviewEscalation":true,"runs":3,"reviewBudget":"8 passes/1 frontier"}
+{"scenario":"blocked exhausted review budget","taskId":"0001","title":"Attention review fixture","state":"blocked","owner":"none","priority":"P2","reason":"missing verification evidence for check check-0.","needsHuman":true,"nextAction":"resolve: missing verification evidence for check check-0.; operator-only condition requires human escalation for 0001","blockers":["missing verification evidence for check check-0.","Independent review is changes_requested; pass review evidence is required.","Review budget exhausted on a non-passing review; request an explicit human decision."],"assurance":"fresh-context","review":{"status":"current","reviewer":"fixture-reviewer","outcome":"changes_requested"},"assuranceStatus":"unavailable","reviewEscalation":false,"runs":11,"reviewBudget":"8 passes/1 frontier"}
+{"scenario":"blocked frontier budget at cap","taskId":"0001","title":"Attention review fixture","state":"blocked","owner":"none","priority":"P2","reason":"missing verification evidence for check check-0.","needsHuman":true,"nextAction":"resolve: missing verification evidence for check check-0.; operator-only condition requires human escalation for 0001","blockers":["missing verification evidence for check check-0.","Frontier review budget exhausted: 1 scarce-frontier review passes recorded against a maximum of 1; more frontier review requires an explicit policy change.","Independent review is changes_requested; pass review evidence is required."],"assurance":"fresh-context","review":{"status":"current","reviewer":"fixture-reviewer","outcome":"changes_requested"},"assuranceStatus":"unavailable","reviewEscalation":false,"runs":4,"reviewBudget":"8 passes/1 frontier"}
+{"scenario":"stale review","taskId":"0001","title":"Attention review fixture","state":"doing","owner":"fixture-owner","priority":"P4","reason":"review evidence belongs to another candidate revision.","needsHuman":false,"nextAction":"request independent review for 0001","blockers":["review evidence belongs to another candidate revision."],"assurance":"fresh-context","review":{"status":"stale","reviewer":"fixture-reviewer","outcome":"pass"},"assuranceStatus":"unavailable","reviewEscalation":true,"runs":3,"reviewBudget":"8 passes/1 frontier"}
+{"scenario":"changes requested","taskId":"0001","title":"Attention review fixture","state":"doing","owner":"fixture-owner","priority":"P2","reason":"Independent review is changes_requested; pass review evidence is required.","needsHuman":false,"nextAction":"run fixer for 0001; then request independent review","blockers":["Independent review is changes_requested; pass review evidence is required."],"assurance":"fresh-context","review":{"status":"current","reviewer":"fixture-reviewer","outcome":"changes_requested"},"assuranceStatus":"unavailable","reviewEscalation":false,"runs":3,"reviewBudget":"8 passes/1 frontier"}
+{"scenario":"exhausted nonpassing review","taskId":"0001","title":"Attention review fixture","state":"doing","owner":"fixture-owner","priority":"P2","reason":"Independent review is changes_requested; pass review evidence is required.","needsHuman":true,"nextAction":"request explicit operator decision with apk task decision 0001","blockers":["Independent review is changes_requested; pass review evidence is required.","Review budget exhausted on a non-passing review; request an explicit human decision."],"assurance":"fresh-context","review":{"status":"current","reviewer":"fixture-reviewer","outcome":"changes_requested"},"assuranceStatus":"unavailable","reviewEscalation":false,"runs":10,"reviewBudget":"8 passes/1 frontier"}
+{"scenario":"exhausted stale review","taskId":"0001","title":"Attention review fixture","state":"doing","owner":"fixture-owner","priority":"P2","reason":"review evidence belongs to another candidate revision.","needsHuman":true,"nextAction":"request explicit operator decision with apk task decision 0001","blockers":["review evidence belongs to another candidate revision.","Review budget exhausted; request an explicit human decision."],"assurance":"fresh-context","review":{"status":"stale","reviewer":"fixture-reviewer","outcome":"pass"},"assuranceStatus":"unavailable","reviewEscalation":true,"runs":10,"reviewBudget":"8 passes/1 frontier"}
+{"scenario":"explicit frontier policy approval","taskId":"0001","title":"Attention review fixture","state":"doing","owner":"fixture-owner","priority":"P2","reason":"Frontier review budget exhausted: 1 scarce-frontier review passes recorded against a maximum of 1; more frontier review requires an explicit policy change.","needsHuman":true,"nextAction":"request explicit operator policy change for task 0001; inspect apk task gate 0001","blockers":["Frontier review budget exhausted: 1 scarce-frontier review passes recorded against a maximum of 1; more frontier review requires an explicit policy change.","Independent review is changes_requested; pass review evidence is required."],"assurance":"fresh-context","review":{"status":"current","reviewer":"fixture-reviewer","outcome":"changes_requested"},"assuranceStatus":"unavailable","reviewEscalation":false,"runs":3,"reviewBudget":"8 passes/1 frontier"}
+{"scenario":"review not required","taskId":"0001","title":"Attention review fixture","state":"doing","owner":"fixture-owner","priority":"P3","reason":"missing verification evidence for check check-0.","needsHuman":false,"nextAction":"run verification for 0001","blockers":["missing verification evidence for check check-0."],"assurance":"self-check","review":{"status":"not-required"},"assuranceStatus":"not-required","reviewEscalation":false,"runs":2,"reviewBudget":"8 passes/1 frontier"}
+{"scenario":"passing review with verification blocker","taskId":"0001","title":"Attention review fixture","state":"doing","owner":"fixture-owner","priority":"P2","reason":"missing verification evidence for check check-0.","needsHuman":false,"nextAction":"run verification for 0001","blockers":["missing verification evidence for check check-0.","Missing current report evidence.","Missing current evidence evidence."],"assurance":"fresh-context","review":{"status":"current","reviewer":"fixture-reviewer","outcome":"pass"},"assuranceStatus":"satisfied","reviewEscalation":false,"runs":3,"reviewBudget":"8 passes/1 frontier"}
+{"scenario":"unknown journal with operator keywords","taskId":"0001","title":"Attention review fixture","state":"doing","owner":"fixture-owner","priority":"P4","reason":"Invalid task evidence:","needsHuman":false,"nextAction":"inspect task 0001 evidence and worker-session diagnostics; retry attention","blockers":["Invalid task evidence:"],"assurance":"fresh-context","review":{"status":"unknown"},"assuranceStatus":"unavailable","reviewEscalation":true,"runs":0,"reviewBudget":"8 passes/1 frontier"}
+{"scenario":"unknown session usage","taskId":"0001","title":"Attention review fixture","state":"doing","owner":"fixture-owner","priority":"P2","reason":"Frontier run budget exhausted: 9007199254740991 scarce-frontier worker runs recorded against a maximum of 1; more frontier work requires an explicit policy cha…","needsHuman":false,"nextAction":"inspect task 0001 evidence and worker-session diagnostics; retry attention","blockers":["Frontier run budget exhausted: 9007199254740991 scarce-frontier worker runs recorded against a maximum of 1; more frontier work requires an explicit policy cha…","Missing independent review evidence."],"assurance":"fresh-context","review":{"status":"missing"},"assuranceStatus":"unavailable","reviewEscalation":true,"runs":2,"reviewBudget":"8 passes/1 frontier"}
+{"scenario":"passing at total cap with another blocker","taskId":"0001","title":"Attention review fixture","state":"doing","owner":"fixture-owner","priority":"P2","reason":"missing verification evidence for check check-0.","needsHuman":false,"nextAction":"run verification for 0001","blockers":["missing verification evidence for check check-0.","Missing current report evidence.","Missing current evidence evidence."],"assurance":"fresh-context","review":{"status":"current","reviewer":"fixture-reviewer","outcome":"pass"},"assuranceStatus":"satisfied","reviewEscalation":false,"runs":10,"reviewBudget":"8 passes/1 frontier"}
+{"scenario":"passing at frontier cap with another blocker","taskId":"0001","title":"Attention review fixture","state":"doing","owner":"fixture-owner","priority":"P2","reason":"missing verification evidence for check check-0.","needsHuman":false,"nextAction":"run verification for 0001","blockers":["missing verification evidence for check check-0.","Missing current report evidence.","Missing current evidence evidence."],"assurance":"fresh-context","review":{"status":"current","reviewer":"fixture-reviewer","outcome":"pass"},"assuranceStatus":"satisfied","reviewEscalation":false,"runs":3,"reviewBudget":"8 passes/1 frontier"}
+{"scenario":"passing after total overrun","taskId":"0001","title":"Attention review fixture","state":"doing","owner":"fixture-owner","priority":"P2","reason":"Review budget overrun: 9 review passes recorded against an effective maximum of 8; an explicit policy change is required.","needsHuman":true,"nextAction":"request explicit operator policy change for task 0001; inspect apk task gate 0001","blockers":["Review budget overrun: 9 review passes recorded against an effective maximum of 8; an explicit policy change is required."],"assurance":"fresh-context","review":{"status":"current","reviewer":"fixture-reviewer","outcome":"pass"},"assuranceStatus":"satisfied","reviewEscalation":false,"runs":11,"reviewBudget":"8 passes/1 frontier"}
+{"scenario":"passing after frontier overrun","taskId":"0001","title":"Attention review fixture","state":"doing","owner":"fixture-owner","priority":"P2","reason":"Frontier review budget exhausted: 2 scarce-frontier review passes recorded against a maximum of 1; more frontier review requires an explicit policy change.","needsHuman":true,"nextAction":"request explicit operator policy change for task 0001; inspect apk task gate 0001","blockers":["Frontier review budget exhausted: 2 scarce-frontier review passes recorded against a maximum of 1; more frontier review requires an explicit policy change."],"assurance":"fresh-context","review":{"status":"current","reviewer":"fixture-reviewer","outcome":"pass"},"assuranceStatus":"satisfied","reviewEscalation":false,"runs":4,"reviewBudget":"8 passes/1 frontier"}
+{"scenario":"budget blocker omitted from bounded list","taskId":"0001","title":"Attention review fixture","state":"doing","owner":"fixture-owner","priority":"P3","reason":"missing verification evidence for check check-0.","needsHuman":true,"nextAction":"request explicit operator decision with apk task decision 0001","blockers":["missing verification evidence for check check-0.","missing verification evidence for check check-1.","missing verification evidence for check check-2.","missing verification evidence for check check-3.","missing verification evidence for check check-4.","missing verification evidence for check check-5.","missing verification evidence for check check-6.","missing verification evidence for check check-7."],"assurance":"fresh-context","review":{"status":"stale","reviewer":"fixture-reviewer","outcome":"pass"},"assuranceStatus":"unavailable","reviewEscalation":true,"runs":10,"reviewBudget":"8 passes/1 frontier"}
+{"scenario":"current acceptance with other blocker","taskId":"0001","title":"Attention review fixture","state":"doing","owner":"fixture-owner","priority":"P2","reason":"missing verification evidence for check check-0.","needsHuman":false,"nextAction":"run verification for 0001","blockers":["missing verification evidence for check check-0.","Missing current report evidence.","Missing current evidence evidence."],"assurance":"fresh-context","review":{"status":"stale","reviewer":"fixture-reviewer","outcome":"pass"},"assuranceStatus":"unavailable","reviewEscalation":true,"runs":11,"reviewBudget":"8 passes/1 frontier"}
+{"scenario":"stale acceptance cannot reopen budget","taskId":"0001","title":"Attention review fixture","state":"doing","owner":"fixture-owner","priority":"P2","reason":"review evidence belongs to another candidate revision.","needsHuman":true,"nextAction":"request explicit operator decision with apk task decision 0001","blockers":["review evidence belongs to another candidate revision.","Review budget exhausted; request an explicit human decision."],"assurance":"fresh-context","review":{"status":"stale","reviewer":"fixture-reviewer","outcome":"pass"},"assuranceStatus":"unavailable","reviewEscalation":true,"runs":11,"reviewBudget":"8 passes/1 frontier"}
+{"scenario":"current grant reopens review budget","taskId":"0001","title":"Attention review fixture","state":"doing","owner":"fixture-owner","priority":"P4","reason":"review evidence belongs to another candidate revision.","needsHuman":false,"nextAction":"request independent review for 0001","blockers":["review evidence belongs to another candidate revision."],"assurance":"fresh-context","review":{"status":"stale","reviewer":"fixture-reviewer","outcome":"pass"},"assuranceStatus":"unavailable","reviewEscalation":true,"runs":11,"reviewBudget":"8 passes/1 frontier"}
+{"scenario":"operator requests changes","taskId":"0001","title":"Attention review fixture","state":"doing","owner":"fixture-owner","priority":"P2","reason":"Human decision changes-required (actor=fixture-operator) requires further changes; the gate needs an independent review pass.","needsHuman":false,"nextAction":"run fixer for 0001; then request independent review","blockers":["Human decision changes-required (actor=fixture-operator) requires further changes; the gate needs an independent review pass."],"assurance":"fresh-context","review":{"status":"current","reviewer":"fixture-reviewer","outcome":"pass"},"assuranceStatus":"satisfied","reviewEscalation":false,"runs":4,"reviewBudget":"8 passes/1 frontier"}
+{"producer":"worker","scenario":"short-spacing","sourceSummaryLength":17,"reasonLength":17,"findingLengths":[17],"fromRunId":"handoff-source","canonicalUnchanged":true}
+{"producer":"worker","scenario":"finding-boundary","findingLengths":[319,320],"fromRunId":"handoff-source","canonicalUnchanged":true}
+{"producer":"worker","scenario":"319","sourceSummaryLength":319,"reasonLength":319,"findingLengths":[5],"fromRunId":"handoff-source","canonicalUnchanged":true}
+{"producer":"worker","scenario":"320","sourceSummaryLength":320,"reasonLength":320,"findingLengths":[5],"fromRunId":"handoff-source","canonicalUnchanged":true}
+{"producer":"worker","scenario":"321","sourceSummaryLength":321,"reasonLength":320,"findingLengths":[5],"fromRunId":"handoff-source","canonicalUnchanged":true}
+{"producer":"worker","scenario":"joined","sourceSummaryLength":810,"reasonLength":320,"findingLengths":[201,201,201,201],"fromRunId":"handoff-source","canonicalUnchanged":true}
+{"producer":"worker","scenario":"unicode","sourceSummaryLength":800,"reasonLength":320,"findingLengths":[12],"fromRunId":"handoff-source","canonicalUnchanged":true}
+{"producer":"worker","scenario":"fallback","sourceSummaryLength":810,"reasonLength":320,"findingLengths":[320],"fromRunId":"handoff-source","canonicalUnchanged":true}
+{"producer":"worker","scenario":"no-summary","findingLengths":[13],"fromRunId":"handoff-source","canonicalUnchanged":true}
+{"producer":"worker","scenario":"no-text","findingLengths":[],"fromRunId":"handoff-source","canonicalUnchanged":true}
+{"producer":"worker","scenario":"32-findings","sourceSummaryLength":7,"reasonLength":7,"findingLengths":[318,318,318,318,318,318,318,318,318,318,319,319,319,319,319,319,319,319,319,319,319,319,319,319,319,319,319,319,319,319,319,319],"fromRunId":"handoff-source","canonicalUnchanged":true}
+{"producer":"standalone","scenario":"short-spacing","sourceSummaryLength":17,"reasonLength":17,"findingLengths":[17],"fromRunId":"handoff-source","canonicalUnchanged":true}
+{"producer":"standalone","scenario":"finding-boundary","findingLengths":[319,320],"fromRunId":"handoff-source","canonicalUnchanged":true}
+{"producer":"standalone","scenario":"319","sourceSummaryLength":319,"reasonLength":319,"findingLengths":[5],"fromRunId":"handoff-source","canonicalUnchanged":true}
+{"producer":"standalone","scenario":"320","sourceSummaryLength":320,"reasonLength":320,"findingLengths":[5],"fromRunId":"handoff-source","canonicalUnchanged":true}
+{"producer":"standalone","scenario":"321","sourceSummaryLength":321,"reasonLength":320,"findingLengths":[5],"fromRunId":"handoff-source","canonicalUnchanged":true}
+{"producer":"standalone","scenario":"joined","sourceSummaryLength":810,"reasonLength":320,"findingLengths":[201,201,201,201],"fromRunId":"handoff-source","canonicalUnchanged":true}
+{"producer":"standalone","scenario":"unicode","sourceSummaryLength":800,"reasonLength":320,"findingLengths":[12],"fromRunId":"handoff-source","canonicalUnchanged":true}
+{"producer":"standalone","scenario":"fallback","sourceSummaryLength":810,"reasonLength":320,"findingLengths":[],"fromRunId":"handoff-source","canonicalUnchanged":true}
+{"producer":"standalone","scenario":"no-summary","findingLengths":[13],"fromRunId":"handoff-source","canonicalUnchanged":true}
+{"producer":"standalone","scenario":"no-text","findingLengths":[],"fromRunId":"handoff-source","canonicalUnchanged":true}
+{"producer":"standalone","scenario":"32-findings","sourceSummaryLength":7,"reasonLength":7,"findingLengths":[318,318,318,318,318,318,318,318,318,318,319,319,319,319,319,319,319,319,319,319,319,319,319,319,319,319,319,319,319,319,319,319],"fromRunId":"handoff-source","canonicalUnchanged":true}
+Claim preflight: Evidence category benchmark is required but not declared. Evidence category live is required but not declared. Evidence category report is required but not declared. Declare a real required check with environment "ci" or "live", profile "report", type "manual", evidenceType "benchmark", or an artifact/evidence reference before implementation; do not weaken the completion policy.
+Claim preflight: Declare at least one evidence category in verification checks. Evidence category live is required but not declared. Declare a real required check with environment "ci" or "live", profile "report", type "manual", evidenceType "benchmark", or an artifact/evidence reference before implementation; do not weaken the completion policy.
+FAIL guardian recovery never signals a reused process ID and remains repeatable
+[Error [ERR_TEST_FAILURE]: Expected values to be strictly equal:
++ actual - expected
+
++ "guardian recovery could not establish process identity: ENOENT: no such file or directory, lstat '/proc/32343'"
+- undefined
+] {
+  code: 'ERR_TEST_FAILURE',
+  failureType: 'testCodeFailure',
+  cause: AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + "guardian recovery could not establish process identity: ENOENT: no such file or directory, lstat '/proc/32343'"
+  - undefined
+  
+      at <anonymous> (<repo>/src/core/tasks/task.test.ts:19781:14)
+      at async withTempDirectory (<repo>/src/core/tasks/task.test.ts:217:5)
+      at async TestContext.<anonymous> (<repo>/src/core/tasks/task.test.ts:19764:3)
+      at async Test.run (node:internal/test_runner/test:1054:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:744:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: "guardian recovery could not establish process identity: ENOENT: no such file or directory, lstat '/proc/32343'",
+    expected: undefined,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+}
+tests 1314
+suites 0
+pass 1313
+fail 1
+cancelled 0
+skipped 0
+todo 0
+duration_ms 760650.312911
+ ELIFECYCLE  Command failed with exit code 1.

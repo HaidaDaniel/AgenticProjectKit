@@ -1,0 +1,20 @@
+set -eu
+export PATH="$HOME/.nvm/versions/node/v22.22.1/bin:$PATH"
+sha=$(git rev-parse --short HEAD)
+dir="$PWD/tmp/apk/0386/verify-$sha-$(date +%s)"
+mkdir -p "$dir/tmp"
+echo "$dir" >tmp/apk/0386/current
+export TMPDIR="$(mktemp -d /tmp/apk-0386-ci.XXXXXXXX)"
+log=".agentic/verify/npm-debug.log.0386-$sha-$(date +%s)"
+echo "$log" >"$dir/log-path"
+pnpm exec apk task verify 0386 --owner codex-0386-n1 --command-timeout-ms 5400000 --output-log "$log" >"$dir/verify.log" 2>&1 &
+pid=$!
+while kill -0 "$pid" 2>/dev/null; do
+  if test -s "$log" && grep -q 'quality:ci' "$log"; then cp "$log" "$dir/quality.log"; fi
+  sleep 2
+done
+rc=0
+wait "$pid" || rc=$?
+cat "$dir/verify.log"
+if test -f "$log"; then cp "$log" "$dir/final-command.log"; fi
+exit "$rc"

@@ -1,0 +1,5 @@
+
+> agentic-project-kit@0.6.5 build <repo>/tmp/apk/0386-dots/section10/rebuild
+> node scripts/clean-dist.mjs && tsc -p tsconfig.build.json && node scripts/copy-template-assets.mjs
+
+pnpm build exit 0, recursive comparison exit 0

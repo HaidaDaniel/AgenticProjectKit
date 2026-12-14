@@ -1,0 +1,16 @@
+git version 2.56.1
+error: failed to delete '<audit-workspace>/apk-delta-4220006.FgJ5Tz/c1-control/simple.RPAKYf/linked': Permission denied
+native_rc=255
+git_pointer_remains
+worktree <audit-workspace>/apk-delta-4220006.FgJ5Tz/c1-control/simple.RPAKYf/main
+HEAD 3e2577c7eeee844e2610a7e66f0d3929c795fa51
+branch refs/heads/main
+
+git version 2.47.3
+error: failed to delete '<audit-workspace>/apk-delta-4220006.FgJ5Tz/c1-control/simple.lJ07pA/linked': Permission denied
+native_rc=255
+git_pointer_remains
+worktree <audit-workspace>/apk-delta-4220006.FgJ5Tz/c1-control/simple.lJ07pA/main
+HEAD 3e2577c7eeee844e2610a7e66f0d3929c795fa51
+branch refs/heads/main
+

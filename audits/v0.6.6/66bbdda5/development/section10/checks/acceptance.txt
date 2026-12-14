@@ -1,0 +1,5 @@
+Source: APK-v066-delta-review-4220006.md, §10, N1.
+The operator supplied the report text in chat after the first replay.
+This excerpt records the acceptance paragraph. The original Markdown file's byte hash is unknown.
+
+Минимально: распознавать original regular pointer только по точному запечатанному intent.registration.path при независимо подтверждённом отсутствии прежней регистрации/администрации, сохранив остальные generation, authority, quiescence и no-replacement проверки. Не принимать чужие пути или нераспознанный residue. Acceptance: отказываться при неправильном pointer/replacement; сохранять исходный proof; при исчезнувшей администрации сначала сохранять безопасный EACCES, после устранения причины штатно завершать cleanup без ручной правки Git. Перепроверить C1, обычное успешное удаление, независимую sibling публикацию и canonical CI на новом SHA. Никакого фикса в этом аудите не вносил.

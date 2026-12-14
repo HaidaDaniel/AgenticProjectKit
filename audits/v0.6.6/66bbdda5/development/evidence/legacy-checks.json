@@ -1,0 +1,122 @@
+[
+  {
+    "task": "0354",
+    "taskPath": ".tasks/0354-record-lifecycle-integrity-reproduction-and-v066-architecture-decisions.md",
+    "taskSha256": "7214fc4e7caff5eeda53a3cd2f042d5bf62824da74e5603db8d9667e986f9f07",
+    "completion": "evidence-1796687849326-qk2hhw",
+    "originalJournalMatches": 1,
+    "referencedRecords": [
+      {
+        "id": "evidence-1796687840515-vp9mxu",
+        "result": "pass",
+        "lineSha256": "f05af42b0d2843263c353aba004baf59d21f760b88e1741a08b14ddcd924bef9"
+      }
+    ],
+    "historicalGate": "blocked"
+  },
+  {
+    "task": "0355",
+    "taskPath": ".tasks/0355-gate-done-tasks-on-the-persisted-completion-record-instead-of-live-head.md",
+    "taskSha256": "21569b679ad42cdfb29315e6cea16681e941931552de802fa092b85a8d4776cb",
+    "completion": "evidence-1796694963704-6exz4u",
+    "originalJournalMatches": 1,
+    "referencedRecords": [
+      {
+        "id": "evidence-1796694023679-au6ed2",
+        "result": "pass",
+        "lineSha256": "6f1b71f3f75f0608763d4aa45f3ca6bc5785298992e83049f99764be8222d3a2"
+      },
+      {
+        "id": "evidence-1796694023684-b822xl",
+        "result": "pass",
+        "lineSha256": "4f1bb506efe29e93a07ff7fc64270502bc060207a9e28ee69114c410bbda05d9"
+      },
+      {
+        "id": "evidence-1796694023685-drti8b",
+        "result": "pass",
+        "lineSha256": "258ef7b9dbf31f97407a4e883a4ebde766b58700a44d8f5f9a325ee0981d319f"
+      },
+      {
+        "id": "evidence-1796694023686-di25cj",
+        "result": "pass",
+        "lineSha256": "91435eb30ad7091b4eae072af7d2da6378f262932b4b42662604dafe3492563a"
+      },
+      {
+        "id": "evidence-1796694950233-gsvw17",
+        "result": "pass",
+        "lineSha256": "5e6be721593c9fddca99fdf085e231ebfcbd257f5f0ba53a0c7990aa5bdac7c0"
+      }
+    ],
+    "historicalGate": "blocked"
+  },
+  {
+    "task": "0356",
+    "taskPath": ".tasks/0356-journal-verification-run-start-and-terminal-outcomes-durably.md",
+    "taskSha256": "8ca8774bc953a0dbf918d3913c56da2abd9287e55856506f70ce844cf71c2e97",
+    "completion": "evidence-1796719685692-0xmn3o",
+    "originalJournalMatches": 1,
+    "referencedRecords": [
+      {
+        "id": "evidence-1796718335515-98617h",
+        "result": "pass",
+        "lineSha256": "643d0c0d736fcf68fa00de8c6f9a9195baf26311bdf62106c25f7ccd714b4461"
+      },
+      {
+        "id": "evidence-1796718335517-agx9gc",
+        "result": "pass",
+        "lineSha256": "1d32e816b0842870c4ade062b5ef6b59109c658a237d06e01711ab295d7f40e5"
+      },
+      {
+        "id": "evidence-1796718335518-y3i5h0",
+        "result": "pass",
+        "lineSha256": "21492509f557bdcea748254d07e1a3593264f4d5ef06366470d57da378f20807"
+      },
+      {
+        "id": "evidence-1796718335520-jm6shv",
+        "result": "pass",
+        "lineSha256": "dcbe1e9d4432873566ba974481805b072183a3892ae9d9f6f4e6631c7a86425e"
+      },
+      {
+        "id": "evidence-1796719553266-nc010i",
+        "result": "pass",
+        "lineSha256": "7fb2526be7a03dff3f0b08f6c6ad3f5d001f1717f2a997fa7432528075603603"
+      }
+    ],
+    "historicalGate": "blocked"
+  },
+  {
+    "task": "0362",
+    "taskPath": ".tasks/0362-make-the-historical-done-gate-honor-the-persisted-completion-record.md",
+    "taskSha256": "ce398c2fff16638aba9b647d7e3ac02f5b95b81dd65f6f42e1a08ac0cfab221c",
+    "completion": "evidence-1796735809522-d0c1e9",
+    "originalJournalMatches": 1,
+    "referencedRecords": [
+      {
+        "id": "evidence-1796734589473-rkpqgu",
+        "result": "pass",
+        "lineSha256": "0922caf0d70d366d105738a19af077f7bd1e09bcd2f6e06287856406c59b2a89"
+      },
+      {
+        "id": "evidence-1796734589475-cvs9mx",
+        "result": "pass",
+        "lineSha256": "782edebb8cea19edc2f4a1e6dfea108765ea4c0ae301d50d3d5536b0f69a3d0c"
+      },
+      {
+        "id": "evidence-1796734589477-35xng5",
+        "result": "pass",
+        "lineSha256": "304f32e400d42036aea85c0f7dd6ac665f7058a6e64579a392e6c7d68d5c1d84"
+      },
+      {
+        "id": "evidence-1796734589479-1xcj0n",
+        "result": "pass",
+        "lineSha256": "4f157b34fbb3a88f303db88772af94ca2334af5831686be4fa44aed9fc2d24da"
+      },
+      {
+        "id": "evidence-1796735739108-j80gy7",
+        "result": "pass",
+        "lineSha256": "e56f2baea2f192953d95f58a9f7eb1d31938409e38030d618ef805d23406538a"
+      }
+    ],
+    "historicalGate": "blocked"
+  }
+]

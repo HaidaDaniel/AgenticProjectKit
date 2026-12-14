@@ -1,0 +1,47 @@
+TAP version 13
+# POST_NATIVE {"pointer":"canonical","admin":"absent","preserved":true}
+# Subtest: C1 a failed native removal fences only its checkout and resumes from proof
+not ok 1 - C1 a failed native removal fences only its checkout and resumes from proof
+  ---
+  duration_ms: 4273.757404
+  type: 'test'
+  location: '<repo>/tmp/apk/0386-dots/4220006/src/core/tasks/observation.ts:90:52996'
+  failureType: 'testCodeFailure'
+  error: |-
+    The input did not match the regular expression /could not be deleted \(EACCES\)\. Verified residue remains at /. Input:
+    
+    'WorkspaceSafetyError: Workspace ws-mxn25e30-d8ae6be8 residue contains 1 path(s) that are neither tracked content at 527a6f4cf38e nor preserved lifecycle bytes (.git). Residue remains at <fixture>/apk-task-qp7y4h/.apk-workspaces/cleanup.'
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+  actual:
+  error: 'Workspace ws-mxn25e30-d8ae6be8 residue contains 1 path(s) that are neither tracked content at 527a6f4cf38e nor preserved lifecycle bytes (.git). Residue remains at <fixture>/apk-task-qp7y4h/.apk-workspaces/cleanup.'
+  stack: |-
+    resumePendingRemoval (<repo>/tmp/apk/0386-dots/4220006/src/core/workspaces/index.ts:3098:13)
+    async withLocalMutationLock (<repo>/tmp/apk/0386-dots/4220006/src/core/tasks/lock.ts:472:12)
+    async withLocalMutationLock (<repo>/tmp/apk/0386-dots/4220006/src/core/tasks/lock.ts:472:12)
+    async withLifecycleAdmission (<repo>/tmp/apk/0386-dots/4220006/src/core/repository/lifecycle-publication.ts:71:14)
+    async waitForActual (node:assert:644:5)
+    async Function.rejects (node:assert:767:25)
+    async <anonymous> (<repo>/tmp/apk/0386-dots/4220006/src/core/tasks/observation.ts:16613:7)
+    async withTempDirectory (<repo>/tmp/apk/0386-dots/4220006/src/core/tasks/observation.ts:217:5)
+    async TestContext.<anonymous> (<repo>/tmp/apk/0386-dots/4220006/src/core/tasks/observation.ts:16575:3)
+    async Test.run (node:internal/test_runner/test:1054:7)
+  operator: 'rejects'
+  stack: |-
+    async <anonymous> (<repo>/tmp/apk/0386-dots/4220006/src/core/tasks/observation.ts:16613:7)
+    async withTempDirectory (<repo>/tmp/apk/0386-dots/4220006/src/core/tasks/observation.ts:217:5)
+    async TestContext.<anonymous> (<repo>/tmp/apk/0386-dots/4220006/src/core/tasks/observation.ts:16575:3)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 0
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 5652.357898

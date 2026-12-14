@@ -1,0 +1,124 @@
+{
+  "completion": {
+    "id": "evidence-1797239018692-mvaf2s",
+    "taskId": "0386",
+    "runId": "completion-1797239018490-9lc43d",
+    "agent": "codex-0386-n1",
+    "gateEligible": true,
+    "type": "completion",
+    "result": "pass",
+    "time": "2026-12-14T09:03:38.468Z",
+    "subject": {
+      "taskId": "0386",
+      "repository": "git",
+      "baselineId": "baseline:6d06e65169cc30d020c71f09121b8a55aa4d25960696d2e6199e8c285c8f6572",
+      "candidateId": "candidate:635406718ed9bb01bd3bf71b46bbc2294325ea8285921245fd4ad30d528bdf28",
+      "worktreeId": "worktree:5ac615e62a1963f7a70c6789cd53188438e120ba9ad7c7e2729ed2bc1f8f9479",
+      "headSha": "7f4d9b158a6f15b738ab7784d18854f3084d268f",
+      "runId": "completion-1797239018490-9lc43d"
+    },
+    "summary": "Completion gate passed for the evaluated candidate.",
+    "evidenceSet": [
+      "evidence-1797238860818-4o2kl4",
+      "evidence-1797238860848-w89afr",
+      "evidence-1797238996243-o3fexn",
+      "evidence-1797239001086-v6ozdl"
+    ],
+    "evidenceRequiredAtDone": true
+  },
+  "originalLineSha256": "d398560755a7af970b05af25dad9321e644f5958ada7000ee2afab323ef42761",
+  "ownershipTrailDigest": "c9b22f60d9d2a9b8438572a441ce8582a03bcbb350944210649ad4307c12ac72",
+  "evidence": [
+    {
+      "id": "evidence-1797238860818-4o2kl4",
+      "taskId": "0386",
+      "runId": "verify-1797237416135-ii6ik4",
+      "agent": "codex-0386-n1",
+      "gateEligible": true,
+      "type": "automated-test",
+      "result": "pass",
+      "time": "2026-12-14T09:01:00.818Z",
+      "subject": {
+        "taskId": "0386",
+        "repository": "git",
+        "baselineId": "baseline:6d06e65169cc30d020c71f09121b8a55aa4d25960696d2e6199e8c285c8f6572",
+        "candidateId": "candidate:635406718ed9bb01bd3bf71b46bbc2294325ea8285921245fd4ad30d528bdf28",
+        "worktreeId": "worktree:5ac615e62a1963f7a70c6789cd53188438e120ba9ad7c7e2729ed2bc1f8f9479",
+        "headSha": "7f4d9b158a6f15b738ab7784d18854f3084d268f",
+        "runId": "verify-1797237416135-ii6ik4"
+      },
+      "checkId": "quality",
+      "profile": "integration",
+      "command": "pnpm quality:ci"
+    },
+    {
+      "id": "evidence-1797238860848-w89afr",
+      "taskId": "0386",
+      "runId": "verify-1797237416135-ii6ik4",
+      "agent": "codex-0386-n1",
+      "gateEligible": true,
+      "type": "automated-test",
+      "result": "pass",
+      "time": "2026-12-14T09:01:00.848Z",
+      "subject": {
+        "taskId": "0386",
+        "repository": "git",
+        "baselineId": "baseline:6d06e65169cc30d020c71f09121b8a55aa4d25960696d2e6199e8c285c8f6572",
+        "candidateId": "candidate:635406718ed9bb01bd3bf71b46bbc2294325ea8285921245fd4ad30d528bdf28",
+        "worktreeId": "worktree:5ac615e62a1963f7a70c6789cd53188438e120ba9ad7c7e2729ed2bc1f8f9479",
+        "headSha": "7f4d9b158a6f15b738ab7784d18854f3084d268f",
+        "runId": "verify-1797237416135-ii6ik4"
+      },
+      "checkId": "build-current",
+      "profile": "deterministic",
+      "command": "rm -rf dist && pnpm build && dist_status=$(git status --porcelain --untracked-files=all --ignored=matching -- dist) && test -z \"$dist_status\""
+    },
+    {
+      "id": "evidence-1797238996243-o3fexn",
+      "taskId": "0386",
+      "runId": "record-1797238996243-3gmmw8",
+      "agent": "codex-0386-n1",
+      "gateEligible": true,
+      "type": "report",
+      "result": "pass",
+      "time": "2026-12-14T09:03:16.243Z",
+      "subject": {
+        "taskId": "0386",
+        "repository": "git",
+        "baselineId": "baseline:6d06e65169cc30d020c71f09121b8a55aa4d25960696d2e6199e8c285c8f6572",
+        "candidateId": "candidate:635406718ed9bb01bd3bf71b46bbc2294325ea8285921245fd4ad30d528bdf28",
+        "worktreeId": "worktree:5ac615e62a1963f7a70c6789cd53188438e120ba9ad7c7e2729ed2bc1f8f9479",
+        "headSha": "7f4d9b158a6f15b738ab7784d18854f3084d268f",
+        "runId": "record-1797238996243-3gmmw8"
+      },
+      "checkId": "qualification",
+      "profile": "report",
+      "evidence": "docs/audits/v066-n1/README.md sha=7f4d9b158a6f15b738ab7784d18854f3084d268f review=review-1797238873355-zf9k44",
+      "summary": "Independent assessment confirmed repository C1, N1, two Git versions and filesystems, 12 CLI fixtures, historical proof and F02/F03/F08. Separate Dots attachment unavailable."
+    },
+    {
+      "id": "evidence-1797239001086-v6ozdl",
+      "taskId": "0386",
+      "runId": "review-1797238873355-zf9k44",
+      "agent": "review-0386-n1-independent",
+      "gateEligible": true,
+      "type": "review",
+      "result": "pass",
+      "time": "2026-12-14T09:03:21.086Z",
+      "subject": {
+        "taskId": "0386",
+        "repository": "git",
+        "baselineId": "baseline:6d06e65169cc30d020c71f09121b8a55aa4d25960696d2e6199e8c285c8f6572",
+        "candidateId": "candidate:635406718ed9bb01bd3bf71b46bbc2294325ea8285921245fd4ad30d528bdf28",
+        "worktreeId": "worktree:5ac615e62a1963f7a70c6789cd53188438e120ba9ad7c7e2729ed2bc1f8f9479",
+        "headSha": "7f4d9b158a6f15b738ab7784d18854f3084d268f",
+        "runId": "review-1797238873355-zf9k44"
+      },
+      "summary": "Independent review passed.",
+      "reviewer": "review-0386-n1-independent",
+      "implementationRunId": "verify-1797237416135-ii6ik4",
+      "assuranceLevel": "fresh-context",
+      "findings": []
+    }
+  ]
+}

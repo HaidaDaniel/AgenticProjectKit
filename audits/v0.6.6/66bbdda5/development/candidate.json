@@ -1,0 +1,12 @@
+{
+  "repository": "HaidaDaniel/AgenticProjectKit",
+  "branch": "feat/v066-lifecycle-integrity-completion",
+  "frozen": "66bbdda5c8f66c8ae58cc91d6d8f6267a2b222f9",
+  "tree": "5d238db3151e715fa784600bbfd4dedef9a21316",
+  "src": "7b6513a5dc572fbcde3ab9f0b39341f35f0b54ac",
+  "dist": "8aa266102be8e204f0926665f939479de5b3df4b",
+  "deltaBase": "13de98a29b1f080f29f7db4ab7ebbb041490264f",
+  "previous": "4220006b8f01af6e58ee9789cc44ec72243a1c4b",
+  "implementation": "7f4d9b158a6f15b738ab7784d18854f3084d268f",
+  "completion": "66bbdda5c8f66c8ae58cc91d6d8f6267a2b222f9"
+}

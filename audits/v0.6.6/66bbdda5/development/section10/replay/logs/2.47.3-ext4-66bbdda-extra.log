@@ -1,0 +1,9 @@
+hardlink Workspace residue contains an unsafe file or exceeds the verification byte bound. Residue remains at <temp>/main/.apk-workspaces/prepare-0001.
+empty directory Workspace ws-mxn25q5o-0b06f401 residue contains 1 path(s) that are neither tracked content at c6cba2d2dfed nor preserved lifecycle bytes (.git). Residue remains at <temp>/main/.apk-workspaces/prepare-0001.
+fifo Workspace ws-mxn25q5o-0b06f401 residue contains 1 path(s) that are neither tracked content at c6cba2d2dfed nor preserved lifecycle bytes (.git). Residue remains at <temp>/main/.apk-workspaces/prepare-0001.
+missing LF Workspace ws-mxn25q5o-0b06f401 residue contains 1 path(s) that are neither tracked content at c6cba2d2dfed nor preserved lifecycle bytes (.git). Residue remains at <temp>/main/.apk-workspaces/prepare-0001.
+CRLF Workspace ws-mxn25q5o-0b06f401 residue contains 1 path(s) that are neither tracked content at c6cba2d2dfed nor preserved lifecycle bytes (.git). Residue remains at <temp>/main/.apk-workspaces/prepare-0001.
+normalized path Workspace ws-mxn25q5o-0b06f401 residue contains 1 path(s) that are neither tracked content at c6cba2d2dfed nor preserved lifecycle bytes (.git). Residue remains at <temp>/main/.apk-workspaces/prepare-0001.
+encoding Workspace ws-mxn25q5o-0b06f401 residue contains 1 path(s) that are neither tracked content at c6cba2d2dfed nor preserved lifecycle bytes (.git). Residue remains at <temp>/main/.apk-workspaces/prepare-0001.
+dangling admin The original Git administration still exists without a readable matching registration.
+pass, identical historical proof and receipt after resume

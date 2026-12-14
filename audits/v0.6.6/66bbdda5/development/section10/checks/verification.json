@@ -1,0 +1,48 @@
+{
+  "commit": "66bbdda5c8f66c8ae58cc91d6d8f6267a2b222f9",
+  "tree": "5d238db3151e715fa784600bbfd4dedef9a21316",
+  "src": "7b6513a5dc572fbcde3ab9f0b39341f35f0b54ac",
+  "dist": "8aa266102be8e204f0926665f939479de5b3df4b",
+  "qualityExit": 0,
+  "logSha256BeforePathRedaction": "883024ff48340bb76908336cff6ce8a94e5a8d36ebe4f8a1d518177379e3c5bb",
+  "docTests": 38,
+  "sourceTests": 1315,
+  "coverage": {
+    "lines": {
+      "total": 48936,
+      "covered": 44758,
+      "skipped": 0,
+      "pct": 91.46
+    },
+    "statements": {
+      "total": 48936,
+      "covered": 44758,
+      "skipped": 0,
+      "pct": 91.46
+    },
+    "functions": {
+      "total": 1650,
+      "covered": 1623,
+      "skipped": 0,
+      "pct": 98.36
+    },
+    "branches": {
+      "total": 17424,
+      "covered": 14485,
+      "skipped": 0,
+      "pct": 83.13
+    },
+    "branchesTrue": {
+      "total": 0,
+      "covered": 0,
+      "skipped": 0,
+      "pct": 100
+    }
+  },
+  "buildExit": 0,
+  "distFilesCheckedAgainstFrozenAndRebuild": 124,
+  "distDigest": "752bc6dab1abba40079841022df8f9ab1210ed1085e843ac244cacfc78befe19",
+  "distStatusExit": 0,
+  "distStatusBytes": 0,
+  "trackedChanges": false
+}

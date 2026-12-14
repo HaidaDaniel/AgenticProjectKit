@@ -1,0 +1,9 @@
+Task: 0386
+Check: qualification
+Result: pass
+Type: report; profile: report
+Evidence reference: docs/audits/v066-n1/README.md sha=7f4d9b158a6f15b738ab7784d18854f3084d268f review=review-1797238873355-zf9k44
+Gate-eligible: yes
+Candidate: candidate:635406718ed9bb01bd3bf71b46bbc2294325ea8285921245fd4ad30d528bdf28
+Evidence: evidence-1797238996243-o3fexn
+

@@ -1,0 +1,294 @@
+
+> agentic-project-kit@0.6.5 quality:ci <repo>
+> pnpm quality:static && pnpm test:coverage
+
+
+> agentic-project-kit@0.6.5 quality:static <repo>
+> pnpm typecheck && pnpm lint && pnpm test:docs && node scripts/check-docs-consistency.mjs
+
+
+> agentic-project-kit@0.6.5 typecheck <repo>
+> tsc -p tsconfig.json --noEmit
+
+
+> agentic-project-kit@0.6.5 lint <repo>
+> eslint src
+
+
+> agentic-project-kit@0.6.5 test:docs <repo>
+> node --test scripts/check-docs-consistency.test.mjs scripts/check-test-discovery.test.mjs
+
+TAP version 13
+# Subtest: fresh source runner refuses missing or escaping test paths
+ok 1 - fresh source runner refuses missing or escaping test paths
+  ---
+  duration_ms: 281.139405
+  type: 'test'
+  ...
+# Subtest: quality and release composition execute each full source suite once
+ok 2 - quality and release composition execute each full source suite once
+  ---
+  duration_ms: 17.401697
+  type: 'test'
+  ...
+# Subtest: hosted parity rejects failed Git status even with empty stdout
+ok 3 - hosted parity rejects failed Git status even with empty stdout
+  ---
+  duration_ms: 194.052786
+  type: 'test'
+  ...
+# Subtest: pre-push propagates Git status errors and detects drift after checks
+ok 4 - pre-push propagates Git status errors and detects drift after checks
+  ---
+  duration_ms: 95.714341
+  type: 'test'
+  ...
+# Subtest: source suite selects both CLI layers once and preserves process-boundary scenarios
+ok 5 - source suite selects both CLI layers once and preserves process-boundary scenarios
+  ---
+  duration_ms: 4.672981
+  type: 'test'
+  ...
+# Subtest: planning instructions keep backlog cards separate from numeric task IDs
+ok 6 - planning instructions keep backlog cards separate from numeric task IDs
+  ---
+  duration_ms: 5.779006
+  type: 'test'
+  ...
+# Subtest: planning instructions distinguish document proposals from tasks and canonical truth
+ok 7 - planning instructions distinguish document proposals from tasks and canonical truth
+  ---
+  duration_ms: 13.79357
+  type: 'test'
+  ...
+# Subtest: compact test reporter preserves failures, diagnostics, and captured output
+ok 8 - compact test reporter preserves failures, diagnostics, and captured output
+  ---
+  duration_ms: 0.841111
+  type: 'test'
+  ...
+# Subtest: released state passes with reordered rows; historical release content is exempt
+ok 9 - released state passes with reordered rows; historical release content is exempt
+  ---
+  duration_ms: 30.183445
+  type: 'test'
+  ...
+# Subtest: the release index package/candidate identity must match package metadata
+ok 10 - the release index package/candidate identity must match package metadata
+  ---
+  duration_ms: 20.335966
+  type: 'test'
+  ...
+# Subtest: a pre-tag candidate may advance while stable docs stay on the last validated release
+ok 11 - a pre-tag candidate may advance while stable docs stay on the last validated release
+  ---
+  duration_ms: 15.080837
+  type: 'test'
+  ...
+# Subtest: a missing candidate note fails with an actionable diagnostic
+ok 12 - a missing candidate note fails with an actionable diagnostic
+  ---
+  duration_ms: 20.203634
+  type: 'test'
+  ...
+# Subtest: a candidate note must use the package candidate heading
+ok 13 - a candidate note must use the package candidate heading
+  ---
+  duration_ms: 15.903038
+  type: 'test'
+  ...
+# Subtest: the README quickstart install remains pinned to the validated release
+ok 14 - the README quickstart install remains pinned to the validated release
+  ---
+  duration_ms: 18.296199
+  type: 'test'
+  ...
+# Subtest: the getting-started install remains pinned to the validated release
+ok 15 - the getting-started install remains pinned to the validated release
+  ---
+  duration_ms: 24.49636
+  type: 'test'
+  ...
+# Subtest: historical getting-started walkthrough versions remain exempt
+ok 16 - historical getting-started walkthrough versions remain exempt
+  ---
+  duration_ms: 14.768333
+  type: 'test'
+  ...
+# Subtest: a package candidate below the validated release fails
+ok 17 - a package candidate below the validated release fails
+  ---
+  duration_ms: 22.600735
+  type: 'test'
+  ...
+# Subtest: the validated release sentinel rejects malformed and duplicate values
+ok 18 - the validated release sentinel rejects malformed and duplicate values
+  ---
+  duration_ms: 36.629649
+  type: 'test'
+  ...
+# Subtest: a candidate note cannot claim its unpublished version as the latest validated tag
+ok 19 - a candidate note cannot claim its unpublished version as the latest validated tag
+  ---
+  duration_ms: 14.591961
+  type: 'test'
+  ...
+# Subtest: a candidate note cannot directly claim that its release is already published or available
+ok 20 - a candidate note cannot directly claim that its release is already published or available
+  ---
+  duration_ms: 78.523196
+  type: 'test'
+  ...
+# Subtest: a candidate note may describe future or not-yet-published availability
+ok 21 - a candidate note may describe future or not-yet-published availability
+  ---
+  duration_ms: 17.729972
+  type: 'test'
+  ...
+# Subtest: candidate publication predicates preserve conditional and separate stable-release prose
+ok 22 - candidate publication predicates preserve conditional and separate stable-release prose
+  ---
+  duration_ms: 144.799401
+  type: 'test'
+  ...
+# Subtest: candidate version markup cannot bypass affirmative publication or validation checks
+ok 23 - candidate version markup cannot bypass affirmative publication or validation checks
+  ---
+  duration_ms: 930.137219
+  type: 'test'
+  ...
+# Subtest: a conditional publication subject may wrap across Markdown lines
+ok 24 - a conditional publication subject may wrap across Markdown lines
+  ---
+  duration_ms: 19.233171
+  type: 'test'
+  ...
+# Subtest: a post-publication promotion with matching package and validated versions passes
+ok 25 - a post-publication promotion with matching package and validated versions passes
+  ---
+  duration_ms: 10.941793
+  type: 'test'
+  ...
+# Subtest: a missing README anchor referenced by the maturity policy is reported
+ok 26 - a missing README anchor referenced by the maturity policy is reported
+  ---
+  duration_ms: 16.502595
+  type: 'test'
+  ...
+# Subtest: missing relative targets and missing documented context paths are actionable
+ok 27 - missing relative targets and missing documented context paths are actionable
+  ---
+  duration_ms: 45.875569
+  type: 'test'
+  ...
+# Subtest: completed task rows cannot be labeled planned or todo
+ok 28 - completed task rows cannot be labeled planned or todo
+  ---
+  duration_ms: 28.487202
+  type: 'test'
+  ...
+# Subtest: CLI reference drift is compared with the imported command registry output
+ok 29 - CLI reference drift is compared with the imported command registry output
+  ---
+  duration_ms: 28.049146
+  type: 'test'
+  ...
+# Subtest: SECURITY.md remains optional until present, then in-scope links are checked
+ok 30 - SECURITY.md remains optional until present, then in-scope links are checked
+  ---
+  duration_ms: 72.499307
+  type: 'test'
+  ...
+# Subtest: malformed task metadata is reported without guessing
+ok 31 - malformed task metadata is reported without guessing
+  ---
+  duration_ms: 13.80541
+  type: 'test'
+  ...
+# Subtest: documentation checker accepts five-digit task ids
+ok 32 - documentation checker accepts five-digit task ids
+  ---
+  duration_ms: 10.384975
+  type: 'test'
+  ...
+# Subtest: progress audit links must resolve from tracked files only
+ok 33 - progress audit links must resolve from tracked files only
+  ---
+  duration_ms: 85.242823
+  type: 'test'
+  ...
+# Subtest: live workspace guidance does not recommend arbitrary separate worktrees
+ok 34 - live workspace guidance does not recommend arbitrary separate worktrees
+  ---
+  duration_ms: 10.320805
+  type: 'test'
+  ...
+# Subtest: every tracked source test is executed by the canonical source runner
+ok 35 - every tracked source test is executed by the canonical source runner
+  ---
+  duration_ms: 13.238943
+  type: 'test'
+  ...
+# Subtest: release-gate safety suites cannot silently disappear
+ok 36 - release-gate safety suites cannot silently disappear
+  ---
+  duration_ms: 2.046677
+  type: 'test'
+  ...
+# Subtest: the discovery guard detects a newly added but unselected suite
+ok 37 - the discovery guard detects a newly added but unselected suite
+  ---
+  duration_ms: 0.403095
+  type: 'test'
+  ...
+# Subtest: test:docs runs the discovery guard itself
+ok 38 - test:docs runs the discovery guard itself
+  ---
+  duration_ms: 2.755006
+  type: 'test'
+  ...
+1..38
+# tests 38
+# suites 0
+# pass 38
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 2980.580515
+Documentation consistency: pass
+
+> agentic-project-kit@0.6.5 test:coverage <repo>
+> c8 --merge-async --reporter=text --reporter=json-summary --all --include=src/**/*.ts --exclude=src/**/*.test.ts --exclude-after-remap --check-coverage --lines=90 --functions=95 --branches=78 --statements=90 pnpm test:source
+
+
+> agentic-project-kit@0.6.5 test:source <repo>
+> node scripts/test-source.mjs src/core/config/schema.test.ts src/core/proposals/proposals.test.ts src/core/backlog/backlog.test.ts src/core/backlog/promote.test.ts src/core/init/init.test.ts src/core/templates/renderer.test.ts src/core/skills/skills.test.ts src/core/tasks/task.test.ts src/core/tasks/lifecycle-worktree.test.ts src/core/docs/adopt.test.ts src/core/docs/context.test.ts src/core/docs/prompt.test.ts src/core/modes/mode.test.ts src/core/audit/audit.test.ts src/core/quality/quality.test.ts src/core/doctor/doctor.test.ts src/core/sync/sync.test.ts src/core/analytics/analytics.test.ts src/cli/backlog-integration.test.ts src/cli/command.test.ts src/cli/cli.test.ts src/core/audit/lint.test.ts src/core/config/mutation-boundary.test.ts src/core/perf/index.test.ts src/core/security/verdict-oracle.test.ts
+
+FAIL hot read-only commands perform no backlog I/O at any card count
+[Error [ERR_TEST_FAILURE]: status --detail: Git worktree root differs from the checkout selected by APK; lifecycle authority fails closed.
+
+
+1 !== 0
+] {
+  code: 'ERR_TEST_FAILURE',
+  failureType: 'testCodeFailure',
+  cause: AssertionError [ERR_ASSERTION]: status --detail: Git worktree root differs from the checkout selected by APK; lifecycle authority fails closed.
+  
+  
+  1 !== 0
+  
+      at measure (<repo>/src/cli/backlog-integration.test.ts:296:18)
+      at async <anonymous> (<repo>/src/cli/backlog-integration.test.ts:311:22)
+      at async withTempDirectory (<repo>/src/cli/backlog-integration.test.ts:44:5)
+      at async TestContext.<anonymous> (<repo>/src/cli/backlog-integration.test.ts:206:3)
+      at async Test.run (node:internal/test_runner/test:1054:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:744:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+}

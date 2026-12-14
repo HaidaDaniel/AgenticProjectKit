@@ -1,0 +1,16 @@
+Task: 0386
+Run: verify-1797237416135-ii6ik4
+Changed files: 20
+File scope: pass
+Scope attribution: baseline=baseline:6d06e65169cc30d020c71f09121b8a55aa4d25960696d2e6199e8c285c8f6572 lineage=clean
+Commands:
+  - pass pnpm quality:ci duration=1433776ms
+  - pass rm -rf dist && pnpm build && dist_status=$(git status --porcelain --untracked-files=all --ignored=matching -- dist) && test -z "$dist_status" duration=7494ms
+Checks:
+  - pass quality (required)
+  - pass build-current (required)
+  - unavailable qualification (required): manual check requires an external reviewer or operator
+Evidence: 3 record(s)
+Result: fail
+Next: fix failures and rerun verify; if the failure is environmental or repeats, inspect pnpm exec apk task gate 0386 and record a blocker with pnpm exec apk block 0386 --owner codex-0386-n1 --reason "<reason>"
+

@@ -1,0 +1,19 @@
+{
+  "implementation": "7f4d9b158a6f15b738ab7784d18854f3084d268f",
+  "packageManager": "pnpm@10.28.1",
+  "scriptCommands": {
+    "quality:ci": "pnpm quality:static && pnpm test:coverage",
+    "quality:static": "pnpm typecheck && pnpm lint && pnpm test:docs && node scripts/check-docs-consistency.mjs",
+    "test:docs": "node --test scripts/check-docs-consistency.test.mjs scripts/check-test-discovery.test.mjs",
+    "test:coverage": "c8 --merge-async --reporter=text --reporter=json-summary --all --include=src/**/*.ts --exclude=src/**/*.test.ts --exclude-after-remap --check-coverage --lines=90 --functions=95 --branches=78 --statements=90 pnpm test:source",
+    "test:source": "node scripts/test-source.mjs src/core/config/schema.test.ts src/core/proposals/proposals.test.ts src/core/backlog/backlog.test.ts src/core/backlog/promote.test.ts src/core/init/init.test.ts src/core/templates/renderer.test.ts src/core/skills/skills.test.ts src/core/tasks/task.test.ts src/core/tasks/lifecycle-worktree.test.ts src/core/docs/adopt.test.ts src/core/docs/context.test.ts src/core/docs/prompt.test.ts src/core/modes/mode.test.ts src/core/audit/audit.test.ts src/core/quality/quality.test.ts src/core/doctor/doctor.test.ts src/core/sync/sync.test.ts src/core/analytics/analytics.test.ts src/cli/backlog-integration.test.ts src/cli/command.test.ts src/cli/cli.test.ts src/core/audit/lint.test.ts src/core/config/mutation-boundary.test.ts src/core/perf/index.test.ts src/core/security/verdict-oracle.test.ts",
+    "build": "node scripts/clean-dist.mjs && tsc -p tsconfig.build.json && node scripts/copy-template-assets.mjs"
+  },
+  "gitFilesSha256": {
+    "package.json": "49ad74f712955e5b351651802e9e4f9bfa352d8aa1aaa57f00e5856ea02f710b",
+    "pnpm-lock.yaml": "02355b2bdd5e62d5471657c1186652826a329451613d6f9925b1024ba4193952",
+    "scripts/test-source.mjs": "b479d35bc0a991c49b69e19daa7089f475493e64bdb94a414242ff396c4e8a5f",
+    "scripts/test-reporter.mjs": "64ff60d84774c8d2d3db9ec12091ac3f710a57ef974950a58e8cfb5f50e05b7e"
+  },
+  "retainedWrapperSha256": "a8d04e5f52f29bb5651525f7156da1c2793602b2acae182f664709cf84efefd2"
+}

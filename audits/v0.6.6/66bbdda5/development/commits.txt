@@ -1,0 +1,32 @@
+d0b91bca78542c99f3f4ed5d7032592c4eb1d12b Record final v0.6.6 corrective contracts and findings
+d5947a4ffd29e6a1948ea88a8fca05081c09bd27 0383 bind lifecycle publication and destructive recovery to current proof
+c08700f50fbef7f890553c37c044a5f3d8383348 0383 close independent review counterexamples at publication and removal
+d915dba6f741dfd35d61bb36f83381d573148e76 0383 record exact implementation publication probes and lock timings
+c186bb3fe35d5f614b4154cb2b3b28bac7a6019e 0383 verify recovery after the durable native attempt and pin deferred writers
+ed1fe7d4710dd6d5a9ee5e3e72ca7fca993f479a 0383 order recovery submissions against publishers and retain uncertain registrations
+e135628b5a18db7902bb9735df1c4212bb225928 0383 acquire review budget before task coordination on issuance and results
+d431f9a5d6cb4a6ea2bb29d76a8081fed30a4ff9 0383 bind writer boundary, telemetry interruption and recovery qualification to implementation
+b57eaf202934ca932234e6505f9ec76cdc885564 0383 prepare migration comparisons and worker digests before publication and correct recovery guidance
+8dbbbcd08cd4addf6d6413a767cb185d30327f25 0383 record independent lock counterexamples and complete corrected writer replay
+c4182dc2d8e65900c3e2ebe324eccf1838553a9d 0383 witness sealed destinations through final removal admission and refuse unsafe restoration
+ab8b8799a504a7b0042487dbc9b2b7e1d05c4e53 0383 record final destination witness and supported retry experiments
+330883bc24afe470a4340aa4a2ce4fc3e7a8618d 0383 serialize worker result capture and exercise both staging and transition failures
+2e6e02e48c5eacbb76b3f85a1b404d12c6ddfb8a 0383 account for admitted writers and verified retirement in the mutation inventory
+29e1b759fc934ffeef7d2ceb66f333ea091bd812 0383 record lifecycle publication and recovery completion
+11c9b7e3f552f094b7786f4cdcdd56202bcd1feb 0384 preflight the canonical worker package before claim and coordinate issuance retries
+ca0c5b97cb30eab0b42836d36173b6a84aff90dd 0384 publish worker activation by exclusive link and qualify interruption recovery
+4f0b4854dfd99af978df10d840b094a5bbc19db6 0384 enforce claim identity and prior contract pins before worker or dogfood handoff
+06bca32c360317bcaeb5e1586adf8f13e9efbcb2 0384 bind review family at issuance and preflight dogfood evidence identity
+3e642ed77df9ddbe3e8561024346c2885ee0f7b7 0384 record completion of worker issuance and claim consistency
+8eff86f2cf8b23655045714e1c07f96376652ca3 0385 recapture transient diagnostic reads and propagate Git parity failures
+341abf19c61ff69ab4899dbddea29b6a46735f79 0385 keep incomplete authority terminal across concurrent snapshot churn
+904482cc3d370376036b6f6c090dc902cdcfa05a 0385 normalize verified absence before caching task directory reads
+c2abc26f77c55a09a09e6274ed328141d49b1946 0385 bound read-only recapture admission during multi-stage journal publication
+d1eaeaf1db1c05710e757aabdebe78efe50e470c 0385 bind matched diagnostic trials, integrated regression replays and release dependency proposal
+37feb6878872141e46a698343ba65f4596579496 0385 require complete evidence at Live Gate and reject failed pre-push Git queries
+4a811068ae186e880b04846bfedb72b6556d27eb 0385 record final Gate, writer and matched diagnostic requalification
+3f2723d17456f7d393dff9b1d7b0d69a52d56cb3 0385 prove the entire active ownership trail before a positive live verdict
+62a1487ab4dd0ca210a2998b527780362eaf765a 0385 bind diagnostic, ownership and recovery replays to the final runtime trees
+4220006b8f01af6e58ee9789cc44ec72243a1c4b 0385 record completion of diagnostic availability and qualification integrity
+7f4d9b158a6f15b738ab7784d18854f3084d268f 0386 verify surviving Git pointer against the sealed registration after partial removal
+66bbdda5c8f66c8ae58cc91d6d8f6267a2b222f9 0386 record APK completion of partial native removal recovery

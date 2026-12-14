@@ -1,0 +1,23 @@
+{
+  "privateOriginalSha256": "8a0e078f4936feaeecce097f04b60a613f274025fb90310f9031326f4edf1e21",
+  "originalManifestSha256": "7139171f9e1c4daf25e643e3e638b2f979ba9b559c85dea0c5f4659f0dceb313",
+  "publicDerivativeSha256": "1019f0cffc1945b3c75e78277cfdbfd9d22a4a3c3edb7f5c7f54bf21058bec37",
+  "publicManifestSha256": "203b241e3f112e9e9e2d32a50e51a1a2da3f5f6948b19fb758157648046d5f8a",
+  "changedPayloads": {
+    "prior/original-0385-62a1487-proc.log.quality": {
+      "original": "9605ead62b141622601721a0c907d3041130884ed8d1731c00ee0f54067b3aac",
+      "published": "bfa902b4076a293b664a23a22bd49c5e2bd51c1abd7bb9bdd76c6087c34fb0e5"
+    },
+    "tests/filesystems.txt": {
+      "original": "890eaed646273d04db503db31a1256806555c35cdb3404f0e52705cfd502313e",
+      "published": "eb31cbc24f3005238d694445c54416db022251564cb9e82004acd298529c1eab"
+    },
+    "README.md": {
+      "original": "61151ec75d82179abaa4c36bc896ce7852156ed195ef4158d3fe27fd14ae7a99",
+      "published": "72bd07f4431dc098bd21ee3e594a848a645f06391677226be6acc1c686b4ce9b"
+    }
+  },
+  "checkoutPathOccurrences": 10,
+  "unchangedPayloads": 87,
+  "originalSection10Sha256": "cfe32c5be941ad83d07cdc6096653383367ed23d9046145051efaf2df7020218"
+}

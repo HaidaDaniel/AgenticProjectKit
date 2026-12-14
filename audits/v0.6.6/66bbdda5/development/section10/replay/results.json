@@ -1,0 +1,163 @@
+{
+  "revisions": {
+    "13de98a": {
+      "sha": "13de98a29b1f080f29f7db4ab7ebbb041490264f",
+      "C1bodySha256": "9e0f3951670f49a01728dc7f06ab569860f32be69ff26721658218920bbf3591",
+      "src": "32da018721231c2fbb1f13081a75d8b56e80451f",
+      "dist": "34325672f40f8c3a95fea316d09a1462b07dff9d",
+      "distDigest": "5a6299523875dae45b199094d188b8c5d9708a0577f3e0094886a7629cf94495"
+    },
+    "4220006": {
+      "sha": "4220006b8f01af6e58ee9789cc44ec72243a1c4b",
+      "C1bodySha256": "b56c374c5685cf083dc68ea92c7f98a0765c087b8c7a607d665d5cffd7e5f5e9",
+      "src": "340f72bad9b3af9f58c30e82df7d9eb398d34d00",
+      "dist": "dc8430fda81e6ca5286cb87702e51e2603c61575",
+      "distDigest": "abd6cf851b29fa2f364689f0a744476a338a182521fa44cd3d8c3dbb3618cbae"
+    },
+    "66bbdda": {
+      "sha": "66bbdda5c8f66c8ae58cc91d6d8f6267a2b222f9",
+      "C1bodySha256": "b56c374c5685cf083dc68ea92c7f98a0765c087b8c7a607d665d5cffd7e5f5e9",
+      "src": "7b6513a5dc572fbcde3ab9f0b39341f35f0b54ac",
+      "dist": "8aa266102be8e204f0926665f939479de5b3df4b",
+      "distDigest": "752bc6dab1abba40079841022df8f9ab1210ed1085e843ac244cacfc78befe19"
+    }
+  },
+  "matrix": [
+    {
+      "git": "2.56.1",
+      "fs": "ext4",
+      "nativeExit": 255,
+      "originalDots4220006": "N1",
+      "C1": {
+        "13de98a": "pass",
+        "4220006": "pass",
+        "66bbdda": "pass"
+      },
+      "N1": "pass",
+      "observed": {
+        "4220006": {
+          "pointer": "absent",
+          "admin": "absent",
+          "preserved": true
+        },
+        "66bbdda": {
+          "pointer": "absent",
+          "admin": "absent",
+          "preserved": true
+        }
+      },
+      "resumeExit": {
+        "13de98a": 0,
+        "4220006": 1,
+        "66bbdda": 0
+      },
+      "locked": "EACCES",
+      "lockedAfterRestore": "pass",
+      "negativeRefusals": 15,
+      "identicalProof": true,
+      "siblingIntact": true
+    },
+    {
+      "git": "2.56.1",
+      "fs": "tmpfs",
+      "nativeExit": 255,
+      "originalDots4220006": "N1",
+      "C1": {
+        "13de98a": "pass",
+        "4220006": "N1",
+        "66bbdda": "pass"
+      },
+      "N1": "pass",
+      "observed": {
+        "4220006": {
+          "pointer": "canonical",
+          "admin": "absent",
+          "preserved": true
+        },
+        "66bbdda": {
+          "pointer": "canonical",
+          "admin": "absent",
+          "preserved": true
+        }
+      },
+      "resumeExit": {
+        "13de98a": 0,
+        "4220006": 1,
+        "66bbdda": 0
+      },
+      "locked": "EACCES",
+      "lockedAfterRestore": "pass",
+      "negativeRefusals": 15,
+      "identicalProof": true,
+      "siblingIntact": true
+    },
+    {
+      "git": "2.47.3",
+      "fs": "ext4",
+      "nativeExit": 255,
+      "originalDots4220006": "N1",
+      "C1": {
+        "13de98a": "pass",
+        "4220006": "pass",
+        "66bbdda": "pass"
+      },
+      "N1": "pass",
+      "observed": {
+        "4220006": {
+          "pointer": "absent",
+          "admin": "absent",
+          "preserved": true
+        },
+        "66bbdda": {
+          "pointer": "absent",
+          "admin": "absent",
+          "preserved": true
+        }
+      },
+      "resumeExit": {
+        "13de98a": 0,
+        "4220006": 1,
+        "66bbdda": 0
+      },
+      "locked": "EACCES",
+      "lockedAfterRestore": "pass",
+      "negativeRefusals": 15,
+      "identicalProof": true,
+      "siblingIntact": true
+    },
+    {
+      "git": "2.47.3",
+      "fs": "tmpfs",
+      "nativeExit": 255,
+      "originalDots4220006": "N1",
+      "C1": {
+        "13de98a": "pass",
+        "4220006": "N1",
+        "66bbdda": "pass"
+      },
+      "N1": "pass",
+      "observed": {
+        "4220006": {
+          "pointer": "canonical",
+          "admin": "absent",
+          "preserved": true
+        },
+        "66bbdda": {
+          "pointer": "canonical",
+          "admin": "absent",
+          "preserved": true
+        }
+      },
+      "resumeExit": {
+        "13de98a": 0,
+        "4220006": 1,
+        "66bbdda": 0
+      },
+      "locked": "EACCES",
+      "lockedAfterRestore": "pass",
+      "negativeRefusals": 15,
+      "identicalProof": true,
+      "siblingIntact": true
+    }
+  ]
+}

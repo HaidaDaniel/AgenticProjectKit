@@ -1,0 +1,466 @@
+Mon Dec 14 09:21:39 UTC 2026
+66bbdda5c8f66c8ae58cc91d6d8f6267a2b222f9
+7b6513a5dc572fbcde3ab9f0b39341f35f0b54ac
+8aa266102be8e204f0926665f939479de5b3df4b
+git version 2.43.0
+v22.22.1
+10.28.1
+taskset -c 0,1 pnpm quality:ci
+
+> agentic-project-kit@0.6.5 quality:ci <repo>
+> pnpm quality:static && pnpm test:coverage
+
+
+> agentic-project-kit@0.6.5 quality:static <repo>
+> pnpm typecheck && pnpm lint && pnpm test:docs && node scripts/check-docs-consistency.mjs
+
+
+> agentic-project-kit@0.6.5 typecheck <repo>
+> tsc -p tsconfig.json --noEmit
+
+
+> agentic-project-kit@0.6.5 lint <repo>
+> eslint src
+
+
+> agentic-project-kit@0.6.5 test:docs <repo>
+> node --test scripts/check-docs-consistency.test.mjs scripts/check-test-discovery.test.mjs
+
+TAP version 13
+# Subtest: fresh source runner refuses missing or escaping test paths
+ok 1 - fresh source runner refuses missing or escaping test paths
+  ---
+  duration_ms: 745.59615
+  type: 'test'
+  ...
+# Subtest: quality and release composition execute each full source suite once
+ok 2 - quality and release composition execute each full source suite once
+  ---
+  duration_ms: 68.760394
+  type: 'test'
+  ...
+# Subtest: hosted parity rejects failed Git status even with empty stdout
+ok 3 - hosted parity rejects failed Git status even with empty stdout
+  ---
+  duration_ms: 1502.395611
+  type: 'test'
+  ...
+# Subtest: pre-push propagates Git status errors and detects drift after checks
+ok 4 - pre-push propagates Git status errors and detects drift after checks
+  ---
+  duration_ms: 861.306998
+  type: 'test'
+  ...
+# Subtest: source suite selects both CLI layers once and preserves process-boundary scenarios
+ok 5 - source suite selects both CLI layers once and preserves process-boundary scenarios
+  ---
+  duration_ms: 3.99483
+  type: 'test'
+  ...
+# Subtest: planning instructions keep backlog cards separate from numeric task IDs
+ok 6 - planning instructions keep backlog cards separate from numeric task IDs
+  ---
+  duration_ms: 228.197434
+  type: 'test'
+  ...
+# Subtest: planning instructions distinguish document proposals from tasks and canonical truth
+ok 7 - planning instructions distinguish document proposals from tasks and canonical truth
+  ---
+  duration_ms: 117.46221
+  type: 'test'
+  ...
+# Subtest: compact test reporter preserves failures, diagnostics, and captured output
+ok 8 - compact test reporter preserves failures, diagnostics, and captured output
+  ---
+  duration_ms: 1.022506
+  type: 'test'
+  ...
+# Subtest: released state passes with reordered rows; historical release content is exempt
+ok 9 - released state passes with reordered rows; historical release content is exempt
+  ---
+  duration_ms: 794.180482
+  type: 'test'
+  ...
+# Subtest: the release index package/candidate identity must match package metadata
+ok 10 - the release index package/candidate identity must match package metadata
+  ---
+  duration_ms: 101.391027
+  type: 'test'
+  ...
+# Subtest: a pre-tag candidate may advance while stable docs stay on the last validated release
+ok 11 - a pre-tag candidate may advance while stable docs stay on the last validated release
+  ---
+  duration_ms: 14.230666
+  type: 'test'
+  ...
+# Subtest: a missing candidate note fails with an actionable diagnostic
+ok 12 - a missing candidate note fails with an actionable diagnostic
+  ---
+  duration_ms: 10.752149
+  type: 'test'
+  ...
+# Subtest: a candidate note must use the package candidate heading
+ok 13 - a candidate note must use the package candidate heading
+  ---
+  duration_ms: 192.979946
+  type: 'test'
+  ...
+# Subtest: the README quickstart install remains pinned to the validated release
+ok 14 - the README quickstart install remains pinned to the validated release
+  ---
+  duration_ms: 182.005331
+  type: 'test'
+  ...
+# Subtest: the getting-started install remains pinned to the validated release
+ok 15 - the getting-started install remains pinned to the validated release
+  ---
+  duration_ms: 548.540707
+  type: 'test'
+  ...
+# Subtest: historical getting-started walkthrough versions remain exempt
+ok 16 - historical getting-started walkthrough versions remain exempt
+  ---
+  duration_ms: 56.824651
+  type: 'test'
+  ...
+# Subtest: a package candidate below the validated release fails
+ok 17 - a package candidate below the validated release fails
+  ---
+  duration_ms: 220.926681
+  type: 'test'
+  ...
+# Subtest: the validated release sentinel rejects malformed and duplicate values
+ok 18 - the validated release sentinel rejects malformed and duplicate values
+  ---
+  duration_ms: 353.032133
+  type: 'test'
+  ...
+# Subtest: a candidate note cannot claim its unpublished version as the latest validated tag
+ok 19 - a candidate note cannot claim its unpublished version as the latest validated tag
+  ---
+  duration_ms: 276.50596
+  type: 'test'
+  ...
+# Subtest: a candidate note cannot directly claim that its release is already published or available
+ok 20 - a candidate note cannot directly claim that its release is already published or available
+  ---
+  duration_ms: 1306.371238
+  type: 'test'
+  ...
+# Subtest: a candidate note may describe future or not-yet-published availability
+ok 21 - a candidate note may describe future or not-yet-published availability
+  ---
+  duration_ms: 630.208789
+  type: 'test'
+  ...
+# Subtest: candidate publication predicates preserve conditional and separate stable-release prose
+ok 22 - candidate publication predicates preserve conditional and separate stable-release prose
+  ---
+  duration_ms: 178.898394
+  type: 'test'
+  ...
+# Subtest: candidate version markup cannot bypass affirmative publication or validation checks
+ok 23 - candidate version markup cannot bypass affirmative publication or validation checks
+  ---
+  duration_ms: 1157.927882
+  type: 'test'
+  ...
+# Subtest: a conditional publication subject may wrap across Markdown lines
+ok 24 - a conditional publication subject may wrap across Markdown lines
+  ---
+  duration_ms: 89.274835
+  type: 'test'
+  ...
+# Subtest: a post-publication promotion with matching package and validated versions passes
+ok 25 - a post-publication promotion with matching package and validated versions passes
+  ---
+  duration_ms: 6.712847
+  type: 'test'
+  ...
+# Subtest: a missing README anchor referenced by the maturity policy is reported
+ok 26 - a missing README anchor referenced by the maturity policy is reported
+  ---
+  duration_ms: 74.749023
+  type: 'test'
+  ...
+# Subtest: missing relative targets and missing documented context paths are actionable
+ok 27 - missing relative targets and missing documented context paths are actionable
+  ---
+  duration_ms: 96.528936
+  type: 'test'
+  ...
+# Subtest: completed task rows cannot be labeled planned or todo
+ok 28 - completed task rows cannot be labeled planned or todo
+  ---
+  duration_ms: 120.150835
+  type: 'test'
+  ...
+# Subtest: CLI reference drift is compared with the imported command registry output
+ok 29 - CLI reference drift is compared with the imported command registry output
+  ---
+  duration_ms: 58.896798
+  type: 'test'
+  ...
+# Subtest: SECURITY.md remains optional until present, then in-scope links are checked
+ok 30 - SECURITY.md remains optional until present, then in-scope links are checked
+  ---
+  duration_ms: 85.909291
+  type: 'test'
+  ...
+# Subtest: malformed task metadata is reported without guessing
+ok 31 - malformed task metadata is reported without guessing
+  ---
+  duration_ms: 23.785513
+  type: 'test'
+  ...
+# Subtest: documentation checker accepts five-digit task ids
+ok 32 - documentation checker accepts five-digit task ids
+  ---
+  duration_ms: 6.501572
+  type: 'test'
+  ...
+# Subtest: progress audit links must resolve from tracked files only
+ok 33 - progress audit links must resolve from tracked files only
+  ---
+  duration_ms: 161.480305
+  type: 'test'
+  ...
+# Subtest: live workspace guidance does not recommend arbitrary separate worktrees
+ok 34 - live workspace guidance does not recommend arbitrary separate worktrees
+  ---
+  duration_ms: 189.349619
+  type: 'test'
+  ...
+# Subtest: every tracked source test is executed by the canonical source runner
+ok 35 - every tracked source test is executed by the canonical source runner
+  ---
+  duration_ms: 10.487321
+  type: 'test'
+  ...
+# Subtest: release-gate safety suites cannot silently disappear
+ok 36 - release-gate safety suites cannot silently disappear
+  ---
+  duration_ms: 1.509298
+  type: 'test'
+  ...
+# Subtest: the discovery guard detects a newly added but unselected suite
+ok 37 - the discovery guard detects a newly added but unselected suite
+  ---
+  duration_ms: 0.365589
+  type: 'test'
+  ...
+# Subtest: test:docs runs the discovery guard itself
+ok 38 - test:docs runs the discovery guard itself
+  ---
+  duration_ms: 2.705607
+  type: 'test'
+  ...
+1..38
+# tests 38
+# suites 0
+# pass 38
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 12029.086192
+Documentation consistency: pass
+
+> agentic-project-kit@0.6.5 test:coverage <repo>
+> c8 --merge-async --reporter=text --reporter=json-summary --all --include=src/**/*.ts --exclude=src/**/*.test.ts --exclude-after-remap --check-coverage --lines=90 --functions=95 --branches=78 --statements=90 pnpm test:source
+
+
+> agentic-project-kit@0.6.5 test:source <repo>
+> node scripts/test-source.mjs src/core/config/schema.test.ts src/core/proposals/proposals.test.ts src/core/backlog/backlog.test.ts src/core/backlog/promote.test.ts src/core/init/init.test.ts src/core/templates/renderer.test.ts src/core/skills/skills.test.ts src/core/tasks/task.test.ts src/core/tasks/lifecycle-worktree.test.ts src/core/docs/adopt.test.ts src/core/docs/context.test.ts src/core/docs/prompt.test.ts src/core/modes/mode.test.ts src/core/audit/audit.test.ts src/core/quality/quality.test.ts src/core/doctor/doctor.test.ts src/core/sync/sync.test.ts src/core/analytics/analytics.test.ts src/cli/backlog-integration.test.ts src/cli/command.test.ts src/cli/cli.test.ts src/core/audit/lint.test.ts src/core/config/mutation-boundary.test.ts src/core/perf/index.test.ts src/core/security/verdict-oracle.test.ts
+
+{"scenario":"missing review","taskId":"0001","title":"Attention review fixture","state":"doing","owner":"fixture-owner","priority":"P2","reason":"Missing independent review evidence.","needsHuman":false,"nextAction":"request independent review for 0001","blockers":["Missing independent review evidence."],"assurance":"fresh-context","review":{"status":"missing"},"assuranceStatus":"unavailable","reviewEscalation":true,"runs":2,"reviewBudget":"8 passes/1 frontier"}
+{"scenario":"blocked missing review","taskId":"0001","title":"Attention review fixture","state":"blocked","owner":"none","priority":"P2","reason":"missing verification evidence for check check-0.","needsHuman":false,"nextAction":"resolve: missing verification evidence for check check-0.","blockers":["missing verification evidence for check check-0.","Missing independent review evidence."],"assurance":"fresh-context","review":{"status":"missing"},"assuranceStatus":"unavailable","reviewEscalation":true,"runs":3,"reviewBudget":"8 passes/1 frontier"}
+{"scenario":"blocked exhausted review budget","taskId":"0001","title":"Attention review fixture","state":"blocked","owner":"none","priority":"P2","reason":"missing verification evidence for check check-0.","needsHuman":true,"nextAction":"resolve: missing verification evidence for check check-0.; operator-only condition requires human escalation for 0001","blockers":["missing verification evidence for check check-0.","Independent review is changes_requested; pass review evidence is required.","Review budget exhausted on a non-passing review; request an explicit human decision."],"assurance":"fresh-context","review":{"status":"current","reviewer":"fixture-reviewer","outcome":"changes_requested"},"assuranceStatus":"unavailable","reviewEscalation":false,"runs":11,"reviewBudget":"8 passes/1 frontier"}
+{"scenario":"blocked frontier budget at cap","taskId":"0001","title":"Attention review fixture","state":"blocked","owner":"none","priority":"P2","reason":"missing verification evidence for check check-0.","needsHuman":true,"nextAction":"resolve: missing verification evidence for check check-0.; operator-only condition requires human escalation for 0001","blockers":["missing verification evidence for check check-0.","Frontier review budget exhausted: 1 scarce-frontier review passes recorded against a maximum of 1; more frontier review requires an explicit policy change.","Independent review is changes_requested; pass review evidence is required."],"assurance":"fresh-context","review":{"status":"current","reviewer":"fixture-reviewer","outcome":"changes_requested"},"assuranceStatus":"unavailable","reviewEscalation":false,"runs":4,"reviewBudget":"8 passes/1 frontier"}
+{"scenario":"stale review","taskId":"0001","title":"Attention review fixture","state":"doing","owner":"fixture-owner","priority":"P4","reason":"review evidence belongs to another candidate revision.","needsHuman":false,"nextAction":"request independent review for 0001","blockers":["review evidence belongs to another candidate revision."],"assurance":"fresh-context","review":{"status":"stale","reviewer":"fixture-reviewer","outcome":"pass"},"assuranceStatus":"unavailable","reviewEscalation":true,"runs":3,"reviewBudget":"8 passes/1 frontier"}
+{"scenario":"changes requested","taskId":"0001","title":"Attention review fixture","state":"doing","owner":"fixture-owner","priority":"P2","reason":"Independent review is changes_requested; pass review evidence is required.","needsHuman":false,"nextAction":"run fixer for 0001; then request independent review","blockers":["Independent review is changes_requested; pass review evidence is required."],"assurance":"fresh-context","review":{"status":"current","reviewer":"fixture-reviewer","outcome":"changes_requested"},"assuranceStatus":"unavailable","reviewEscalation":false,"runs":3,"reviewBudget":"8 passes/1 frontier"}
+{"scenario":"exhausted nonpassing review","taskId":"0001","title":"Attention review fixture","state":"doing","owner":"fixture-owner","priority":"P2","reason":"Independent review is changes_requested; pass review evidence is required.","needsHuman":true,"nextAction":"request explicit operator decision with apk task decision 0001","blockers":["Independent review is changes_requested; pass review evidence is required.","Review budget exhausted on a non-passing review; request an explicit human decision."],"assurance":"fresh-context","review":{"status":"current","reviewer":"fixture-reviewer","outcome":"changes_requested"},"assuranceStatus":"unavailable","reviewEscalation":false,"runs":10,"reviewBudget":"8 passes/1 frontier"}
+{"scenario":"exhausted stale review","taskId":"0001","title":"Attention review fixture","state":"doing","owner":"fixture-owner","priority":"P2","reason":"review evidence belongs to another candidate revision.","needsHuman":true,"nextAction":"request explicit operator decision with apk task decision 0001","blockers":["review evidence belongs to another candidate revision.","Review budget exhausted; request an explicit human decision."],"assurance":"fresh-context","review":{"status":"stale","reviewer":"fixture-reviewer","outcome":"pass"},"assuranceStatus":"unavailable","reviewEscalation":true,"runs":10,"reviewBudget":"8 passes/1 frontier"}
+{"scenario":"explicit frontier policy approval","taskId":"0001","title":"Attention review fixture","state":"doing","owner":"fixture-owner","priority":"P2","reason":"Frontier review budget exhausted: 1 scarce-frontier review passes recorded against a maximum of 1; more frontier review requires an explicit policy change.","needsHuman":true,"nextAction":"request explicit operator policy change for task 0001; inspect apk task gate 0001","blockers":["Frontier review budget exhausted: 1 scarce-frontier review passes recorded against a maximum of 1; more frontier review requires an explicit policy change.","Independent review is changes_requested; pass review evidence is required."],"assurance":"fresh-context","review":{"status":"current","reviewer":"fixture-reviewer","outcome":"changes_requested"},"assuranceStatus":"unavailable","reviewEscalation":false,"runs":3,"reviewBudget":"8 passes/1 frontier"}
+{"scenario":"review not required","taskId":"0001","title":"Attention review fixture","state":"doing","owner":"fixture-owner","priority":"P3","reason":"missing verification evidence for check check-0.","needsHuman":false,"nextAction":"run verification for 0001","blockers":["missing verification evidence for check check-0."],"assurance":"self-check","review":{"status":"not-required"},"assuranceStatus":"not-required","reviewEscalation":false,"runs":2,"reviewBudget":"8 passes/1 frontier"}
+{"scenario":"passing review with verification blocker","taskId":"0001","title":"Attention review fixture","state":"doing","owner":"fixture-owner","priority":"P2","reason":"missing verification evidence for check check-0.","needsHuman":false,"nextAction":"run verification for 0001","blockers":["missing verification evidence for check check-0.","Missing current report evidence.","Missing current evidence evidence."],"assurance":"fresh-context","review":{"status":"current","reviewer":"fixture-reviewer","outcome":"pass"},"assuranceStatus":"satisfied","reviewEscalation":false,"runs":3,"reviewBudget":"8 passes/1 frontier"}
+{"scenario":"unknown journal with operator keywords","taskId":"0001","title":"Attention review fixture","state":"doing","owner":"fixture-owner","priority":"P4","reason":"Invalid task evidence:","needsHuman":false,"nextAction":"inspect task 0001 evidence and worker-session diagnostics; retry attention","blockers":["Invalid task evidence:"],"assurance":"fresh-context","review":{"status":"unknown"},"assuranceStatus":"unavailable","reviewEscalation":true,"runs":0,"reviewBudget":"8 passes/1 frontier"}
+{"scenario":"unknown session usage","taskId":"0001","title":"Attention review fixture","state":"doing","owner":"fixture-owner","priority":"P2","reason":"Frontier run budget exhausted: 9007199254740991 scarce-frontier worker runs recorded against a maximum of 1; more frontier work requires an explicit policy cha…","needsHuman":false,"nextAction":"inspect task 0001 evidence and worker-session diagnostics; retry attention","blockers":["Frontier run budget exhausted: 9007199254740991 scarce-frontier worker runs recorded against a maximum of 1; more frontier work requires an explicit policy cha…","Missing independent review evidence."],"assurance":"fresh-context","review":{"status":"missing"},"assuranceStatus":"unavailable","reviewEscalation":true,"runs":2,"reviewBudget":"8 passes/1 frontier"}
+{"scenario":"passing at total cap with another blocker","taskId":"0001","title":"Attention review fixture","state":"doing","owner":"fixture-owner","priority":"P2","reason":"missing verification evidence for check check-0.","needsHuman":false,"nextAction":"run verification for 0001","blockers":["missing verification evidence for check check-0.","Missing current report evidence.","Missing current evidence evidence."],"assurance":"fresh-context","review":{"status":"current","reviewer":"fixture-reviewer","outcome":"pass"},"assuranceStatus":"satisfied","reviewEscalation":false,"runs":10,"reviewBudget":"8 passes/1 frontier"}
+{"scenario":"passing at frontier cap with another blocker","taskId":"0001","title":"Attention review fixture","state":"doing","owner":"fixture-owner","priority":"P2","reason":"missing verification evidence for check check-0.","needsHuman":false,"nextAction":"run verification for 0001","blockers":["missing verification evidence for check check-0.","Missing current report evidence.","Missing current evidence evidence."],"assurance":"fresh-context","review":{"status":"current","reviewer":"fixture-reviewer","outcome":"pass"},"assuranceStatus":"satisfied","reviewEscalation":false,"runs":3,"reviewBudget":"8 passes/1 frontier"}
+{"scenario":"passing after total overrun","taskId":"0001","title":"Attention review fixture","state":"doing","owner":"fixture-owner","priority":"P2","reason":"Review budget overrun: 9 review passes recorded against an effective maximum of 8; an explicit policy change is required.","needsHuman":true,"nextAction":"request explicit operator policy change for task 0001; inspect apk task gate 0001","blockers":["Review budget overrun: 9 review passes recorded against an effective maximum of 8; an explicit policy change is required."],"assurance":"fresh-context","review":{"status":"current","reviewer":"fixture-reviewer","outcome":"pass"},"assuranceStatus":"satisfied","reviewEscalation":false,"runs":11,"reviewBudget":"8 passes/1 frontier"}
+{"scenario":"passing after frontier overrun","taskId":"0001","title":"Attention review fixture","state":"doing","owner":"fixture-owner","priority":"P2","reason":"Frontier review budget exhausted: 2 scarce-frontier review passes recorded against a maximum of 1; more frontier review requires an explicit policy change.","needsHuman":true,"nextAction":"request explicit operator policy change for task 0001; inspect apk task gate 0001","blockers":["Frontier review budget exhausted: 2 scarce-frontier review passes recorded against a maximum of 1; more frontier review requires an explicit policy change."],"assurance":"fresh-context","review":{"status":"current","reviewer":"fixture-reviewer","outcome":"pass"},"assuranceStatus":"satisfied","reviewEscalation":false,"runs":4,"reviewBudget":"8 passes/1 frontier"}
+{"scenario":"budget blocker omitted from bounded list","taskId":"0001","title":"Attention review fixture","state":"doing","owner":"fixture-owner","priority":"P3","reason":"missing verification evidence for check check-0.","needsHuman":true,"nextAction":"request explicit operator decision with apk task decision 0001","blockers":["missing verification evidence for check check-0.","missing verification evidence for check check-1.","missing verification evidence for check check-2.","missing verification evidence for check check-3.","missing verification evidence for check check-4.","missing verification evidence for check check-5.","missing verification evidence for check check-6.","missing verification evidence for check check-7."],"assurance":"fresh-context","review":{"status":"stale","reviewer":"fixture-reviewer","outcome":"pass"},"assuranceStatus":"unavailable","reviewEscalation":true,"runs":10,"reviewBudget":"8 passes/1 frontier"}
+{"scenario":"current acceptance with other blocker","taskId":"0001","title":"Attention review fixture","state":"doing","owner":"fixture-owner","priority":"P2","reason":"missing verification evidence for check check-0.","needsHuman":false,"nextAction":"run verification for 0001","blockers":["missing verification evidence for check check-0.","Missing current report evidence.","Missing current evidence evidence."],"assurance":"fresh-context","review":{"status":"stale","reviewer":"fixture-reviewer","outcome":"pass"},"assuranceStatus":"unavailable","reviewEscalation":true,"runs":11,"reviewBudget":"8 passes/1 frontier"}
+{"scenario":"stale acceptance cannot reopen budget","taskId":"0001","title":"Attention review fixture","state":"doing","owner":"fixture-owner","priority":"P2","reason":"review evidence belongs to another candidate revision.","needsHuman":true,"nextAction":"request explicit operator decision with apk task decision 0001","blockers":["review evidence belongs to another candidate revision.","Review budget exhausted; request an explicit human decision."],"assurance":"fresh-context","review":{"status":"stale","reviewer":"fixture-reviewer","outcome":"pass"},"assuranceStatus":"unavailable","reviewEscalation":true,"runs":11,"reviewBudget":"8 passes/1 frontier"}
+{"scenario":"current grant reopens review budget","taskId":"0001","title":"Attention review fixture","state":"doing","owner":"fixture-owner","priority":"P4","reason":"review evidence belongs to another candidate revision.","needsHuman":false,"nextAction":"request independent review for 0001","blockers":["review evidence belongs to another candidate revision."],"assurance":"fresh-context","review":{"status":"stale","reviewer":"fixture-reviewer","outcome":"pass"},"assuranceStatus":"unavailable","reviewEscalation":true,"runs":11,"reviewBudget":"8 passes/1 frontier"}
+{"scenario":"operator requests changes","taskId":"0001","title":"Attention review fixture","state":"doing","owner":"fixture-owner","priority":"P2","reason":"Human decision changes-required (actor=fixture-operator) requires further changes; the gate needs an independent review pass.","needsHuman":false,"nextAction":"run fixer for 0001; then request independent review","blockers":["Human decision changes-required (actor=fixture-operator) requires further changes; the gate needs an independent review pass."],"assurance":"fresh-context","review":{"status":"current","reviewer":"fixture-reviewer","outcome":"pass"},"assuranceStatus":"satisfied","reviewEscalation":false,"runs":4,"reviewBudget":"8 passes/1 frontier"}
+{"producer":"worker","scenario":"short-spacing","sourceSummaryLength":17,"reasonLength":17,"findingLengths":[17],"fromRunId":"handoff-source","canonicalUnchanged":true}
+{"producer":"worker","scenario":"finding-boundary","findingLengths":[319,320],"fromRunId":"handoff-source","canonicalUnchanged":true}
+{"producer":"worker","scenario":"319","sourceSummaryLength":319,"reasonLength":319,"findingLengths":[5],"fromRunId":"handoff-source","canonicalUnchanged":true}
+{"producer":"worker","scenario":"320","sourceSummaryLength":320,"reasonLength":320,"findingLengths":[5],"fromRunId":"handoff-source","canonicalUnchanged":true}
+{"producer":"worker","scenario":"321","sourceSummaryLength":321,"reasonLength":320,"findingLengths":[5],"fromRunId":"handoff-source","canonicalUnchanged":true}
+{"producer":"worker","scenario":"joined","sourceSummaryLength":810,"reasonLength":320,"findingLengths":[201,201,201,201],"fromRunId":"handoff-source","canonicalUnchanged":true}
+{"producer":"worker","scenario":"unicode","sourceSummaryLength":800,"reasonLength":320,"findingLengths":[12],"fromRunId":"handoff-source","canonicalUnchanged":true}
+{"producer":"worker","scenario":"fallback","sourceSummaryLength":810,"reasonLength":320,"findingLengths":[320],"fromRunId":"handoff-source","canonicalUnchanged":true}
+{"producer":"worker","scenario":"no-summary","findingLengths":[13],"fromRunId":"handoff-source","canonicalUnchanged":true}
+{"producer":"worker","scenario":"no-text","findingLengths":[],"fromRunId":"handoff-source","canonicalUnchanged":true}
+{"producer":"worker","scenario":"32-findings","sourceSummaryLength":7,"reasonLength":7,"findingLengths":[318,318,318,318,318,318,318,318,318,318,319,319,319,319,319,319,319,319,319,319,319,319,319,319,319,319,319,319,319,319,319,319],"fromRunId":"handoff-source","canonicalUnchanged":true}
+{"producer":"standalone","scenario":"short-spacing","sourceSummaryLength":17,"reasonLength":17,"findingLengths":[17],"fromRunId":"handoff-source","canonicalUnchanged":true}
+{"producer":"standalone","scenario":"finding-boundary","findingLengths":[319,320],"fromRunId":"handoff-source","canonicalUnchanged":true}
+{"producer":"standalone","scenario":"319","sourceSummaryLength":319,"reasonLength":319,"findingLengths":[5],"fromRunId":"handoff-source","canonicalUnchanged":true}
+{"producer":"standalone","scenario":"320","sourceSummaryLength":320,"reasonLength":320,"findingLengths":[5],"fromRunId":"handoff-source","canonicalUnchanged":true}
+{"producer":"standalone","scenario":"321","sourceSummaryLength":321,"reasonLength":320,"findingLengths":[5],"fromRunId":"handoff-source","canonicalUnchanged":true}
+{"producer":"standalone","scenario":"joined","sourceSummaryLength":810,"reasonLength":320,"findingLengths":[201,201,201,201],"fromRunId":"handoff-source","canonicalUnchanged":true}
+{"producer":"standalone","scenario":"unicode","sourceSummaryLength":800,"reasonLength":320,"findingLengths":[12],"fromRunId":"handoff-source","canonicalUnchanged":true}
+{"producer":"standalone","scenario":"fallback","sourceSummaryLength":810,"reasonLength":320,"findingLengths":[],"fromRunId":"handoff-source","canonicalUnchanged":true}
+{"producer":"standalone","scenario":"no-summary","findingLengths":[13],"fromRunId":"handoff-source","canonicalUnchanged":true}
+{"producer":"standalone","scenario":"no-text","findingLengths":[],"fromRunId":"handoff-source","canonicalUnchanged":true}
+{"producer":"standalone","scenario":"32-findings","sourceSummaryLength":7,"reasonLength":7,"findingLengths":[318,318,318,318,318,318,318,318,318,318,319,319,319,319,319,319,319,319,319,319,319,319,319,319,319,319,319,319,319,319,319,319],"fromRunId":"handoff-source","canonicalUnchanged":true}
+Claim preflight: Evidence category benchmark is required but not declared. Evidence category live is required but not declared. Evidence category report is required but not declared. Declare a real required check with environment "ci" or "live", profile "report", type "manual", evidenceType "benchmark", or an artifact/evidence reference before implementation; do not weaken the completion policy.
+Claim preflight: Declare at least one evidence category in verification checks. Evidence category live is required but not declared. Declare a real required check with environment "ci" or "live", profile "report", type "manual", evidenceType "benchmark", or an artifact/evidence reference before implementation; do not weaken the completion policy.
+tests 1315
+suites 0
+pass 1315
+fail 0
+cancelled 0
+skipped 0
+todo 0
+duration_ms 1082460.879405
+----------------------------|---------|----------|---------|---------|------------------------------
+File                        | % Stmts | % Branch | % Funcs | % Lines | Uncovered Line #s            
+----------------------------|---------|----------|---------|---------|------------------------------
+All files                   |   91.46 |    83.13 |   98.36 |   91.46 |                              
+ cli                        |   98.09 |    93.58 |     100 |   98.09 |                              
+  command-registry.ts       |   99.04 |    91.66 |     100 |   99.04 | 369-370,413-414              
+  index.ts                  |    87.5 |    88.23 |     100 |    87.5 | 17-19,31-33                  
+  version.ts                |     100 |    97.29 |     100 |     100 | 29                           
+ cli/commands               |   86.46 |    77.73 |   97.45 |   86.46 |                              
+  adopt.ts                  |   89.28 |    85.71 |     100 |   89.28 | 29-31,36-38,81-83            
+  agent.ts                  |   85.34 |       75 |     100 |   85.34 | ...-82,91-97,104-105,110-111 
+  analytics.ts              |   87.95 |    68.42 |     100 |   87.95 | ...5,37-38,52-53,60-61,75-76 
+  attention.ts              |    92.3 |    81.81 |     100 |    92.3 | 25-27                        
+  audit.ts                  |   85.71 |    72.72 |     100 |   85.71 | 30-32,39-41                  
+  backlog.ts                |   87.33 |    66.31 |   92.85 |   87.33 | ...7,230-233,253-255,290-291 
+  context.ts                |      80 |    48.64 |     100 |      80 | ...6-87,93-94,99-100,132-134 
+  doctor.ts                 |   83.78 |    81.81 |     100 |   83.78 | 25-27,34-36                  
+  execution.ts              |   95.56 |    86.86 |     100 |   95.56 | 82-83,99-100,104-105,196-198 
+  export.ts                 |   78.99 |    77.77 |     100 |   78.99 | 53-55,57-59,74-83,86-94      
+  init.ts                   |   81.13 |    76.47 |     100 |   81.13 | 25-27,37-38,41-42,50-52      
+  language.ts               |   88.09 |    71.42 |     100 |   88.09 | 42-43,56-57,67-68,76-79      
+  lint.ts                   |   84.21 |    72.72 |     100 |   84.21 | 26-28,35-37                  
+  mode.ts                   |   54.54 |       50 |     100 |   54.54 | 24-43                        
+  next-task.ts              |   90.62 |    83.33 |     100 |   90.62 | 46-48,61-63                  
+  perf.ts                   |   74.52 |    58.33 |     100 |   74.52 | ...78-80,89-91,94-96,100-105 
+  prompt.ts                 |   88.38 |    78.84 |     100 |   88.38 | ...0,106-107,113-114,152-154 
+  proposal.ts               |   89.43 |    71.81 |    90.9 |   89.43 | ...8,207-210,232-238,263-264 
+  quality.ts                |   78.26 |    76.92 |     100 |   78.26 | 28-30,39-45                  
+  resources.ts              |   89.65 |    73.33 |     100 |   89.65 | 38-40,47-49                  
+  skills.ts                 |   73.75 |    72.09 |      75 |   73.75 | ...1,114-116,133-135,137-141 
+  status.ts                 |    87.5 |       85 |     100 |    87.5 | 26-28,30-32                  
+  suggest-context.ts        |   79.68 |       65 |     100 |   79.68 | ...6,40-41,49-50,55-56,61-63 
+  sync.ts                   |   94.54 |    88.23 |     100 |   94.54 | 39-41                        
+  task-state.ts             |   89.06 |    77.27 |     100 |   89.06 | ...0,142-143,162-163,185-187 
+  task.ts                   |   88.37 |    81.72 |     100 |   88.37 | ...-1451,1467-1487,1514-1516 
+  tasks.ts                  |   87.97 |     87.5 |     100 |   87.97 | 47-48,61-63,132-135,139-148  
+  work.ts                   |   85.26 |       75 |     100 |   85.26 | ...6-177,181,187-188,205-206 
+  workers.ts                |   91.89 |    81.81 |     100 |   91.89 | 24-26                        
+  workspaces.ts             |   82.96 |    78.16 |   91.66 |   82.96 | ...7,233-234,237-238,264-265 
+ core/agents                |   93.44 |    80.88 |   97.56 |   93.44 |                              
+  index.ts                  |   93.44 |    80.88 |   97.56 |   93.44 | ...4,613-614,631-643,671-672 
+ core/analytics             |   91.47 |     92.1 |   88.88 |   91.47 |                              
+  index.ts                  |   91.47 |     92.1 |   88.88 |   91.47 | 38-40,44-45,55-65,176-178    
+ core/audit                 |   94.83 |    85.17 |     100 |   94.83 |                              
+  index.ts                  |   94.72 |    78.65 |     100 |   94.72 | ...3,257-262,281-286,352-356 
+  lint.ts                   |   94.91 |     88.5 |     100 |   94.91 | ...2,434-435,463-469,574-580 
+ core/backlog               |   91.83 |    81.59 |     100 |   91.83 |                              
+  index.ts                  |   89.51 |    80.71 |     100 |   89.51 | ...5,462-464,500-501,531-532 
+  promote.ts                |   95.53 |    83.51 |     100 |   95.53 | ...3,215-218,264-265,268-270 
+ core/config                |   94.76 |    89.45 |     100 |   94.76 |                              
+  compatibility.ts          |   93.55 |     89.7 |     100 |   93.55 | ...-75,78-79,106-116,236-238 
+  defaults.ts               |     100 |      100 |     100 |     100 |                              
+  errors.ts                 |     100 |      100 |     100 |     100 |                              
+  file.ts                   |     100 |      100 |     100 |     100 |                              
+  index.ts                  |     100 |      100 |     100 |     100 |                              
+  local-preferences.ts      |   97.72 |    95.23 |     100 |   97.72 | 92-93,142-143                
+  paths.ts                  |   92.92 |    85.18 |     100 |   92.92 | ...6,131-134,145-146,172-175 
+  schema.ts                 |   92.43 |    88.27 |     100 |   92.43 | ...7,367-368,377-379,387-389 
+  types.ts                  |     100 |      100 |     100 |     100 |                              
+ core/context-suggestions   |   94.73 |     82.4 |     100 |   94.73 |                              
+  index.ts                  |   94.73 |     82.4 |     100 |   94.73 | ...6,325-326,350-352,358-360 
+ core/docs                  |   95.47 |    90.67 |   96.77 |   95.47 |                              
+  adopt.ts                  |   98.55 |    93.44 |     100 |   98.55 | ...4,209-210,289-290,673-675 
+  context.ts                |   91.38 |    89.52 |   94.59 |   91.38 | ...7,546-547,655-658,666-669 
+  minimal.ts                |   97.46 |    83.33 |     100 |   97.46 | 59-60                        
+  prompt.ts                 |   97.92 |    89.58 |     100 |   97.92 | 153-156                      
+ core/doctor                |   93.36 |    82.24 |     100 |   93.36 |                              
+  index.ts                  |   92.08 |    84.61 |     100 |   92.08 | ...2,368-369,394-395,413-414 
+  installation.ts           |   96.11 |     79.6 |     100 |   96.11 | 134-136,144-145,147-149      
+ core/execution             |   92.93 |    85.05 |   96.77 |   92.93 |                              
+  calibrate.ts              |   90.88 |    83.48 |   91.66 |   90.88 | ...4,309-315,324-325,378-382 
+  index.ts                  |   94.32 |    85.77 |     100 |   94.32 | ...3,510-511,559-561,568-579 
+ core/exporters             |   96.91 |    91.25 |   93.75 |   96.91 |                              
+  index.ts                  |   96.91 |    91.25 |   93.75 |   96.91 | ...1,491-492,496-497,500-501 
+ core/init                  |   97.16 |    91.04 |     100 |   97.16 |                              
+  index.ts                  |   97.16 |    91.04 |     100 |   97.16 | ...3,381-382,693-696,698-701 
+ core/modes                 |     100 |      100 |     100 |     100 |                              
+  index.ts                  |     100 |      100 |     100 |     100 |                              
+ core/perf                  |   90.94 |    82.57 |   93.18 |   90.94 |                              
+  index.ts                  |   90.94 |    82.57 |   93.18 |   90.94 | ...2,447-455,458-469,829-868 
+ core/proposals             |   87.42 |    74.43 |   97.67 |   87.42 |                              
+  git.ts                    |   81.96 |    67.46 |   85.71 |   81.96 | ...6,266-267,269-272,299-303 
+  index.ts                  |   89.04 |    75.87 |     100 |   89.04 | ...-1010,1045-1048,1058-1060 
+ core/quality               |   95.09 |    89.18 |     100 |   95.09 |                              
+  index.ts                  |   95.09 |    89.18 |     100 |   95.09 | ...0,395-396,595-597,601-614 
+ core/repository            |   90.41 |    82.52 |     100 |   90.41 |                              
+  lifecycle-limits.ts       |     100 |      100 |     100 |     100 |                              
+  lifecycle-preservation.ts |   88.47 |    70.81 |     100 |   88.47 | ...8,402-403,426-427,442-443 
+  lifecycle-publication.ts  |    96.4 |    90.32 |     100 |    96.4 | 30,50,65-66,88-89            
+  lifecycle-removal.ts      |   89.87 |    82.47 |     100 |   89.87 | ...3-126,134,181-182,228-237 
+  lifecycle-sources.ts      |    90.4 |    86.36 |     100 |    90.4 | ...5,848-851,854-856,882-884 
+ core/resources             |   91.02 |    78.52 |   96.66 |   91.02 |                              
+  detect.ts                 |   96.65 |       85 |     100 |   96.65 | 66-67,166-170                
+  index.ts                  |   87.74 |    76.42 |   95.45 |   87.74 | ...5,248-249,264-270,343-344 
+ core/scanners              |   97.55 |    92.97 |     100 |   97.55 |                              
+  index.ts                  |   97.55 |    92.97 |     100 |   97.55 | ...4,182-184,231-232,510-513 
+ core/skills                |   91.95 |    75.18 |     100 |   91.95 |                              
+  index.ts                  |   91.95 |    75.18 |     100 |   91.95 | ...1,388-389,412-413,444-445 
+ core/status                |   95.93 |    90.04 |   97.56 |   95.93 |                              
+  attention.ts              |   91.26 |    91.52 |     100 |   91.26 | 56-57,89-90,144-145,237-252  
+  index.ts                  |   96.46 |    88.33 |   96.15 |   96.46 | ...3,636-637,642-644,710-711 
+  workers.ts                |   99.17 |     93.4 |     100 |   99.17 | 87-88                        
+ core/sync                  |   97.93 |    97.05 |     100 |   97.93 |                              
+  index.ts                  |   97.93 |    97.05 |     100 |   97.93 | 48-50                        
+ core/tasks                 |   92.23 |     84.6 |   98.56 |   92.23 |                              
+  apk-verification.ts       |   91.11 |     64.7 |     100 |   91.11 | 24-25,28-29,32-33,82-83      
+  archive-git-safety.ts     |      92 |    87.09 |     100 |      92 | 23-24,47-48,82-83,88-89      
+  claim-recovery.ts         |   92.06 |    78.73 |   96.77 |   92.06 | ...-1137,1159-1162,1238-1247 
+  common-lock.ts            |   97.18 |       80 |     100 |   97.18 | 20-21                        
+  completion-format.ts      |     100 |      100 |     100 |     100 |                              
+  diagnostics.ts            |   95.86 |    88.96 |   96.87 |   95.86 | ...7,234-240,369-370,438-439 
+  dogfood.ts                |   93.16 |    83.33 |     100 |   93.16 | ...4,399-400,404-405,414-415 
+  evidence.ts               |   88.81 |    77.62 |     100 |   88.81 | ...9,832-834,849-850,864-865 
+  gate.ts                   |   91.08 |    87.08 |     100 |   91.08 | ...-1336,1338-1341,1358-1368 
+  index.ts                  |   92.55 |    85.16 |   99.27 |   92.55 | ...-9003,9006-9007,9018-9019 
+  lock.ts                   |   88.53 |    85.39 |   96.15 |   88.53 | ...2,489-503,522-523,526-527 
+  package-contract.ts       |   92.25 |    84.21 |   88.88 |   92.25 | ...8,246-247,297-299,309-310 
+  policy.ts                 |      99 |    93.82 |     100 |      99 | 395-396,398-399              
+  provenance.ts             |   97.21 |    82.04 |     100 |   97.21 | ...0,396-397,550-551,661-662 
+  reconciliation.ts         |   90.98 |    75.38 |   96.55 |   90.98 | ...2,658-661,664-665,671-672 
+  review.ts                 |   93.93 |    85.01 |     100 |   93.93 | ...5,857-858,869-870,875-876 
+  verification-processes.ts |   95.75 |    84.82 |     100 |   95.75 | ...1,106-107,146-147,225-226 
+  verification-runs.ts      |   94.85 |    90.99 |   96.66 |   94.85 | ...8,485-486,591-592,609-612 
+  workflow.ts               |   82.69 |    80.76 |     100 |   82.69 | ...3,762-765,798-806,876-877 
+ core/templates             |     100 |      100 |     100 |     100 |                              
+  index.ts                  |     100 |      100 |     100 |     100 |                              
+  task-templates.ts         |     100 |      100 |     100 |     100 |                              
+ core/work                  |   90.25 |    81.55 |   98.76 |   90.25 |                              
+  contract.ts               |   94.01 |    78.88 |   96.77 |   94.01 | ...1,386-387,511-512,527-528 
+  index.ts                  |   89.87 |    82.27 |     100 |   89.87 | ...-1026,1058-1059,1062-1063 
+  session.ts                |   86.88 |    82.46 |     100 |   86.88 | ...3,425-426,430-431,453-454 
+ core/workspaces            |   84.86 |    76.82 |   99.27 |   84.86 |                              
+  adoption.ts               |   82.13 |    55.93 |     100 |   82.13 | ...1,314-317,376-379,391-399 
+  index.ts                  |    84.4 |    78.38 |   99.08 |    84.4 | ...-3438,3447-3454,3460-3464 
+  reservations.ts           |   91.42 |    78.23 |     100 |   91.42 | ...1,390-393,401-402,404-405 
+----------------------------|---------|----------|---------|---------|------------------------------
+Mon Dec 14 09:42:44 UTC 2026

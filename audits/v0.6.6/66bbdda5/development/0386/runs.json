@@ -1,0 +1,216 @@
+[
+  {
+    "runId": "verify-1797237170939-34uw4z",
+    "head": "7f4d9b158a6f15b738ab7784d18854f3084d268f",
+    "terminal": "fail",
+    "checks": [
+      {
+        "id": "evidence-1797237275221-v6xxf3",
+        "time": "2026-12-14T08:34:35.221Z",
+        "checkId": "quality",
+        "command": "pnpm quality:ci",
+        "result": "fail",
+        "summary": "command was cancelled with SIGTERM; rerun verification when ready",
+        "originalLineSha256": "4f3c39bde61c98735970b93a1b370565aa58e15546848efa2deaebae78756a6a"
+      },
+      {
+        "id": "evidence-1797237275261-7e4f75",
+        "time": "2026-12-14T08:34:35.261Z",
+        "checkId": "build-current",
+        "command": "rm -rf dist && pnpm build && dist_status=$(git status --porcelain --untracked-files=all --ignored=matching -- dist) && test -z \"$dist_status\"",
+        "result": "fail",
+        "summary": "command was cancelled; rerun verification when ready",
+        "originalLineSha256": "3eb7a983f2e0bf97eb53e1172f53fe1ff039d3333caffcf49caccacf8424a28e"
+      },
+      {
+        "id": "evidence-1797237275301-d0r4by",
+        "time": "2026-12-14T08:34:35.301Z",
+        "checkId": "qualification",
+        "result": "unavailable",
+        "summary": "Check recovery and receipt preservation against the candidate.",
+        "originalLineSha256": "683da209f395855cc8d81ed200870868f856a21161a77f9664bb54232dca4591"
+      }
+    ],
+    "journal": [
+      {
+        "event": "started",
+        "time": "2026-12-14T08:32:51.026Z",
+        "taskId": "0386",
+        "linuxGuarded": true,
+        "originalLineSha256": "dfe9a775d682893d42c54cd1d183dd5c1d49da0f600aaf77ba3bd193765d9adb"
+      },
+      {
+        "event": "terminal",
+        "time": "2026-12-14T08:34:35.358Z",
+        "taskId": "0386",
+        "outcome": "fail",
+        "endTime": "2026-12-14T08:34:35.358Z",
+        "reason": "verify failed (verify-1797237170939-34uw4z)",
+        "originalLineSha256": "27a7b51e93c285d8b994090a759e61e221ec1747d020862f2a227af1a87a74b1"
+      }
+    ],
+    "retainedLogs": {
+      "final-command.log": {
+        "rawSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "publishedSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "originalBytes": 0
+      },
+      "quality.log": {
+        "rawSha256": "00610c6ca46241f06ba38a8810be58068cd11be9c973b7cf43efe9271bf9f0b1",
+        "publishedSha256": "c04f65b687c92341a53a5ba24b52e06410b5785465d90b2ce9d14fbe111909d1",
+        "originalBytes": 11292
+      },
+      "verify.log": {
+        "rawSha256": "805e71e3316b51277cf3a60cd426e9f6d74877c2b332001e4e09b36f2aada293",
+        "publishedSha256": "805e71e3316b51277cf3a60cd426e9f6d74877c2b332001e4e09b36f2aada293",
+        "originalBytes": 1067
+      }
+    },
+    "qualityDurationMs": 103520,
+    "qualitySignal": "SIGTERM",
+    "qualityExit": null,
+    "outputLogArgument": ".agentic/verify/npm-debug.log.0386-7f4d9b1-1797237168"
+  },
+  {
+    "runId": "verify-1797237284271-vpzcfw",
+    "head": "7f4d9b158a6f15b738ab7784d18854f3084d268f",
+    "terminal": "fail",
+    "checks": [
+      {
+        "id": "evidence-1797237406194-kz8vj1",
+        "time": "2026-12-14T08:36:46.194Z",
+        "checkId": "quality",
+        "command": "pnpm quality:ci",
+        "result": "fail",
+        "summary": "command was cancelled with SIGTERM; rerun verification when ready",
+        "originalLineSha256": "5f94447d3a0a9ab04d09157c77d1d3e4bbdb5cefd02eb7c66817ad3d4276c979"
+      },
+      {
+        "id": "evidence-1797237406224-6biqn4",
+        "time": "2026-12-14T08:36:46.224Z",
+        "checkId": "build-current",
+        "command": "rm -rf dist && pnpm build && dist_status=$(git status --porcelain --untracked-files=all --ignored=matching -- dist) && test -z \"$dist_status\"",
+        "result": "fail",
+        "summary": "command was cancelled; rerun verification when ready",
+        "originalLineSha256": "e964d183aee9906a58e5ca8175be552c3c76c453aefb1383b5c66e5ab0757ed7"
+      },
+      {
+        "id": "evidence-1797237406235-rk0ok2",
+        "time": "2026-12-14T08:36:46.235Z",
+        "checkId": "qualification",
+        "result": "unavailable",
+        "summary": "Check recovery and receipt preservation against the candidate.",
+        "originalLineSha256": "527776a12b4e526a6b40f23c3bc65d4501748f1cb38bd3189ccef546f2438a89"
+      }
+    ],
+    "journal": [
+      {
+        "event": "started",
+        "time": "2026-12-14T08:34:44.342Z",
+        "taskId": "0386",
+        "linuxGuarded": true,
+        "originalLineSha256": "7bd6318198895a0f002ffe65441c7dd8b9979a27ffd086f7755f5c5c9751f4c6"
+      },
+      {
+        "event": "terminal",
+        "time": "2026-12-14T08:36:46.248Z",
+        "taskId": "0386",
+        "outcome": "fail",
+        "endTime": "2026-12-14T08:36:46.248Z",
+        "reason": "verify failed (verify-1797237284271-vpzcfw)",
+        "originalLineSha256": "33f805f5fde49be2997b926d819b2a19625e40dd71a3ca8645a07253210038f3"
+      }
+    ],
+    "retainedLogs": {
+      "final-command.log": {
+        "rawSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "publishedSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "originalBytes": 0
+      },
+      "quality.log": {
+        "rawSha256": "2c3fd82e11f72b5737c4768d83f287bb7e54caa62cb3560c4997d67453c51965",
+        "publishedSha256": "07f807f8ea986fef9ffb75b01d768f8fe224b2ee698f3c52db507692b78ffec0",
+        "originalBytes": 14469
+      },
+      "verify.log": {
+        "rawSha256": "06bf104cb1a9b1ce127c48c5a2cba4dd76d9831b29ce9f23e731129419d74dfb",
+        "publishedSha256": "06bf104cb1a9b1ce127c48c5a2cba4dd76d9831b29ce9f23e731129419d74dfb",
+        "originalBytes": 1067
+      }
+    },
+    "qualityDurationMs": 121397,
+    "qualitySignal": "SIGTERM",
+    "qualityExit": null,
+    "outputLogArgument": ".agentic/verify/npm-debug.log.0386-7f4d9b1-1797237281"
+  },
+  {
+    "runId": "verify-1797237416135-ii6ik4",
+    "head": "7f4d9b158a6f15b738ab7784d18854f3084d268f",
+    "terminal": "fail",
+    "checks": [
+      {
+        "id": "evidence-1797238860818-4o2kl4",
+        "time": "2026-12-14T09:01:00.818Z",
+        "checkId": "quality",
+        "command": "pnpm quality:ci",
+        "result": "pass",
+        "originalLineSha256": "e0c645ed64f1fe9cd6dc73d6d32a974042b16c0f39ca7f260b5d15c7ac8cbdf3"
+      },
+      {
+        "id": "evidence-1797238860848-w89afr",
+        "time": "2026-12-14T09:01:00.848Z",
+        "checkId": "build-current",
+        "command": "rm -rf dist && pnpm build && dist_status=$(git status --porcelain --untracked-files=all --ignored=matching -- dist) && test -z \"$dist_status\"",
+        "result": "pass",
+        "originalLineSha256": "9266b0b12838958f7f0a8372cc3fca274ffd9472bd9acc172b012130580482c6"
+      },
+      {
+        "id": "evidence-1797238860852-znc3c0",
+        "time": "2026-12-14T09:01:00.852Z",
+        "checkId": "qualification",
+        "result": "unavailable",
+        "summary": "Check recovery and receipt preservation against the candidate.",
+        "originalLineSha256": "c8cfc13cc18076ccfdf37c8fa82be7e2f13fa98e2be36aa281d7720348d5d0d4"
+      }
+    ],
+    "journal": [
+      {
+        "event": "started",
+        "time": "2026-12-14T08:36:56.380Z",
+        "taskId": "0386",
+        "linuxGuarded": true,
+        "originalLineSha256": "207422f0e961b5310dfce3bca80f8f023a1760d29dbbbb1576ae1c798fbc1653"
+      },
+      {
+        "event": "terminal",
+        "time": "2026-12-14T09:01:00.861Z",
+        "taskId": "0386",
+        "outcome": "fail",
+        "endTime": "2026-12-14T09:01:00.861Z",
+        "reason": "verify failed (verify-1797237416135-ii6ik4)",
+        "originalLineSha256": "1d78fcbf3816e76dcd1dbf46027d55671335e6d2b0243cfe437a0e7addf3b07e"
+      }
+    ],
+    "retainedLogs": {
+      "final-command.log": {
+        "rawSha256": "1e350ff90ee4862357219a32579a472a74e07a19d1270db5e4872f97b821de3f",
+        "publishedSha256": "e69bedc248b25469966dc2ae62905964fca415134ec2a22509c899b7fc8cc520",
+        "originalBytes": 188
+      },
+      "quality.log": {
+        "rawSha256": "d7a335ac9f13cfec52c429352fda0247e0a791dfe594ea9e2600bcc9526b5e1f",
+        "publishedSha256": "155f51634cf1d52ffb4448ac98b4fb138d7c186225afdd3cba494761496c9318",
+        "originalBytes": 29481
+      },
+      "verify.log": {
+        "rawSha256": "88731b9657e7f6dfaf117e12bdc73d2a4c9c23fe675807e377fd25d71c20648f",
+        "publishedSha256": "88731b9657e7f6dfaf117e12bdc73d2a4c9c23fe675807e377fd25d71c20648f",
+        "originalBytes": 830
+      }
+    },
+    "qualityDurationMs": 1433776,
+    "qualitySignal": null,
+    "qualityExit": 0,
+    "outputLogArgument": ".agentic/verify/npm-debug.log.0386-7f4d9b1-1797237413"
+  }
+]

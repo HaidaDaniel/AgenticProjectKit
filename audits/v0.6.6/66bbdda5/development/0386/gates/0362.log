@@ -1,0 +1,15 @@
+Task: 0362
+Gate: blocked
+Subject: baseline=baseline:1ca521208ed635d7d17cb3d3dde2016ab176bf8660fdcfc8a56be3f97726f6a6 candidate=candidate:0938532b52650b2d90858cd088435900408f910c1ca204dbf673593f96bd0847 worktree=worktree:3fb296e5a828c68dc3a633247d75f43de51f2dee0ed7f6e9d5075bb10cb450e9
+Changed files: 0
+Dependencies: none
+Policy blockers: 0
+Verification:
+  - none
+Review: historical completion cannot be proven
+Evidence set: none
+Blockers:
+  - Task 0362 is done but its completion record carries no completion-time policy snapshot (legacy/unknown); historical completion fails closed.
+Diagnostics:
+  - Lifecycle metadata was read from 9 linked Git worktrees; task identity remained bound to its canonical worktree, baseline, and candidate.
+

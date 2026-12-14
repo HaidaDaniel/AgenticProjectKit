@@ -1,0 +1,17 @@
+Task: 0385
+Run: verify-1797212561032-j2uldm
+Changed files: 121
+File scope: pass
+Scope attribution: baseline=baseline:c178ae2aab22fd1613d992cdc383b5c77e8404d1fb208c20067aabcd33c57cb0 lineage=clean
+Commands:
+  - fail pnpm quality:ci outcome=exit duration=874331ms
+  - pass rm -rf dist && pnpm build && dist_status=$(git status --porcelain --untracked-files=all --ignored=matching -- dist) && test -z "$dist_status" duration=5902ms
+Checks:
+  - fail quality (required): command exited with code 1
+  - unavailable qualification (required): manual check requires an external reviewer or operator
+  - pass build-current (required)
+Evidence: 3 record(s)
+Result: fail
+Next: fix failures and rerun verify; if the failure is environmental or repeats, inspect pnpm exec apk task gate 0385 and record a blocker with pnpm exec apk block 0385 --owner codex-v066-final-corrective --reason "<reason>"
+
+Git diff and status checks succeeded with empty dist changes

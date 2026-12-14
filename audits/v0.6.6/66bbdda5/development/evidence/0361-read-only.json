@@ -1,0 +1,74 @@
+{
+  "observedUTC": "2026-12-14T11:05:29.091443+00:00",
+  "primaryHead": "66bbdda5c8f66c8ae58cc91d6d8f6267a2b222f9",
+  "managedHead": "29b14b00fa74e2b1675bf8e4f22ddf46ea4b07ae",
+  "branch": "apk/workspace/ws-mxkgqms0-927e2ba7",
+  "porcelain": "",
+  "recordSha256": "35af6e7a607634ee65d39faa09a19659a0aff5465fe4cbf2fd025813531ed165",
+  "workspace": {
+    "id": "ws-mxkgqms0-927e2ba7",
+    "taskId": "0361",
+    "owner": "codex-v066-release-preview",
+    "worktreeId": "worktree:40312c97ce49846aead0c56d025819e325a4cdf774dcb85d3bb38c06cb563159",
+    "baselineHeadSha": "8cb22eeb74f35edc1cf739ccc01da9ea77fb4d90"
+  },
+  "managed": {
+    "path": ".apk-workspaces/v066-0361-amendment/.tasks/0361-qualify-the-lifecycle-sprint-externally-and-release-v066.md",
+    "sha256": "60772209bee1517cd00a328951047806b2e56589efa9ed2b6138eb1fb8dbc494",
+    "fields": [
+      "State: doing",
+      "Owner: codex-v066-release-preview",
+      "Depends on: 0354,0355,0356,0357,0358,0359,0360,0362,0363,0364,0365,0366,0367,0368,0369,0370,0371,0372,0373,0374,0375,0376,0377,0378,0379"
+    ],
+    "gitBlob": "592dd84db04fedffc0cb50a3da3be6fb3191b348"
+  },
+  "primary": {
+    "path": ".tasks/0361-qualify-the-lifecycle-sprint-externally-and-release-v066.md",
+    "sha256": "11456113c75727d89633e4ba04fafbd72ac0753ed6b6488d94ba20e798179ec5",
+    "fields": [
+      "State: todo",
+      "Owner: none",
+      "Depends on: 0354,0355,0356,0357,0358,0359,0360,0362,0363,0364,0365,0366,0367,0368,0369,0370,0371,0372,0373,0374"
+    ],
+    "gitBlob": "d8ed56e739d01e6d36d4cf93be6a06db2c251384"
+  },
+  "baselines": [
+    {
+      "baselineId": "baseline:8afcb1138fda668bf38e9059929dc1fd5836e78e1972c53ffa10797e604d6398",
+      "epochId": null,
+      "lineSha256": "860e02f4c845df4b4e0ef61ff049eef2524c87793623949d78cb58414388a017",
+      "time": "2026-12-12T13:41:10.113Z",
+      "phase": "claim",
+      "headSha": "8cb22eeb74f35edc1cf739ccc01da9ea77fb4d90",
+      "taskContractHash": "aa769bd9b89ac36fedf12fdfdbcb47fd30a3de7d3d9155bd72f3d581f154d547"
+    },
+    {
+      "baselineId": "baseline:e6412730158311eb0b9d3fa574169ac76d4b3cbe446cd519dd686c7a84a0166c",
+      "epochId": "epoch:13b11b1957e4305fd8f23096d92e102f55590ac22292c127f00ddaf695383864",
+      "lineSha256": "fd7689a5b223da5f7659ece0e0da493200ba10eb4e7a93cbde385a282d5c8de0",
+      "time": "2026-12-12T14:52:20.629Z",
+      "phase": "epoch",
+      "headSha": "8cb22eeb74f35edc1cf739ccc01da9ea77fb4d90",
+      "taskContractHash": "0246259ec7338378247f702cda7bc20f61d9c32adfeea967e69065c2da313218",
+      "predecessorBaselineId": "baseline:8afcb1138fda668bf38e9059929dc1fd5836e78e1972c53ffa10797e604d6398"
+    }
+  ],
+  "markerMatches": true,
+  "reservationMatches": true,
+  "managedContractHash": "0246259ec7338378247f702cda7bc20f61d9c32adfeea967e69065c2da313218",
+  "mergeBase": "8cb22eeb74f35edc1cf739ccc01da9ea77fb4d90",
+  "proposedFileSha256": "faadcd4bd3ab22aa84a903cda7bdbb2dfac7b129e64a99edc5bf47aa5902faa5",
+  "proposalApplied": false,
+  "reservation": {
+    "protocol": "apk-task-reservation-v1",
+    "taskId": "0361",
+    "createdAt": "2026-12-12T13:41:09.686Z",
+    "branch": "apk/workspace/ws-mxkgqms0-927e2ba7",
+    "workspaceId": "ws-mxkgqms0-927e2ba7"
+  },
+  "reservationSha256": "2e5c988116fba663ef5b4f4a38f226beeea7ccd735831ad6941235a850c768c7",
+  "markerSha256": "0ace6c896346a239ff85b2f2203c150d10a13b9d600d77fefc16838abd937401",
+  "checkoutIdentityMatchesWorktree": true,
+  "managedEpochCount": 1,
+  "managedTree": "063ef8fd57063700933b8ccd97b07e851bc0ec4f"
+}

@@ -1,0 +1,17 @@
+TAP version 13
+# POST_NATIVE {"pointer":"canonical","admin":"absent","preserved":true}
+# Subtest: C1 a failed native removal fences only its checkout and resumes from proof
+ok 1 - C1 a failed native removal fences only its checkout and resumes from proof
+  ---
+  duration_ms: 14175.427548
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 15472.403001

@@ -1,0 +1,136 @@
+test("C1 a failed native removal fences only its checkout and resumes from proof", { timeout: 60_000, skip: process.platform !== "linux" || process.getuid?.() === 0 }, async () => {
+  await withTempDirectory(async (directory) => {
+    const { created, linked } = await setupCanonicalCleanupFixture(directory);
+    const workspace = created.record.worktreePath;
+    const commonDirectory = await gitCommonDirectory(directory);
+    const beforeRemovalAdmin = (await execFileAsync("git", ["rev-parse", "--absolute-git-dir"], { cwd: workspace })).stdout.trim();
+    assert.ok(beforeRemovalAdmin);
+    const backupAdmin = join(commonDirectory, "fixture-administration-backup");
+    await fsPromises.cp(beforeRemovalAdmin, backupAdmin, { recursive: true });
+    const locked = await trackedDirectory(workspace);
+    await chmod(locked, 0o555);
+    try {
+      await assert.rejects(removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true }), /native worktree removal returned an error.*Only this checkout stays fenced/s);
+      const common = await gitCommonDirectory(directory);
+      const intent = await readLifecycleRemovalIntent(common);
+      assert.equal(intent?.phase, "preserved");
+      assert.equal(intent?.nativeStarted, true);
+      // Unrelated writers keep publishing; readers use the receipt, not the residue.
+      await registerAgent(directory, { id: "bystander", platform: "generic", model: "fixture" });
+      const discovery = await listLifecycleSources(directory, true);
+      assert.equal(discovery.complete, true, discovery.diagnostics.join("; "));
+      assert.equal(discovery.sources.some((source) => source.root === intent?.worktreePath), false);
+      const status = await summarizeStatus(directory);
+      assert.equal(status.pendingRemoval?.state, "native-interrupted");
+      assert.match(status.pendingRemoval?.next ?? "", new RegExp(`cleanup ${created.record.id} --apply`));
+      await assert.rejects(removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true, rollback: true }), /Rollback is refused once native removal .* has started/);
+      // Still failing cause: actionable, still scoped, intent retained; the
+      // partial residue is back at the checkout path.
+      await assert.rejects(removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true }), /could not be deleted \(EACCES\)\. Verified residue remains at /);
+      assert.ok(await readLifecycleRemovalIntent(common));
+      assert.ok(await stat(locked));
+      assert.deepEqual((await readdir(dirname(workspace))).filter((name) => name.startsWith(".removing-")), []);
+    } finally {
+      await chmod(locked, 0o755).catch(() => undefined);
+    }
+    // Residue that is neither tracked content nor receipt bytes is never
+    // deleted; the refused residue also returns to the checkout path.
+    await writeFile(join(workspace, "operator-notes.txt"), "keep me\n");
+    await assert.rejects(removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true }), /neither tracked content .* nor preserved lifecycle bytes \(operator-notes\.txt\)/);
+    assert.equal(await readFile(join(workspace, "operator-notes.txt"), "utf8"), "keep me\n");
+    await rm(join(workspace, "operator-notes.txt"));
+    const sealed = await readLifecycleRemovalIntent(await gitCommonDirectory(directory));
+    assert.ok(sealed?.registration);
+    const originalAdmin = sealed.registration.path;
+    const parkedAdmin = join(commonDirectory, "fixture-original-administration");
+    const adminSurvived = await rename(originalAdmin, parkedAdmin).then(() => true, (error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return false;
+      throw error;
+    });
+    try {
+      await mkdir(originalAdmin);
+      await writeFile(join(originalAdmin, "gitdir"), "unrelated checkout\n");
+      await assert.rejects(removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true }), /matching registration|inventory|complete/i);
+      assert.ok(await stat(locked));
+      await rm(originalAdmin, { recursive: true });
+      await fsPromises.symlink(join(commonDirectory, "absent-admin"), originalAdmin);
+      await assert.rejects(removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true }), /matching registration|inventory|complete|symbolic link/i);
+      assert.ok(await stat(locked));
+      await rm(originalAdmin);
+      await fsPromises.cp(backupAdmin, originalAdmin, { recursive: true });
+      await assert.rejects(removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true }), /original sealed Git administration witness/);
+      assert.ok(await stat(locked));
+    } finally {
+      await rm(originalAdmin, { recursive: true, force: true });
+      if (adminSurvived) await rename(parkedAdmin, originalAdmin);
+    }
+    const conflicting = join(linked, ".agentic", "evidence.jsonl");
+    const original = await appendTaskEvidence(directory, {
+      id: "late-conflict",
+      taskId: "0007",
+      runId: "late-conflict",
+      agent: "bystander",
+      gateEligible: false,
+      type: "report",
+      result: "pass",
+      subject: {
+        taskId: "0007", repository: "none",
+        baselineId: "unknown", candidateId: "candidate:unknown", worktreeId: "worktree:unknown",
+      },
+    });
+    await mkdir(dirname(conflicting), { recursive: true });
+    await writeFile(conflicting, `${JSON.stringify({ ...original, summary: "different fixture evidence" })}\n`);
+    const sealedGeneration = (await stat(workspace, { bigint: true })).ino;
+    await assert.rejects(removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true }), /conflicting or ambiguous records/i);
+    assert.equal((await stat(workspace, { bigint: true })).ino, sealedGeneration);
+    assert.ok(await stat(locked));
+    await rm(conflicting);
+    const parked = `${linked}-parked`;
+    await rename(linked, parked);
+    try {
+      const before = await stat(workspace, { bigint: true });
+      await assert.rejects(removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true }), /inventory|coverage|complete/i);
+      const after = await stat(workspace, { bigint: true });
+      assert.equal(after.ino, before.ino);
+      assert.ok(await stat(locked));
+      assert.deepEqual((await readdir(dirname(workspace))).filter((name) => name.startsWith(".removing-")), []);
+    } finally {
+      await rename(parked, linked);
+    }
+    // Replace the quarantine after its contents were verified, while the
+    // final publication guard is being acquired. Neither tree may be retired.
+    const quarantine = join(dirname(workspace), `.removing-${created.record.id}`);
+    const parkedResidue = `${quarantine}-original`;
+    const originalLink = fsPromises.link;
+    let replaced = false;
+    fsPromises.link = async (from, to) => {
+      if (!replaced && String(to).endsWith("apk-lifecycle-publication.lock")
+        && JSON.parse(await readFile(String(from), "utf8")).command === "workspace recovery removal") {
+        await rename(quarantine, parkedResidue);
+        await mkdir(quarantine);
+        await writeFile(join(quarantine, "new-fixture"), "keep");
+        replaced = true;
+      }
+      return originalLink(from, to);
+    };
+    syncBuiltinESMExports();
+    try {
+      await assert.rejects(removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true }), /Cannot restore the original workspace safely/);
+    } finally {
+      fsPromises.link = originalLink;
+      syncBuiltinESMExports();
+    }
+    assert.equal(replaced, true);
+    assert.equal(await readFile(join(quarantine, "new-fixture"), "utf8"), "keep");
+    assert.equal((await stat(parkedResidue, { bigint: true })).ino, sealedGeneration);
+    assert.deepEqual(await readLifecycleRemovalIntent(commonDirectory), sealed);
+    await rename(quarantine, join(directory, "retained-fixture"));
+    await rename(parkedResidue, quarantine);
+    const resumed = await removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true });
+    assert.equal(resumed.removed, true);
+    assert.equal(await readLifecycleRemovalIntent(await gitCommonDirectory(directory)), undefined);
+    assert.equal((await readAllWorkspaceRecords(directory)).records.length, 0);
+    assert.equal((await summarizeStatus(directory)).pendingRemoval, undefined);
+    await assert.rejects(removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true }), /Workspace record not found/);
+  });
+});

@@ -1,0 +1,10 @@
+
+> agentic-project-kit@0.6.5 typecheck <repo>
+> tsc -p tsconfig.json --noEmit
+
+
+> agentic-project-kit@0.6.5 lint <repo>
+> eslint src
+
+To github.com:HaidaDaniel/AgenticProjectKit.git
+   4220006..66bbdda  HEAD -> feat/v066-lifecycle-integrity-completion

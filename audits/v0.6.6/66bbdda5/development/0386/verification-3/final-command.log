@@ -1,0 +1,4 @@
+
+> agentic-project-kit@0.6.5 build <repo>
+> node scripts/clean-dist.mjs && tsc -p tsconfig.build.json && node scripts/copy-template-assets.mjs
+

@@ -1,0 +1,16 @@
+Task: 0386
+Run: verify-1797237170939-34uw4z
+Changed files: 20
+File scope: pass
+Scope attribution: baseline=baseline:6d06e65169cc30d020c71f09121b8a55aa4d25960696d2e6199e8c285c8f6572 lineage=clean
+Commands:
+  - fail pnpm quality:ci outcome=cancelled (compatibility exit code 1; not observed) duration=103520ms
+  - fail rm -rf dist && pnpm build && dist_status=$(git status --porcelain --untracked-files=all --ignored=matching -- dist) && test -z "$dist_status" outcome=cancelled (compatibility exit code 1; not observed) duration=0ms
+Checks:
+  - fail quality (required): command was cancelled with SIGTERM; rerun verification when ready
+  - fail build-current (required): command was cancelled; rerun verification when ready
+  - unavailable qualification (required): manual check requires an external reviewer or operator
+Evidence: 3 record(s)
+Result: fail
+Next: fix failures and rerun verify; if the failure is environmental or repeats, inspect pnpm exec apk task gate 0386 and record a blocker with pnpm exec apk block 0386 --owner codex-0386-n1 --reason "<reason>"
+
