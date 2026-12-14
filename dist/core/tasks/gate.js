@@ -562,7 +562,7 @@ async function evaluateCompletionGateForCandidate(options, candidate, historical
     const blockers = [...historical.blockers, ...policy.blockers];
     // A local pass cannot exclude a conflicting record in an unreadable source,
     // even when there are no intervening commits to attribute.
-    const baselines = await readMergedTaskBaselineHistory(options.rootDirectory, undefined, options.diagnosticSnapshot);
+    const baselines = await readMergedTaskBaselineHistory(options.rootDirectory, candidate.baseline ? task.id : undefined, options.diagnosticSnapshot);
     if (!evidenceRead.complete)
         blockers.push("Lifecycle evidence source discovery was incomplete.");
     if (!baselines.complete)
@@ -1031,6 +1031,28 @@ async function evaluateCompletionGateForCandidate(options, candidate, historical
         }
         if (latestDecision?.freshness === "current" && latestDecision.record.decision === "changes-required") {
             blockers.push(`Human decision changes-required (actor=${latestDecision.record.actor}) requires further changes; the gate needs an independent review pass.`);
+        }
+    }
+    // A positive live verdict needs the same ownership trail as completion.
+    // Historical replay already checked its pinned owner and completion time.
+    // done revalidates after recapturing the candidate, before persistence.
+    if (!blockers.length && candidate.baseline && (task.state === "doing" || task.state === "review")) {
+        try {
+            await proveTaskCompletionOwner({
+                rootDirectory: options.rootDirectory,
+                taskId: task.id,
+                taskFile: normalizeRepoPath(relative(options.rootDirectory, candidate.taskPath)),
+                baselineId: subject.baselineId,
+                owner: task.owner,
+                time: new Date().toISOString(),
+                chains: baselines.chains,
+                diagnosticSnapshot: options.diagnosticSnapshot,
+                ...(subject.headSha ? { headSha: subject.headSha } : {}),
+            });
+        }
+        catch (error) {
+            options.diagnosticSnapshot?.markIncomplete();
+            blockers.push(error instanceof Error ? error.message : String(error));
         }
     }
     const evidenceRequiredAtDone = getTaskVerification(task).some((check) => check.required)

@@ -25,8 +25,6 @@ with tempfile.TemporaryDirectory(dir=Path("tmp/apk").resolve()) as directory:
     (root / "src/0001.txt").write_text("verified change\n")
     cli(root, "task", "verify", "0001", "--owner", "owner")
     evidence = root / ".agentic/evidence.jsonl"
-    journal = linked / ".agentic/evidence.jsonl"
-    assert not journal.exists()
 
     def proof():
         return historical_proof(cli(root, "task", "gate", "0001"))
@@ -40,8 +38,10 @@ with tempfile.TemporaryDirectory(dir=Path("tmp/apk").resolve()) as directory:
         original = evidence.read_bytes()
         before = proof()
         result = {"stage": stage, "proof": before, "refusals": []}
-        for mode in ["directory", "dangling", "oversize", "conflict", "unavailable"]:
-            if mode == "directory":
+        for mode in ["directory", "recovery-directory", "dangling", "oversize", "conflict", "unavailable"]:
+            journal = linked / ".agentic" / ("task-recoveries.jsonl" if mode == "recovery-directory" else "evidence.jsonl")
+            assert not journal.exists()
+            if mode.endswith("directory"):
                 journal.mkdir()
             elif mode == "dangling":
                 journal.symlink_to("absent")
@@ -80,7 +80,7 @@ with tempfile.TemporaryDirectory(dir=Path("tmp/apk").resolve()) as directory:
                 done = cli(root, "done", "0001", "--owner", "owner", check=False)
                 assert done.returncode and "State: doing" in (root / ".tasks/0001-fixture.md").read_text()
                 row["doneExit"] = done.returncode
-            if mode == "directory":
+            if mode.endswith("directory"):
                 journal.rmdir()
             elif mode == "unavailable":
                 (base / "parked").rename(linked)

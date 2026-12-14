@@ -14511,42 +14511,49 @@ test("status and attention report incomplete authority and never discard known d
   }
 });
 
-test("Live Gate and fresh diagnostic captures block incomplete linked evidence without intervening commits", async () => {
-  await withTempDirectory(async (directory) => {
-    const primary = join(directory, "primary"), linked = join(directory, "linked");
-    const { options, git } = await setupDiagnosticRepo(primary, 1);
-    await git("worktree", "add", "--detach", linked, "HEAD");
-    await writeFile(join(primary, "src/owned.txt"), "verified change\n");
-    assert.equal((await verifyTask({ ...options, runCommand: async () => 0 })).passed, true);
-    assert.equal((await evaluateTaskCompletionGate(options)).passed, true);
-    const journal = join(linked, TASK_EVIDENCE_PATH);
-    await mkdir(dirname(journal), { recursive: true });
-    let calls = 0;
-    const view = await readStatusSnapshot(primary, ".tasks", async (snapshot) => {
-      const summary = await summarizeStatus(primary, snapshot);
-      if (++calls === 1) {
-        assert.equal(summary.activeTasks[0].gate.status, "pass");
-        await mkdir(journal);
-      }
-      return summary;
+for (const [source, reason] of [
+  [TASK_EVIDENCE_PATH, /evidence.*incomplete/i],
+  [TASK_RECOVERIES_PATH, /recovery history is incomplete/i],
+] as const) {
+  test(`Live Gate and fresh diagnostic captures block incomplete linked ${source} without intervening commits`, async () => {
+    await withTempDirectory(async (directory) => {
+      const primary = join(directory, "primary"), linked = join(directory, "linked");
+      const { options, git } = await setupDiagnosticRepo(primary, 1);
+      await git("worktree", "add", "--detach", linked, "HEAD");
+      await writeFile(join(primary, "src/owned.txt"), "verified change\n");
+      assert.equal((await verifyTask({ ...options, runCommand: async () => 0 })).passed, true);
+      assert.equal((await evaluateTaskCompletionGate(options)).passed, true);
+      const journal = join(linked, source);
+      await mkdir(dirname(journal), { recursive: true });
+      let calls = 0;
+      const view = await readStatusSnapshot(primary, ".tasks", async (snapshot) => {
+        const summary = await summarizeStatus(primary, snapshot);
+        if (++calls === 1) {
+          assert.equal(summary.activeTasks[0].gate.status, "pass");
+          await mkdir(journal);
+        }
+        return summary;
+      });
+      assert.equal(calls, 2);
+      assert.equal(view.activeTasks[0].gate.status, "blocked");
+      const gate = await evaluateTaskCompletionGate(options);
+      assert.equal(gate.passed, false);
+      assert.match(gate.blockers.join(" "), reason);
+      const attention = await buildAttentionView(primary, ".tasks");
+      assert.match(attention.items[0].blockers.join(" "), reason);
+      assert.doesNotMatch(attention.items[0].nextAction, /mark done/i);
+      await assert.rejects(doneTask(options), reason);
+      await rm(journal, { recursive: true });
+      assert.equal((await evaluateTaskCompletionGate(options)).passed, true);
+      if (source === TASK_RECOVERIES_PATH) return;
+      const baseline = join(linked, TASK_BASELINES_PATH);
+      await mkdir(baseline);
+      assert.equal((await evaluateTaskCompletionGate(options)).passed, false);
+      await rm(baseline, { recursive: true });
+      assert.equal((await evaluateTaskCompletionGate(options)).passed, true);
     });
-    assert.equal(calls, 2);
-    assert.equal(view.activeTasks[0].gate.status, "blocked");
-    const gate = await evaluateTaskCompletionGate(options);
-    assert.equal(gate.passed, false);
-    assert.match(gate.blockers.join(" "), /incomplete.*evidence|evidence.*incomplete/i);
-    const attention = await buildAttentionView(primary, ".tasks");
-    assert.match(attention.items[0].blockers.join(" "), /incomplete.*evidence|evidence.*incomplete/i);
-    assert.doesNotMatch(attention.items[0].nextAction, /mark done/i);
-    await assert.rejects(doneTask(options), /evidence.*incomplete/i);
-    await rm(journal, { recursive: true });
-    const baseline = join(linked, TASK_BASELINES_PATH);
-    await mkdir(baseline);
-    assert.equal((await evaluateTaskCompletionGate(options)).passed, false);
-    await rm(baseline, { recursive: true });
-    assert.equal((await evaluateTaskCompletionGate(options)).passed, true);
   });
-});
+}
 
 test("diagnostic snapshots share inventory journals registry and candidate without changing gate or provenance", async () => {
   await withTempDirectory(async (directory) => {
@@ -20451,16 +20458,18 @@ for (const scenario of ["direct", "release", "blocked-todo", "multiple", "recove
       assert.equal(verification.passed, true);
       await recordTaskReview({ ...options, reviewer: "codex-reviewer", outcome: "pass", implementationRunId: verification.runId });
       const live = await evaluateTaskCompletionGate(options);
-      assert.equal(live.passed, true, renderTaskCompletionGate(live));
       if (scenario !== "epoch") assert.equal(live.subject.baselineId, initial?.baselineId);
       assert.deepEqual(live.changedFiles, ["src/early.ts", "src/late.ts"]);
 
       if (scenario === "unproven" || scenario === "pending" || scenario === "missing-recovery" || scenario === "pre-mutation-intent" || scenario === "unrelated-recovery" || scenario === "malformed-recovery") {
+        assert.equal(live.passed, false, renderTaskCompletionGate(live));
+        assert.match(live.blockers.join(" "), /completion ownership cannot be proven/);
         await assert.rejects(doneTask({ ...options, owner }), /completion ownership cannot be proven/);
         assert.equal((await readTaskEvidence(root, taskId)).filter((record) => record.type === "completion").length, 0);
         assert.notEqual((await loadTaskFile(join(root, ".tasks/0007-gated-done-task.md"))).task.state, "done");
         return;
       }
+      assert.equal(live.passed, true, renderTaskCompletionGate(live));
       await doneTask({ ...options, owner });
       const completions = (await readTaskEvidence(root, taskId)).filter((record) => record.type === "completion");
       assert.equal(completions.length, 1);
