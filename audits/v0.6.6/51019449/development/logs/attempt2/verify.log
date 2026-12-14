@@ -1,0 +1,20 @@
+Task: 0388
+Run: verify-1797255053044-birrja
+Changed files: 5
+File scope: pass
+Scope attribution: baseline=baseline:d8109f6fe24ec9e928024cb4fed8c102216d41193e4393508f383f36f59a0f8f lineage=clean
+Diagnostics:
+  - Verification run verify-1797253767024-ttq466 classified interrupted: verification process PID 1186280 (start 2026-12-14T13:09:26.091Z) is no longer running.
+Commands:
+  - pass NODE_OPTIONS=--max-old-space-size=4096 pnpm release:check duration=1211843ms
+  - pass dist_status=$(git status --porcelain --untracked-files=all --ignored=matching -- dist) && test -z "$dist_status" duration=44ms
+Checks:
+  - pass release-check (required)
+  - pass dist-parity (required)
+  - unavailable candidate-install (required): manual check requires an external reviewer or operator
+  - unavailable independent-review (required): manual check requires an external reviewer or operator
+  - unavailable hosted-quality (required): manual check requires an external reviewer or operator
+Evidence: 5 record(s)
+Result: fail
+Next: fix failures and rerun verify; if the failure is environmental or repeats, inspect pnpm exec apk task gate 0388 and record a blocker with pnpm exec apk block 0388 --owner codex-v066-release-preview --reason "<reason>"
+

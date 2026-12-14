@@ -1,0 +1,14 @@
+environment: node=v22.22.1 platform=linux cwd=<release>
+mode: POST-FIX expectation check
+V3 append: REJECTED: Git worktree root differs from the checkout selected by APK; lifecycle authority fails closed.
+V3 escape-write into outside target: no
+V3 read: REJECTED: Refusing to use ".agentic/verification-runs.jsonl": path component ".agentic/verification-runs.jsonl" is a symbolic link and could escape the repository.
+V4 journal bytes: 9400000 (lifecycle-sources per-file precedent bound: 8388608)
+V4 read: REJECTED: Invalid verification run journal:
+structural terminal-without-started: REJECTED: Invalid verification run journal: | - Verification run journal line 1: terminal record for run "vrun-orphan" has no started record anywhere in the journal.
+structural duplicate-terminal: REJECTED: Invalid verification run journal: | - Verification run journal has duplicate terminal records for run "vrun-dup" (line 2 and line 3); journal integrity cannot be proven.
+structural conflicting-outcomes: REJECTED: Invalid verification run journal: | - Verification run journal has duplicate terminal records for run "vrun-con" (line 3 and line 4) with conflicting outcomes (pass, interrupted); journal integrity cannot be proven.
+structural endTime-before-start: REJECTED: Invalid verification run journal: | - Verification run journal line 2: terminal record for run "vrun-temp" has endTime 2026-01-03T00:00:01.000Z before the started record time 2026-01-05T00:00:00.000Z (line 1).
+structural cross-task-runId-reuse: REJECTED: Invalid verification run journal: | - Verification run journal line 2 reuses run "vrun-x" from line 1 for a different task ("0007" vs "0008"); a run identifier must belong to exactly one task.
+structural dangling-settledByRunId: REJECTED: Invalid verification run journal: | - Verification run journal line 2: terminal record for run "vrun-dang" references settledByRunId "vrun-missing", which has no started record anywhere in the journal.
+structural normal-pair-baseline: ACCEPTED 2 records

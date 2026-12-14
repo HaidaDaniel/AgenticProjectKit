@@ -1,0 +1,18 @@
+environment: node=v22.22.1 platform=linux cwd=<release>
+mode: POST-FIX expectation check
+G1 first-terminal append: ACCEPTED
+G1 second-terminal append: REJECTED: Git worktree root differs from the checkout selected by APK; lifecycle authority fails closed. 
+G1 read: journal READABLE (0 records)
+file://<release>/dist/core/repository/lifecycle-sources.js:63
+        throw new Error("Git worktree root differs from the checkout selected by APK; lifecycle authority fails closed.");
+              ^
+
+Error: Git worktree root differs from the checkout selected by APK; lifecycle authority fails closed.
+    at assertLifecycleCheckoutRoot (file://<release>/dist/core/repository/lifecycle-sources.js:63:15)
+    at async requireLifecycleCheckoutRoot (file://<release>/dist/core/repository/lifecycle-sources.js:81:5)
+    at async resolveReservationContext (file://<release>/dist/core/workspaces/reservations.js:114:11)
+    at async withLifecycleAdmission (file://<release>/dist/core/repository/lifecycle-publication.js:41:25)
+    at async appendVerificationRunRecord (file://<release>/dist/core/tasks/verification-runs.js:307:5)
+    at async file://<release>/tmp/apk/windows.NZaFSxmv/0367-repro.mjs:84:3
+
+Node.js v22.22.1

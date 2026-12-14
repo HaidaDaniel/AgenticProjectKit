@@ -1,0 +1,126 @@
+Registered agent: worker
+[exit 0]
+Created: .tasks/0002-first.md
+Created: .tasks/0003-second.md
+Created: .tasks/0004-third.md
+tasks: 0002 0003 0004
+===== A. evidence after bookkeeping (workstream A)
+State: doing
+Owner: worker
+[exit 0]
+File scope: pass
+  - pass test -f a.txt duration=73ms
+  - pass check (required)
+Result: pass
+[exit 0]
+### A1 verified (HEAD aac0499)
+Gate: pass
+Subject: baseline=baseline:bd39532ec30b70beb707a5f03359ef857119e87eea07c114d414033a2f9c1323 candidate=candidate:1c0a3217431cf356e4cb037152574c3a21e6c36a2540563bf9d1b713b004c576 worktree=worktree:f6b1dd48ba64d8b2ac8e97f46d21facf57fd63dce6a93d4a0af75e61a1cabf14
+  - check: pass (current) evidence=evidence-1797253898224-wpdd0g
+State: done
+Owner: worker
+[exit 0]
+### A2 done, task file not committed (HEAD aac0499)
+Gate: pass
+Subject: baseline=baseline:bd39532ec30b70beb707a5f03359ef857119e87eea07c114d414033a2f9c1323 candidate=candidate:1c0a3217431cf356e4cb037152574c3a21e6c36a2540563bf9d1b713b004c576 worktree=worktree:f6b1dd48ba64d8b2ac8e97f46d21facf57fd63dce6a93d4a0af75e61a1cabf14
+  - check: pass (current) evidence=evidence-1797253898224-wpdd0g
+### A3 done, task file committed (HEAD e9c50f3)
+Gate: pass
+Subject: baseline=baseline:bd39532ec30b70beb707a5f03359ef857119e87eea07c114d414033a2f9c1323 candidate=candidate:1c0a3217431cf356e4cb037152574c3a21e6c36a2540563bf9d1b713b004c576 worktree=worktree:f6b1dd48ba64d8b2ac8e97f46d21facf57fd63dce6a93d4a0af75e61a1cabf14
+  - check: pass (current) evidence=evidence-1797253898224-wpdd0g
+Owner: worker
+[exit 0]
+### A4 another task committed a different file (HEAD e6e162b)
+Gate: pass
+Subject: baseline=baseline:bd39532ec30b70beb707a5f03359ef857119e87eea07c114d414033a2f9c1323 candidate=candidate:1c0a3217431cf356e4cb037152574c3a21e6c36a2540563bf9d1b713b004c576 worktree=worktree:f6b1dd48ba64d8b2ac8e97f46d21facf57fd63dce6a93d4a0af75e61a1cabf14
+  - check: pass (current) evidence=evidence-1797253898224-wpdd0g
+===== B. interrupted verification (workstreams C/D)
+Owner: none
+[exit 0]
+Owner: worker
+[exit 0]
+--- SIGTERM to the apk process after 4 s
+sleep 20 pids while running: 1215819
+verify exit 1
+Result: fail
+Next: fix failures and rerun verify; if the failure is environmental or repeats, inspect pnpm exec apk task gate 0004 and record a blocker with pnpm exec apk block 0004 --owner worker --reason "<reaso
+
+sleep 20 still alive after apk death: 
+--- durable state after SIGTERM:
+{"time":"2026-12-14T13:11:34.015Z","event":"register","agent":"worker","developer":"r-r","platform":"generic","model":"none","outcome":"ok"}
+{"time":"2026-12-14T13:11:36.842Z","event":"claim","task":"0002","agent":"worker","developer":"r-r","platform":"generic","model":"none","state":"doing","outcome":"ok"}
+{"time":"2026-12-14T13:11:38.287Z","event":"verify","task":"0002","runId":"verify-1797253897664-b2pide","agent":"worker","developer":"r-r","platform":"generic","model":"none","state":"doing","outcome"
+{"time":"2026-12-14T13:11:40.664Z","event":"done","task":"0002","runId":"completion-1797253900491-vkath9","agent":"worker","developer":"r-r","platform":"generic","model":"none","state":"done","duratio
+{"time":"2026-12-14T13:11:42.455Z","event":"claim","task":"0003","agent":"worker","developer":"r-r","platform":"generic","model":"none","state":"doing","outcome":"ok"}
+{"time":"2026-12-14T13:11:43.444Z","event":"release","task":"0003","agent":"worker","developer":"r-r","platform":"generic","model":"none","state":"todo","outcome":"ok"}
+{"time":"2026-12-14T13:11:43.944Z","event":"claim","task":"0004","agent":"worker","developer":"r-r","platform":"generic","model":"none","state":"doing","outcome":"ok"}
+{"time":"2026-12-14T13:11:48.474Z","event":"verify","task":"0004","runId":"verify-1797253904585-pnubw8","agent":"worker","developer":"r-r","platform":"generic","model":"none","state":"doing","outcome"
+task: absent: lock does not exist
+evidence: absent: lock does not exist
+--- SIGKILL to the apk process after 4 s
+sleep 20 pids while running: none
+docs/audits/2026-12-07-lifecycle-integrity/run-repro.sh: line 44: 1218896 Killed                  $APK task verify $T3 --owner worker > "$LOG/$SIG.log" 2>&1
+verify exit 137
+sleep 20 still alive after apk death: 
+--- durable state after SIGKILL:
+{"time":"2026-12-14T13:11:34.015Z","event":"register","agent":"worker","developer":"r-r","platform":"generic","model":"none","outcome":"ok"}
+{"time":"2026-12-14T13:11:36.842Z","event":"claim","task":"0002","agent":"worker","developer":"r-r","platform":"generic","model":"none","state":"doing","outcome":"ok"}
+{"time":"2026-12-14T13:11:38.287Z","event":"verify","task":"0002","runId":"verify-1797253897664-b2pide","agent":"worker","developer":"r-r","platform":"generic","model":"none","state":"doing","outcome"
+{"time":"2026-12-14T13:11:40.664Z","event":"done","task":"0002","runId":"completion-1797253900491-vkath9","agent":"worker","developer":"r-r","platform":"generic","model":"none","state":"done","duratio
+{"time":"2026-12-14T13:11:42.455Z","event":"claim","task":"0003","agent":"worker","developer":"r-r","platform":"generic","model":"none","state":"doing","outcome":"ok"}
+{"time":"2026-12-14T13:11:43.444Z","event":"release","task":"0003","agent":"worker","developer":"r-r","platform":"generic","model":"none","state":"todo","outcome":"ok"}
+{"time":"2026-12-14T13:11:43.944Z","event":"claim","task":"0004","agent":"worker","developer":"r-r","platform":"generic","model":"none","state":"doing","outcome":"ok"}
+{"time":"2026-12-14T13:11:48.474Z","event":"verify","task":"0004","runId":"verify-1797253904585-pnubw8","agent":"worker","developer":"r-r","platform":"generic","model":"none","state":"doing","outcome"
+task: absent: lock does not exist
+evidence: absent: lock does not exist
+--- normal run afterwards
+File scope: pass
+  - pass sleep 20 duration=20048ms
+  - pass check (required)
+Result: pass
+[exit 0]
+===== E. workspace list=safe vs cleanup refused (workstreams E/F)
+[exit 0]
+Claimed: true
+
+[exit 0]
+workspace id: ws-mxnalbgh-7a697f07
+Result: pass
+State: done
+Owner: worker
+worktree evidence lines: 2
+merged into main
+$ apk workspaces list
+Workspaces: 1
+- ws-mxnalbgh-7a697f07 task=0003 branch=apk/workspace/ws-mxnalbgh-7a697f07 state=active cleanup=blocked worktree=worktree:6fe7730 reason=Complete Git status reports 2 changed, untracked or non-lifecycle ignored path(s): .next/, node_modules/. next=inspect the checkout, branch and evidence manually; automatic cleanup is refused
+
+[exit 0]
+--- cleanup dry-run ws-mxnalbgh-7a697f07
+$ apk workspaces cleanup ws-mxnalbgh-7a697f07
+Refusing to remove workspace ws-mxnalbgh-7a697f07: Complete Git status reports 2 changed, untracked or non-lifecycle ignored path(s): .next/, node_modules/.
+[exit 1]
+--- deadlock proof: delete ignored artifacts + trapped evidence, retry
+Removed: false
+State: active
+Reason: dry-run: Integrated into master (a8484c3b074a); task done; Complete status and independent inventory agree the checkout holds only tracked content.
+
+[exit 0]
+Removed: true
+State: active
+Reason: Removed exact APK-owned workspace after integration and lifecycle proof; branch apk/workspace/ws-mxnalbgh-7a697f07 and all unrelated registrations were preserved.
+
+[exit 0]
+--- merged evidence for 0003 after apply:
+$ apk task evidence 0003
+Task: 0003
+Evidence: 0
+Records: none
+
+[exit 0]
+$ apk task gate 0003
+Task: 0003
+Gate: blocked
+Subject: baseline=unknown candidate=candidate:unknown worktree=worktree:unknown
+Changed files: 0
+Dependencies: none
+DONE

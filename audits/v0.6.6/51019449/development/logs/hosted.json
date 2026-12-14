@@ -1,0 +1,150 @@
+{
+  "fetched": "2026-12-14T13:30:14.336613+00:00",
+  "run": {
+    "id": 49293781531,
+    "name": "Quality",
+    "event": "pull_request",
+    "run_attempt": 2,
+    "run_number": 211,
+    "head_branch": "release/v0.6.6",
+    "head_sha": "51019449393cf337a1e673926853df79176ae186",
+    "status": "completed",
+    "conclusion": "success",
+    "html_url": "https://github.com/HaidaDaniel/AgenticProjectKit/actions/runs/49293781531",
+    "run_started_at": "2026-12-14T13:29:27Z",
+    "updated_at": "2026-12-14T13:29:40Z"
+  },
+  "jobs": [
+    {
+      "id": 151680754849,
+      "run_attempt": 2,
+      "run_id": 49293781531,
+      "name": "Exact release candidate Quality",
+      "status": "completed",
+      "conclusion": "skipped",
+      "head_sha": "51019449393cf337a1e673926853df79176ae186",
+      "started_at": "2026-12-14T13:29:31Z",
+      "completed_at": "2026-12-14T13:29:30Z",
+      "html_url": "https://github.com/HaidaDaniel/AgenticProjectKit/actions/runs/49293781531/job/151680754849",
+      "steps": []
+    },
+    {
+      "id": 151680755782,
+      "run_attempt": 2,
+      "run_id": 49293781531,
+      "name": "Clean-checkout quality",
+      "status": "completed",
+      "conclusion": "success",
+      "head_sha": "51019449393cf337a1e673926853df79176ae186",
+      "started_at": "2026-12-14T13:09:55Z",
+      "completed_at": "2026-12-14T13:23:49Z",
+      "html_url": "https://github.com/HaidaDaniel/AgenticProjectKit/actions/runs/49293781531/job/151680755782",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1,
+          "started_at": "2026-12-14T13:09:56Z",
+          "completed_at": "2026-12-14T13:09:57Z"
+        },
+        {
+          "name": "Check out the selected revision",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2,
+          "started_at": "2026-12-14T13:09:57Z",
+          "completed_at": "2026-12-14T13:09:59Z"
+        },
+        {
+          "name": "Set up pnpm",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3,
+          "started_at": "2026-12-14T13:09:59Z",
+          "completed_at": "2026-12-14T13:10:00Z"
+        },
+        {
+          "name": "Set up Node.js",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4,
+          "started_at": "2026-12-14T13:10:00Z",
+          "completed_at": "2026-12-14T13:10:05Z"
+        },
+        {
+          "name": "Assert toolchain and exact SHA",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 5,
+          "started_at": "2026-12-14T13:10:05Z",
+          "completed_at": "2026-12-14T13:10:05Z"
+        },
+        {
+          "name": "Install frozen dependencies",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 6,
+          "started_at": "2026-12-14T13:10:05Z",
+          "completed_at": "2026-12-14T13:10:06Z"
+        },
+        {
+          "name": "Run authoritative quality, coverage, build, and APK checks once",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 7,
+          "started_at": "2026-12-14T13:10:06Z",
+          "completed_at": "2026-12-14T13:23:45Z"
+        },
+        {
+          "name": "Verify committed dist is current",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 8,
+          "started_at": "2026-12-14T13:23:45Z",
+          "completed_at": "2026-12-14T13:23:45Z"
+        },
+        {
+          "name": "Reject tracked drift from checks",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 9,
+          "started_at": "2026-12-14T13:23:45Z",
+          "completed_at": "2026-12-14T13:23:45Z"
+        },
+        {
+          "name": "Post Set up Node.js",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 16,
+          "started_at": "2026-12-14T13:23:45Z",
+          "completed_at": "2026-12-14T13:23:45Z"
+        },
+        {
+          "name": "Post Set up pnpm",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 17,
+          "started_at": "2026-12-14T13:23:45Z",
+          "completed_at": "2026-12-14T13:23:46Z"
+        },
+        {
+          "name": "Post Check out the selected revision",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 18,
+          "started_at": "2026-12-14T13:23:46Z",
+          "completed_at": "2026-12-14T13:23:46Z"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 19,
+          "started_at": "2026-12-14T13:23:46Z",
+          "completed_at": "2026-12-14T13:23:46Z"
+        }
+      ]
+    }
+  ]
+}

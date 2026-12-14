@@ -1,0 +1,8 @@
+8cb22eeb74f35edc1cf739ccc01da9ea77fb4d90 7f3d7b667485f0fdd9841d3eb7ebc3f69d3eaa911595f1819ec6f0e0fcb3ca56
+29b14b00fa74e2b1675bf8e4f22ddf46ea4b07ae 49e2a7f44992515cdbc4037b0365d3df78b1a25f7da468dcd53ac12042f94cda
+all three paths fit 0221 [
+  'dist/core/tasks/index.js',
+  'src/core/tasks/index.ts',
+  'src/core/tasks/task.test.ts'
+]
+amendment chain, independent scope and evidence controls checked

@@ -1,0 +1,545 @@
+{
+  "typescript": "6.0.3",
+  "result": [
+    {
+      "ref": "66bbdda5",
+      "sha": "66bbdda5c8f66c8ae58cc91d6d8f6267a2b222f9",
+      "prodFiles": 104,
+      "prodLoc": 48938,
+      "srcTestFiles": 25,
+      "srcTestLoc": 40122,
+      "scriptTestFiles": 2,
+      "scriptTestLoc": 688,
+      "taskIndexLoc": 9216,
+      "workspaceIndexLoc": 3483,
+      "workspaceDirLoc": 4294,
+      "static": {
+        "modules": 104,
+        "edges": 379,
+        "cyclicSccs": 1,
+        "largest": 18,
+        "fan": {
+          "tasks/index": [
+            29,
+            20
+          ],
+          "tasks/workflow": [
+            5,
+            11
+          ],
+          "tasks/evidence": [
+            14,
+            5
+          ],
+          "tasks/diagnostics": [
+            2,
+            3
+          ],
+          "tasks/verification-runs": [
+            2,
+            6
+          ],
+          "workspaces/index": [
+            4,
+            20
+          ],
+          "work/index": [
+            1,
+            14
+          ],
+          "work/session": [
+            7,
+            5
+          ],
+          "agents/index": [
+            14,
+            4
+          ],
+          "repository/lifecycle-publication": [
+            12,
+            6
+          ],
+          "repository/lifecycle-removal": [
+            3,
+            2
+          ],
+          "repository/lifecycle-preservation": [
+            2,
+            2
+          ]
+        },
+        "components": [
+          [
+            "src/core/config/compatibility.ts",
+            "src/core/config/file.ts",
+            "src/core/config/index.ts",
+            "src/core/config/schema.ts",
+            "src/core/execution/index.ts",
+            "src/core/resources/index.ts",
+            "src/core/tasks/claim-recovery.ts",
+            "src/core/tasks/diagnostics.ts",
+            "src/core/tasks/dogfood.ts",
+            "src/core/tasks/gate.ts",
+            "src/core/tasks/index.ts",
+            "src/core/tasks/provenance.ts",
+            "src/core/tasks/reconciliation.ts",
+            "src/core/tasks/review.ts",
+            "src/core/tasks/workflow.ts",
+            "src/core/work/contract.ts",
+            "src/core/work/session.ts",
+            "src/core/workspaces/index.ts"
+          ]
+        ]
+      },
+      "runtimeIncludingDynamic": {
+        "modules": 104,
+        "edges": 391,
+        "cyclicSccs": 1,
+        "largest": 29,
+        "fan": {
+          "tasks/index": [
+            29,
+            22
+          ],
+          "tasks/workflow": [
+            5,
+            12
+          ],
+          "tasks/evidence": [
+            14,
+            5
+          ],
+          "tasks/diagnostics": [
+            2,
+            3
+          ],
+          "tasks/verification-runs": [
+            2,
+            6
+          ],
+          "workspaces/index": [
+            4,
+            20
+          ],
+          "work/index": [
+            1,
+            14
+          ],
+          "work/session": [
+            7,
+            5
+          ],
+          "agents/index": [
+            14,
+            4
+          ],
+          "repository/lifecycle-publication": [
+            12,
+            6
+          ],
+          "repository/lifecycle-removal": [
+            3,
+            2
+          ],
+          "repository/lifecycle-preservation": [
+            2,
+            2
+          ]
+        },
+        "components": [
+          [
+            "src/core/audit/lint.ts",
+            "src/core/config/compatibility.ts",
+            "src/core/config/file.ts",
+            "src/core/config/index.ts",
+            "src/core/config/schema.ts",
+            "src/core/docs/context.ts",
+            "src/core/doctor/index.ts",
+            "src/core/execution/index.ts",
+            "src/core/init/index.ts",
+            "src/core/resources/index.ts",
+            "src/core/scanners/index.ts",
+            "src/core/status/index.ts",
+            "src/core/sync/index.ts",
+            "src/core/tasks/apk-verification.ts",
+            "src/core/tasks/claim-recovery.ts",
+            "src/core/tasks/diagnostics.ts",
+            "src/core/tasks/dogfood.ts",
+            "src/core/tasks/evidence.ts",
+            "src/core/tasks/gate.ts",
+            "src/core/tasks/index.ts",
+            "src/core/tasks/policy.ts",
+            "src/core/tasks/provenance.ts",
+            "src/core/tasks/reconciliation.ts",
+            "src/core/tasks/review.ts",
+            "src/core/tasks/verification-runs.ts",
+            "src/core/tasks/workflow.ts",
+            "src/core/work/contract.ts",
+            "src/core/work/session.ts",
+            "src/core/workspaces/index.ts"
+          ]
+        ]
+      }
+    },
+    {
+      "ref": "2562db52",
+      "sha": "2562db52af343162e575a80293c17c8f85a5b91c",
+      "prodFiles": 104,
+      "prodLoc": 48975,
+      "srcTestFiles": 25,
+      "srcTestLoc": 40204,
+      "scriptTestFiles": 2,
+      "scriptTestLoc": 688,
+      "taskIndexLoc": 9253,
+      "workspaceIndexLoc": 3483,
+      "workspaceDirLoc": 4294,
+      "static": {
+        "modules": 104,
+        "edges": 379,
+        "cyclicSccs": 1,
+        "largest": 18,
+        "fan": {
+          "tasks/index": [
+            29,
+            20
+          ],
+          "tasks/workflow": [
+            5,
+            11
+          ],
+          "tasks/evidence": [
+            14,
+            5
+          ],
+          "tasks/diagnostics": [
+            2,
+            3
+          ],
+          "tasks/verification-runs": [
+            2,
+            6
+          ],
+          "workspaces/index": [
+            4,
+            20
+          ],
+          "work/index": [
+            1,
+            14
+          ],
+          "work/session": [
+            7,
+            5
+          ],
+          "agents/index": [
+            14,
+            4
+          ],
+          "repository/lifecycle-publication": [
+            12,
+            6
+          ],
+          "repository/lifecycle-removal": [
+            3,
+            2
+          ],
+          "repository/lifecycle-preservation": [
+            2,
+            2
+          ]
+        },
+        "components": [
+          [
+            "src/core/config/compatibility.ts",
+            "src/core/config/file.ts",
+            "src/core/config/index.ts",
+            "src/core/config/schema.ts",
+            "src/core/execution/index.ts",
+            "src/core/resources/index.ts",
+            "src/core/tasks/claim-recovery.ts",
+            "src/core/tasks/diagnostics.ts",
+            "src/core/tasks/dogfood.ts",
+            "src/core/tasks/gate.ts",
+            "src/core/tasks/index.ts",
+            "src/core/tasks/provenance.ts",
+            "src/core/tasks/reconciliation.ts",
+            "src/core/tasks/review.ts",
+            "src/core/tasks/workflow.ts",
+            "src/core/work/contract.ts",
+            "src/core/work/session.ts",
+            "src/core/workspaces/index.ts"
+          ]
+        ]
+      },
+      "runtimeIncludingDynamic": {
+        "modules": 104,
+        "edges": 391,
+        "cyclicSccs": 1,
+        "largest": 29,
+        "fan": {
+          "tasks/index": [
+            29,
+            22
+          ],
+          "tasks/workflow": [
+            5,
+            12
+          ],
+          "tasks/evidence": [
+            14,
+            5
+          ],
+          "tasks/diagnostics": [
+            2,
+            3
+          ],
+          "tasks/verification-runs": [
+            2,
+            6
+          ],
+          "workspaces/index": [
+            4,
+            20
+          ],
+          "work/index": [
+            1,
+            14
+          ],
+          "work/session": [
+            7,
+            5
+          ],
+          "agents/index": [
+            14,
+            4
+          ],
+          "repository/lifecycle-publication": [
+            12,
+            6
+          ],
+          "repository/lifecycle-removal": [
+            3,
+            2
+          ],
+          "repository/lifecycle-preservation": [
+            2,
+            2
+          ]
+        },
+        "components": [
+          [
+            "src/core/audit/lint.ts",
+            "src/core/config/compatibility.ts",
+            "src/core/config/file.ts",
+            "src/core/config/index.ts",
+            "src/core/config/schema.ts",
+            "src/core/docs/context.ts",
+            "src/core/doctor/index.ts",
+            "src/core/execution/index.ts",
+            "src/core/init/index.ts",
+            "src/core/resources/index.ts",
+            "src/core/scanners/index.ts",
+            "src/core/status/index.ts",
+            "src/core/sync/index.ts",
+            "src/core/tasks/apk-verification.ts",
+            "src/core/tasks/claim-recovery.ts",
+            "src/core/tasks/diagnostics.ts",
+            "src/core/tasks/dogfood.ts",
+            "src/core/tasks/evidence.ts",
+            "src/core/tasks/gate.ts",
+            "src/core/tasks/index.ts",
+            "src/core/tasks/policy.ts",
+            "src/core/tasks/provenance.ts",
+            "src/core/tasks/reconciliation.ts",
+            "src/core/tasks/review.ts",
+            "src/core/tasks/verification-runs.ts",
+            "src/core/tasks/workflow.ts",
+            "src/core/work/contract.ts",
+            "src/core/work/session.ts",
+            "src/core/workspaces/index.ts"
+          ]
+        ]
+      }
+    },
+    {
+      "ref": "HEAD",
+      "sha": "51019449393cf337a1e673926853df79176ae186",
+      "prodFiles": 104,
+      "prodLoc": 48975,
+      "srcTestFiles": 25,
+      "srcTestLoc": 40204,
+      "scriptTestFiles": 2,
+      "scriptTestLoc": 688,
+      "taskIndexLoc": 9253,
+      "workspaceIndexLoc": 3483,
+      "workspaceDirLoc": 4294,
+      "static": {
+        "modules": 104,
+        "edges": 379,
+        "cyclicSccs": 1,
+        "largest": 18,
+        "fan": {
+          "tasks/index": [
+            29,
+            20
+          ],
+          "tasks/workflow": [
+            5,
+            11
+          ],
+          "tasks/evidence": [
+            14,
+            5
+          ],
+          "tasks/diagnostics": [
+            2,
+            3
+          ],
+          "tasks/verification-runs": [
+            2,
+            6
+          ],
+          "workspaces/index": [
+            4,
+            20
+          ],
+          "work/index": [
+            1,
+            14
+          ],
+          "work/session": [
+            7,
+            5
+          ],
+          "agents/index": [
+            14,
+            4
+          ],
+          "repository/lifecycle-publication": [
+            12,
+            6
+          ],
+          "repository/lifecycle-removal": [
+            3,
+            2
+          ],
+          "repository/lifecycle-preservation": [
+            2,
+            2
+          ]
+        },
+        "components": [
+          [
+            "src/core/config/compatibility.ts",
+            "src/core/config/file.ts",
+            "src/core/config/index.ts",
+            "src/core/config/schema.ts",
+            "src/core/execution/index.ts",
+            "src/core/resources/index.ts",
+            "src/core/tasks/claim-recovery.ts",
+            "src/core/tasks/diagnostics.ts",
+            "src/core/tasks/dogfood.ts",
+            "src/core/tasks/gate.ts",
+            "src/core/tasks/index.ts",
+            "src/core/tasks/provenance.ts",
+            "src/core/tasks/reconciliation.ts",
+            "src/core/tasks/review.ts",
+            "src/core/tasks/workflow.ts",
+            "src/core/work/contract.ts",
+            "src/core/work/session.ts",
+            "src/core/workspaces/index.ts"
+          ]
+        ]
+      },
+      "runtimeIncludingDynamic": {
+        "modules": 104,
+        "edges": 391,
+        "cyclicSccs": 1,
+        "largest": 29,
+        "fan": {
+          "tasks/index": [
+            29,
+            22
+          ],
+          "tasks/workflow": [
+            5,
+            12
+          ],
+          "tasks/evidence": [
+            14,
+            5
+          ],
+          "tasks/diagnostics": [
+            2,
+            3
+          ],
+          "tasks/verification-runs": [
+            2,
+            6
+          ],
+          "workspaces/index": [
+            4,
+            20
+          ],
+          "work/index": [
+            1,
+            14
+          ],
+          "work/session": [
+            7,
+            5
+          ],
+          "agents/index": [
+            14,
+            4
+          ],
+          "repository/lifecycle-publication": [
+            12,
+            6
+          ],
+          "repository/lifecycle-removal": [
+            3,
+            2
+          ],
+          "repository/lifecycle-preservation": [
+            2,
+            2
+          ]
+        },
+        "components": [
+          [
+            "src/core/audit/lint.ts",
+            "src/core/config/compatibility.ts",
+            "src/core/config/file.ts",
+            "src/core/config/index.ts",
+            "src/core/config/schema.ts",
+            "src/core/docs/context.ts",
+            "src/core/doctor/index.ts",
+            "src/core/execution/index.ts",
+            "src/core/init/index.ts",
+            "src/core/resources/index.ts",
+            "src/core/scanners/index.ts",
+            "src/core/status/index.ts",
+            "src/core/sync/index.ts",
+            "src/core/tasks/apk-verification.ts",
+            "src/core/tasks/claim-recovery.ts",
+            "src/core/tasks/diagnostics.ts",
+            "src/core/tasks/dogfood.ts",
+            "src/core/tasks/evidence.ts",
+            "src/core/tasks/gate.ts",
+            "src/core/tasks/index.ts",
+            "src/core/tasks/policy.ts",
+            "src/core/tasks/provenance.ts",
+            "src/core/tasks/reconciliation.ts",
+            "src/core/tasks/review.ts",
+            "src/core/tasks/verification-runs.ts",
+            "src/core/tasks/workflow.ts",
+            "src/core/work/contract.ts",
+            "src/core/work/session.ts",
+            "src/core/workspaces/index.ts"
+          ]
+        ]
+      }
+    }
+  ]
+}

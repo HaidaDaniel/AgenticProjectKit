@@ -1,0 +1,10 @@
+git version 2.47.3
+ext4
+error: failed to delete '<fixture>/linked': Permission denied
+native_rc=255
+git_pointer_remains
+sealed_admin_absent
+worktree <fixture>/main
+HEAD f4fd6e7d204b88febb8ecff021956d45af449ccc
+branch refs/heads/main
+

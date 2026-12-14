@@ -1,0 +1,112 @@
+<release>/tmp/apk/n1.6xIEV0yD
+N1-frozen 2556 c2b8526a299945c1219d6c32b8611bb7b5d021d3411eacfb6b1ec49363896576
+C1-original 8505 b56c374c5685cf083dc68ea92c7f98a0765c087b8c7a607d665d5cffd7e5f5e9
+Identical C1 body SHA-256 b56c374c5685cf083dc68ea92c7f98a0765c087b8c7a607d665d5cffd7e5f5e9
+2.47.3 ext4 native native partial
+2.47.3 ext4 51019449393cf337a1e673926853df79176ae186 pass
+2.47.3 ext4 N1 pass
+2.47.3 ext4 51019449393cf337a1e673926853df79176ae186 native 1
+Traceback (most recent call last):
+  File "<release>/tmp/apk/n1.6xIEV0yD/native.py", line 4, in <module>
+    from fixture import cli,git,seed,prepare,commit,merge,APK
+ModuleNotFoundError: No module named 'fixture'
+
+2.47.3 ext4 51019449393cf337a1e673926853df79176ae186 restored 1
+Traceback (most recent call last):
+  File "<release>/tmp/apk/n1.6xIEV0yD/restored.py", line 4, in <module>
+    from fixture import cli,git,seed,prepare,commit,merge,APK
+ModuleNotFoundError: No module named 'fixture'
+
+2.47.3 ext4 51019449393cf337a1e673926853df79176ae186 locked 1
+Traceback (most recent call last):
+  File "<release>/tmp/apk/n1.6xIEV0yD/locked.py", line 4, in <module>
+    from fixture import cli,git,seed,prepare,commit,merge,APK
+ModuleNotFoundError: No module named 'fixture'
+
+2.47.3 ext4 51019449393cf337a1e673926853df79176ae186 extra 1
+Traceback (most recent call last):
+  File "<release>/tmp/apk/n1.6xIEV0yD/extra.py", line 1, in <module>
+    from fixture import seed,git,cli,commit,prepare,merge
+ModuleNotFoundError: No module named 'fixture'
+
+2.47.3 tmpfs native native partial
+2.47.3 tmpfs 51019449393cf337a1e673926853df79176ae186 pass
+2.47.3 tmpfs N1 pass
+2.47.3 tmpfs 51019449393cf337a1e673926853df79176ae186 native 1
+Traceback (most recent call last):
+  File "<release>/tmp/apk/n1.6xIEV0yD/native.py", line 4, in <module>
+    from fixture import cli,git,seed,prepare,commit,merge,APK
+ModuleNotFoundError: No module named 'fixture'
+
+2.47.3 tmpfs 51019449393cf337a1e673926853df79176ae186 restored 1
+Traceback (most recent call last):
+  File "<release>/tmp/apk/n1.6xIEV0yD/restored.py", line 4, in <module>
+    from fixture import cli,git,seed,prepare,commit,merge,APK
+ModuleNotFoundError: No module named 'fixture'
+
+2.47.3 tmpfs 51019449393cf337a1e673926853df79176ae186 locked 1
+Traceback (most recent call last):
+  File "<release>/tmp/apk/n1.6xIEV0yD/locked.py", line 4, in <module>
+    from fixture import cli,git,seed,prepare,commit,merge,APK
+ModuleNotFoundError: No module named 'fixture'
+
+2.47.3 tmpfs 51019449393cf337a1e673926853df79176ae186 extra 1
+Traceback (most recent call last):
+  File "<release>/tmp/apk/n1.6xIEV0yD/extra.py", line 1, in <module>
+    from fixture import seed,git,cli,commit,prepare,merge
+ModuleNotFoundError: No module named 'fixture'
+
+2.56.1 ext4 native native partial
+2.56.1 ext4 51019449393cf337a1e673926853df79176ae186 pass
+2.56.1 ext4 N1 pass
+2.56.1 ext4 51019449393cf337a1e673926853df79176ae186 native 1
+Traceback (most recent call last):
+  File "<release>/tmp/apk/n1.6xIEV0yD/native.py", line 4, in <module>
+    from fixture import cli,git,seed,prepare,commit,merge,APK
+ModuleNotFoundError: No module named 'fixture'
+
+2.56.1 ext4 51019449393cf337a1e673926853df79176ae186 restored 1
+Traceback (most recent call last):
+  File "<release>/tmp/apk/n1.6xIEV0yD/restored.py", line 4, in <module>
+    from fixture import cli,git,seed,prepare,commit,merge,APK
+ModuleNotFoundError: No module named 'fixture'
+
+2.56.1 ext4 51019449393cf337a1e673926853df79176ae186 locked 1
+Traceback (most recent call last):
+  File "<release>/tmp/apk/n1.6xIEV0yD/locked.py", line 4, in <module>
+    from fixture import cli,git,seed,prepare,commit,merge,APK
+ModuleNotFoundError: No module named 'fixture'
+
+2.56.1 ext4 51019449393cf337a1e673926853df79176ae186 extra 1
+Traceback (most recent call last):
+  File "<release>/tmp/apk/n1.6xIEV0yD/extra.py", line 1, in <module>
+    from fixture import seed,git,cli,commit,prepare,merge
+ModuleNotFoundError: No module named 'fixture'
+
+2.56.1 tmpfs native native partial
+2.56.1 tmpfs 51019449393cf337a1e673926853df79176ae186 pass
+2.56.1 tmpfs N1 pass
+2.56.1 tmpfs 51019449393cf337a1e673926853df79176ae186 native 1
+Traceback (most recent call last):
+  File "<release>/tmp/apk/n1.6xIEV0yD/native.py", line 4, in <module>
+    from fixture import cli,git,seed,prepare,commit,merge,APK
+ModuleNotFoundError: No module named 'fixture'
+
+2.56.1 tmpfs 51019449393cf337a1e673926853df79176ae186 restored 1
+Traceback (most recent call last):
+  File "<release>/tmp/apk/n1.6xIEV0yD/restored.py", line 4, in <module>
+    from fixture import cli,git,seed,prepare,commit,merge,APK
+ModuleNotFoundError: No module named 'fixture'
+
+2.56.1 tmpfs 51019449393cf337a1e673926853df79176ae186 locked 1
+Traceback (most recent call last):
+  File "<release>/tmp/apk/n1.6xIEV0yD/locked.py", line 4, in <module>
+    from fixture import cli,git,seed,prepare,commit,merge,APK
+ModuleNotFoundError: No module named 'fixture'
+
+2.56.1 tmpfs 51019449393cf337a1e673926853df79176ae186 extra 1
+Traceback (most recent call last):
+  File "<release>/tmp/apk/n1.6xIEV0yD/extra.py", line 1, in <module>
+    from fixture import seed,git,cli,commit,prepare,merge
+ModuleNotFoundError: No module named 'fixture'
+

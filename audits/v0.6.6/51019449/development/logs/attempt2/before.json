@@ -1,0 +1,29 @@
+{
+  "head": "51019449393cf337a1e673926853df79176ae186",
+  "tracking": "origin/release/v0.6.6",
+  "pointer": {
+    "versionHash": "0a9f19c514dd2c2b065c29ca457adbb7b73f325f11ec0382fe9eb9b527003a4b",
+    "changedNs": 1797253717217167280
+  },
+  "admin": {
+    "versionHash": "1ff86e32270f825744542277ef8c842bc9263101e17dd016e683d1bddc68186c",
+    "changedNs": null
+  },
+  "common": {
+    "versionHash": "c1fc64d7167255ca5f9da51fe4455750f78f929b95d33beeb7d6f1da2b04c60c",
+    "changedNs": null
+  },
+  "gitdir": {
+    "versionHash": "ba2d9b9bd33b13fa9fa3991c210e6659baf671124a49bbe67f093fdf40cc2ed4",
+    "changedNs": 1797253717217167280
+  },
+  "commondir": {
+    "versionHash": "1403d76c0660847ef4a9b7cbdbb73cbc433ace326831d07e3b3ffbd133d53ae3",
+    "changedNs": 1797253717217167280
+  },
+  "config.worktree": "missing",
+  "config": {
+    "versionHash": "457be77bd51a3eb54cfc8cb05e2c0a86ec4136a6a1e1da0ae0611cb186037dc5",
+    "changedNs": 1797253781881061836
+  }
+}

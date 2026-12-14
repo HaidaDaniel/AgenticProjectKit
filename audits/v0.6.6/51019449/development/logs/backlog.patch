@@ -1,0 +1,96 @@
+diff --git a/.tasks/backlog/long-lived-attribution-limit.md b/.tasks/backlog/long-lived-attribution-limit.md
+new file mode 100644
+index 0000000..192b648
+--- /dev/null
++++ b/.tasks/backlog/long-lived-attribution-limit.md
+@@ -0,0 +1,26 @@
++# Assess the 16-commit attribution projection for long-lived tasks
++
++Backlog-Id: a85ed386-f23a-4495-ae86-c86a47ebdadf
++Status: deferred
++
++## Motivation
++
++At cb6bec25, task 0361 had 18 proven foreign commits and 93 path entries. Live attribution refused the 16-commit projection inside the 128-commit walk.
++
++## Why not now
++
++v0.6.6 retains both bounds and all refusal rules.
++
++## Promotion criteria
++
++- criterion-1: Operator schedules a bounded evaluation with overlap and overflow controls
++
++## Proposed outcome
++
++Assess bounded alternatives that preserve complete ownership proof and output limits.
++
++## References
++
++- 0361
++- 0387
++- docs/task-system.md
+diff --git a/.tasks/backlog/missing-ownership-records.md b/.tasks/backlog/missing-ownership-records.md
+new file mode 100644
+index 0000000..d762f94
+--- /dev/null
++++ b/.tasks/backlog/missing-ownership-records.md
+@@ -0,0 +1,26 @@
++# Investigate missing historical ownership boundaries
++
++Backlog-Id: fb67c7a5-2a6b-473e-8375-6ce26b680d70
++Status: deferred
++
++## Motivation
++
++Task 0221 has a pinned contract and a blocked card without the recorded handoff. Ownership of 904482cc3d37 remains ambiguous for historical recovery of 0361.
++
++## Why not now
++
++The v0.6.6 release cannot infer a missing ownership boundary.
++
++## Promotion criteria
++
++- criterion-1: Operator schedules investigation using preserved evidence and negative controls
++
++## Proposed outcome
++
++Identify recoverable evidence sources and state when proof is impossible without rewriting history.
++
++## References
++
++- 0221
++- 0361
++- 0387
+diff --git a/.tasks/backlog/task-supersession-baseline-renewal.md b/.tasks/backlog/task-supersession-baseline-renewal.md
+new file mode 100644
+index 0000000..4b12a26
+--- /dev/null
++++ b/.tasks/backlog/task-supersession-baseline-renewal.md
+@@ -0,0 +1,26 @@
++# Research safe task supersession and baseline renewal
++
++Backlog-Id: 47ec6604-6756-4c57-81b3-912f1e55ce70
++Status: deferred
++
++## Motivation
++
++Long-running integrations can outlive the bounded attribution window. A successor must retain every earlier refusal and identify all incoming changes.
++
++## Why not now
++
++Outside the release qualification scope.
++
++## Promotion criteria
++
++- criterion-1: Operator authorizes research into identity continuity and fail-closed replay
++
++## Proposed outcome
++
++Compare exact DAG and carried-scope requirements for explicit supersession and renewal.
++
++## References
++
++- 0361
++- 0387
++- docs/task-system.md

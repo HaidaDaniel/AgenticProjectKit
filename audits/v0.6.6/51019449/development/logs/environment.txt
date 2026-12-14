@@ -1,0 +1,11 @@
+v22.22.1
+10.28.1
+git version 2.43.0
+Python 3.12.3
+Linux 6.8.0-155-generic x86_64
+ext4
+tmpfs
+git version 2.47.3
+65bfd215e3abf22512fcf5c1f8012ee1a8ca66cbba3891d1bf690238f72e04b2  ../../tmp/apk/0386-dots/git-2.47.3/git
+git version 2.56.1
+6efc71a8521d5176a5f90c9ba565d42bc8aa88a32da456c4b48cb3cd19758f7e  ../../tmp/apk/0386-dots/git-2.56.1/git

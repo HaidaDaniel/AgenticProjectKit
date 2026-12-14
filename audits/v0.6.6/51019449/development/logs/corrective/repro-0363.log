@@ -1,0 +1,232 @@
+TAP version 13
+S0 completion evidenceSet: ["evidence-1797254859914-nq2xzp","evidence-1797254860413-tilj39"]
+S0 completion snapshot: {"agentIds":["agent-a","agent-b"],"dependencyIds":[],"decisionIds":[],"reconciliationId":null,"reviewUsage":{"passesUsed":1,"frontierPasses":0,"frontierRuns":0},"ownershipTrailDigest":"c86d24f8464e9bec49ff570a343ab5cd89ff4bed2afb683c40a2a9c41ae33bb6"}
+--- S0 historical gate (must pass pre- and post-fix) ---
+{
+  "passed": true,
+  "comparisonKnown": true,
+  "changedFiles": [
+    "src/impl.ts"
+  ],
+  "evidenceIds": [
+    "evidence-1797254859914-nq2xzp",
+    "evidence-1797254860413-tilj39"
+  ],
+  "blockers": [],
+  "diagnostics": []
+}
+# Subtest: S0 control: a normally completed task re-proves its historical completion
+ok 1 - S0 control: a normally completed task re-proves its historical completion
+  ---
+  duration_ms: 1486.398074
+  type: 'test'
+  ...
+--- S1 historical gate (desired: passed=true; pre-fix flips to BLOCKED on frontier overrun) ---
+{
+  "passed": true,
+  "comparisonKnown": true,
+  "changedFiles": [
+    "src/impl.ts"
+  ],
+  "evidenceIds": [
+    "evidence-1797254861383-8t5nlf",
+    "evidence-1797254861857-x50gtr"
+  ],
+  "blockers": [],
+  "diagnostics": []
+}
+# Subtest: S1: post-completion frontier review spend does not flip a legitimate completion to BLOCKED
+ok 2 - S1: post-completion frontier review spend does not flip a legitimate completion to BLOCKED
+  ---
+  duration_ms: 1476.316705
+  type: 'test'
+  ...
+--- S2 historical gate (desired: passed=true per snapshot rule; reopening stays an explicit operator path) ---
+{
+  "passed": true,
+  "comparisonKnown": true,
+  "changedFiles": [
+    "src/impl.ts"
+  ],
+  "evidenceIds": [
+    "evidence-1797254862877-cvfodv",
+    "evidence-1797254863345-xt1sdw"
+  ],
+  "blockers": [],
+  "diagnostics": [
+    "1 human-decision record(s) for task 0007 were recorded after the completion-time snapshot; they are diagnostics only and do not invalidate the historical completion."
+  ]
+}
+# Subtest: S2: a later changes-required decision does not silently invalidate the historical completion
+ok 3 - S2: a later changes-required decision does not silently invalidate the historical completion
+  ---
+  duration_ms: 1488.658921
+  type: 'test'
+  ...
+--- S3 historical gate (desired: passed=true; done-time reconciliation state stays authoritative) ---
+{
+  "passed": true,
+  "comparisonKnown": true,
+  "changedFiles": [
+    "src/impl.ts"
+  ],
+  "evidenceIds": [
+    "evidence-1797254864346-r8ucpj",
+    "evidence-1797254864870-wjsy5p"
+  ],
+  "blockers": [],
+  "diagnostics": [
+    "1 reconciliation record(s) for task 0007 exist beyond the completion-time snapshot, which pinned none; they are diagnostics only and do not invalidate the historical completion."
+  ]
+}
+# Subtest: S3: a later reconciliation does not silently invalidate the historical completion
+ok 4 - S3: a later reconciliation does not silently invalidate the historical completion
+  ---
+  duration_ms: 1614.478677
+  type: 'test'
+  ...
+--- S4 control historical gate before the dependency edit (must pass) ---
+{
+  "passed": true,
+  "comparisonKnown": true,
+  "changedFiles": [
+    "docs/task-b/change.md"
+  ],
+  "evidenceIds": [
+    "evidence-1797254866711-voop09"
+  ],
+  "blockers": [],
+  "diagnostics": []
+}
+--- S4 historical gate after the dependency state edit (desired: passed=true; pre-fix flips to BLOCKED) ---
+{
+  "passed": true,
+  "comparisonKnown": true,
+  "changedFiles": [
+    "docs/task-b/change.md"
+  ],
+  "evidenceIds": [
+    "evidence-1797254866711-voop09"
+  ],
+  "blockers": [],
+  "diagnostics": []
+}
+# Subtest: S4: a dependency task-file state edit does not flip the historical completion to BLOCKED
+ok 5 - S4: a dependency task-file state edit does not flip the historical completion to BLOCKED
+  ---
+  duration_ms: 1839.363116
+  type: 'test'
+  ...
+--- S5 historical gate after registry change (desired: passed=true; pre-fix flips to BLOCKED) ---
+{
+  "passed": true,
+  "comparisonKnown": true,
+  "changedFiles": [
+    "src/impl.ts"
+  ],
+  "evidenceIds": [
+    "evidence-1797254867757-pj72pe",
+    "evidence-1797254868227-vs4hn4"
+  ],
+  "blockers": [],
+  "diagnostics": []
+}
+# Subtest: S5: an agent-registry change after completion does not flip the historical completion to BLOCKED
+ok 6 - S5: an agent-registry change after completion does not flip the historical completion to BLOCKED
+  ---
+  duration_ms: 1379.521666
+  type: 'test'
+  ...
+--- S6 historical gate (desired: passed=false, legacy/unknown) ---
+{
+  "passed": false,
+  "comparisonKnown": false,
+  "changedFiles": [],
+  "evidenceIds": [],
+  "blockers": [
+    "Task 0007 is done but its completion record carries no completion-time policy snapshot (legacy/unknown); historical completion fails closed."
+  ],
+  "diagnostics": []
+}
+# Subtest: S6: a legacy completion without a snapshot fails closed as legacy/unknown
+ok 7 - S6: a legacy completion without a snapshot fails closed as legacy/unknown
+  ---
+  duration_ms: 1402.329127
+  type: 'test'
+  ...
+--- S7 (agent-set-without-completion-agent) historical gate (desired: passed=false, tampered/inconsistent) ---
+{
+  "passed": false,
+  "comparisonKnown": false,
+  "changedFiles": [],
+  "evidenceIds": [],
+  "blockers": [
+    "The completion record for task 0007 carries a completion-time snapshot that does not include its recording agent agent-a; the snapshot is inconsistent and fails closed."
+  ],
+  "diagnostics": []
+}
+# Subtest: S7 (agent-set-without-completion-agent): a forged snapshot field fails closed
+ok 8 - S7 (agent-set-without-completion-agent): a forged snapshot field fails closed
+  ---
+  duration_ms: 1468.327008
+  type: 'test'
+  ...
+--- S7 (dependency-set-mismatch) historical gate (desired: passed=false, tampered/inconsistent) ---
+{
+  "passed": false,
+  "comparisonKnown": true,
+  "changedFiles": [
+    "src/impl.ts"
+  ],
+  "evidenceIds": [
+    "evidence-1797254872039-176ds3",
+    "evidence-1797254872579-039oki"
+  ],
+  "blockers": [
+    "The completion-time snapshot for task 0007 lists dependencies [9999] that do not match the task's declared dependencies [none]; the snapshot is inconsistent and fails closed."
+  ],
+  "diagnostics": []
+}
+# Subtest: S7 (dependency-set-mismatch): a forged snapshot field fails closed
+ok 9 - S7 (dependency-set-mismatch): a forged snapshot field fails closed
+  ---
+  duration_ms: 1482.797562
+  type: 'test'
+  ...
+--- S7 (dangling-reconciliation-id) historical gate (desired: passed=false, tampered/inconsistent) ---
+{
+  "passed": false,
+  "comparisonKnown": true,
+  "changedFiles": [
+    "src/impl.ts"
+  ],
+  "evidenceIds": [
+    "evidence-1797254873493-ily23k",
+    "evidence-1797254873985-djwe61"
+  ],
+  "blockers": [
+    "The completion-time snapshot for task 0007 references reconciliation recon-does-not-exist, but 0 matching journal record(s) exist; the snapshot is inconsistent and fails closed."
+  ],
+  "diagnostics": []
+}
+# Subtest: S7 (dangling-reconciliation-id): a forged snapshot field fails closed
+ok 10 - S7 (dangling-reconciliation-id): a forged snapshot field fails closed
+  ---
+  duration_ms: 1403.714058
+  type: 'test'
+  ...
+# Subtest: S7 (malformed-structure): a malformed snapshot fails closed via whole-file parsing
+ok 11 - S7 (malformed-structure): a malformed snapshot fails closed via whole-file parsing
+  ---
+  duration_ms: 1422.03985
+  type: 'test'
+  ...
+1..11
+# tests 11
+# suites 0
+# pass 11
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 16471.290887

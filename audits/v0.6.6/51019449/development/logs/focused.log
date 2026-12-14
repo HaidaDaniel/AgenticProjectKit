@@ -1,0 +1,184 @@
+TAP version 13
+# Subtest: F09 CLI work issues bounded worker summaries for multiline task goals
+ok 1 - F09 CLI work issues bounded worker summaries for multiline task goals
+  ---
+  duration_ms: 14234.518513
+  type: 'test'
+  ...
+# Subtest: merged lineage: 18 proven commits overflow the 16-commit projection even below the path bound
+ok 2 - merged lineage: 18 proven commits overflow the 16-commit projection even below the path bound
+  ---
+  duration_ms: 5278.890777
+  type: 'test'
+  ...
+# Subtest: merged epoch: blocked legacy competing claim without a tracked anchor card - exact
+ok 3 - merged epoch: blocked legacy competing claim without a tracked anchor card - exact
+  ---
+  duration_ms: 5484.20677
+  type: 'test'
+  ...
+# Subtest: merged epoch: blocked legacy competing claim without a tracked anchor card - overlap
+ok 4 - merged epoch: blocked legacy competing claim without a tracked anchor card - overlap
+  ---
+  duration_ms: 4706.100133
+  type: 'test'
+  ...
+# Subtest: merged epoch: blocked legacy competing claim without a tracked anchor card - changed
+ok 5 - merged epoch: blocked legacy competing claim without a tracked anchor card - changed
+  ---
+  duration_ms: 3368.601813
+  type: 'test'
+  ...
+# Subtest: merged epoch: blocked legacy competing claim without a tracked anchor card - unpinned
+ok 6 - merged epoch: blocked legacy competing claim without a tracked anchor card - unpinned
+  ---
+  duration_ms: 3461.534426
+  type: 'test'
+  ...
+# Subtest: merged epoch: blocked legacy competing claim without a tracked anchor card - shifted
+ok 7 - merged epoch: blocked legacy competing claim without a tracked anchor card - shifted
+  ---
+  duration_ms: 3971.38297
+  type: 'test'
+  ...
+# Subtest: merged epoch: blocked legacy competing claim without a tracked anchor card - symbolic
+ok 8 - merged epoch: blocked legacy competing claim without a tracked anchor card - symbolic
+  ---
+  duration_ms: 3183.464527
+  type: 'test'
+  ...
+# Subtest: done task gate re-proves historical completion after later task commits
+ok 9 - done task gate re-proves historical completion after later task commits
+  ---
+  duration_ms: 3657.3191
+  type: 'test'
+  ...
+# Subtest: F08 historical Gate refuses a completion whose pinned ownership trail no longer matches
+ok 10 - F08 historical Gate refuses a completion whose pinned ownership trail no longer matches
+  ---
+  duration_ms: 2734.54959
+  type: 'test'
+  ...
+# Subtest: F08 ownership proof refuses a wrong pinned digest and disagreeing chains
+ok 11 - F08 ownership proof refuses a wrong pinned digest and disagreeing chains
+  ---
+  duration_ms: 34.63159
+  type: 'test'
+  ...
+# Subtest: done task gate fails closed for a legacy completion without a snapshot
+ok 12 - done task gate fails closed for a legacy completion without a snapshot
+  ---
+  duration_ms: 2103.713996
+  type: 'test'
+  ...
+# Subtest: done task gate fails closed when the completion evidence set is emptied
+ok 13 - done task gate fails closed when the completion evidence set is emptied
+  ---
+  duration_ms: 2528.400304
+  type: 'test'
+  ...
+# Subtest: CLI SIGKILL leaves an unsettled verification run that the next verify settles as interrupted
+ok 14 - CLI SIGKILL leaves an unsettled verification run that the next verify settles as interrupted
+  ---
+  duration_ms: 2567.714048
+  type: 'test'
+  ...
+# Subtest: CLI SIGTERM preserves the graceful verification outcome instead of an interrupted record
+ok 15 - CLI SIGTERM preserves the graceful verification outcome instead of an interrupted record
+  ---
+  duration_ms: 1316.020319
+  type: 'test'
+  ...
+# Subtest: F08 completion ownership: direct
+ok 16 - F08 completion ownership: direct
+  ---
+  duration_ms: 3148.356094
+  type: 'test'
+  ...
+# Subtest: F08 completion ownership: release
+ok 17 - F08 completion ownership: release
+  ---
+  duration_ms: 3631.275743
+  type: 'test'
+  ...
+# Subtest: F08 completion ownership: blocked-todo
+ok 18 - F08 completion ownership: blocked-todo
+  ---
+  duration_ms: 3566.017629
+  type: 'test'
+  ...
+# Subtest: F08 completion ownership: multiple
+ok 19 - F08 completion ownership: multiple
+  ---
+  duration_ms: 4864.750015
+  type: 'test'
+  ...
+# Subtest: F08 completion ownership: recovery
+ok 20 - F08 completion ownership: recovery
+  ---
+  duration_ms: 4693.958623
+  type: 'test'
+  ...
+# Subtest: F08 completion ownership: epoch
+ok 21 - F08 completion ownership: epoch
+  ---
+  duration_ms: 7057.594569
+  type: 'test'
+  ...
+# Subtest: F08 completion ownership: unproven
+ok 22 - F08 completion ownership: unproven
+  ---
+  duration_ms: 2399.759965
+  type: 'test'
+  ...
+# Subtest: F08 completion ownership: pending
+ok 23 - F08 completion ownership: pending
+  ---
+  duration_ms: 6768.566108
+  type: 'test'
+  ...
+# Subtest: F08 completion ownership: pre-mutation-intent
+ok 24 - F08 completion ownership: pre-mutation-intent
+  ---
+  duration_ms: 2688.608062
+  type: 'test'
+  ...
+# Subtest: F08 completion ownership: abandoned-intent
+ok 25 - F08 completion ownership: abandoned-intent
+  ---
+  duration_ms: 5285.196677
+  type: 'test'
+  ...
+# Subtest: F08 completion ownership: missing-recovery
+ok 26 - F08 completion ownership: missing-recovery
+  ---
+  duration_ms: 6658.151537
+  type: 'test'
+  ...
+# Subtest: F08 completion ownership: unrelated-recovery
+ok 27 - F08 completion ownership: unrelated-recovery
+  ---
+  duration_ms: 3716.874706
+  type: 'test'
+  ...
+# Subtest: F08 completion ownership: malformed-recovery
+ok 28 - F08 completion ownership: malformed-recovery
+  ---
+  duration_ms: 6349.001233
+  type: 'test'
+  ...
+# Subtest: F08 completion ownership: preserved
+ok 29 - F08 completion ownership: preserved
+  ---
+  duration_ms: 6734.732664
+  type: 'test'
+  ...
+1..29
+# tests 29
+# suites 0
+# pass 29
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 129503.260961

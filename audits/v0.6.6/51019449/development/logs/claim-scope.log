@@ -1,0 +1,16 @@
+Task: 0388
+Run: verify-1797253756441-xklidz
+Changed files: 5
+File scope: pass
+Scope attribution: baseline=baseline:d8109f6fe24ec9e928024cb4fed8c102216d41193e4393508f383f36f59a0f8f lineage=clean
+Commands: skipped
+Checks:
+  - not-run release-check (required): file-only verification requested
+  - not-run dist-parity (required): file-only verification requested
+  - not-run candidate-install (required): file-only verification requested
+  - not-run independent-review (required): file-only verification requested
+  - not-run hosted-quality (required): file-only verification requested
+Evidence: 0 record(s)
+Result: pass
+Next: pnpm exec apk review 0388 --owner codex-v066-release-preview
+

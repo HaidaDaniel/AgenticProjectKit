@@ -1,0 +1,27 @@
+{"fixture": "nuts-garden", "case": "baseline", "listed": 224, "done": {"legacy/unknown": 161}}
+{"fixture": "nuts-garden", "case": "baseline", "old": "v0.6.5", "exit": 0, "lines": 226}
+{"fixture": "nuts-garden", "records": 631, "eligibleCompletionIds": 78}
+{"fixture": "nuts-garden", "positiveRecord": false, "gate": 1, "blocked": true, "missingSnapshot": false, "missingRecord": true}
+{"fixture": "nuts-garden", "positiveRecord": true, "gate": 1, "blocked": true, "missingSnapshot": true, "missingRecord": false}
+{"fixture": "nuts-garden", "metadataAndTasksUnchanged": true}
+{"fixture": "translator-agent", "case": "baseline", "listed": 588, "done": {"legacy/unknown": 493}}
+{"fixture": "translator-agent", "case": "baseline", "old": "v0.6.4", "exit": 0, "lines": 590}
+{"fixture": "translator-agent", "records": 1322, "eligibleCompletionIds": 115}
+{"fixture": "translator-agent", "positiveRecord": true, "gate": 1, "blocked": true, "missingSnapshot": true, "missingRecord": false}
+{"fixture": "translator-agent", "metadataAndTasksUnchanged": true}
+{"fixture": "media-core", "case": "baseline", "listed": 96, "done": {"legacy/unknown": 95}}
+{"fixture": "media-core", "case": "baseline", "old": "v0.6.4", "exit": 0, "lines": 98}
+{"fixture": "media-core", "records": 542, "eligibleCompletionIds": 89}
+{"fixture": "media-core", "positiveRecord": true, "gate": 1, "blocked": true, "missingSnapshot": true, "missingRecord": false}
+{"fixture": "media-core", "metadataAndTasksUnchanged": true}
+{"fixture": "release-watcher", "case": "baseline", "listed": 32, "done": {"legacy/unknown": 26}}
+{"fixture": "release-watcher", "case": "baseline", "old": "v0.6.3", "exit": 0, "lines": 34}
+{"fixture": "release-watcher", "records": 179, "eligibleCompletionIds": 26}
+{"fixture": "release-watcher", "positiveRecord": true, "gate": 1, "blocked": true, "missingSnapshot": true, "missingRecord": false}
+{"fixture": "release-watcher", "case": "valid", "old": "v0.6.3", "exit": 0, "lines": 34}
+{"fixture": "release-watcher", "case": "valid", "listed": 32, "done": {"legacy/unknown": 26}}
+{"fixture": "release-watcher", "case": "foreign", "old": "v0.6.3", "exit": 0, "lines": 34}
+{"fixture": "release-watcher", "case": "foreign", "listed": 32, "done": {"evidence-unavailable": 26}}
+{"fixture": "release-watcher", "case": "unknown", "old": "v0.6.3", "exit": 0, "lines": 34}
+{"fixture": "release-watcher", "case": "unknown", "listed": 32, "done": {"evidence-unavailable": 26}}
+{"fixture": "release-watcher", "metadataAndTasksUnchanged": true}

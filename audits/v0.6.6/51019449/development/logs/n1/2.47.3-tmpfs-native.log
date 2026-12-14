@@ -1,0 +1,10 @@
+git version 2.47.3
+tmpfs
+error: failed to delete '<fixture>/linked': Permission denied
+native_rc=255
+git_pointer_remains
+sealed_admin_absent
+worktree <fixture>/main
+HEAD 435e6f8d88376b7e691fa680a296eb32e5ab0337
+branch refs/heads/main
+

@@ -1,0 +1,20 @@
+before ['Subject: baseline=baseline:e06b5beb1b69022e9c36632f16cc80e1b8c982ca6e03b41b83a9a08f1cb28596 candidate=candidate:2f260e69f65cf1a3aee1a47f4f41d1da92465f909fb7ab95606cd72caf86baaa worktree=worktree:bf0b5fbec2493b2f5c98fcd8c0c10c816fa33535f89793985a4d43e4972d55d6', 'Evidence set: evidence-1797254044176-ruf0nv'] 0cd0f3fd6add8d44bb9f7677aab0f34711c63022938df8ea4349f3bc8c551b17
+Workspaces: 1
+- ws-mxnanirx-15910043 task=0001 branch=apk/workspace/ws-mxnanirx-15910043 state=active cleanup=blocked worktree=worktree:6c5b7d1 reason=Lifecycle preservation is not verified by inventory; run the cleanup preview before apply. next=inspect the checkout, branch and evidence manually; automatic cleanup is refused
+
+
+Workspace: ws-mxnanirx-15910043
+Applied: false
+Removed: false
+State: active
+Reason: dry-run: Integrated into main (ace05b439403); task done; Complete status and independent inventory agree the checkout holds only tracked content.
+
+
+Workspace: ws-mxnanirx-15910043
+Applied: true
+Removed: true
+State: active
+Reason: Removed exact APK-owned workspace after integration and lifecycle proof; branch apk/workspace/ws-mxnanirx-15910043 and all unrelated registrations were preserved.
+
+
+after ['Subject: baseline=baseline:e06b5beb1b69022e9c36632f16cc80e1b8c982ca6e03b41b83a9a08f1cb28596 candidate=candidate:2f260e69f65cf1a3aee1a47f4f41d1da92465f909fb7ab95606cd72caf86baaa worktree=worktree:bf0b5fbec2493b2f5c98fcd8c0c10c816fa33535f89793985a4d43e4972d55d6', 'Evidence set: evidence-1797254044176-ruf0nv'] 8d1e99e51475a9587e7eab330b51c04e481d8e2f233297cd368bcccb13f67122 same evidence, sibling intact

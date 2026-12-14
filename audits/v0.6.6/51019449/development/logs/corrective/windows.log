@@ -1,0 +1,136 @@
+TAP version 13
+# Subtest: verification run journal records a started/terminal pair for a completed verification
+ok 1 - verification run journal records a started/terminal pair for a completed verification
+  ---
+  duration_ms: 718.894566
+  type: 'test'
+  ...
+# Subtest: verification run journal round-trips records and rejects malformed journals fail-closed
+ok 2 - verification run journal round-trips records and rejects malformed journals fail-closed
+  ---
+  duration_ms: 92.282305
+  type: 'test'
+  ...
+# Subtest: verification run settlement classifies liveness, PID reuse, and uncertainty fail-closed
+ok 3 - verification run settlement classifies liveness, PID reuse, and uncertainty fail-closed
+  ---
+  duration_ms: 213.857055
+  type: 'test'
+  ...
+# Subtest: verification run settlement leaves the live self verification process unsettled
+ok 4 - verification run settlement leaves the live self verification process unsettled
+  ---
+  duration_ms: 43.814262
+  type: 'test'
+  ...
+# Subtest: verification run settlement skips settled runs and refuses duplicate started records
+ok 5 - verification run settlement skips settled runs and refuses duplicate started records
+  ---
+  duration_ms: 132.136266
+  type: 'test'
+  ...
+# Subtest: verification run terminal append refuses a second terminal for an already-settled run
+ok 6 - verification run terminal append refuses a second terminal for an already-settled run
+  ---
+  duration_ms: 49.571053
+  type: 'test'
+  ...
+# Subtest: verification run settlement re-checks a transient dead reading before classifying interrupted
+ok 7 - verification run settlement re-checks a transient dead reading before classifying interrupted
+  ---
+  duration_ms: 52.060307
+  type: 'test'
+  ...
+# Subtest: verification run journal append refuses a symlinked journal and never writes through
+ok 8 - verification run journal append refuses a symlinked journal and never writes through
+  ---
+  duration_ms: 49.251457
+  type: 'test'
+  ...
+# Subtest: verification run journal reads and settlement refuse an oversized journal without truncating it
+ok 9 - verification run journal reads and settlement refuse an oversized journal without truncating it
+  ---
+  duration_ms: 165.545145
+  type: 'test'
+  ...
+# Subtest: verification run journal reads refuse a journal over the record safety bound
+ok 10 - verification run journal reads refuse a journal over the record safety bound
+  ---
+  duration_ms: 151.760161
+  type: 'test'
+  ...
+# Subtest: verification run journal reads refuse structural lifecycle inconsistencies
+ok 11 - verification run journal reads refuse structural lifecycle inconsistencies
+  ---
+  duration_ms: 50.910907
+  type: 'test'
+  ...
+# Subtest: window SIGKILL leaves gate-eligible orphan evidence that settle names
+ok 12 - window SIGKILL leaves gate-eligible orphan evidence that settle names
+  ---
+  duration_ms: 2221.266293
+  type: 'test'
+  ...
+# Subtest: resume recovers orphan evidence repeatably after a window SIGKILL
+ok 13 - resume recovers orphan evidence repeatably after a window SIGKILL
+  ---
+  duration_ms: 2357.58531
+  type: 'test'
+  ...
+# Subtest: window SIGKILL with mixed required-check results resumes correctly
+ok 14 - window SIGKILL with mixed required-check results resumes correctly
+  ---
+  duration_ms: 2294.68146
+  type: 'test'
+  ...
+# Subtest: window SIGKILL with no selected evidence reruns on resume
+ok 15 - window SIGKILL with no selected evidence reruns on resume
+  ---
+  duration_ms: 2100.436119
+  type: 'test'
+  ...
+# Subtest: second window SIGKILL compounds without corrupting settlement
+ok 16 - second window SIGKILL compounds without corrupting settlement
+  ---
+  duration_ms: 3458.65931
+  type: 'test'
+  ...
+# Subtest: task verify help text matches proven window behavior
+ok 17 - task verify help text matches proven window behavior
+  ---
+  duration_ms: 556.401862
+  type: 'test'
+  ...
+# Subtest: verification run start publishes its started record before settlement so settledByRunId always resolves
+ok 18 - verification run start publishes its started record before settlement so settledByRunId always resolves
+  ---
+  duration_ms: 57.526092
+  type: 'test'
+  ...
+# Subtest: verification run start for one task leaves another task's runs untouched
+ok 19 - verification run start for one task leaves another task's runs untouched
+  ---
+  duration_ms: 52.26848
+  type: 'test'
+  ...
+# Subtest: verification run start admits a concurrent same-task run and names the in-progress run
+ok 20 - verification run start admits a concurrent same-task run and names the in-progress run
+  ---
+  duration_ms: 89.619697
+  type: 'test'
+  ...
+# Subtest: verification run terminal fence blocks a mis-settled live run from duplicating its terminal
+ok 21 - verification run terminal fence blocks a mis-settled live run from duplicating its terminal
+  ---
+  duration_ms: 98.740748
+  type: 'test'
+  ...
+1..21
+# tests 21
+# suites 0
+# pass 21
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 16429.830947

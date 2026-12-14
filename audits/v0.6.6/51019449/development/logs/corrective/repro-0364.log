@@ -1,0 +1,64 @@
+TAP version 13
+--- S-A observations (post-fix) ---
+{
+  "completionRecords": 1,
+  "runIds": [
+    "completion-1797254877626-child"
+  ],
+  "persistedRunId": "completion-1797254877626-child",
+  "taskState": "done",
+  "historicalGatePassed": true,
+  "blockers": [],
+  "doneRunEvents": 1,
+  "doneRunIds": [
+    "completion-1797254877626-child"
+  ],
+  "reservationAfter": null
+}
+# Subtest: S-A Window A: crash between completion append and task-file write; post-fix re-run reuses the persisted completion and the historical gate passes
+ok 1 - S-A Window A: crash between completion append and task-file write; post-fix re-run reuses the persisted completion and the historical gate passes
+  ---
+  duration_ms: 2113.356391
+  type: 'test'
+  ...
+--- S-B observations (post-fix) ---
+{
+  "doneRunEvents": 1,
+  "doneRunIds": [
+    "completion-1797254879540-child"
+  ],
+  "completionRecords": 1,
+  "persistedRunId": "completion-1797254879540-child",
+  "reservationAfter": null
+}
+# Subtest: S-B Window B: crash between task-file write and run-log done append; post-fix done re-run resumes the sequence without re-appending evidence
+ok 2 - S-B Window B: crash between task-file write and run-log done append; post-fix done re-run resumes the sequence without re-appending evidence
+  ---
+  duration_ms: 1539.451885
+  type: 'test'
+  ...
+--- S-C observations (post-fix) ---
+{
+  "recoveryApplied": true,
+  "alreadyApplied": false,
+  "reRunAlreadyApplied": true,
+  "reservationAfter": null,
+  "diagnostics": [
+    "Released the terminal orphan reservation for done state without changing lifecycle evidence."
+  ]
+}
+# Subtest: S-C Window C: crash between run-log append and reservation release; supported recovery observation
+ok 3 - S-C Window C: crash between run-log append and reservation release; supported recovery observation
+  ---
+  duration_ms: 3268.171969
+  type: 'test'
+  ...
+1..3
+# tests 3
+# suites 0
+# pass 3
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 6927.156564

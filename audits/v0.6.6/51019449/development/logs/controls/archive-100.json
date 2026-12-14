@@ -1,0 +1,618 @@
+{
+  "node": "v22.22.1",
+  "git": "git version 2.43.0",
+  "buildDigests": {
+    "checkpoint": "50807f123c6500962c1e9ee4432c35feccdfdee607e02503fc14fc681b0ea2b1",
+    "candidate": "6a503e7a547ea607e0375645156fc5799ba139c0e85651727b285f3cac8b37bd"
+  },
+  "archivedProof": [
+    "Subject: baseline=baseline:aa50fd412531570b57c28bbb186a215eef87b024db116b56412650c582f65176 candidate=candidate:ebc0d683a15558df3e4867d67e0af86083c08d34bdb7979f0ca24f097d684a51 worktree=worktree:a7f5a0b3d5ecea072bc7577f889bc69e10244ccb4274360c89cf52d29721641f",
+    "Evidence set: evidence-1797254102502-29pr2c"
+  ],
+  "primaryHead": "ec7120d4450fe783eb20ee4ae9a423ed9d7b6914",
+  "receipts": 100,
+  "live": 8,
+  "archiveBytes": 14046304,
+  "paddingRecords": 20000,
+  "samples": [
+    {
+      "build": "checkpoint",
+      "sample": 0,
+      "command": [
+        "task",
+        "gate",
+        "0001"
+      ],
+      "wallMs": 302.19,
+      "status": 1,
+      "profile": {
+        "node": "v22.22.1",
+        "code": 1,
+        "counters": {
+          "JSON.parse": {
+            "count": 4,
+            "wallMsSum": 0.09562099999999998,
+            "bytes": 278
+          },
+          "fs.readFile": {
+            "count": 2,
+            "wallMsSum": 1.085219,
+            "bytes": 99
+          },
+          "fs.readdir": {
+            "count": 1,
+            "wallMsSum": 0.155443,
+            "bytes": 0
+          },
+          "fs.lstat": {
+            "count": 161,
+            "wallMsSum": 16.499488000000003,
+            "bytes": 0
+          },
+          "fs.open": {
+            "count": 73,
+            "wallMsSum": 5.504703,
+            "bytes": 0
+          },
+          "fd.readFile": {
+            "count": 1,
+            "wallMsSum": 0.127432,
+            "bytes": 662
+          },
+          "git": {
+            "count": 6,
+            "wallMsSum": 26.316187,
+            "bytes": 0
+          },
+          "git:--no-replace-objects": {
+            "count": 6,
+            "wallMsSum": 26.353629,
+            "bytes": 0
+          },
+          "fs.realpath": {
+            "count": 111,
+            "wallMsSum": 17.409349999999993,
+            "bytes": 0
+          },
+          "fs.opendir": {
+            "count": 3,
+            "wallMsSum": 4.546854,
+            "bytes": 0
+          }
+        },
+        "usage": {
+          "userCPUTime": 236220,
+          "systemCPUTime": 34492,
+          "maxRSS": 73540,
+          "sharedMemorySize": 0,
+          "unsharedDataSize": 0,
+          "unsharedStackSize": 0,
+          "minorPageFault": 9348,
+          "majorPageFault": 0,
+          "swappedOut": 0,
+          "fsRead": 0,
+          "fsWrite": 0,
+          "ipcSent": 0,
+          "ipcReceived": 0,
+          "signalsCount": 0,
+          "voluntaryContextSwitches": 1338,
+          "involuntaryContextSwitches": 929
+        },
+        "measuredMs": 254.190075
+      },
+      "gate": "Task: 0001\nGate: blocked\nSubject: baseline=unknown candidate=candidate:unknown worktree=worktree:unknown\nChanged files: 0\nDependencies: none\nPolicy blockers: 0\nVerification:\n  - none\nReview: historical completion cannot be proven\nEvidence set: none\nBlockers:\n  - Historical completion for task 0001 cannot be proven because lifecycle source discovery is incomplete. Preserved lifecycle receipt count exceeds the 32-snapshot bound. Preserved lifecycle receipt count exceeds the 32-snapshot bound. Preserved lifecycle receipt count exceeds the 32-snapshot bound.\nDiagnostics:\n  - Preserved lifecycle receipt count exceeds the 32-snapshot bound.\n\n"
+    },
+    {
+      "build": "checkpoint",
+      "sample": 0,
+      "command": [
+        "status",
+        "--json"
+      ],
+      "wallMs": 707.19,
+      "status": 0,
+      "profile": {
+        "node": "v22.22.1",
+        "code": 0,
+        "counters": {
+          "JSON.parse": {
+            "count": 9,
+            "wallMsSum": 0.516938,
+            "bytes": 2383
+          },
+          "fs.readFile": {
+            "count": 35,
+            "wallMsSum": 12.980599,
+            "bytes": 1379
+          },
+          "fs.lstat": {
+            "count": 565,
+            "wallMsSum": 56.93058199999998,
+            "bytes": 0
+          },
+          "git": {
+            "count": 61,
+            "wallMsSum": 250.7989719999999,
+            "bytes": 0
+          },
+          "git:--no-replace-objects": {
+            "count": 61,
+            "wallMsSum": 251.135427,
+            "bytes": 0
+          },
+          "fs.realpath": {
+            "count": 275,
+            "wallMsSum": 55.372068,
+            "bytes": 0
+          },
+          "fs.stat": {
+            "count": 58,
+            "wallMsSum": 14.823871999999994,
+            "bytes": 0
+          },
+          "fs.readdir": {
+            "count": 49,
+            "wallMsSum": 8.440520999999999,
+            "bytes": 0
+          },
+          "fs.opendir": {
+            "count": 8,
+            "wallMsSum": 1.714623,
+            "bytes": 0
+          },
+          "fs.open": {
+            "count": 146,
+            "wallMsSum": 8.362448999999998,
+            "bytes": 0
+          },
+          "readFile:task-baselines.jsonl": {
+            "count": 1,
+            "wallMsSum": 0.102642,
+            "bytes": 0
+          },
+          "readFile:agents.jsonl": {
+            "count": 9,
+            "wallMsSum": 0.60522,
+            "bytes": 0
+          },
+          "readFile:2026-12-14_fixture-example-invalid_owner.jsonl": {
+            "count": 1,
+            "wallMsSum": 0.205934,
+            "bytes": 163
+          },
+          "readFile:runs.jsonl": {
+            "count": 9,
+            "wallMsSum": 2.6702790000000003,
+            "bytes": 0
+          }
+        },
+        "usage": {
+          "userCPUTime": 379201,
+          "systemCPUTime": 89101,
+          "maxRSS": 83740,
+          "sharedMemorySize": 0,
+          "unsharedDataSize": 0,
+          "unsharedStackSize": 0,
+          "minorPageFault": 21188,
+          "majorPageFault": 0,
+          "swappedOut": 0,
+          "fsRead": 0,
+          "fsWrite": 0,
+          "ipcSent": 0,
+          "ipcReceived": 0,
+          "signalsCount": 0,
+          "voluntaryContextSwitches": 3570,
+          "involuntaryContextSwitches": 1828
+        },
+        "measuredMs": 660.508051
+      }
+    },
+    {
+      "build": "checkpoint",
+      "sample": 0,
+      "command": [
+        "attention",
+        "--json"
+      ],
+      "wallMs": 621.27,
+      "status": 0,
+      "profile": {
+        "node": "v22.22.1",
+        "code": 0,
+        "counters": {
+          "JSON.parse": {
+            "count": 10,
+            "wallMsSum": 0.219395,
+            "bytes": 2482
+          },
+          "fs.readFile": {
+            "count": 36,
+            "wallMsSum": 18.403912000000005,
+            "bytes": 1478
+          },
+          "fs.lstat": {
+            "count": 565,
+            "wallMsSum": 44.787309,
+            "bytes": 0
+          },
+          "git": {
+            "count": 61,
+            "wallMsSum": 204.803342,
+            "bytes": 0
+          },
+          "git:--no-replace-objects": {
+            "count": 61,
+            "wallMsSum": 205.125479,
+            "bytes": 0
+          },
+          "fs.realpath": {
+            "count": 275,
+            "wallMsSum": 27.005078,
+            "bytes": 0
+          },
+          "fs.stat": {
+            "count": 58,
+            "wallMsSum": 5.619489000000001,
+            "bytes": 0
+          },
+          "fs.readdir": {
+            "count": 49,
+            "wallMsSum": 4.972021999999999,
+            "bytes": 0
+          },
+          "fs.opendir": {
+            "count": 8,
+            "wallMsSum": 1.04285,
+            "bytes": 0
+          },
+          "fs.open": {
+            "count": 146,
+            "wallMsSum": 11.790506999999998,
+            "bytes": 0
+          },
+          "readFile:task-baselines.jsonl": {
+            "count": 1,
+            "wallMsSum": 0.096302,
+            "bytes": 0
+          },
+          "readFile:agents.jsonl": {
+            "count": 9,
+            "wallMsSum": 0.7444149999999999,
+            "bytes": 0
+          },
+          "readFile:2026-12-14_fixture-example-invalid_owner.jsonl": {
+            "count": 1,
+            "wallMsSum": 0.132082,
+            "bytes": 163
+          },
+          "readFile:runs.jsonl": {
+            "count": 9,
+            "wallMsSum": 0.48521000000000003,
+            "bytes": 0
+          }
+        },
+        "usage": {
+          "userCPUTime": 370956,
+          "systemCPUTime": 88864,
+          "maxRSS": 83672,
+          "sharedMemorySize": 0,
+          "unsharedDataSize": 0,
+          "unsharedStackSize": 0,
+          "minorPageFault": 21096,
+          "majorPageFault": 0,
+          "swappedOut": 0,
+          "fsRead": 0,
+          "fsWrite": 0,
+          "ipcSent": 0,
+          "ipcReceived": 0,
+          "signalsCount": 0,
+          "voluntaryContextSwitches": 3745,
+          "involuntaryContextSwitches": 2241
+        },
+        "measuredMs": 571.136349
+      }
+    },
+    {
+      "build": "candidate",
+      "sample": 0,
+      "command": [
+        "task",
+        "gate",
+        "0001"
+      ],
+      "wallMs": 969.69,
+      "status": 0,
+      "profile": {
+        "node": "v22.22.1",
+        "code": 0,
+        "counters": {
+          "JSON.parse": {
+            "count": 20109,
+            "wallMsSum": 98.71118399999688,
+            "bytes": 26556897
+          },
+          "fs.readFile": {
+            "count": 5,
+            "wallMsSum": 4.640026,
+            "bytes": 860
+          },
+          "fs.readdir": {
+            "count": 18,
+            "wallMsSum": 2.244529,
+            "bytes": 0
+          },
+          "fs.lstat": {
+            "count": 1108,
+            "wallMsSum": 107.41741099999993,
+            "bytes": 0
+          },
+          "fs.open": {
+            "count": 149,
+            "wallMsSum": 14.131264999999996,
+            "bytes": 0
+          },
+          "fd.readFile": {
+            "count": 1,
+            "wallMsSum": 0.57912,
+            "bytes": 662
+          },
+          "git": {
+            "count": 23,
+            "wallMsSum": 142.323527,
+            "bytes": 0
+          },
+          "git:--no-replace-objects": {
+            "count": 23,
+            "wallMsSum": 142.41877899999997,
+            "bytes": 0
+          },
+          "fs.realpath": {
+            "count": 194,
+            "wallMsSum": 30.65556599999999,
+            "bytes": 0
+          },
+          "fs.stat": {
+            "count": 30,
+            "wallMsSum": 1.188981,
+            "bytes": 0
+          },
+          "fs.opendir": {
+            "count": 1,
+            "wallMsSum": 0.288585,
+            "bytes": 0
+          }
+        },
+        "usage": {
+          "userCPUTime": 704678,
+          "systemCPUTime": 134790,
+          "maxRSS": 148988,
+          "sharedMemorySize": 0,
+          "unsharedDataSize": 0,
+          "unsharedStackSize": 0,
+          "minorPageFault": 36397,
+          "majorPageFault": 0,
+          "swappedOut": 0,
+          "fsRead": 0,
+          "fsWrite": 0,
+          "ipcSent": 0,
+          "ipcReceived": 0,
+          "signalsCount": 0,
+          "voluntaryContextSwitches": 4761,
+          "involuntaryContextSwitches": 3169
+        },
+        "measuredMs": 909.994386
+      },
+      "gate": "Task: 0001\nGate: pass\nSubject: baseline=baseline:aa50fd412531570b57c28bbb186a215eef87b024db116b56412650c582f65176 candidate=candidate:ebc0d683a15558df3e4867d67e0af86083c08d34bdb7979f0ca24f097d684a51 worktree=worktree:a7f5a0b3d5ecea072bc7577f889bc69e10244ccb4274360c89cf52d29721641f\nChanged files: 1\nDependencies: none\nPolicy blockers: 0\nVerification:\n  - check: pass (current) evidence=evidence-1797254102502-29pr2c\nReview: independent review is not required\nEvidence set: evidence-1797254102502-29pr2c\nDiagnostics:\n  - Lifecycle metadata was read from 109 linked Git worktrees; task identity remained bound to its canonical worktree, baseline, and candidate.\n\n"
+    },
+    {
+      "build": "candidate",
+      "sample": 0,
+      "command": [
+        "status",
+        "--json"
+      ],
+      "wallMs": 1277.33,
+      "status": 0,
+      "profile": {
+        "node": "v22.22.1",
+        "code": 0,
+        "counters": {
+          "JSON.parse": {
+            "count": 20112,
+            "wallMsSum": 104.10525299999821,
+            "bytes": 26558789
+          },
+          "fs.readFile": {
+            "count": 235,
+            "wallMsSum": 32.922431999999986,
+            "bytes": 1379
+          },
+          "fs.lstat": {
+            "count": 1089,
+            "wallMsSum": 103.01533399999995,
+            "bytes": 0
+          },
+          "git": {
+            "count": 65,
+            "wallMsSum": 264.22294400000004,
+            "bytes": 0
+          },
+          "git:--no-replace-objects": {
+            "count": 65,
+            "wallMsSum": 264.6040630000001,
+            "bytes": 0
+          },
+          "fs.realpath": {
+            "count": 240,
+            "wallMsSum": 67.21635999999992,
+            "bytes": 0
+          },
+          "fs.stat": {
+            "count": 60,
+            "wallMsSum": 7.000750999999999,
+            "bytes": 0
+          },
+          "fs.readdir": {
+            "count": 350,
+            "wallMsSum": 60.93148700000002,
+            "bytes": 0
+          },
+          "fs.opendir": {
+            "count": 3,
+            "wallMsSum": 0.55316,
+            "bytes": 0
+          },
+          "fs.open": {
+            "count": 150,
+            "wallMsSum": 19.32911399999999,
+            "bytes": 0
+          },
+          "readFile:task-baselines.jsonl": {
+            "count": 1,
+            "wallMsSum": 0.150253,
+            "bytes": 0
+          },
+          "readFile:agents.jsonl": {
+            "count": 109,
+            "wallMsSum": 9.807827999999999,
+            "bytes": 0
+          },
+          "readFile:2026-12-14_fixture-example-invalid_owner.jsonl": {
+            "count": 1,
+            "wallMsSum": 0.417718,
+            "bytes": 163
+          },
+          "readFile:runs.jsonl": {
+            "count": 109,
+            "wallMsSum": 8.229111999999997,
+            "bytes": 0
+          }
+        },
+        "usage": {
+          "userCPUTime": 871061,
+          "systemCPUTime": 172209,
+          "maxRSS": 148260,
+          "sharedMemorySize": 0,
+          "unsharedDataSize": 0,
+          "unsharedStackSize": 0,
+          "minorPageFault": 42966,
+          "majorPageFault": 0,
+          "swappedOut": 0,
+          "fsRead": 0,
+          "fsWrite": 0,
+          "ipcSent": 0,
+          "ipcReceived": 0,
+          "signalsCount": 0,
+          "voluntaryContextSwitches": 5555,
+          "involuntaryContextSwitches": 2591
+        },
+        "measuredMs": 1206.801274
+      }
+    },
+    {
+      "build": "candidate",
+      "sample": 0,
+      "command": [
+        "attention",
+        "--json"
+      ],
+      "wallMs": 1265.08,
+      "status": 0,
+      "profile": {
+        "node": "v22.22.1",
+        "code": 0,
+        "counters": {
+          "JSON.parse": {
+            "count": 20113,
+            "wallMsSum": 90.70279999999723,
+            "bytes": 26558888
+          },
+          "fs.readFile": {
+            "count": 236,
+            "wallMsSum": 34.16534099999999,
+            "bytes": 1478
+          },
+          "fs.lstat": {
+            "count": 1089,
+            "wallMsSum": 107.29120499999992,
+            "bytes": 0
+          },
+          "git": {
+            "count": 65,
+            "wallMsSum": 292.461058,
+            "bytes": 0
+          },
+          "git:--no-replace-objects": {
+            "count": 65,
+            "wallMsSum": 292.8009660000001,
+            "bytes": 0
+          },
+          "fs.realpath": {
+            "count": 240,
+            "wallMsSum": 51.13889699999998,
+            "bytes": 0
+          },
+          "fs.stat": {
+            "count": 60,
+            "wallMsSum": 12.976640999999999,
+            "bytes": 0
+          },
+          "fs.readdir": {
+            "count": 350,
+            "wallMsSum": 26.16896399999999,
+            "bytes": 0
+          },
+          "fs.opendir": {
+            "count": 3,
+            "wallMsSum": 0.61309,
+            "bytes": 0
+          },
+          "fs.open": {
+            "count": 150,
+            "wallMsSum": 11.324819,
+            "bytes": 0
+          },
+          "readFile:task-baselines.jsonl": {
+            "count": 1,
+            "wallMsSum": 0.121562,
+            "bytes": 0
+          },
+          "readFile:agents.jsonl": {
+            "count": 109,
+            "wallMsSum": 16.388098000000006,
+            "bytes": 0
+          },
+          "readFile:2026-12-14_fixture-example-invalid_owner.jsonl": {
+            "count": 1,
+            "wallMsSum": 0.216664,
+            "bytes": 163
+          },
+          "readFile:runs.jsonl": {
+            "count": 109,
+            "wallMsSum": 7.059662000000001,
+            "bytes": 0
+          }
+        },
+        "usage": {
+          "userCPUTime": 867417,
+          "systemCPUTime": 173885,
+          "maxRSS": 149092,
+          "sharedMemorySize": 0,
+          "unsharedDataSize": 0,
+          "unsharedStackSize": 0,
+          "minorPageFault": 43043,
+          "majorPageFault": 0,
+          "swappedOut": 0,
+          "fsRead": 0,
+          "fsWrite": 0,
+          "ipcSent": 0,
+          "ipcReceived": 0,
+          "signalsCount": 0,
+          "voluntaryContextSwitches": 6030,
+          "involuntaryContextSwitches": 3480
+        },
+        "measuredMs": 1200.941813
+      }
+    }
+  ]
+}

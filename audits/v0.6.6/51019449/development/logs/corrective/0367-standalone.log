@@ -1,0 +1,14 @@
+environment: node=v22.22.1 platform=linux cwd=<release>
+mode: POST-FIX expectation check
+G1 first-terminal append: ACCEPTED
+G1 second-terminal append: REJECTED: Verification run "vrun-g1" already has a terminal record (outcome pass recorded at 2026-01-01T00:01:00.000Z); refusing to append a duplicate terminal 
+G1 read: journal READABLE (2 records)
+G2 settle settled: vrun-g2-crashed/interrupted
+G2 settlement terminal settledByRunId: vrun-g2-recovery
+G2 read (recovery died mid-window): journal REJECTED: Invalid verification run journal: | - Verification run journal line 2: terminal record for run "vrun-g2-crashed" references settledByRunId "vrun-g2-recovery", which has no started record anywhere in the journal.
+G3 settle settled: <none> 
+G3 settle unsettled: vrun-g3-live
+G3 live run's own terminal append: ACCEPTED (defect: duplicate terminal for settled run)
+G3 read: journal READABLE (2 records)
+G4 second concurrent started append (same task): ACCEPTED (no signal at append time; concurrency only surfaces later via settle diagnostics)
+G4 read: journal READABLE (2 records)

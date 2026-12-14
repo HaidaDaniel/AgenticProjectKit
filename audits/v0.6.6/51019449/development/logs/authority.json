@@ -1,0 +1,226 @@
+{
+  "release": "51019449393cf337a1e673926853df79176ae186",
+  "workspace": {
+    "id": "ws-mxnagjik-7b1029d8",
+    "taskId": "0388",
+    "branch": "release/v0.6.6",
+    "owner": "codex-v066-release-preview",
+    "baselineHeadSha": "4a6deea73153753d20d98d902cc04cf8d826d75e",
+    "worktreeId": "worktree:9cdaf29777e6a06f2b12316e9d0703d82f336f1af47324a25e7906cfea0bee23",
+    "createdAt": "2026-12-14T13:08:37.339Z"
+  },
+  "reservationsMatched": true,
+  "active0361Reservation": false,
+  "baselineLineHash": "6148660159eeaeb49cf32f85812c4279ba431489e6dceaefeb3dd5e7e4a05274",
+  "claim": {
+    "baselineId": "baseline:d8109f6fe24ec9e928024cb4fed8c102216d41193e4393508f383f36f59a0f8f",
+    "taskId": "0388",
+    "owner": "codex-v066-release-preview",
+    "phase": "claim",
+    "time": "2026-12-14T13:08:37.607Z",
+    "headSha": "4a6deea73153753d20d98d902cc04cf8d826d75e",
+    "taskFile": ".tasks/0388-qualify-v066-on-a-verified-successor-baseline.md",
+    "taskContractHash": "0fe360cb954dd8eea2d8ce87db472796264e5391dd523aa840c0f9f391e303d7"
+  },
+  "verification": [
+    {
+      "time": "2026-12-14T13:09:16.470Z",
+      "event": "started",
+      "runId": "verify-1797253756441-xklidz",
+      "owner": "codex-v066-release-preview",
+      "lineSha256": "0e1889efa1b0e46bbb219d380aea366f3ed9b0d86e6c3ddfda1e618298d42657"
+    },
+    {
+      "time": "2026-12-14T13:09:16.682Z",
+      "event": "terminal",
+      "runId": "verify-1797253756441-xklidz",
+      "owner": "codex-v066-release-preview",
+      "outcome": "pass",
+      "lineSha256": "1f86b48d360aec77fe09c1e02ebc8fa7f227ebae5c962244e2f2edae366b139a"
+    },
+    {
+      "time": "2026-12-14T13:09:27.055Z",
+      "event": "started",
+      "runId": "verify-1797253767024-ttq466",
+      "owner": "codex-v066-release-preview",
+      "lineSha256": "d9a3eea9f901aba3e59c5a1ea738e00811b832d1b682a3ecb18fa92697707217"
+    },
+    {
+      "time": "2026-12-14T13:30:53.096Z",
+      "event": "started",
+      "runId": "verify-1797255053044-birrja",
+      "owner": "codex-v066-release-preview",
+      "lineSha256": "80277282e1d5327cf5f84a1c21f78dce9442fb2bc42eeabef596c3447a9a3459"
+    },
+    {
+      "time": "2026-12-14T13:30:53.307Z",
+      "event": "terminal",
+      "runId": "verify-1797253767024-ttq466",
+      "owner": "codex-v066-release-preview",
+      "outcome": "interrupted",
+      "settledByRunId": "verify-1797255053044-birrja",
+      "lineSha256": "0dd638412d1b633ceb5c7ee427f3f92b65948d3d069d429b7e7f9e8c0e5d94fd"
+    },
+    {
+      "time": "2026-12-14T13:51:05.648Z",
+      "event": "terminal",
+      "runId": "verify-1797255053044-birrja",
+      "owner": "codex-v066-release-preview",
+      "outcome": "fail",
+      "lineSha256": "0a4d9aa292d6c4b7e9783d45b76921f09363687a1adb62c87d2305c81e28b5e7"
+    }
+  ],
+  "evidence": [
+    {
+      "id": "evidence-1797256265580-7xqygi",
+      "type": "report",
+      "time": "2026-12-14T13:51:05.580Z",
+      "checkId": "release-check",
+      "result": "pass",
+      "runId": "verify-1797255053044-birrja",
+      "agent": "codex-v066-release-preview",
+      "gateEligible": true,
+      "profile": "report",
+      "lineSha256": "4b1c2e104f9149e1a43e17db43cbd4138f4ae6ba6e9bc5b8ebebd0ef7e11a66e",
+      "subject": {
+        "headSha": "51019449393cf337a1e673926853df79176ae186",
+        "baselineId": "baseline:d8109f6fe24ec9e928024cb4fed8c102216d41193e4393508f383f36f59a0f8f",
+        "candidateId": "candidate:db7b1a668a36fd90941222fb8ec6c0e1bee42f98633ba6f7a2fbb92d76a560c8",
+        "worktreeId": "worktree:45ae28c7a8308c5f3767b4291bbc87662332833f6d1c1e160715cb5d1550a608",
+        "runId": "verify-1797255053044-birrja"
+      }
+    },
+    {
+      "id": "evidence-1797256265602-wvi3gj",
+      "type": "automated-test",
+      "time": "2026-12-14T13:51:05.602Z",
+      "checkId": "dist-parity",
+      "result": "pass",
+      "runId": "verify-1797255053044-birrja",
+      "agent": "codex-v066-release-preview",
+      "gateEligible": true,
+      "profile": "deterministic",
+      "lineSha256": "88dc508b7b68816a7e49d532f55753c006a3e74051901e50b4195b752896a545",
+      "subject": {
+        "headSha": "51019449393cf337a1e673926853df79176ae186",
+        "baselineId": "baseline:d8109f6fe24ec9e928024cb4fed8c102216d41193e4393508f383f36f59a0f8f",
+        "candidateId": "candidate:db7b1a668a36fd90941222fb8ec6c0e1bee42f98633ba6f7a2fbb92d76a560c8",
+        "worktreeId": "worktree:45ae28c7a8308c5f3767b4291bbc87662332833f6d1c1e160715cb5d1550a608",
+        "runId": "verify-1797255053044-birrja"
+      }
+    },
+    {
+      "id": "evidence-1797256265607-85i4sy",
+      "type": "live",
+      "time": "2026-12-14T13:51:05.607Z",
+      "checkId": "candidate-install",
+      "result": "unavailable",
+      "runId": "verify-1797255053044-birrja",
+      "agent": "codex-v066-release-preview",
+      "gateEligible": true,
+      "profile": "trusted",
+      "lineSha256": "cc28ecb1d538e750d914d6f7b53a0ebe8b5c254717b4a5c48e905dea3e9dc58b",
+      "subject": {
+        "headSha": "51019449393cf337a1e673926853df79176ae186",
+        "baselineId": "baseline:d8109f6fe24ec9e928024cb4fed8c102216d41193e4393508f383f36f59a0f8f",
+        "candidateId": "candidate:db7b1a668a36fd90941222fb8ec6c0e1bee42f98633ba6f7a2fbb92d76a560c8",
+        "worktreeId": "worktree:45ae28c7a8308c5f3767b4291bbc87662332833f6d1c1e160715cb5d1550a608",
+        "runId": "verify-1797255053044-birrja"
+      }
+    },
+    {
+      "id": "evidence-1797256265610-y6jgqr",
+      "type": "manual",
+      "time": "2026-12-14T13:51:05.610Z",
+      "checkId": "independent-review",
+      "result": "unavailable",
+      "runId": "verify-1797255053044-birrja",
+      "agent": "codex-v066-release-preview",
+      "gateEligible": true,
+      "profile": "trusted",
+      "lineSha256": "0bde55de76af39abc9d9338a95f20e6efe30cc4d32af376c064b0bf218fc5baf",
+      "subject": {
+        "headSha": "51019449393cf337a1e673926853df79176ae186",
+        "baselineId": "baseline:d8109f6fe24ec9e928024cb4fed8c102216d41193e4393508f383f36f59a0f8f",
+        "candidateId": "candidate:db7b1a668a36fd90941222fb8ec6c0e1bee42f98633ba6f7a2fbb92d76a560c8",
+        "worktreeId": "worktree:45ae28c7a8308c5f3767b4291bbc87662332833f6d1c1e160715cb5d1550a608",
+        "runId": "verify-1797255053044-birrja"
+      }
+    },
+    {
+      "id": "evidence-1797256265616-5kmqgc",
+      "type": "automated-test",
+      "time": "2026-12-14T13:51:05.616Z",
+      "checkId": "hosted-quality",
+      "result": "unavailable",
+      "runId": "verify-1797255053044-birrja",
+      "agent": "codex-v066-release-preview",
+      "gateEligible": false,
+      "profile": "trusted",
+      "lineSha256": "38b7df6ab31d89f0a72f702daf73667bbbd837de826ec8995b12d7986a9d81cb",
+      "subject": {
+        "headSha": "51019449393cf337a1e673926853df79176ae186",
+        "baselineId": "baseline:d8109f6fe24ec9e928024cb4fed8c102216d41193e4393508f383f36f59a0f8f",
+        "candidateId": "candidate:db7b1a668a36fd90941222fb8ec6c0e1bee42f98633ba6f7a2fbb92d76a560c8",
+        "worktreeId": "worktree:45ae28c7a8308c5f3767b4291bbc87662332833f6d1c1e160715cb5d1550a608",
+        "runId": "verify-1797255053044-birrja"
+      }
+    },
+    {
+      "id": "evidence-1797256278415-ms4ukm",
+      "type": "live",
+      "time": "2026-12-14T13:51:18.415Z",
+      "checkId": "candidate-install",
+      "result": "pass",
+      "runId": "record-1797256278415-v3dkf8",
+      "agent": "codex-v066-release-preview",
+      "gateEligible": true,
+      "profile": "trusted",
+      "lineSha256": "8b3ad70581eb322559dc26e97dcc039275acc0fa193b99cb9e4d5e5cd1689b72",
+      "subject": {
+        "headSha": "51019449393cf337a1e673926853df79176ae186",
+        "baselineId": "baseline:d8109f6fe24ec9e928024cb4fed8c102216d41193e4393508f383f36f59a0f8f",
+        "candidateId": "candidate:db7b1a668a36fd90941222fb8ec6c0e1bee42f98633ba6f7a2fbb92d76a560c8",
+        "worktreeId": "worktree:45ae28c7a8308c5f3767b4291bbc87662332833f6d1c1e160715cb5d1550a608",
+        "runId": "record-1797256278415-v3dkf8"
+      }
+    },
+    {
+      "id": "evidence-1797256343280-3k8xnn",
+      "type": "review",
+      "time": "2026-12-14T13:52:23.280Z",
+      "result": "pass",
+      "runId": "review-1797253806105-0pjvzk",
+      "agent": "codex-0388-release-review",
+      "gateEligible": true,
+      "implementationRunId": "verify-1797255053044-birrja",
+      "lineSha256": "a58c1f7e94bff677455b82b30bc64b0eb59a6029523bd54d76bb64dcdd9485b5",
+      "subject": {
+        "headSha": "51019449393cf337a1e673926853df79176ae186",
+        "baselineId": "baseline:d8109f6fe24ec9e928024cb4fed8c102216d41193e4393508f383f36f59a0f8f",
+        "candidateId": "candidate:db7b1a668a36fd90941222fb8ec6c0e1bee42f98633ba6f7a2fbb92d76a560c8",
+        "worktreeId": "worktree:45ae28c7a8308c5f3767b4291bbc87662332833f6d1c1e160715cb5d1550a608",
+        "runId": "review-1797253806105-0pjvzk"
+      }
+    },
+    {
+      "id": "evidence-1797256370243-if9eex",
+      "type": "manual",
+      "time": "2026-12-14T13:52:50.243Z",
+      "checkId": "independent-review",
+      "result": "pass",
+      "runId": "record-1797256370242-xj1qyx",
+      "agent": "codex-v066-release-preview",
+      "gateEligible": true,
+      "profile": "trusted",
+      "lineSha256": "43ebfaf1f47d63bdfb740497758c2469e73c28a344f853d8e0fbcff8cf801c26",
+      "subject": {
+        "headSha": "51019449393cf337a1e673926853df79176ae186",
+        "baselineId": "baseline:d8109f6fe24ec9e928024cb4fed8c102216d41193e4393508f383f36f59a0f8f",
+        "candidateId": "candidate:db7b1a668a36fd90941222fb8ec6c0e1bee42f98633ba6f7a2fbb92d76a560c8",
+        "worktreeId": "worktree:45ae28c7a8308c5f3767b4291bbc87662332833f6d1c1e160715cb5d1550a608",
+        "runId": "record-1797256370242-xj1qyx"
+      }
+    }
+  ]
+}

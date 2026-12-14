@@ -1,0 +1,19 @@
+git version 2.47.3
+ext4
+TAP version 13
+# Subtest: C1 a failed native removal fences only its checkout and resumes from proof
+ok 1 - C1 a failed native removal fences only its checkout and resumes from proof
+  ---
+  duration_ms: 11192.415995
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 12491.662735
+focused_exit=0

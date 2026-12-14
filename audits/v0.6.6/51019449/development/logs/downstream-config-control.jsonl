@@ -1,0 +1,4 @@
+{"fixture": "nuts-garden", "case": "baseline", "listed": 224, "done": {"legacy/unknown": 161}}
+{"fixture": "nuts-garden", "case": "baseline", "old": "v0.6.5", "exit": 0, "lines": 226}
+{"fixture": "nuts-garden", "records": 631, "eligibleCompletionIds": 78}
+{"fixture": "nuts-garden", "positiveRecord": false, "gate": 1, "blocked": false, "missingSnapshot": false, "missingRecord": false}
