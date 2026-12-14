@@ -1,0 +1,12 @@
+diff --git a/.tasks/0387-resolve-pinned-legacy-scope-during-merged-release-attribution.md b/.tasks/0387-resolve-pinned-legacy-scope-during-merged-release-attribution.md
+index 445e6ee45ea6625153da58fa2e5724ee9c41446f..06a0ea24a4cc4132f81908b692fb0d56fe3bec9e 100644
+--- a/.tasks/0387-resolve-pinned-legacy-scope-during-merged-release-attribution.md
++++ b/.tasks/0387-resolve-pinned-legacy-scope-during-merged-release-attribution.md
+@@ -1,6 +1,6 @@
+ # Task 0387 - Resolve pinned legacy scope during merged release attribution
+ 
+-State: doing
++State: done
+ Owner: codex-0387-attribution
+ Mode: maintenance
+ Lane: implementation

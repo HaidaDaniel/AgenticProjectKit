@@ -1,0 +1,67 @@
+2562db52af343162e575a80293c17c8f85a5b91c
+v22.22.1
+9b5fa57e3cc58b361a437d9d88421b0edec6ba2b
+TAP version 13
+# Subtest: merged epoch: blocked legacy competing claim without a tracked anchor card - symbolic
+ok 1 - merged epoch: blocked legacy competing claim without a tracked anchor card - symbolic
+  ---
+  duration_ms: 3123.066564
+  type: 'test'
+  ...
+# Subtest: merged epoch: blocked legacy competing claim without a tracked anchor card - head-shift
+ok 2 - merged epoch: blocked legacy competing claim without a tracked anchor card - head-shift
+  ---
+  duration_ms: 2716.506312
+  type: 'test'
+  ...
+# Subtest: merged epoch: blocked legacy competing claim without a tracked anchor card - missingdirty
+ok 3 - merged epoch: blocked legacy competing claim without a tracked anchor card - missingdirty
+  ---
+  duration_ms: 2653.050381
+  type: 'test'
+  ...
+# Subtest: merged epoch: blocked legacy competing claim without a tracked anchor card - secondclaim
+ok 4 - merged epoch: blocked legacy competing claim without a tracked anchor card - secondclaim
+  ---
+  duration_ms: 2889.962283
+  type: 'test'
+  ...
+# Subtest: merged epoch: blocked legacy competing claim without a tracked anchor card - executable
+ok 5 - merged epoch: blocked legacy competing claim without a tracked anchor card - executable
+  ---
+  duration_ms: 3465.543249
+  type: 'test'
+  ...
+# Subtest: merged epoch: blocked legacy competing claim without a tracked anchor card - no-owner
+ok 6 - merged epoch: blocked legacy competing claim without a tracked anchor card - no-owner
+  ---
+  duration_ms: 2701.407403
+  type: 'test'
+  ...
+# Subtest: merged epoch: blocked legacy competing claim without a tracked anchor card - tag
+ok 7 - merged epoch: blocked legacy competing claim without a tracked anchor card - tag
+  ---
+  duration_ms: 2683.838159
+  type: 'test'
+  ...
+# Subtest: merged epoch: blocked legacy competing claim without a tracked anchor card - unrelated-commit
+ok 8 - merged epoch: blocked legacy competing claim without a tracked anchor card - unrelated-commit
+  ---
+  duration_ms: 2440.077775
+  type: 'test'
+  ...
+# Subtest: merged epoch: blocked legacy competing claim without a tracked anchor card - dirty-malformed
+ok 9 - merged epoch: blocked legacy competing claim without a tracked anchor card - dirty-malformed
+  ---
+  duration_ms: 2339.871841
+  type: 'test'
+  ...
+1..9
+# tests 9
+# suites 0
+# pass 9
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 25596.672677

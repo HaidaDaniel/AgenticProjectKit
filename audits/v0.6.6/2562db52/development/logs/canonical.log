@@ -1,0 +1,22 @@
+Task: 0387
+Run: verify-1797251822777-wza0yl
+Changed files: 6
+File scope: fail
+Scope attribution: baseline=baseline:a9e9c29f6c823911574f45efb8e59420d9ea24269f68249f53c9c2971c5036c6 lineage=clean
+Out of allowed files:
+  - .agentic/verify/0387-attribution.log
+Forbidden files touched:
+  - .agentic/verify/0387-attribution.log
+Commands:
+  - pass pnpm quality:static duration=23177ms
+  - fail node scripts/test-source.mjs src/core/tasks/task.test.ts src/core/tasks/lifecycle-worktree.test.ts outcome=cancelled (compatibility exit code 1; not observed) duration=42428ms
+  - fail rm -rf dist && pnpm build && dist_status=$(git status --porcelain --untracked-files=all --ignored=matching -- dist) && test -z "$dist_status" outcome=cancelled (compatibility exit code 1; not observed) duration=0ms
+Checks:
+  - fail static (required): candidate changed during verification; result is mixed-revision
+  - fail attribution (required): command was cancelled with SIGTERM; rerun verification when ready
+  - unavailable replay (required): manual check requires an external reviewer or operator
+  - fail build-current (required): command was cancelled; rerun verification when ready
+Evidence: 4 record(s)
+Result: fail
+Next: fix failures and rerun verify; if the failure is environmental or repeats, inspect pnpm exec apk task gate 0387 and record a blocker with pnpm exec apk block 0387 --owner codex-0387-attribution --reason "<reason>"
+

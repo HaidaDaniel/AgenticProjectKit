@@ -1,0 +1,4 @@
+461f0c926ef7bd283692adc86d2b31b81d7ffa462455b69316a0af2076a4f5c2  .tasks/0361-qualify-the-lifecycle-sprint-externally-and-release-v066.md
+92c2788a2f76b7e2b9ca5c8915061aa4eab4135325153fb06494557a039edfe4  .tasks/0221-add-explicit-audited-task-contract-amendments.md
+99bf4a25d6d78296dcf810ebb02163a00dd83cc67229680e1afc51791fe1d61f  .agentic/task-baselines.jsonl
+d7037477c35f7887172f7006883b3c29fd62b438b9281ccff91adcc0441375b9  ../../.agentic/task-baselines.jsonl

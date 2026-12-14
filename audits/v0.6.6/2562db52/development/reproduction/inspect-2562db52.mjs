@@ -1,0 +1,53 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { parseTaskMarkdown, taskContractHash,verifyTaskFileScope } from "../../../dist/core/tasks/index.js";
+const repo="../v066-0361-amendment";
+const git=(...args)=>execFileSync("git",["--no-replace-objects",...args],{cwd:repo,encoding:"utf8"}).trimEnd();
+const read=p=>readFileSync(repo+"/"+p,"utf8");
+const hash=v=>createHash("sha256").update(v).digest("hex");
+const log=name=>read("tmp/apk/0387-repro/"+name).trimEnd().split("\n");
+const state=JSON.parse(read("tmp/apk/0387-repro/state.json"));
+const records=read(".agentic/task-baselines.jsonl").trimEnd().split("\n");
+assert.deepEqual(records.map(hash),state.baselineLineHashes);
+const {headSha:base,baselineId,owner:subjectOwner}=JSON.parse(records.at(-1));
+assert.equal(git("rev-parse","HEAD"),state.head);
+assert.equal(git("rev-list","--count",base+".."+state.head),"79");
+assert.equal(git("rev-list","--count","--merges",base+".."+state.head),"2");
+for(const line of log("pre-pins.txt")){
+ const [expected,path]=line.split("  ");assert.equal(hash(read(path)),expected);
+}
+const recs=read("../../.agentic/task-baselines.jsonl").trimEnd().split("\n").map(x=>JSON.parse(x)).filter(({taskId})=>taskId==="0221");
+assert.equal(recs.length,1);
+const {taskId,owner,time,headSha,dirtyFiles,phase,taskFile,taskContractHash:pin}=recs[0];
+assert.equal(recs[0].baselineId,"baseline:"+hash(JSON.stringify({taskId,owner,time,headSha,changedFiles:Object.keys(dirtyFiles).sort(),phase})));
+assert.match(dirtyFiles[taskFile],/^[a-f0-9]{64}$/);
+assert.equal(git("cat-file","-t",headSha),"commit");
+assert.equal(git("ls-tree",headSha,"--",taskFile),"");
+assert.match(git("ls-tree",state.head,"--",taskFile),/^100644 blob /);
+git("merge-base","--is-ancestor",headSha,state.legacy.overlap);
+git("merge-base","--is-ancestor",state.legacy.overlap,state.head);
+const card=parseTaskMarkdown(git("show",state.head+":"+taskFile));
+assert.equal(card.state,"blocked");assert.equal(card.owner,"none");assert.equal(card.id,taskId);
+assert.equal(taskContractHash(card),pin);
+const paths=git("diff","--name-only",state.legacy.overlap+"^",state.legacy.overlap).split("\n");
+assert.deepEqual(paths,state.legacy.paths);
+const scope=verifyTaskFileScope(card,paths);
+assert.deepEqual(scope.outOfScopeFiles,[]);assert.deepEqual(scope.forbiddenTouchedFiles,[]);
+console.log("0361",state.head,baselineId,subjectOwner,"pins and baseline lines verified; 79 commits, 2 merges");
+console.log("0221",recs[0].baselineId,headSha,pin,card.state,card.owner,"verified");
+console.log("Competing commit",state.legacy.overlap,paths);
+const [pre,post]=["before.log",process.argv[2]??"final.log"].map(log);
+for(const record of [pre,post]) {
+ assert.equal(record[0],[state.head,baselineId,subjectOwner].join(" "));
+ assert.match(record[1],/79 commits, 2 merges/);
+ const {proofs,paths,commits}=JSON.parse(record[2]);
+ assert.deepEqual([proofs,paths,commits],[18,93,79]);
+ assert.match(record[3],/16 commits \/ 128 files/);
+}
+assert.equal(pre[2],post[2]);
+assert.match(pre[1],/Cannot establish the scope of active task 0221/);
+assert.match(post[1],/904482cc3d37 .*compatible with active task 0221/);
+assert.match(post[3],/18 commits \/ 93 file entries/);
+console.log("Compared before.log and",process.argv[2]??"final.log","with identical subject and live metrics. Both release blockers remain.");

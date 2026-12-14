@@ -1,0 +1,25 @@
+2562db52af343162e575a80293c17c8f85a5b91c
+v22.22.1
+9b5fa57e3cc58b361a437d9d88421b0edec6ba2b
+TAP version 13
+# Subtest: merged epoch: blocked legacy competing claim without a tracked anchor card - overlap
+ok 1 - merged epoch: blocked legacy competing claim without a tracked anchor card - overlap
+  ---
+  duration_ms: 4448.833617
+  type: 'test'
+  ...
+# Subtest: merged epoch: blocked legacy competing claim without a tracked anchor card - moved
+ok 2 - merged epoch: blocked legacy competing claim without a tracked anchor card - moved
+  ---
+  duration_ms: 2982.877481
+  type: 'test'
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 2
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 8231.826295

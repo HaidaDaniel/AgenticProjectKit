@@ -1,0 +1,15 @@
+Task: 0387
+Run: verify-1797251807204-11smti
+Changed files: 5
+File scope: pass
+Scope attribution: baseline=baseline:a9e9c29f6c823911574f45efb8e59420d9ea24269f68249f53c9c2971c5036c6 lineage=clean
+Commands: skipped
+Checks:
+  - not-run static (required): file-only verification requested
+  - not-run attribution (required): file-only verification requested
+  - not-run replay (required): file-only verification requested
+  - not-run build-current (required): file-only verification requested
+Evidence: 0 record(s)
+Result: pass
+Next: pnpm exec apk review 0387 --owner codex-0387-attribution
+

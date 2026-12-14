@@ -1,0 +1,23 @@
+TAP version 13
+# Subtest: merged epoch: blocked legacy competing claim without a tracked anchor card - overlap
+ok 1 - merged epoch: blocked legacy competing claim without a tracked anchor card - overlap
+  ---
+  duration_ms: 2105.621349
+  type: 'test'
+  ...
+# EPOCH CREATED FOR SHIFTED CLAIM 01ec69528df5119f7b88f1157e19d62008344e0eb9118fed23fddf7513cbb281 0865057ef66bbf3b83aba7c80ccb41ac4f52889a 8652ce272f87531b44400bf79209e40b55e57655
+# Subtest: merged epoch: blocked legacy competing claim without a tracked anchor card - moved
+ok 2 - merged epoch: blocked legacy competing claim without a tracked anchor card - moved
+  ---
+  duration_ms: 3713.64282
+  type: 'test'
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 2
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 6331.238371

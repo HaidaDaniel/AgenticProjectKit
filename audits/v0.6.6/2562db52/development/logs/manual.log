@@ -1,0 +1,9 @@
+Task: 0387
+Check: replay
+Result: pass
+Type: report; profile: report
+Evidence reference: dots/audit:audits/v0.6.6/2562db52/development/logs/inspect-2562db52.log
+Gate-eligible: yes
+Candidate: candidate:f5d57f9e539206832066a69ea8b4c79ddf070a4a50e8d515720a662ef6a8f704
+Evidence: evidence-1797252796534-1uetwr
+

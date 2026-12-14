@@ -1,0 +1,286 @@
+diff --git a/.tasks/0387-resolve-pinned-legacy-scope-during-merged-release-attribution.md b/.tasks/0387-resolve-pinned-legacy-scope-during-merged-release-attribution.md
+index 3737d584b4f095bebaeba33004579e5c4fcabfbb..445e6ee45ea6625153da58fa2e5724ee9c41446f 100644
+--- a/.tasks/0387-resolve-pinned-legacy-scope-during-merged-release-attribution.md
++++ b/.tasks/0387-resolve-pinned-legacy-scope-during-merged-release-attribution.md
+@@ -1,7 +1,7 @@
+ # Task 0387 - Resolve pinned legacy scope during merged release attribution
+ 
+-State: todo
+-Owner: none
++State: doing
++Owner: codex-0387-attribution
+ Mode: maintenance
+ Lane: implementation
+ Scope: tasks,attribution
+diff --git a/dist/core/tasks/index.js b/dist/core/tasks/index.js
+index 05ee956ed7d6e3f7c693a2cdd07ac7e0e361ef16..7ed755077156d20e5e11c30748dc3fe4ab038a55 100644
+--- a/dist/core/tasks/index.js
++++ b/dist/core/tasks/index.js
+@@ -5041,6 +5041,32 @@ async function proveMirroredEpochAmendment(rootDirectory, baseline, approvals, m
+     }
+     return undefined;
+ }
++// A legacy claim can predate the first commit of its task file. A pinned
++// material contract suffices to test competing scope, never to end the claim.
++async function historicalCompetingContract(rootDirectory, claim, target, baselines, recoveredPins) {
++    if (claim.taskContractSnapshot !== undefined)
++        return parseTaskContractSnapshot(claim.taskContractSnapshot);
++    const { headSha, taskFile, taskContractHash: pin } = claim;
++    if (claim.repository !== "git" || !headSha)
++        throw new Error("Missing Git claim anchor.");
++    const entry = await gitTreeEntryFingerprint(rootDirectory, headSha, taskFile);
++    if (entry === "unreadable")
++        throw new Error("Unreadable claim tree.");
++    if (entry !== "missing")
++        return parseTaskMarkdown(await gitOutput(rootDirectory, ["show", `${headSha}:${taskFile}`]));
++    if (claim.phase !== "claim" || !pin || !/^[0-9a-f]{64}$/.test(claim.dirtyFiles[taskFile] ?? "")
++        || baselines.some((record) => record.taskId === claim.taskId && record !== claim)
++        || !(await gitCommitIsAncestor(rootDirectory, headSha, target))
++        || !(await gitTreeEntryFingerprint(rootDirectory, target, taskFile)).startsWith("entry:100644 blob ")) {
++        throw new Error("Missing claim card without a verifiable pinned target contract.");
++    }
++    const task = parseTaskMarkdown(await gitOutput(rootDirectory, ["show", `${target}:${taskFile}`]));
++    if (task.id !== claim.taskId || task.state !== "blocked" || task.owner !== "none" || taskContractHash(task) !== pin) {
++        throw new Error("Blocked target contract does not match the legacy claim.");
++    }
++    recoveredPins.push(hashCandidatePart({ claim, target }));
++    return task;
++}
+ const LINEAGE_READ_ATTEMPTS = 4;
+ /**
+  * The ownership read is read-only and witnessed: an attempt that observes a
+@@ -5151,6 +5177,7 @@ async function resolveTaskBaselineLineageOnce(rootDirectory, authoritative, task
+             return lineageFailure(`Historical reconciliation cannot be proven (${error instanceof Error ? error.message : String(error)}).`, "unresolved");
+         }
+     }
++    const recoveredPins = [];
+     const activeTasks = taskFiles
+         .filter(({ task }) => task.state === "doing" || task.state === "review");
+     if (historical) {
+@@ -5165,8 +5192,7 @@ async function resolveTaskBaselineLineageOnce(rootDirectory, authoritative, task
+             if (terminal)
+                 continue;
+             try {
+-                const task = last.taskContractSnapshot ? parseTaskContractSnapshot(last.taskContractSnapshot)
+-                    : parseTaskMarkdown(await gitOutput(rootDirectory, ["show", `${last.headSha}:${last.taskFile}`]));
++                const task = await historicalCompetingContract(rootDirectory, last, currentHead, baselineRecords, recoveredPins);
+                 if (task.id !== taskId)
+                     throw new Error("The task contract does not match the lifecycle record.");
+                 activeTasks.push({ task: { ...task, state: "doing", owner: last.owner }, path: join(rootDirectory, last.taskFile) });
+@@ -5485,7 +5511,7 @@ async function resolveTaskBaselineLineageOnce(rootDirectory, authoritative, task
+     const pathLimit = historical ? MAX_TASK_ATTRIBUTION_FILES : MAX_TASK_ATTRIBUTION_OUTPUT_FILES;
+     if (proven.length > commitLimit
+         || provenPathCount > pathLimit) {
+-        return lineageFailure(`Proven task attribution exceeds the bounded output limit (${commitLimit} commits / ${pathLimit} files); scope fails closed.`, "intervening", boundCommitAttributions(proven));
++        return lineageFailure(`Proven task attribution (${proven.length} commits / ${provenPathCount} file entries) exceeds the bounded output limit (${commitLimit} commits / ${pathLimit} files); scope fails closed.`, "intervening", boundCommitAttributions(proven));
+     }
+     const acceptedMergeCommits = new Set();
+     const approvedMirrors = new Map();
+@@ -5743,6 +5769,7 @@ async function resolveTaskBaselineLineageOnce(rootDirectory, authoritative, task
+                 completions: [...proofByCommit].map(([sha, proof]) => [sha, proof.completionProof]),
+                 mirroredAmendments: [...approvedMirrors],
+                 reconciliationDigest,
++                ...(recoveredPins.length ? { recoveredPins: recoveredPins.sort() } : {}),
+             }) } : {}),
+     };
+ }
+diff --git a/docs/progress.md b/docs/progress.md
+index acf74a5a508ec1a2b9405f46485b2e38ccb968c3..7d325434b9709e19dfb8d01ecf517002e1c82da5 100644
+--- a/docs/progress.md
++++ b/docs/progress.md
+@@ -1,5 +1,7 @@
+ # Progress
+ 
++Task 0387 checks pinned competing scope for the 0361 integration at `cb6bec25`. Live attribution found 18 proven commits and 93 file entries, exceeding the 16-commit bound. Merged recovery inspected 79 commits and two merges. The 0221 task file was absent at its claim anchor `cc58a395`. Its blocked card at the integration target matches the recorded contract hash. The journal has no closing handoff, so all three files in `904482cc3d37` remain compatible with that claim. Recovery refuses ambiguous ownership. Task 0221 stays blocked and the 0361 release hold continues.
++
+ Task 0386 completed on reviewed candidate `7f4d9b1` for Dots N1/C1 on `4220006`. The [recovery qualification](audits/v066-n1/README.md) covers the sealed Git pointer after partial removal. The release hold remains in force.
+ 
+ Tasks 0383–0385 define the final v0.6.6 corrective sprint against Dots subject
+diff --git a/docs/task-system.md b/docs/task-system.md
+index 72dda5aa25cf4310161b0e78f04da9350db9c5df..9c84d3f00ec420faaf0e2f1fdb861c14ea816b20 100644
+--- a/docs/task-system.md
++++ b/docs/task-system.md
+@@ -413,6 +413,10 @@ When a long-lived task's bounded lineage becomes unusable, its owner may run `ap
+ 
+ A merged predecessor requires a complete bounded DAG proof and canonical attribution for every incoming branch. APK can recognize an exact operator-reconciled commit, a task-file-only copy of a previously approved amendment, or a dependency with verified completion across a contract-only owner handoff. The merged epoch carries source paths for fresh verification, including shared paths. It may omit an exact terminal task-file transition of a declared dependency when no other non-merge commit touched that path and the path has no prior carry or live change. The proof binds the Git graph, ownership evidence, contract and carried paths to the epoch and baseline. Verify, review, gate and later epochs rebuild the proof. A missing dependency journal or an unproved merge blocks recovery. The [recovery investigation](guides/dag-integration-recovery.md) records the release, upgrade and downgrade boundaries.
+ 
++For a single unresolved legacy Git claim with no snapshot and a task file proven absent at its anchor, merged recovery can check competing scope against the exact target tree. It requires a recorded dirty fingerprint for that path, a descendant target, a regular non-executable blocked card without an owner at the same path, and matching task ID and pinned material contract hash. The claim remains a possible competing owner. The proof binds that claim and target for replay. No lifecycle boundary, completion or snapshot is inferred. Ambiguous ownership still blocks recovery.
++
++Live attribution refuses more than 16 proven commits or 128 file entries even inside the 128-commit DAG bound. The diagnostic reports the counts before truncation. A bounded list from a refusal cannot certify ownership.
++
+ New claim baselines also retain the canonical material task-contract snapshot used for their contract hash. A material contract change after claim remains fail-closed for ordinary epoch recovery. When an operator intentionally approves a contract correction, first run `apk task amendment preview <task-id> --actor <human-id> --reason <text> [--prior-snapshot <path>]`. The read-only preview prints both complete normalized contracts and an approval digest bound to the task path, predecessor baseline, before/after hashes, exact snapshots, actor, and reason. If no snapshot is stored and the claim's Git anchor cannot supply one, provide a prior Markdown snapshot; APK normalizes it and checks its hash against the original claim record. After reviewing that exact output, the operator must explicitly run `apk task epoch` with the same actor, reason, prior snapshot when needed, and digest. The epoch appends the amendment record and new snapshot without rewriting the original claim, preserves normal carried-path and scope checks, and makes predecessor evidence stale. The actor field is an operator assertion recorded by the local CLI, not a cryptographic identity or signature; the digest detects changes to the approved amendment content but does not authenticate who typed the command. Missing, mismatched, reordered, duplicated, branched, replayed, or tampered epoch/amendment records fail closed. This procedure does not waive allowed/forbidden paths or other verification requirements.
+ 
+ Each lifecycle record carries a `phase` (`claim`, `release`, `block`, or `epoch`). Without an epoch, the authoritative scope baseline for an unfinished task is the earliest `claim` record, not the newest. With an epoch, the latest epoch anchor and its suffix are current while the earlier records remain historical. `release` and `block` append handoff snapshots (HEAD and dirty fingerprints); a reclaim appends a new `claim` marker but never rebases the current epoch, so `release -> reclaim` cannot turn task-created work into `preExistingFiles`.
+diff --git a/src/core/tasks/index.ts b/src/core/tasks/index.ts
+index dee6c18230bf6ad28875dc39ed43746ebec99af1..8682af4828c8dfd578545f85b154483dc8e06998 100644
+--- a/src/core/tasks/index.ts
++++ b/src/core/tasks/index.ts
+@@ -6122,6 +6122,36 @@ async function proveMirroredEpochAmendment(
+   return undefined;
+ }
+ 
++// A legacy claim can predate the first commit of its task file. A pinned
++// material contract suffices to test competing scope, never to end the claim.
++async function historicalCompetingContract(
++  rootDirectory: string,
++  claim: TaskClaimBaseline,
++  target: string,
++  baselines: readonly TaskClaimBaseline[],
++  recoveredPins: string[],
++): Promise<ProjectTask> {
++  if (claim.taskContractSnapshot !== undefined) return parseTaskContractSnapshot(claim.taskContractSnapshot);
++  const { headSha, taskFile, taskContractHash: pin } = claim;
++  if (claim.repository !== "git" || !headSha) throw new Error("Missing Git claim anchor.");
++  const entry = await gitTreeEntryFingerprint(rootDirectory, headSha, taskFile);
++  if (entry === "unreadable") throw new Error("Unreadable claim tree.");
++  if (entry !== "missing") return parseTaskMarkdown(await gitOutput(rootDirectory, ["show", `${headSha}:${taskFile}`]));
++
++  if (claim.phase !== "claim" || !pin || !/^[0-9a-f]{64}$/.test(claim.dirtyFiles[taskFile] ?? "")
++    || baselines.some((record) => record.taskId === claim.taskId && record !== claim)
++    || !(await gitCommitIsAncestor(rootDirectory, headSha, target))
++    || !(await gitTreeEntryFingerprint(rootDirectory, target, taskFile)).startsWith("entry:100644 blob ")) {
++    throw new Error("Missing claim card without a verifiable pinned target contract.");
++  }
++  const task = parseTaskMarkdown(await gitOutput(rootDirectory, ["show", `${target}:${taskFile}`]));
++  if (task.id !== claim.taskId || task.state !== "blocked" || task.owner !== "none" || taskContractHash(task) !== pin) {
++    throw new Error("Blocked target contract does not match the legacy claim.");
++  }
++  recoveredPins.push(hashCandidatePart({ claim, target }));
++  return task;
++}
++
+ type TaskBaselineLineage = Pick<TaskClaimBaseline, "lineageStatus" | "lineageDiagnostic" | "lineageHeadSha" | "provenOtherTaskCommits" | "mergeCommits"> & {
+   foreignProofDigest?: string;
+ };
+@@ -6242,6 +6272,7 @@ async function resolveTaskBaselineLineageOnce(
+     }
+   }
+ 
++  const recoveredPins: string[] = [];
+   const activeTasks = taskFiles
+     .filter(({ task }) => task.state === "doing" || task.state === "review");
+   if (historical) {
+@@ -6260,8 +6291,7 @@ async function resolveTaskBaselineLineageOnce(
+       ));
+       if (terminal) continue;
+       try {
+-        const task = last.taskContractSnapshot ? parseTaskContractSnapshot(last.taskContractSnapshot)
+-          : parseTaskMarkdown(await gitOutput(rootDirectory, ["show", `${last.headSha}:${last.taskFile}`]));
++        const task = await historicalCompetingContract(rootDirectory, last, currentHead, baselineRecords, recoveredPins);
+         if (task.id !== taskId) throw new Error("The task contract does not match the lifecycle record.");
+         activeTasks.push({ task: { ...task, state: "doing", owner: last.owner }, path: join(rootDirectory, last.taskFile) });
+       } catch (error: unknown) {
+@@ -6581,7 +6611,7 @@ async function resolveTaskBaselineLineageOnce(
+     || provenPathCount > pathLimit
+   ) {
+     return lineageFailure(
+-      `Proven task attribution exceeds the bounded output limit (${commitLimit} commits / ${pathLimit} files); scope fails closed.`,
++      `Proven task attribution (${proven.length} commits / ${provenPathCount} file entries) exceeds the bounded output limit (${commitLimit} commits / ${pathLimit} files); scope fails closed.`,
+       "intervening",
+       boundCommitAttributions(proven),
+     );
+@@ -6898,6 +6928,7 @@ async function resolveTaskBaselineLineageOnce(
+       completions: [...proofByCommit].map(([sha, proof]) => [sha, proof.completionProof]),
+       mirroredAmendments: [...approvedMirrors],
+       reconciliationDigest,
++      ...(recoveredPins.length ? { recoveredPins: recoveredPins.sort() } : {}),
+     }) } : {}),
+   };
+ }
+diff --git a/src/core/tasks/lifecycle-worktree.test.ts b/src/core/tasks/lifecycle-worktree.test.ts
+index 33c6eb88dacdc07efd1b3cd777dad64bddf061f7..16a3cc5f301e4e312721fd90ac90dbd82bc2c9eb 100644
+--- a/src/core/tasks/lifecycle-worktree.test.ts
++++ b/src/core/tasks/lifecycle-worktree.test.ts
+@@ -36,7 +36,7 @@ import {
+   writeTaskFile,
+   type ProjectTask,
+ } from "./index.js";
+-import { claimTask, doneTask, releaseTask, startTaskEpoch } from "./workflow.js";
++import { blockTask, claimTask, doneTask, releaseTask, startTaskEpoch } from "./workflow.js";
+ import { withDiagnosticSnapshot } from "./diagnostics.js";
+ import { readPreservationVerificationRuns, VERIFICATION_RUNS_PATH } from "./verification-runs.js";
+ import {
+@@ -483,6 +483,83 @@ test("merged lineage: a foreign commit of content that was dirty before that tas
+   });
+ });
+ 
++test("merged lineage: 18 proven commits overflow the 16-commit projection even below the path bound", async () => {
++  await withTempDirectory(async (directory) => {
++    await setupLineageRepository(directory);
++    await claimAndReleaseReader(directory);
++    const task = { rootDirectory: directory, taskDirectory: ".tasks", taskId: "0008", owner: "agent-b" };
++    await claimTask(task);
++    for (let index = 0; index < 17; index++) {
++      const path = `docs/task-b/${index}.md`;
++      await writeFile(join(directory, path), "change\n");
++      await git(directory, "add", "--", path);
++      await git(directory, "commit", "--quiet", "-m", "bounded chain");
++    }
++    assert.ok((await verifyTask({ ...task, runCommand: async () => 0 })).passed);
++    await doneTask(task);
++    await git(directory, "add", "--", ".tasks/0008-bounded-task.md");
++    await git(directory, "commit", "--quiet", "-m", "terminal bookkeeping");
++    await reclaimReader(directory);
++    const baseline = await readTaskBaseline(directory, "0007");
++    assert.equal(baseline?.lineageStatus, "intervening");
++    assert.match(baseline?.lineageDiagnostic ?? "", /18 commits \/ 18 file entries.*16 commits \/ 128 files/);
++    assert.equal(baseline?.provenOtherTaskCommits?.length, 16);
++    assert.equal((await verifyReaderFilesOnly(directory)).passed, false);
++  });
++});
++
++for (const scenario of ["exact", "overlap", "changed", "unpinned"] as const) {
++  test(`merged epoch: blocked legacy competing claim without a tracked anchor card - ${scenario}`, async () => {
++    await withTempDirectory(async (directory) => {
++      await setupLineageRepository(directory);
++      const path = ".tasks/0009-legacy.md";
++      const legacy = {
++        ...fixtureTask("0009", "Legacy"),
++        allowedFiles: [scenario === "overlap" ? "docs/task-b/**" : "docs/legacy/**"],
++      };
++      await writeTaskFile(join(directory, path), legacy);
++      const claim = { rootDirectory: directory, taskDirectory: ".tasks", taskId: "0009", owner: "agent-b" };
++      await claimTask(claim);
++      await blockTask({ ...claim, reason: "historical block without a journal handoff" });
++      // Model a pre-snapshot claim and a Markdown-only block in this disposable repository.
++      const [record] = await readBaselineLines(directory);
++      assert.equal(record?.phase, "claim");
++      const original = omitFields(record!, "taskContractSnapshot");
++      await writeBaselineLines(directory, [scenario === "unpinned" ? omitFields(original, "taskContractHash") : original]);
++      if (scenario === "changed") {
++        await writeTaskFile(join(directory, path), { ...legacy, state: "blocked", allowedFiles: ["docs/changed/**"] });
++      }
++      await git(directory, "add", "--", path);
++      await git(directory, "commit", "--quiet", "-m", "publish blocked card");
++      await claimAndReleaseReader(directory);
++      const branch = await git(directory, "branch", "--show-current");
++      await git(directory, "checkout", "-qb", "dependency");
++      await completeTaskB(directory);
++      await git(directory, "checkout", "-q", branch);
++      await git(directory, "merge", "--quiet", "--no-ff", "dependency", "-m", "merge dependency");
++      await reclaimReader(directory);
++      const before = await readBaselineLines(directory);
++      const epoch = () => startTaskEpoch({
++        rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a",
++        reason: "check pinned competing scope",
++      });
++      if (scenario !== "exact") {
++        await assert.rejects(epoch, scenario === "overlap" ? /compatible with active task 0009/ : /Cannot establish the scope of active task 0009/);
++        assert.deepEqual(await readBaselineLines(directory), before);
++        return;
++      }
++      const proof = await epoch();
++      assert.ok(proof.mergedPredecessorDigest);
++      assert.ok(proof.carriedForwardFiles?.some(({ path }) => path === "docs/task-b/change.md"));
++      assert.equal((await readTaskBaseline(directory, "0007"))?.baselineId, proof.baselineId);
++      const records = await readBaselineLines(directory);
++      assert.deepEqual(records[0], original);
++      await writeBaselineLines(directory, records.slice(1));
++      assert.match((await readTaskBaseline(directory, "0007"))?.lineageDiagnostic ?? "", /epoch predecessor/i);
++    });
++  });
++}
++
+ test("merged lineage: proven foreign attribution beyond the output bound fails closed with bounded output", async () => {
+   await withTempDirectory(async (directory) => {
+     await setupLineageRepository(directory);

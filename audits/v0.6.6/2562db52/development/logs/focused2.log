@@ -1,0 +1,52 @@
+TAP version 13
+# Subtest: merged lineage: 18 proven commits overflow the 16-commit projection even below the path bound
+ok 1 - merged lineage: 18 proven commits overflow the 16-commit projection even below the path bound
+  ---
+  duration_ms: 2910.80996
+  type: 'test'
+  ...
+# Subtest: merged epoch: blocked legacy competing claim without a tracked anchor card - exact
+ok 2 - merged epoch: blocked legacy competing claim without a tracked anchor card - exact
+  ---
+  duration_ms: 3237.382373
+  type: 'test'
+  ...
+# Subtest: merged epoch: blocked legacy competing claim without a tracked anchor card - overlap
+ok 3 - merged epoch: blocked legacy competing claim without a tracked anchor card - overlap
+  ---
+  duration_ms: 1940.776808
+  type: 'test'
+  ...
+# Subtest: merged epoch: blocked legacy competing claim without a tracked anchor card - changed
+ok 4 - merged epoch: blocked legacy competing claim without a tracked anchor card - changed
+  ---
+  duration_ms: 1698.717982
+  type: 'test'
+  ...
+# Subtest: merged epoch: blocked legacy competing claim without a tracked anchor card - unpinned
+ok 5 - merged epoch: blocked legacy competing claim without a tracked anchor card - unpinned
+  ---
+  duration_ms: 1553.608197
+  type: 'test'
+  ...
+# Subtest: merged epoch: blocked legacy competing claim without a tracked anchor card - shifted
+ok 6 - merged epoch: blocked legacy competing claim without a tracked anchor card - shifted
+  ---
+  duration_ms: 1554.931814
+  type: 'test'
+  ...
+# Subtest: merged epoch: blocked legacy competing claim without a tracked anchor card - symbolic
+ok 7 - merged epoch: blocked legacy competing claim without a tracked anchor card - symbolic
+  ---
+  duration_ms: 1547.268045
+  type: 'test'
+  ...
+1..7
+# tests 7
+# suites 0
+# pass 7
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 15077.692935

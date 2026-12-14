@@ -1,0 +1,8 @@
+0361 cb6bec25cf34d64091997219d5fdb20225aaf71f baseline:733e1c80cacf0b0320b09c4c11486574987f34b9ea259ac8a75666c83d512b00 codex-v066-release-preview pins and baseline lines verified; 79 commits, 2 merges
+0221 baseline:4d3c550bc5553797492916a350ec480f218f8ea78f577a870db7ba2372749e8b cc58a395d5206e5627b7d7608e553b82aed147a5 153fb1eb909c400ce7e33cf2607712ed130a41b8345d21f1f5abad4dc31903e1 blocked none verified
+Competing commit 904482cc3d370376036b6f6c090dc902cdcfa05a [
+  'dist/core/tasks/index.js',
+  'src/core/tasks/index.ts',
+  'src/core/tasks/task.test.ts'
+]
+Compared before.log and final.log with identical subject and live metrics. Both release blockers remain.

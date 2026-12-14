@@ -1,0 +1,16 @@
+{
+  "originalLineSha256": "ec176e2e853ab8317dae4cfeef8a5e79c58a80cefefac4a029a36e6c7b7ad8b0",
+  "selectedFields": {
+    "baselineId": "baseline:4d3c550bc5553797492916a350ec480f218f8ea78f577a870db7ba2372749e8b",
+    "taskId": "0221",
+    "owner": "codex-task-amendment-0221",
+    "time": "2026-10-18T11:46:24.744Z",
+    "headSha": "cc58a395d5206e5627b7d7608e553b82aed147a5",
+    "taskFile": ".tasks/0221-add-explicit-audited-task-contract-amendments.md",
+    "phase": "claim",
+    "taskContractHash": "153fb1eb909c400ce7e33cf2607712ed130a41b8345d21f1f5abad4dc31903e1",
+    "dirtyFiles": {
+      ".tasks/0221-add-explicit-audited-task-contract-amendments.md": "edced76e03ced5a7936393395b844d1584fb456ae86fc951816ed1109e84caac"
+    }
+  }
+}

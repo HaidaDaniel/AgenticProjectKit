@@ -1,0 +1,17 @@
+{
+  "taskId": "0221",
+  "title": "Add explicit audited task-contract amendments",
+  "state": "blocked",
+  "owner": "none",
+  "lastActivity": "2026-10-18T12:16:33.843Z",
+  "agentRegistered": false,
+  "reservationOwnerMatches": true,
+  "workerSessions": 0,
+  "linkedClaims": 1,
+  "recoveryLockPresent": false,
+  "recoverable": false,
+  "blockers": [
+    "Task 0221 is blocked and has no shared-scope reservation; there is no claim to recover."
+  ],
+  "diagnostics": []
+}
