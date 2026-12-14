@@ -37,3 +37,5 @@ R17: retain dots/audit; no mandatory branch per agent or worktree per publicatio
 R18 matches A/B/C/D on completed+failed series and includes all review/rework/payload overhead. No token savings claimed until real controlled runs.
 
 The [v0.7.0 recommendation](v0.7.0/IMPLEMENTATION-RECOMMENDATION.md) ranks the safe patch-intake pilot before orchestration. Real DEV runs remain an operator decision, not research completion prerequisites.
+
+All R01–R18 have research dispositions. [Cross-version recommendation](CONSOLIDATED-IMPLEMENTATION-ROADMAP.md) and [implementation-agent handoff](IMPLEMENTATION-HANDOFF.md) supersede release-scope sequencing where they differ. No production work started.

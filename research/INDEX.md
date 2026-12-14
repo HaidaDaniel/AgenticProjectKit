@@ -67,4 +67,6 @@
 
 **v0.7.0 synthesis:** [Implementation recommendation](v0.7.0/IMPLEMENTATION-RECOMMENDATION.md). Mock/control goals met; DEV and real harness safety/economics still gate implementation.
 
+**Research program complete:** [cross-version roadmap](CONSOLIDATED-IMPLEMENTATION-ROADMAP.md) · [implementation handoff](IMPLEMENTATION-HANDOFF.md). Unresolved experiments stay explicit and do not authorize production work.
+
 Queued entries have no analyzed SHA or recommendation. Apply a delta review when a later exact tree touches any source, test, contract or measurement input; mark STALE where a conclusion no longer has current evidence. Git path history is the authoritative pointer to the publication commit, avoiding a self-referential SHA inside the same commit.

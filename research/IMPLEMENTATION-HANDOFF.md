@@ -1,0 +1,10 @@
+# Handoff for the implementation agent
+
+**Research/publication handoff only. Do not start implementation until the operator selects a scope and authorizes it.** Supervised environment should not modify main, release state, historical authority or active contracts during qualification.
+
+1. Use APK exact `51019449393cf337a1e673926853df79176ae186` in disposable checkout for baseline and preserve raw manifests. Read [consolidated roadmap](CONSOLIDATED-IMPLEMENTATION-ROADMAP.md) and [topic index](INDEX.md).
+2. First decision for v0.6.7: authorize VM/R02 qualification and predeclare measured workload; preserve known F02/F03/F08/N1 and R07 neutral environment check. No unsafe boot-time override. Only then compare R03 if the chosen class needs it. For v0.6.8, take paired critical-path traces, not standalone command speed as proxy; prefer preflight and existing resume over caching.
+3. For v0.7.0 copy only disposable research scripts from [R13](v0.7.0/static-dynamic-delegation/RESEARCH.md) plus R15 mock worker. Verify exact APK and OpenCode binary, reproduce mock accept/reject/cancel without credentials, then qualify actual write/environment boundary before approved real local Qwen smoke (no tool writes in first run). Store exact input/patch digests and keep canonical acceptance with primary. Run [R18](v0.7.0/experimental-qualification/RESEARCH.md) only with operator-approved endpoints/data/budget. The mock is not throughput evidence.
+4. Keep failed test/run outputs, specify what was and wasn't measured, do not publish private journals. Deliver standalone evidence and explicit GO/NO-GO proposal; do not create production tasks from any research brief automatically. Outside scope: orchestrating hardware, GPU, provider fleet or multiple independent repos.
+
+**Starting decisions to obtain:** target recoverable class and host/FS, representative workflow metrics, exact local model/quant/version and allowed budget/data, threat boundary, onboarding identity and branch authority. No need to re-audit the published v0.6.6 release.
