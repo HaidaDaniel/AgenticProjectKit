@@ -1,5 +1,7 @@
 # Progress
 
+Task 0361 is blocked at integration `cb6bec25`. Its owner recorded the handoff in `1ba5bf1`. The two approved amendments and the original attribution refusals remain in force. Task 0387 passed both Gates on candidate `2562db52`, with completion in `479f4ecc`. The operator authorized Task 0388 to qualify the integrated tree on a separate claim. The release hold remains in force.
+
 Task 0387 checks pinned competing scope for the 0361 integration at `cb6bec25`. Live attribution found 18 proven commits and 93 file entries, exceeding the 16-commit bound. Merged recovery inspected 79 commits and two merges. The 0221 task file was absent at its claim anchor `cc58a395`. Its blocked card at the integration target matches the recorded contract hash. The journal has no closing handoff, so all three files in `904482cc3d37` remain compatible with that claim. Recovery refuses ambiguous ownership. Task 0221 stays blocked and the 0361 release hold continues.
 
 Task 0386 completed on reviewed candidate `7f4d9b1` for Dots N1/C1 on `4220006`. The [recovery qualification](audits/v066-n1/README.md) covers the sealed Git pointer after partial removal. The release hold remains in force.
