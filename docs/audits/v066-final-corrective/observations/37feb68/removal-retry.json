@@ -1,0 +1,11 @@
+{
+  "refusal": "Native removal of ws-mxmicat2-8b66eb00 was refused before Git started. Inspect the original checkout and registration before retrying. Lifecycle journal inputs changed during the ownership read.",
+  "exit": 1,
+  "nativeStarted": false,
+  "retry": 0,
+  "settled": true,
+  "originalProof": [
+    "Subject: baseline=baseline:7c53bee283260d8eafe55c65314d65e42cb16c1d7aebf1e0fe821ec29d793d3c candidate=candidate:2f260e69f65cf1a3aee1a47f4f41d1da92465f909fb7ab95606cd72caf86baaa worktree=worktree:bf0b5fbec2493b2f5c98fcd8c0c10c816fa33535f89793985a4d43e4972d55d6",
+    "Evidence set: evidence-1797206490664-7yg2v1"
+  ]
+}
