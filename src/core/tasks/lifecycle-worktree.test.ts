@@ -508,10 +508,13 @@ test("merged lineage: 18 proven commits overflow the 16-commit projection even b
   });
 });
 
-for (const scenario of ["exact", "overlap", "changed", "unpinned"] as const) {
+for (const scenario of ["exact", "overlap", "changed", "unpinned", "shifted", "symbolic"] as const) {
   test(`merged epoch: blocked legacy competing claim without a tracked anchor card - ${scenario}`, async () => {
     await withTempDirectory(async (directory) => {
       await setupLineageRepository(directory);
+      const earlier = await git(directory, "rev-parse", "HEAD");
+      await git(directory, "commit", "--quiet", "--allow-empty", "-m", "claim anchor");
+      await git(directory, "branch", "legacy-anchor");
       const path = ".tasks/0009-legacy.md";
       const legacy = {
         ...fixtureTask("0009", "Legacy"),
@@ -525,6 +528,8 @@ for (const scenario of ["exact", "overlap", "changed", "unpinned"] as const) {
       const [record] = await readBaselineLines(directory);
       assert.equal(record?.phase, "claim");
       const original = omitFields(record!, "taskContractSnapshot");
+      if (scenario === "shifted") original.headSha = earlier;
+      if (scenario === "symbolic") original.headSha = "legacy-anchor";
       await writeBaselineLines(directory, [scenario === "unpinned" ? omitFields(original, "taskContractHash") : original]);
       if (scenario === "changed") {
         await writeTaskFile(join(directory, path), { ...legacy, state: "blocked", allowedFiles: ["docs/changed/**"] });

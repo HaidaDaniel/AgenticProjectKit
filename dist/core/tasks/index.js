@@ -5047,14 +5047,20 @@ async function historicalCompetingContract(rootDirectory, claim, target, baselin
     if (claim.taskContractSnapshot !== undefined)
         return parseTaskContractSnapshot(claim.taskContractSnapshot);
     const { headSha, taskFile, taskContractHash: pin } = claim;
-    if (claim.repository !== "git" || !headSha)
-        throw new Error("Missing Git claim anchor.");
+    if (claim.repository !== "git" || !headSha || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(headSha)
+        || headSha.length !== target.length)
+        throw new Error("Missing immutable Git claim anchor.");
     const entry = await gitTreeEntryFingerprint(rootDirectory, headSha, taskFile);
     if (entry === "unreadable")
         throw new Error("Unreadable claim tree.");
     if (entry !== "missing")
         return parseTaskMarkdown(await gitOutput(rootDirectory, ["show", `${headSha}:${taskFile}`]));
-    if (claim.phase !== "claim" || !pin || !/^[0-9a-f]{64}$/.test(claim.dirtyFiles[taskFile] ?? "")
+    const { taskId, owner, time, phase } = claim;
+    const expectedId = `baseline:${hashCandidatePart({
+        taskId, owner, time, headSha, changedFiles: Object.keys(claim.dirtyFiles).sort(), phase,
+    })}`;
+    if (phase !== "claim" || claim.baselineId !== expectedId || !pin || !/^[0-9a-f]{64}$/.test(claim.dirtyFiles[taskFile] ?? "")
+        || (await gitOutput(rootDirectory, ["cat-file", "-t", headSha])).trim() !== "commit"
         || baselines.some((record) => record.taskId === claim.taskId && record !== claim)
         || !(await gitCommitIsAncestor(rootDirectory, headSha, target))
         || !(await gitTreeEntryFingerprint(rootDirectory, target, taskFile)).startsWith("entry:100644 blob ")) {
