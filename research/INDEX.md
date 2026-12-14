@@ -65,4 +65,6 @@
 
 | R18 | `51019449393cf337a1e673926853df79176ae186` | Pre-registered A/B/C/D DEV experiment, matched quality and cost, no paid calls | [Report history](https://github.com/HaidaDaniel/AgenticProjectKit/commits/dots/audit/research/v0.7.0/experimental-qualification/RESEARCH.md) | Consolidated roadmap/handoff |
 
+**v0.7.0 synthesis:** [Implementation recommendation](v0.7.0/IMPLEMENTATION-RECOMMENDATION.md). Mock/control goals met; DEV and real harness safety/economics still gate implementation.
+
 Queued entries have no analyzed SHA or recommendation. Apply a delta review when a later exact tree touches any source, test, contract or measurement input; mark STALE where a conclusion no longer has current evidence. Git path history is the authoritative pointer to the publication commit, avoiding a self-referential SHA inside the same commit.

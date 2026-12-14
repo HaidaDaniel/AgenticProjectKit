@@ -35,3 +35,5 @@ R16: discovery first, registration and Git grant separate. Verify with clean clo
 R17: retain dots/audit; no mandatory branch per agent or worktree per publication. R18 compares net delegation cost across four primary arms.
 
 R18 matches A/B/C/D on completed+failed series and includes all review/rework/payload overhead. No token savings claimed until real controlled runs.
+
+The [v0.7.0 recommendation](v0.7.0/IMPLEMENTATION-RECOMMENDATION.md) ranks the safe patch-intake pilot before orchestration. Real DEV runs remain an operator decision, not research completion prerequisites.
