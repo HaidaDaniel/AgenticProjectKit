@@ -19,7 +19,7 @@
 | [R13](v0.7.0/static-dynamic-delegation/RESEARCH.md) · Static / dynamic delegation | v0.7.0 | P2 | JOINT_MOCK_E2E_PASS; durable lifecycle PROTOTYPE_REQUIRED | Actual 2.5.1 transport into accepted fixture; no LLM | R12, R15 |
 | [R14](v0.7.0/harness-adapters/RESEARCH.md) · Harness adapters | v0.7.0 | P2 | OPEN_CODE_MOCK_TRANSPORT_PASS; DEV real provider pending | High on pinned CLI transport; actual model untested | R12 |
 | [R15](v0.7.0/workspace-isolation/RESEARCH.md) · Worker authority / isolation | v0.7.0 | P2 | MOCK_E2E_PASS; real harness isolation PROTOTYPE_REQUIRED | High for mock; no real sandbox/LLM extrapolation | R01, R12 |
-| R16 · Onboarding / identity | v0.7.0 | P2 | QUEUED | – | – |
+| [R16](v0.7.0/agent-onboarding/RESEARCH.md) · Onboarding / identity | v0.7.0 | P2 | READY_FOR_IMPLEMENTATION_PLANNING (read-only onboarding) | Exact init/sync/register control; identity authority unchanged | – |
 | R17 · Publication branches | v0.7.0 | P2 | QUEUED | – | R16 |
 | R18 · Experimental qualification | v0.7.0 | P2 | QUEUED | – | R12–R15 |
 
@@ -58,5 +58,7 @@
 | R14 | `51019449393cf337a1e673926853df79176ae186` | Actual OpenCode 2.5.1 with loopback mock: result, resume, capability deny, cancellation observations | [Report history](https://github.com/HaidaDaniel/AgenticProjectKit/commits/dots/audit/research/v0.7.0/harness-adapters/RESEARCH.md) | R13 |
 
 | R13 | `51019449393cf337a1e673926853df79176ae186` | Joined actual OpenCode CLI loopback + mock patch + restricted deterministic accept controls | [Report history](https://github.com/HaidaDaniel/AgenticProjectKit/commits/dots/audit/research/v0.7.0/static-dynamic-delegation/RESEARCH.md) | R16 |
+
+| R16 | `51019449393cf337a1e673926853df79176ae186` | Reuse exporter and explicit collision-safe registration | [Report history](https://github.com/HaidaDaniel/AgenticProjectKit/commits/dots/audit/research/v0.7.0/agent-onboarding/RESEARCH.md) | R17 |
 
 Queued entries have no analyzed SHA or recommendation. Apply a delta review when a later exact tree touches any source, test, contract or measurement input; mark STALE where a conclusion no longer has current evidence. Git path history is the authoritative pointer to the publication commit, avoiding a self-referential SHA inside the same commit.
