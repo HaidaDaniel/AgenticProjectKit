@@ -1,6 +1,6 @@
 # Task 0385 - Restore diagnostic availability and qualification integrity
 
-State: doing
+State: done
 Owner: codex-v066-final-corrective
 Mode: maintenance
 Lane: implementation
