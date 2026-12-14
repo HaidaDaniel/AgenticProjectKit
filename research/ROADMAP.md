@@ -33,3 +33,5 @@ R13 joined the supervised OpenCode mock transport and task-bound patch intake. U
 R16: discovery first, registration and Git grant separate. Verify with clean clone and two different clients before adding manifest.
 
 R17: retain dots/audit; no mandatory branch per agent or worktree per publication. R18 compares net delegation cost across four primary arms.
+
+R18 matches A/B/C/D on completed+failed series and includes all review/rework/payload overhead. No token savings claimed until real controlled runs.
