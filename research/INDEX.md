@@ -11,7 +11,7 @@
 | [R02](v0.6.7/reboot-recovery/RESEARCH.md) · Reboot recovery | v0.6.7 | P1 | PROTOTYPE_REQUIRED | Высокая по текущей границе; гипотеза recovery требует VM | R01 |
 | [R03](v0.6.7/blocker-isolation/RESEARCH.md) · Blocker isolation | v0.6.7 | P1 | PROTOTYPE_REQUIRED | Высокая по lock/intent; эффект в нагрузке не измерен | R01, R02 |
 | [R07](v0.6.7/process-churn/RESEARCH.md) · Process churn | v0.6.7 | P1 | ADDITIONAL_RESEARCH_REQUIRED (neutral/load) | Высокая по ветвям; один environment-sensitive контроль не зелёный | R02 |
-| R08 · Retention / compaction | v0.6.8 | P1 | QUEUED | – | R09 |
+| [R08](v0.6.8/history-compaction/RESEARCH.md) · Retention / compaction | v0.6.8 | P1 | PROTOTYPE_REQUIRED (index only); destructive retention DEFERRED | High on preservation; cost split unmeasured | R09 |
 | [R09](v0.6.8/performance-scaling/RESEARCH.md) · Performance scaling | v0.6.8 | P1 | READY_FOR_IMPLEMENTATION_PLANNING (measurement/preflight); PROTOTYPE_REQUIRED (optimizations) | Sparse + published strong; E2E and tokens unmeasured | R01, R04 |
 | R10 · Verification reuse | v0.6.8 | P1 | QUEUED | – | R09 |
 | R11 · Workflow overhead | v0.6.8 | P1 | QUEUED | – | R09, R10 |
@@ -42,5 +42,7 @@
 **v0.6.7 synthesis:** [Implementation recommendation](v0.6.7/IMPLEMENTATION-RECOMMENDATION.md). R07 retains a neutral-environment evidence gap; research disposition does not unlock an implementation or release gate. Next: R09 → R08 → R10 → R11.
 
 | R09 | `51019449393cf337a1e673926853df79176ae186` | Disposable timing/FS/Git counts; expensive verification admission outranks speculative caching | [Report history](https://github.com/HaidaDaniel/AgenticProjectKit/commits/dots/audit/research/v0.6.8/performance-scaling/RESEARCH.md) | R08 |
+
+| R08 | `51019449393cf337a1e673926853df79176ae186` | Preserve original bytes; evaluate command-local normalization before sidecar | [Report history](https://github.com/HaidaDaniel/AgenticProjectKit/commits/dots/audit/research/v0.6.8/history-compaction/RESEARCH.md) | R10 |
 
 Queued entries have no analyzed SHA or recommendation. Apply a delta review when a later exact tree touches any source, test, contract or measurement input; mark STALE where a conclusion no longer has current evidence. Git path history is the authoritative pointer to the publication commit, avoiding a self-referential SHA inside the same commit.
