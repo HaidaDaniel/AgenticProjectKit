@@ -31,3 +31,5 @@ R14: actual OpenCode 2.5.1 transport works with mock; real OpenCode containment/
 R13 joined the supervised OpenCode mock transport and task-bound patch intake. Use static explicit dispatch first; reproduce durable cancel/retry separately; R16 next.
 
 R16: discovery first, registration and Git grant separate. Verify with clean clone and two different clients before adding manifest.
+
+R17: retain dots/audit; no mandatory branch per agent or worktree per publication. R18 compares net delegation cost across four primary arms.
