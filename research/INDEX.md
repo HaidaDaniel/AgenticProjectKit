@@ -18,7 +18,7 @@
 | [R12](v0.7.0/agent-delegation/RESEARCH.md) · Delegation model | v0.7.0 | P2 | PROTOTYPE_REQUIRED | Current APK issuance tested; runtime/cost gain untested | – |
 | R13 · Static / dynamic delegation | v0.7.0 | P2 | QUEUED | – | R12, R15 |
 | R14 · Harness adapters | v0.7.0 | P2 | QUEUED | – | R12 |
-| R15 · Worker authority / isolation | v0.7.0 | P2 | QUEUED | – | R01, R12 |
+| [R15](v0.7.0/workspace-isolation/RESEARCH.md) · Worker authority / isolation | v0.7.0 | P2 | MOCK_E2E_PASS; real harness isolation PROTOTYPE_REQUIRED | High for mock; no real sandbox/LLM extrapolation | R01, R12 |
 | R16 · Onboarding / identity | v0.7.0 | P2 | QUEUED | – | – |
 | R17 · Publication branches | v0.7.0 | P2 | QUEUED | – | R16 |
 | R18 · Experimental qualification | v0.7.0 | P2 | QUEUED | – | R12–R15 |
@@ -52,5 +52,7 @@
 **v0.6.8:** [Consolidated implementation recommendation](v0.6.8/IMPLEMENTATION-RECOMMENDATION.md). Next research: R12, then R15/R14 and other tracks according to the dependency graph.
 
 | R12 | `51019449393cf337a1e673926853df79176ae186` | One canonical Task, bounded packet and disposable workspace; no extra task/ref per attempt | [Report history](https://github.com/HaidaDaniel/AgenticProjectKit/commits/dots/audit/research/v0.7.0/agent-delegation/RESEARCH.md) | R15/R14, then R13; R16 independently before R17 |
+
+| R15 | `51019449393cf337a1e673926853df79176ae186` | Disposable existing-Task workflow: 5/5 mock controls, no child Task/worktree | [Report history](https://github.com/HaidaDaniel/AgenticProjectKit/commits/dots/audit/research/v0.7.0/workspace-isolation/RESEARCH.md) | R14 |
 
 Queued entries have no analyzed SHA or recommendation. Apply a delta review when a later exact tree touches any source, test, contract or measurement input; mark STALE where a conclusion no longer has current evidence. Git path history is the authoritative pointer to the publication commit, avoiding a self-referential SHA inside the same commit.
