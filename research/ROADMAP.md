@@ -15,3 +15,5 @@ R04 now has a five-case isolated proof/view model and a concrete integrated prot
 R09: independently measured sparse multipliers; the larger practical opportunity to validate first is avoiding invalidated long runs, not shaving small status time. Continue R08, R10, R11 and then consolidated v0.6.8.
 
 R08 does not recommend destructive compaction for v0.6.8. Profile per-receipt framing and normalization before considering a rebuildable sidecar.
+
+R10: prefer explicit preflight and existing resume over a general run cache. No cross-SHA, hosted/local or reviewer substitutions.
