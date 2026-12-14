@@ -1,12 +1,12 @@
-# v0.6.6 pre-tag qualification · 0388
+# v0.6.6 published Git release · 0388
 
-**RELEASE_READY** for final operator authorization on 2026-12-14. The [live APK Gate](hosted-final/gate.log) passed all five required checks, selected the independent implementation review and reported zero policy blockers. The release hold stays in effect until the operator authorizes publication.
+**PUBLISHED** on 2026-12-14. The operator authorized publication after all five checks and the independent review passed. [PR 10](https://github.com/HaidaDaniel/AgenticProjectKit/pull/10) merged into main with an identical tree. Annotated tag [v0.6.6](https://github.com/HaidaDaniel/AgenticProjectKit/tree/v0.6.6) peels to the exact release SHA. [Post-tag validation](post-tag/README.md) passed, APK completed task 0388 and its [Historical Gate](post-tag/historical.log) selected the original evidence. The [pre-tag handoff](https://github.com/HaidaDaniel/AgenticProjectKit/tree/6f26ccc31bbfa557e0e31afca62860920fd60584/audits/v0.6.6/51019449/development) remains available at its own commit.
 
 | Binding | Value |
 | --- | --- |
 | [Release SHA](https://github.com/HaidaDaniel/AgenticProjectKit/commit/51019449393cf337a1e673926853df79176ae186) | `51019449393cf337a1e673926853df79176ae186` |
 | Tree | `75f3c78b8488d06377386141f00f47592afd1e7d` |
-| Branch | [release/v0.6.6 · draft PR 10](https://github.com/HaidaDaniel/AgenticProjectKit/pull/10) |
+| Branch | [release/v0.6.6 · merged PR 10](https://github.com/HaidaDaniel/AgenticProjectKit/pull/10) |
 | [Claim](logs/authority.json) | `baseline:d8109f6fe24ec9e928024cb4fed8c102216d41193e4393508f383f36f59a0f8f` |
 | Candidate | `candidate:db7b1a668a36fd90941222fb8ec6c0e1bee42f98633ba6f7a2fbb92d76a560c8` |
 | Verification | `verify-1797255053044-birrja` |
@@ -32,7 +32,7 @@ The operator reported setting the Actions repository variable `APK_RELEASE_CANDI
 
 The [original qualification](https://github.com/HaidaDaniel/AgenticProjectKit/tree/c27473a1d1428e10ac381951d63694c4a99884c1/audits/v0.6.6/51019449/development) had manifest SHA-256 `109422dccb4d6a572960905e0a0e69443d0584d868c7d87fa05dc99512e5bffe`. [Attempt 1](logs/hosted-attempt1.json) and [attempt 2](logs/hosted.json) skipped the release job. The ordinary [merge check](logs/pr-merge-excerpt.log) tested a different commit. The [earlier Gate](logs/gate.log) and independent review correctly report the hold at that time. All those observations are preserved. Only the CI observation `evidence-1797266759030-bqqa04` was added to the [authority ledger](hosted-final/authority.json). The original local results and independent review remain bound to the same release SHA, baseline, candidate and worktree. No new local suite or review was needed.
 
-The only remaining decision is final operator authorization for the release. Task 0388 stays open for the authorized publication and distinct post-tag checks. No merge to main, tag or publication has occurred. The annotated tag must peel to the exact qualified SHA. Any change of release candidate requires fresh qualification. The 0361 block, unresolved historical ownership of 0221, four legacy Historical Gate refusals and the accepted deployment limits remain in force.
+The 0361 block, unresolved historical ownership of 0221, four legacy Historical Gate refusals and the accepted deployment limits remain in force.
 
 ## Public verification
 

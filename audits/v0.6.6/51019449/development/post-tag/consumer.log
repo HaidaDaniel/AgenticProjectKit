@@ -1,0 +1,136 @@
+<consumer>
+! Corepack is about to download https://registry.npmjs.org/pnpm/-/pnpm-10.28.1.tgz
+10.28.1
+v22.22.1
+Packages are hard linked from the content-addressable store to the virtual store.
+  Content-addressable store is at: <consumer>/first/store/v10
+  Virtual store is at:             node_modules/.pnpm
+Progress: resolved 0, reused 0, downloaded 1, added 0
+Packages: +7
++++++++
+Progress: resolved 7, reused 0, downloaded 7, added 7, done
+
+devDependencies:
++ agentic-project-kit 0.6.6
+
+Done in 4.2s using pnpm v10.28.1
+        specifier: github:HaidaDaniel/AgenticProjectKit#v0.6.6
+        version: https://codeload.github.com/HaidaDaniel/AgenticProjectKit/tar.gz/51019449393cf337a1e673926853df79176ae186
+  agentic-project-kit@https://codeload.github.com/HaidaDaniel/AgenticProjectKit/tar.gz/51019449393cf337a1e673926853df79176ae186:
+    resolution: {tarball: https://codeload.github.com/HaidaDaniel/AgenticProjectKit/tar.gz/51019449393cf337a1e673926853df79176ae186}
+  agentic-project-kit@https://codeload.github.com/HaidaDaniel/AgenticProjectKit/tar.gz/51019449393cf337a1e673926853df79176ae186:
+Verified Git tag v0.6.6 and package 0.6.6
+agentic-project-kit 0.6.6 {
+  apkit: 'dist/cli/index.js',
+  apk: 'dist/cli/index.js',
+  'agentic-project-kit': 'dist/cli/index.js'
+}
+apk
+agentic-project-kit 0.6.6
+apkit
+agentic-project-kit 0.6.6
+agentic-project-kit
+agentic-project-kit 0.6.6
+Initialized Agentic Project Kit in <consumer>/install/sample
+Created 21 file(s).
+Checked 3 generated file(s).
+Current: 0
+Missing:
+- CLAUDE.md
+- GEMINI.md
+Stale:
+- AGENTS.md
+Written:
+- AGENTS.md
+- CLAUDE.md
+- GEMINI.md
+Generated files were updated.
+
+Checked 3 generated file(s).
+Current: 3
+Missing: none
+Stale: none
+Written: none
+Generated files are in sync.
+
+Task lint: pass
+Task files checked: 1
+Task parseability: parseable=1; incompatible=0; unreadable=0; not-inspected=0; coverage=complete. Verification heading families alone do not prove parseability.
+Task inspection limits: 4096 entries/directory; 1024 files; 262144 bytes/file; 32 issues/file; 512 characters/issue (long text ends with …).
+Generated files checked: 3
+Findings: 0
+- none
+Context estimate (advisory): 2093 units across 9 unique file(s)
+  - canonical-instructions: 1791 units / 3 file(s)
+  - task-contract: 189 units / 1 file(s)
+  - required-context: 1776 units / 4 file(s)
+  - selected-context: 43 units / 2 file(s)
+  overlap: AGENTS.md
+
+Doctor:
+fail: 0
+warn: 8
+- agents: none registered
+- application-stack: No reliable application runtime evidence; package.json alone is not a Node application.
+- installation:installation-undeclared: installation-undeclared: No repository APK declaration or recognized external prerequisite was found. Document a pinned installation; the running CLI or PATH is not clean-checkout evidence. Evidence: package.json, AGENTS.md.
+- installation:local-invocation-unresolved: local-invocation-unresolved: Instructions use pnpm exec APK but a declared local CLI installation is not established; reconcile instructions and the pinned installation. Evidence: AGENTS.md.
+- quality: 0/7 capabilities detected
+- readme: missing
+- license: missing
+- env: .env.example missing
+pass: 8
+- git: inside git worktree
+- tracked-operational-artifacts: Tracked APK operational artifacts: complete; count=0; indexed bytes=0 (indexed blob bytes (symlinks count link text; not worktree bytes)).
+- ignore-entries: canonical operational ignore entries present
+- config: ok
+- tasks: 1 active task(s)
+- task lock: none
+- evidence lock: none
+- exports: in sync
+Result: pass
+
+Mode: mvp
+Config: ok
+Tasks: todo:1, doing:0, review:0, done:0, blocked:0, canceled:0, archived:0
+Next task: 0001 Start Project
+Generated instructions: current:3, missing:0, stale:0
+Latest run: none
+Active tasks:
+- 0001 [todo] owner=none risk=low policy=review:none,scope:not-required,evidence:not-required deps=ready verify=0/1 scope=not-started review=not-required evidence=0/0 gate=blocked blockers=Task 0001 has no claim baseline and no historical reconciliation; a zero-diff claim is not accepted as implementation proof. | Baseline-aware Git comparison could not be established; gate-eligible evidence is blocked. next=claim with --owner <agent-id>
+Warnings: worktree inventory warning: Worktree worktree:916c7a5f6d80307 has an unreadable HEAD object.
+
+Cold install and consumer PASS
+! Corepack is about to download https://registry.npmjs.org/pnpm/-/pnpm-10.28.1.tgz
+10.28.1
+v22.22.1
+Packages are hard linked from the content-addressable store to the virtual store.
+  Content-addressable store is at: <consumer>/previous/store/v10
+  Virtual store is at:             node_modules/.pnpm
+Progress: resolved 0, reused 0, downloaded 1, added 0
+Packages: +7
++++++++
+Progress: resolved 7, reused 0, downloaded 7, added 7, done
+
+devDependencies:
++ agentic-project-kit 0.6.5
+
+Done in 2.7s using pnpm v10.28.1
+        specifier: github:HaidaDaniel/AgenticProjectKit#v0.6.5
+        version: https://codeload.github.com/HaidaDaniel/AgenticProjectKit/tar.gz/6b38ac307ddd8f067558b1d0700720c4be3c5604
+  agentic-project-kit@https://codeload.github.com/HaidaDaniel/AgenticProjectKit/tar.gz/6b38ac307ddd8f067558b1d0700720c4be3c5604:
+    resolution: {tarball: https://codeload.github.com/HaidaDaniel/AgenticProjectKit/tar.gz/6b38ac307ddd8f067558b1d0700720c4be3c5604}
+  agentic-project-kit@https://codeload.github.com/HaidaDaniel/AgenticProjectKit/tar.gz/6b38ac307ddd8f067558b1d0700720c4be3c5604:
+Verified Git tag v0.6.5 and package 0.6.5
+! Corepack is about to download https://registry.npmjs.org/pnpm/-/pnpm-10.28.1.tgz
+10.28.1
+v22.22.1
+ ERR_PNPM_UNEXPECTED_STORE  Unexpected store location
+
+The dependencies at "<consumer>/upgrade/node_modules" are currently linked from the store at "<consumer>/previous/store/v10".
+
+pnpm now wants to use the store at "<consumer>/upgrade-store/store/v10" to link dependencies.
+
+If you want to use the new store location, reinstall your dependencies with "pnpm install".
+
+You may change the global store location by running "pnpm config set store-dir <dir> --global".
+(This error may happen if the node_modules was installed with a different major version of pnpm)

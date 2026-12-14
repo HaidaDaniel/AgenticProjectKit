@@ -1,0 +1,26 @@
+{
+  "id": "evidence-1797267120530-nwl3t1",
+  "taskId": "0388",
+  "runId": "completion-1797267120395-ywjyc5",
+  "agent": "codex-v066-release-preview",
+  "type": "completion",
+  "time": "2026-12-14T16:52:00.379Z",
+  "result": "pass",
+  "evidenceSet": [
+    "evidence-1797256265580-7xqygi",
+    "evidence-1797256265602-wvi3gj",
+    "evidence-1797256278415-ms4ukm",
+    "evidence-1797256370243-if9eex",
+    "evidence-1797266759030-bqqa04",
+    "evidence-1797256343280-3k8xnn"
+  ],
+  "gateEligible": true,
+  "subject": {
+    "headSha": "51019449393cf337a1e673926853df79176ae186",
+    "baselineId": "baseline:d8109f6fe24ec9e928024cb4fed8c102216d41193e4393508f383f36f59a0f8f",
+    "candidateId": "candidate:db7b1a668a36fd90941222fb8ec6c0e1bee42f98633ba6f7a2fbb92d76a560c8",
+    "worktreeId": "worktree:45ae28c7a8308c5f3767b4291bbc87662332833f6d1c1e160715cb5d1550a608"
+  },
+  "lineHashExcludingLF": "88227067f2e1a0bfcc01bc7b0e0c78df158d31ff8ebe30fa255256c490bd27fc",
+  "completedTaskSha256": "154bc542494006678340e61a3246be9f83b22cb41d5305d3d7da80ea731cde62"
+}

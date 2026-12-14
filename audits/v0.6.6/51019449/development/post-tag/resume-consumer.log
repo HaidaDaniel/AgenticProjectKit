@@ -1,0 +1,46 @@
+Progress: resolved 0, reused 0, downloaded 1, added 0
+Packages: +1 -1
++-
+Progress: resolved 7, reused 6, downloaded 1, added 1, done
+
+devDependencies:
+- agentic-project-kit 0.6.5
++ agentic-project-kit 0.6.6
+
+Done in 3.7s using pnpm v10.28.1
+        specifier: github:HaidaDaniel/AgenticProjectKit#v0.6.6
+        version: https://codeload.github.com/HaidaDaniel/AgenticProjectKit/tar.gz/51019449393cf337a1e673926853df79176ae186
+  agentic-project-kit@https://codeload.github.com/HaidaDaniel/AgenticProjectKit/tar.gz/51019449393cf337a1e673926853df79176ae186:
+    resolution: {tarball: https://codeload.github.com/HaidaDaniel/AgenticProjectKit/tar.gz/51019449393cf337a1e673926853df79176ae186}
+  agentic-project-kit@https://codeload.github.com/HaidaDaniel/AgenticProjectKit/tar.gz/51019449393cf337a1e673926853df79176ae186:
+agentic-project-kit 0.6.6
+In-place upgrade using existing project store v0.6.5 to v0.6.6 PASS
+dist identical to git archive v0.6.6 at 51019449393cf337a1e673926853df79176ae186
+124
+preview exit 0
+Adoption preview for <adoption>
+Compatibility: gated
+Config: gated v2
+apply exit 0
+Adopted Agentic Project Kit in <adoption>
+Detected stack: Node.js, TypeScript, pnpm
+Created 3 file(s).
+?? .tasks/0389-document-adopted-repository.md
+?? docs/adoption-report.md
+sync exit 0
+Checked 3 generated file(s).
+Current: 3
+Missing: none
+lint exit 0
+Task lint: warning
+Task files checked: 388
+Task parseability: parseable=388; incompatible=0; unreadable=0; not-inspected=0; coverage=complete. Verification heading families alone do n
+doctor exit 0
+Doctor:
+fail: 0
+warn: 3
+status exit 0
+Mode: mvp
+Config: ok
+Tasks: todo:6, doing:1, review:0, done:363, blocked:5, canceled:13, archived:159
+disposable self-adoption PASS

@@ -1,0 +1,3 @@
+09c296e07d9ec4f553875052fd46dc0fca8da8f71fcd02cced656763edb6101b  consumer.log
+0fb818fe9be056179f5bd562bf229b58ce68861bb01665bf280d7cc3dee235b0  pretag-adopt.log
+a4602fe891546ff236559dbbc2373f7b12f6c4ee7eb503132783dda9e8c6b1f4  resume-consumer.log

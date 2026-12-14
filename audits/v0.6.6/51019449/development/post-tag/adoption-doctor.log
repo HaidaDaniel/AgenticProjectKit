@@ -1,0 +1,26 @@
+Doctor:
+fail: 0
+warn: 3
+- agents: none registered
+- application-discovery: Runtime discovery reached its depth/directory bound; additional components may be uninspected.
+- env: .env.example missing
+pass: 17
+- git: inside git worktree
+- tracked-operational-artifacts: Tracked APK operational artifacts: complete; count=0; indexed bytes=0 (indexed blob bytes (symlinks count link text; not worktree bytes)).
+- ignore-entries: canonical operational ignore entries present
+- config: ok
+- tasks: 229 active task(s)
+- task lock: none
+- evidence lock: none
+- exports: in sync
+- application-stack: Node.js
+- script:test: present
+- script:lint: present
+- script:typecheck: present
+- script:build: present
+- installation:source-checkout: source-checkout: APK source checkout: validate its committed build and dependency lock through the repository release workflow. Evidence: package.json.
+- quality: 7/7 capabilities detected
+- readme: present
+- license: present
+Result: pass
+
