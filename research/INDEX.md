@@ -10,7 +10,7 @@
 | [R06](v0.6.7/historical-provenance/RESEARCH.md) · Historical provenance | v0.6.7 | P0 | READY_FOR_IMPLEMENTATION_PLANNING (diagnostics only) | Высокая по семантике; подлинный локальный handoff не доступен | – |
 | [R02](v0.6.7/reboot-recovery/RESEARCH.md) · Reboot recovery | v0.6.7 | P1 | PROTOTYPE_REQUIRED | Высокая по текущей границе; гипотеза recovery требует VM | R01 |
 | [R03](v0.6.7/blocker-isolation/RESEARCH.md) · Blocker isolation | v0.6.7 | P1 | PROTOTYPE_REQUIRED | Высокая по lock/intent; эффект в нагрузке не измерен | R01, R02 |
-| R07 · Process churn | v0.6.7 | P1 | QUEUED | – | R02 |
+| [R07](v0.6.7/process-churn/RESEARCH.md) · Process churn | v0.6.7 | P1 | ADDITIONAL_RESEARCH_REQUIRED (neutral/load) | Высокая по ветвям; один environment-sensitive контроль не зелёный | R02 |
 | R08 · Retention / compaction | v0.6.8 | P1 | QUEUED | – | R09 |
 | R09 · Performance scaling | v0.6.8 | P1 | QUEUED | – | R01, R04 |
 | R10 · Verification reuse | v0.6.8 | P1 | QUEUED | – | R09 |
@@ -36,5 +36,7 @@
 | R02 | `51019449393cf337a1e673926853df79176ae186` | Recover automatically only when terminal outcome and durable authority are both proven; measure avoided holds | [Report history](https://github.com/HaidaDaniel/AgenticProjectKit/commits/dots/audit/research/v0.6.7/reboot-recovery/RESEARCH.md) | R03 |
 
 | R03 | `51019449393cf337a1e673926853df79176ae186` | Preserve readable pending fences and admit a later disjoint cleanup from a witnessed bounded intent set | [Report history](https://github.com/HaidaDaniel/AgenticProjectKit/commits/dots/audit/research/v0.6.7/blocker-isolation/RESEARCH.md) | R07 |
+
+| R07 | `51019449393cf337a1e673926853df79176ae186` | Preserve typed recapture; confirm one anomalous environment-sensitive test in neutral host; quantify before broader retry | [Report history](https://github.com/HaidaDaniel/AgenticProjectKit/commits/dots/audit/research/v0.6.7/process-churn/RESEARCH.md) | v0.6.7 recommendation, then R09 |
 
 Queued entries have no analyzed SHA or recommendation. Apply a delta review when a later exact tree touches any source, test, contract or measurement input; mark STALE where a conclusion no longer has current evidence. Git path history is the authoritative pointer to the publication commit, avoiding a self-referential SHA inside the same commit.
