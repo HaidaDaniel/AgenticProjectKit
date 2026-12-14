@@ -1,0 +1,32 @@
+{
+  "observedUtc": "2026-12-14T12:13:28.694Z",
+  "frozen": "66bbdda5c8f66c8ae58cc91d6d8f6267a2b222f9",
+  "auditCommit": "7f149335e17311e369043fcfedd37b319180539a",
+  "verdictSha256": "80feaca93ba111faadc09ddbed03aa45473bb2d871fb0df3552080c4010778f8",
+  "sourceProposalSha256": "faadcd4bd3ab22aa84a903cda7bdbb2dfac7b129e64a99edc5bf47aa5902faa5",
+  "managedHead": "29b14b00fa74e2b1675bf8e4f22ddf46ea4b07ae",
+  "managedTaskSha256": "60772209bee1517cd00a328951047806b2e56589efa9ed2b6138eb1fb8dbc494",
+  "managedStatus": "clean",
+  "claim": "baseline:8afcb1138fda668bf38e9059929dc1fd5836e78e1972c53ffa10797e604d6398",
+  "claimEventUtc": "2026-12-12T13:41:10.116Z",
+  "epoch": "epoch:13b11b1957e4305fd8f23096d92e102f55590ac22292c127f00ddaf695383864",
+  "baseline": "baseline:e6412730158311eb0b9d3fa574169ac76d4b3cbe446cd519dd686c7a84a0166c",
+  "contractHash": "0246259ec7338378247f702cda7bc20f61d9c32adfeea967e69065c2da313218",
+  "sharedRegistry": "existing owner resolved by APK and matched successful claim event",
+  "workspace": "Git marker and primary workspace record match",
+  "taskReservation": "matched managing checkout, branch, workspace and existing owner",
+  "branchReservation": "matched creator checkout, branch, workspace and existing owner",
+  "managedOnlyCommits": 1,
+  "frozenOnlyCommits": 77,
+  "dependenciesDoneAtFrozen": 32,
+  "absentAtManagedHead": [
+    "0380",
+    "0381",
+    "0382",
+    "0383",
+    "0384",
+    "0385",
+    "0386"
+  ],
+  "legacy": "Four unique primary completion lines and completed Markdown hashes matched. Prior audited refusals are snapshot-only. Release-SHA regression and fresh historical checks pending."
+}
