@@ -1,0 +1,9 @@
+Task: 0388
+Check: hosted-quality
+Result: pass
+Type: ci; profile: trusted
+Evidence reference: https://github.com/HaidaDaniel/AgenticProjectKit/actions/runs/49293781531/job/151817323009
+Gate-eligible: yes
+Candidate: candidate:db7b1a668a36fd90941222fb8ec6c0e1bee42f98633ba6f7a2fbb92d76a560c8
+Evidence: evidence-1797266759030-bqqa04
+

@@ -1,7 +1,15 @@
 f8fd756ee51d6b8ea53c1ff1aeeaee32c255e949d68ce026877eb9a7c4f65ae6  ./LINEAGE.md
 c196c2e978616c69614eb042244850441c75f7e88268812ad08e0ed00d63f053  ./MATRIX.md
-663a6c35c984d7252adfe67dd470b23a86f11111260d6f1e84fcc296f6a51c5e  ./README.md
+c4d5b490a412fffd8ddc71172c2b8493f73e1df5c3e6b6bb974946c9c19f1f47  ./README.md
 c5abe52d40ef5b70bd81cf138faef912ca1b488418c2e3185adecc47f2c59095  ./REPRODUCE.md
+b99e32a0264bb9cfcf86f9bbba3d9177e30ef73a1df463e76a8a258b544148d2  ./hosted-final/authority.json
+69b89a65fa3f17eff4b6dc76569c6bb2db1ab7c5b079a21f6aece91394dfb144  ./hosted-final/gate.log
+e114963f1ed7855ec15c8339d98261552c57a74d128559fce0e60a850277f27e  ./hosted-final/github.json
+28494a0c15fa75de2f1d4ae1c6e704076e732c70330b3f16a4d6b6d538aa1181  ./hosted-final/github.py
+885a58e5f0ef849edb9faa9159a3c33cf9038aaaee6a300afa26d380342b023f  ./hosted-final/job-excerpt.log
+521b8cc96f22769c89232d3f79985cbe1873f38eac5a565bd12606c09215a987  ./hosted-final/record.log
+f836712b6c2150afdf38990d2b9c9764797ea1e95370eda887f2418703c0a179  ./hosted-final/remote-refs.txt
+eaaa60ae05c32df78ead1ae29cc745f971fd5b25dac07bb679ffa7c3cbf9dcb3  ./hosted-final/verify.py
 494584ca846630d56401c3160d0e6eab2235c1a0dcead72ec1c7cf294a23322a  ./independent-check/REVIEW.md
 4a51afb0cc8d476ee6cc0de71ae50e3f5b3e0c106cc2afc5dd092c4fa0166964  ./independent-check/check-replays.log
 2d6fe1e4b52e146128266868abd79c52189b6d9993fd7047497ae843c0d46fa4  ./independent-check/contract.log

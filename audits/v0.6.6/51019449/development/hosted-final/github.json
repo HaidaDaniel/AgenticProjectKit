@@ -1,0 +1,136 @@
+{
+  "fetched": "2026-12-14T16:45:47.440435+00:00",
+  "run": {
+    "id": 49293781531,
+    "run_number": 211,
+    "run_attempt": 3,
+    "name": "Quality",
+    "path": ".github/workflows/quality.yml",
+    "event": "pull_request",
+    "head_branch": "release/v0.6.6",
+    "head_sha": "51019449393cf337a1e673926853df79176ae186",
+    "status": "completed",
+    "conclusion": "success",
+    "html_url": "https://github.com/HaidaDaniel/AgenticProjectKit/actions/runs/49293781531",
+    "run_started_at": "2026-12-14T16:31:28Z",
+    "updated_at": "2026-12-14T16:44:56Z"
+  },
+  "job": {
+    "id": 151817323009,
+    "html_url": "https://github.com/HaidaDaniel/AgenticProjectKit/actions/runs/49293781531/job/151817323009",
+    "run_id": 49293781531,
+    "run_attempt": 3,
+    "head_sha": "51019449393cf337a1e673926853df79176ae186",
+    "name": "Exact release candidate Quality",
+    "status": "completed",
+    "conclusion": "success",
+    "started_at": "2026-12-14T16:31:36Z",
+    "completed_at": "2026-12-14T16:44:55Z",
+    "steps": [
+      {
+        "name": "Set up job",
+        "status": "completed",
+        "conclusion": "success",
+        "number": 1,
+        "started_at": "2026-12-14T16:31:37Z",
+        "completed_at": "2026-12-14T16:31:38Z"
+      },
+      {
+        "name": "Check out the selected revision",
+        "status": "completed",
+        "conclusion": "success",
+        "number": 2,
+        "started_at": "2026-12-14T16:31:38Z",
+        "completed_at": "2026-12-14T16:31:40Z"
+      },
+      {
+        "name": "Set up pnpm",
+        "status": "completed",
+        "conclusion": "success",
+        "number": 3,
+        "started_at": "2026-12-14T16:31:40Z",
+        "completed_at": "2026-12-14T16:31:41Z"
+      },
+      {
+        "name": "Set up Node.js",
+        "status": "completed",
+        "conclusion": "success",
+        "number": 4,
+        "started_at": "2026-12-14T16:31:41Z",
+        "completed_at": "2026-12-14T16:31:48Z"
+      },
+      {
+        "name": "Assert toolchain and exact SHA",
+        "status": "completed",
+        "conclusion": "success",
+        "number": 5,
+        "started_at": "2026-12-14T16:31:48Z",
+        "completed_at": "2026-12-14T16:31:48Z"
+      },
+      {
+        "name": "Install frozen dependencies",
+        "status": "completed",
+        "conclusion": "success",
+        "number": 6,
+        "started_at": "2026-12-14T16:31:48Z",
+        "completed_at": "2026-12-14T16:31:49Z"
+      },
+      {
+        "name": "Run authoritative quality, coverage, build, and APK checks once",
+        "status": "completed",
+        "conclusion": "success",
+        "number": 7,
+        "started_at": "2026-12-14T16:31:49Z",
+        "completed_at": "2026-12-14T16:44:51Z"
+      },
+      {
+        "name": "Verify committed dist is current",
+        "status": "completed",
+        "conclusion": "success",
+        "number": 8,
+        "started_at": "2026-12-14T16:44:51Z",
+        "completed_at": "2026-12-14T16:44:51Z"
+      },
+      {
+        "name": "Reject tracked drift from checks",
+        "status": "completed",
+        "conclusion": "success",
+        "number": 9,
+        "started_at": "2026-12-14T16:44:51Z",
+        "completed_at": "2026-12-14T16:44:51Z"
+      },
+      {
+        "name": "Post Set up Node.js",
+        "status": "completed",
+        "conclusion": "success",
+        "number": 16,
+        "started_at": "2026-12-14T16:44:51Z",
+        "completed_at": "2026-12-14T16:44:51Z"
+      },
+      {
+        "name": "Post Set up pnpm",
+        "status": "completed",
+        "conclusion": "success",
+        "number": 17,
+        "started_at": "2026-12-14T16:44:51Z",
+        "completed_at": "2026-12-14T16:44:51Z"
+      },
+      {
+        "name": "Post Check out the selected revision",
+        "status": "completed",
+        "conclusion": "success",
+        "number": 18,
+        "started_at": "2026-12-14T16:44:51Z",
+        "completed_at": "2026-12-14T16:44:51Z"
+      },
+      {
+        "name": "Complete job",
+        "status": "completed",
+        "conclusion": "success",
+        "number": 19,
+        "started_at": "2026-12-14T16:44:51Z",
+        "completed_at": "2026-12-14T16:44:51Z"
+      }
+    ]
+  }
+}
