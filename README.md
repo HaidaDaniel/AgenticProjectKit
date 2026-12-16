@@ -44,7 +44,7 @@ APK prepares and records the workflow around coding agents; it does not launch o
 
 ## Maturity and compatibility
 
-The current validated installable release is [v0.6.6](docs/releases/v0.6.6.md). The package declares Node.js `>=22.22.1`; release validation used Node.js `22.22.1`, pnpm `10.28.1`, and an Ubuntu runner. Other Node.js or pnpm versions and end-to-end macOS or Windows installs are unverified. A first Git-tag install requires Git and network access; offline use requires the release and dependencies to be cached.
+The current validated installable release is [v0.6.6](docs/releases/v0.6.6.md). The package declares Node.js `>=22.22.1`; maintained validation uses Node.js `22.24.0` in CI and is also exercised on Node.js `24.24.0` and `26.15.0` (`.nvmrc`), with pnpm `12.29.0` pinned in `packageManager`, on an Ubuntu runner. Other Node.js or pnpm versions and end-to-end macOS or Windows installs are unverified. A first Git-tag install requires Git and network access; offline use requires the release and dependencies to be cached.
 
 See the [maturity and compatibility policy](docs/product/maturity-and-compatibility.md) for the evidence and support limits.
 

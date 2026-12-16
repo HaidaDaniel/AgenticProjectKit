@@ -82,7 +82,7 @@ A pre-MVP CI exception needs a verifiable reason: automated deployment, multiple
 
 ## Clean-checkout CI
 
-`.github/workflows/quality.yml` uses one bounded Ubuntu job for pull requests and `main` pushes. It asserts the checked-out revision equals `GITHUB_SHA`, installs Node.js `22.22.1` and pnpm `10.28.1` with `pnpm install --frozen-lockfile`, and runs this deterministic sequence:
+`.github/workflows/quality.yml` uses one bounded Ubuntu job for pull requests and `main` pushes. It asserts the checked-out revision equals `GITHUB_SHA`, installs Node.js `22.24.0` and pnpm `12.29.0` with `pnpm install --frozen-lockfile`, and runs this deterministic sequence:
 
 ```text
 pnpm release:check

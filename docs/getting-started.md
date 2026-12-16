@@ -4,7 +4,7 @@ This guide takes a repository from an exact APK install to one completed sample 
 
 ## Prerequisites and support boundary
 
-Have Git, Node.js, and pnpm available. The package declares Node.js `>=22.22.1`; the evidence-backed release combination is Node.js `22.22.1`, pnpm `10.28.1`, and the Ubuntu CI runner. The declared Node range is not a full compatibility matrix: other Node or pnpm versions and end-to-end macOS/Windows installs are unverified. A first install needs Git and network access. See the [maturity and compatibility policy](product/maturity-and-compatibility.md).
+Have Git, Node.js, and pnpm available. The package declares Node.js `>=22.22.1`; the evidence-backed release combination is Node.js `22.24.0`, pnpm `12.29.0`, and the Ubuntu CI runner, with additional validation on Node.js `24.24.0` and `26.15.0`. The declared Node range is not a full compatibility matrix: other Node or pnpm versions and end-to-end macOS/Windows installs are unverified. A first install needs Git and network access. See the [maturity and compatibility policy](product/maturity-and-compatibility.md).
 
 ## 1. Install the exact release in the target repository
 

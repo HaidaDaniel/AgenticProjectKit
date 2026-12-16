@@ -1,7 +1,7 @@
 # Runnable showcases
 
 The public-readiness smoke runner exercises three isolated workflows against the exact
-`v0.4.7` package tag. It requires Node.js `>=22.22.1`, pnpm `10.28.1`, and Git. The first
+`v0.4.7` package tag. It requires Node.js `>=22.22.1`, pnpm `12.29.0`, and Git. The first
 `pnpm add` for each temporary project may need GitHub and package-registry access when the
 tag or dependencies are not cached. The runner then repeats cached dependency installation
 with `--offline` and runs APK from the project-local install.

@@ -22,6 +22,7 @@ The intended implementation stack is:
 - c8 emits both human-readable and machine-readable coverage from the existing test runner.
 - Husky/lint-staged provide local feedback only and are not adopted-repository requirements.
 - Node.js `>=22.22.1` is declared because the maintained local lint/hook toolchain requires it.
+- Node.js `26.15.0` is the preferred local development runtime via `.nvmrc`; `@types/node` targets the declared minimum Node.js 22 API surface so source cannot silently rely on newer-only types.
 
 ## Non-goals in v0.1
 

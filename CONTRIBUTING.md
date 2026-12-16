@@ -6,8 +6,10 @@ the change belongs to an existing task.
 
 ## Start from a checkout
 
-The source checkout requires Node.js `>=22.22.1` and pnpm `10.28.1`, as declared in
-[`package.json`](package.json).
+The source checkout requires Node.js `>=22.22.1` and pnpm `12.29.0`, as declared in
+[`package.json`](package.json). Node.js `26.15.0` is the preferred development version
+(see [`.nvmrc`](.nvmrc)); install pnpm with `npm install -g pnpm@12.29.0` or enable the
+pinned package manager with Corepack.
 
 ```sh
 git clone https://github.com/HaidaDaniel/AgenticProjectKit.git
