@@ -33,18 +33,18 @@ jobs:
       - name: Set up pnpm
         uses: pnpm/action-setup@v4
         with:
-          version: 10.28.1
+          version: 12.29.0
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22.22.1
+          node-version: 22.24.0
           cache: pnpm
 
       - name: Assert toolchain and exact SHA
         run: |
-          test "$(node --version)" = "v22.22.1"
-          test "$(pnpm --version)" = "10.28.1"
+          test "$(node --version)" = "v22.24.0"
+          test "$(pnpm --version)" = "12.29.0"
           if [[ "$GITHUB_JOB" == "release-candidate-head" ]]; then
             expected="${APK_QUALITY_HEAD_SHA:-}"
           else

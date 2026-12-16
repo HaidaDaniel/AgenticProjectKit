@@ -13,7 +13,7 @@ const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const SCENARIOS = ["greenfield", "brownfield", "local-first"];
 const PREFIX = "apk-public-readiness-";
 const OWNER = "showcase-agent";
-const TOOLCHAIN = "pnpm@10.28.1";
+const TOOLCHAIN = "pnpm@12.29.0";
 
 process.env.PATH = [dirname(process.execPath), process.env.PATH].filter(Boolean).join(delimiter);
 
@@ -85,7 +85,7 @@ async function prepareConsumer(workspace, name, seed = {}) {
     )}\n`,
   );
   const pnpmVersion = pnpm(cwd, "--version").output.trim();
-  if (pnpmVersion !== "10.28.1") throw new Error(`Expected pnpm 10.28.1, got ${pnpmVersion}`);
+  if (pnpmVersion !== "12.29.0") throw new Error(`Expected pnpm 12.29.0, got ${pnpmVersion}`);
   for (const [path, content] of Object.entries(seed)) {
     const target = join(cwd, path);
     await mkdir(dirname(target), { recursive: true });
