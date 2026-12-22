@@ -957,6 +957,31 @@ test("linked intermediate tags and proof records are validated", async (t) => {
     assert.ok(issues.some((issue) => issue.includes(layout.expected)), layout.to);
   }
 
+  for (const layout of [
+    {
+      row: "v0.6.6e | 0.6.6+e | candidate | [note](v0.6.6e.md) | — | — | — | —",
+      expected: "unsupported build letter 'e'",
+    },
+    {
+      row: "v0.6.6a | 0.6.6+a | validated | [note](v0.6.6a.md) | — | — | — | —",
+      expected: "validated intermediate v0.6.6a requires a candidate SHA",
+    },
+    {
+      row: "\n| `v0.6.6e` | `0.6.6+e` | candidate | [note](v0.6.6e.md) | — | — | — | —",
+      expected: "unsupported build letter 'e'",
+    },
+  ]) {
+    const repo = await fixture(t, undefined, { version: "0.6.6", validatedVersion: "0.6.6" });
+    const path = join(repo.root, "docs/releases/index.md");
+    const index = await readFile(path, "utf8");
+    await write(repo.root, "docs/releases/index.md", index.replace(
+      "| --- | --- | --- | --- | --- | --- | --- | --- |",
+      `| --- | --- | --- | --- | --- | --- | --- | --- |\n${layout.row}`,
+    ));
+    issues = await checkDocumentationConsistency(repo.root, cliReference);
+    assert.ok(issues.some((issue) => issue.includes(layout.expected)), layout.row);
+  }
+
   const missingStableHeading = await fixture(t, undefined, { version: "0.6.6", validatedVersion: "0.6.6" });
   const missingHeadingPath = join(missingStableHeading.root, "docs/releases/index.md");
   const missingHeadingIndex = await readFile(missingHeadingPath, "utf8");
@@ -1162,6 +1187,11 @@ test("premature validation claims are rejected while conditional and validated a
     "The v0.6.6 release is available now (v0.6.6a is not yet validated).",
     "The v0.6.6 release remains available as v0.6.6a is prepared.",
     "The v0.6.6 release is available now, unlike v0.6.6a.",
+    "Post-tag validation has not completed.",
+    "Post-tag validation has not passed yet.",
+    "The v0.6.6a build's validation has not passed.",
+    "Post-tag validation for v0.6.6a has not completed.",
+    "The v0.6.6a build cannot be validated before post-tag qualification.",
     "",
   ].join("\n"));
   issues = await checkDocumentationConsistency(conditional.root, cliReference);
@@ -1258,6 +1288,17 @@ test("premature validation claims are rejected while conditional and validated a
     "If readers need context: the v0.6.6a build is available now.",
     "The v0.6.6a build will be documented: it is validated.",
     "The v0.6.6a build is not validated, yet it is available now.",
+    "The latest validated release: v0.6.6a.",
+    "The latest validated release — v0.6.6a.",
+    "Latest validated release: v0.6.6a.",
+    "The latest validated release is: v0.6.6a.",
+    "Although not yet tagged, the v0.6.6a build is validated.",
+    "No blockers remain, so the v0.6.6a build is validated.",
+    "The v0.6.6a build is available at the following URL.",
+    "The current build is validated.",
+    "The latest build is validated.",
+    "The current candidate is validated.",
+    "The latest candidate is validated.",
     "Validation for v0.6.6a is complete.",
     "The v0.6.6a build finished validation.",
     "The v0.6.6a validation has finished.",
@@ -1341,6 +1382,36 @@ test("premature claims in every candidate and failed intermediate note are rejec
   issues = await checkDocumentationConsistency(failedRow.root, cliReference);
   assert.ok(issues.some((issue) => issue.startsWith("docs/releases/v0.6.6a.md:") && issue.includes("candidate note claims release v0.6.6a is already validated")));
   assert.ok(issues.some((issue) => issue.startsWith("docs/releases/v0.6.6a.md:") && issue.includes("candidate note claims release v0.6.6a is already published or available")));
+
+  const multilineBullets = await fixture(t, undefined, {
+    version: "0.6.6+a",
+    validatedVersion: "0.6.6",
+    intermediateRows: [intermediateRow({ letter: "a" })],
+  });
+  await write(multilineBullets.root, "docs/releases/v0.6.6a.md", [
+    "# Agentic Project Kit v0.6.6a",
+    "",
+    "- v0.6.6a is not validated yet",
+    "- v0.6.6a is available now.",
+    "",
+  ].join("\n"));
+  issues = await checkDocumentationConsistency(multilineBullets.root, cliReference);
+  assert.ok(issues.some((issue) => issue.startsWith("docs/releases/v0.6.6a.md:4:") && issue.includes("published or available")));
+
+  const multilineClaim = await fixture(t, undefined, {
+    version: "0.6.6+a",
+    validatedVersion: "0.6.6",
+    intermediateRows: [intermediateRow({ letter: "a" })],
+  });
+  await write(multilineClaim.root, "docs/releases/v0.6.6a.md", [
+    "# Agentic Project Kit v0.6.6a",
+    "",
+    "The v0.6.6a build is validated only after qualification",
+    "v0.6.6a is available now.",
+    "",
+  ].join("\n"));
+  issues = await checkDocumentationConsistency(multilineClaim.root, cliReference);
+  assert.ok(issues.some((issue) => issue.startsWith("docs/releases/v0.6.6a.md:4:") && issue.includes("published or available")));
 
   const failedLatest = await fixture(t, undefined, {
     version: "0.6.6",

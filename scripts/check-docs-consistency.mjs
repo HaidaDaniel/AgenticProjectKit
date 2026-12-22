@@ -265,7 +265,11 @@ function checkStableReleaseTable(releaseIndex, issues) {
     report(issues, "docs/releases/index.md", index + 1, "stable release table is missing its separator row");
   }
 
-  while (index < lines.length && !/^#{1,6}\s/.test(lines[index]) && lines[index].trim().includes("|")) {
+  while (index < lines.length && !/^#{1,6}\s/.test(lines[index])) {
+    if (!lines[index].trim().includes("|")) {
+      index += 1;
+      continue;
+    }
     const cells = cellsOf(lines[index]);
     if (isSeparator(cells)) {
       index += 1;
@@ -309,7 +313,7 @@ async function checkIntermediateIndex(root, releaseIndex, issues) {
 
   let headerIndex = -1;
   for (let index = start + 1; index < end; index += 1) {
-    if (lines[index].trim().startsWith("|")) {
+    if (lines[index].trim().includes("|")) {
       headerIndex = index;
       break;
     }
@@ -329,10 +333,7 @@ async function checkIntermediateIndex(root, releaseIndex, issues) {
   const seenNotes = new Map();
   for (let index = headerIndex + 1; index < end; index += 1) {
     const line = lines[index];
-    if (!line.trim().startsWith("|")) {
-      if (line.trim() === "") continue;
-      break;
-    }
+    if (!line.trim().includes("|")) continue;
     const cells = line.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((cell) => cell.trim());
     if (!sawSeparator) {
       if (!cells.every((cell) => /^:?-{3,}:?$/.test(cell))) {
@@ -546,10 +547,10 @@ function checkPrematureValidatedClaim(note, candidateRelease, validatedVersion, 
   const latestPredicatePhrase = /\b(?:is|remains?|became|has\s+(?:(?:now|just|already)\s+)?become)\s+(?:the\s+)?(?:latest|newest|current|most\s+recent)(?:\s+release)?\b(?!\s+(?:candidate|build|note|notes|draft|plan|change|commit|patch|test|suite)\b)/gi;
   const subjectPattern = /\b(?:candidate\s+build|candidate|build|release|tag|version)\b/gi;
   const versionTokenPattern = /\bv?\d+\.\d+\.\d+(?:[a-z]|\+[a-z])?\b/gi;
-  const negationAnywhere = /\b(?:not(?!\s+only)|never|no\s+longer|no|neither|nor|without)\b|\bnon(?:-|\b)|\w+n['’]t/i;
+  const negationAnywhere = /\b(?:not(?!\s+only)|never|no\s+longer|no|neither|nor|without|cannot|can['’]t)\b|\bnon(?:-|\b)|\w+n['’]t/i;
   const conditionalKeyword = /\b(?:once|when|whenever|if|after|until|unless|provided|assuming|subject\s+to|contingent\s+(?:on|upon)|awaiting)(?:\s+that)?\b/i;
   const futureKeyword = /\b(?:will|would|shall|should|expected\s+to|planned\s+to|scheduled\s+to|going\s+to|set\s+to|to\s+be)\b/i;
-  const conditionalAfter = /\b(?:after|when|whenever|if|once|upon|until|unless|following|pending|provided|assuming|subject\s+to|contingent\s+(?:on|upon)|awaiting)\b/i;
+  const conditionalAfter = /\b(?:after|when|whenever|if|once|upon|until|unless|pending|provided|assuming|subject\s+to|contingent\s+(?:on|upon)|awaiting)\b/i;
   const stableModifier = /\b(?:prior|previous|last|stable|current|latest|newest|earlier|older|existing|already|previously|validated|installable|tagged|released|published|shipped|launched)\s+(?:(?:validated|installable|tagged|stable|released|published|shipped|launched)\s+)*$/i;
 
   const splitRanges = (text, regex, baseOffset = 0) => {
@@ -570,9 +571,31 @@ function checkPrematureValidatedClaim(note, candidateRelease, validatedVersion, 
     "gi",
   );
 
-  const sentences = splitRanges(claimText, /[.!?](?=\s|$)|\n[ \t]*\n+/g);
+  const rawSentences = splitRanges(claimText, /[.!?](?=\s|$)|\n+/g);
+  const sentences = [];
+  for (let index = 0; index < rawSentences.length; index += 1) {
+    const current = rawSentences[index];
+    if (/^\s*(?:once|when|whenever|if|after|before|until|unless|provided|assuming|while)(?:\s+(?:the|a|an))?(?:\s+(?:release|build|candidate|tag|version))?\s*$/i.test(current.text)) {
+      while (index + 1 < rawSentences.length && /^\s*$/.test(rawSentences[index + 1].text)) index += 1;
+      if (index + 1 < rawSentences.length) {
+        const next = rawSentences[index + 1];
+        sentences.push({ text: claimText.slice(current.start, next.start + next.text.length), start: current.start });
+        index += 1;
+        continue;
+      }
+    }
+    sentences.push(current);
+  }
   let antecedentCandidate = false;
   for (const sentence of sentences) {
+    const sentenceLatestLabel = /\b(?:latest|newest|current|most\s+recent)\b(?:\s*,?\s*(?:(?:and|or)\s+)?(?:validated|tagged|published|available|installable|stable|qualified|released|supported|production))*\s+release\b\s*(?:is\s*)?(?::|—|–|--)\s*(?:(?:the|a|an)\s+)?(?:candidate\s+)?/gi;
+    for (const match of sentence.text.matchAll(sentenceLatestLabel)) {
+      const tail = sentence.text.slice(match.index + match[0].length);
+      const versionMatch = tail.match(/^\s*(v?\d+\.\d+\.\d+(?:[a-z]|\+[a-z])?)\b/i);
+      if (versionMatch && candidateToken.test(versionMatch[1])) {
+        report(issues, noteFile, lineNumber(note, sentence.start + match.index), `candidate note claims latest validated tagged release v${candidateRelease.tagLabel}; canonical validated release is v${validatedVersion}`);
+      }
+    }
     const clauses = splitRanges(sentence.text, /;\s*|:\s*|\s*[—–]\s*|\s+--\s+|,\s*(?:yet|while|whereas)\s+|\b(?:while|whereas)\b\s+/gi, sentence.start);
     for (const clause of clauses) {
       let previousPredicateHadLatestPhrase = false;
@@ -602,7 +625,7 @@ function checkPrematureValidatedClaim(note, candidateRelease, validatedVersion, 
             if (afterMatch) predicateSubject = candidateToken.test(afterMatch[1]) ? "candidate" : "stable";
             else if (candidatePresent) predicateSubject = "candidate";
             else if (stablePresent) predicateSubject = "stable";
-            else predicateSubject = stableModifier.test(beforeSubject) ? "stable" : "candidate";
+            else predicateSubject = firstSubject[0].toLowerCase() === "release" && stableModifier.test(beforeSubject) ? "stable" : "candidate";
           }
         } else if (versions.length > 0) {
           predicateSubject = versions[0].candidate ? "candidate" : "stable";
@@ -639,7 +662,7 @@ function checkPrematureValidatedClaim(note, candidateRelease, validatedVersion, 
           const beforeSubjects = [...before.matchAll(new RegExp(subjectPattern.source, "gi"))];
           if (beforeSubjects.length > 0) {
             const subject = beforeSubjects[0];
-            return stableModifier.test(before.slice(0, subject.index)) ? "stable" : "candidate";
+            return subject[0].toLowerCase() === "release" && stableModifier.test(before.slice(0, subject.index)) ? "stable" : "candidate";
           }
           const after = predicateText.slice(end);
           const afterVersions = [...after.matchAll(new RegExp(versionTokenPattern.source, "gi"))];
@@ -667,8 +690,9 @@ function checkPrematureValidatedClaim(note, candidateRelease, validatedVersion, 
           if (!associated) continue;
           const prefix = predicateText.slice(0, start);
           const suffix = predicateText.slice(end);
-          if (conditionalKeyword.test(prefix) || futureKeyword.test(prefix) || futureKeyword.test(suffix)) continue;
-          if (conditionalAfter.test(suffix) || negationAnywhere.test(prefix) || candidateNegation.test(predicateText)) continue;
+          const localPrefix = prefix.slice(prefix.lastIndexOf(",") + 1);
+          if (conditionalKeyword.test(prefix) || futureKeyword.test(localPrefix) || futureKeyword.test(suffix)) continue;
+          if (conditionalAfter.test(suffix) || negationAnywhere.test(match[0]) || negationAnywhere.test(localPrefix) || candidateNegation.test(predicateText)) continue;
           report(issues, noteFile, lineNumber(note, predicate.start + start), `candidate note claims latest validated tagged release v${candidateRelease.tagLabel}; canonical validated release is v${validatedVersion}`);
           latestReported = true;
           break;
@@ -680,8 +704,9 @@ function checkPrematureValidatedClaim(note, candidateRelease, validatedVersion, 
             if (resolveClaimSubject(match[0], start, end) !== "candidate") continue;
             const prefix = predicateText.slice(0, start);
             const suffix = predicateText.slice(end);
-            if (conditionalKeyword.test(prefix) || futureKeyword.test(prefix) || futureKeyword.test(suffix)) continue;
-            if (conditionalAfter.test(suffix) || negationAnywhere.test(prefix) || candidateNegation.test(predicateText)) continue;
+            const localPrefix = prefix.slice(prefix.lastIndexOf(",") + 1);
+            if (conditionalKeyword.test(prefix) || futureKeyword.test(localPrefix) || futureKeyword.test(suffix)) continue;
+            if (conditionalAfter.test(suffix) || negationAnywhere.test(match[0]) || negationAnywhere.test(localPrefix) || candidateNegation.test(predicateText)) continue;
             report(issues, noteFile, lineNumber(note, predicate.start + start), `candidate note claims latest validated tagged release v${candidateRelease.tagLabel}; canonical validated release is v${validatedVersion}`);
             latestReported = true;
             break;
@@ -709,8 +734,9 @@ function checkPrematureValidatedClaim(note, candidateRelease, validatedVersion, 
             && !/\b(?:is|are|was|were|has|have|had|be|been|become|became|remains?|stays?)\s+(?:(?:a|an|the)\s+)?$/i.test(prefix)
             && !candidateToken.test(prefix)) continue;
           if (resolveClaimSubject(match[0], start, end) !== "candidate") continue;
-          if (negationAnywhere.test(prefix)) continue;
-          if (futureKeyword.test(prefix)) continue;
+          const localPrefix = prefix.slice(prefix.lastIndexOf(",") + 1);
+          if (negationAnywhere.test(match[0]) || negationAnywhere.test(localPrefix)) continue;
+          if (futureKeyword.test(localPrefix)) continue;
           if (conditionalKeyword.test(prefix) || conditionalAfter.test(suffix)) continue;
 
           const isValidation = /validation|qualification|validated|qualified|complete|finished|done|passed|succeeded/i.test(match[0]);
