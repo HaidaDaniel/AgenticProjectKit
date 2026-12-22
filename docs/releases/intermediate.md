@@ -35,10 +35,13 @@ existing separate post-tag proof record that names the build and is not the
 release index, any release note, or another canonical summary document. Missing
 or inconsistent proof rejects premature validation. An earlier numeric
 candidate fails against the numeric stable sentinel, while the normal next
-stable numeric candidate remains valid. Premature publication, availability,
-or validation claims are rejected in each candidate or failed intermediate note
-until its matching row is validated; post-validation availability statements
-remain allowed for a validated row.
+stable numeric candidate remains valid. Explicit premature publication,
+availability, validation, stable-promotion, or latest-release claims are
+rejected in each candidate or failed intermediate note until its matching row
+is validated; post-validation availability statements remain allowed for a
+validated row. The documentation checker uses bounded text checks for common
+explicit claim forms and is not a general natural-language proof; ambiguous or
+indirect prose still requires release review.
 
 ## Recovery from a failed qualification
 
