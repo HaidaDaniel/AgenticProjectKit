@@ -1,6 +1,6 @@
 # Task 0398 - W1.2 Reject conflicting CLI review submissions
 
-State: doing
+State: done
 Owner: codex-kit-w12
 Mode: maintenance
 Lane: implementation
