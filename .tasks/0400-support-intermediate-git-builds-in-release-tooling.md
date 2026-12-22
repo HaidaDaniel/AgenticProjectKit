@@ -1,6 +1,6 @@
 # Task 0400 - Support intermediate Git builds in release tooling
 
-State: doing
+State: review
 Owner: opencode-w3-impl
 Mode: maintenance
 Lane: W3

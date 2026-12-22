@@ -204,6 +204,12 @@ function parseIntermediatePackage(cell, line, issues) {
   return { raw, numericText: core.text, letter, packageVersion: `${core.text}+${letter}` };
 }
 
+function stableReleaseTagLabel(cell) {
+  const stripped = stripCodeCell(cell);
+  const link = stripped.match(/^\[([^\]]+)\]\([^)]+\)$/);
+  return stripCodeCell(link ? link[1] : stripped);
+}
+
 function checkStableReleaseTable(releaseIndex, issues) {
   const lines = releaseIndex.split(/\r?\n/);
   const headingIndex = lines.findIndex((line) => line.trim() === "## Versioned release records");
@@ -222,7 +228,7 @@ function checkStableReleaseTable(releaseIndex, issues) {
       continue;
     }
     if (cells.every((cell) => /^:?-{3,}:?$/.test(cell))) continue;
-    const tag = stripCodeCell(cells[0] ?? "");
+    const tag = stableReleaseTagLabel(cells[0] ?? "");
     if (/^v\d+\.\d+\.\d+/.test(tag) && !/^v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/.test(tag)) {
       report(issues, "docs/releases/index.md", index + 1, `stable release table must list only numeric stable tags; record '${tag}' in the intermediate index`);
     }
@@ -355,10 +361,35 @@ async function checkIntermediateIndex(root, releaseIndex, issues) {
         } else {
           const proofPath = resolve(root, "docs/releases", proofTarget);
           const proofRelative = relative(root, proofPath);
+          const canonicalSummaries = new Set(LINK_CHECK_FILES.map((file) => resolve(root, file)));
+          if (tagInfo) canonicalSummaries.add(resolve(root, "docs/releases", `v${tagInfo.tagLabel}.md`));
+          const proofDisplay = proofRelative.split(sep).join("/");
           if (isAbsolute(proofRelative) || proofRelative === ".." || proofRelative.startsWith(`..${sep}`)) {
             report(issues, "docs/releases/index.md", lineNumberHere, `post-tag proof link escapes the repository: ${proofTarget}`);
           } else if (!(await exists(proofPath))) {
             report(issues, "docs/releases/index.md", lineNumberHere, `post-tag proof target does not exist: ${proofTarget}`);
+          } else if (canonicalSummaries.has(proofPath)) {
+            report(issues, "docs/releases/index.md", lineNumberHere, `post-tag proof must be a separate qualification record, not a canonical summary document: ${proofTarget}`);
+          } else if (proofDisplay.startsWith("docs/releases/")) {
+            report(issues, "docs/releases/index.md", lineNumberHere, `post-tag proof must be a separate qualification record, not another release note: ${proofTarget}`);
+          } else if (tagInfo) {
+            let proofText = null;
+            try {
+              proofText = await readFile(proofPath, "utf8");
+            } catch {
+              report(issues, "docs/releases/index.md", lineNumberHere, `post-tag proof record is unreadable: ${proofTarget}`);
+            }
+            if (proofText !== null) {
+              const tagToken = `v${tagInfo.tagLabel}`;
+              const packageToken = `${tagInfo.numericText}+${tagInfo.letter}`;
+              const namesBuild = [tagToken, packageToken].some((token) => {
+                const escaped = escapeRegExp(token);
+                return new RegExp(`(?:^|[^A-Za-z0-9._+-])${escaped}(?:$|[^A-Za-z0-9._+-])`).test(proofText);
+              });
+              if (!namesBuild) {
+                report(issues, "docs/releases/index.md", lineNumberHere, `post-tag proof record must name the build ${tagToken} or ${packageToken}: ${proofTarget}`);
+              }
+            }
           }
         }
       }
@@ -460,6 +491,14 @@ function checkPrematureValidatedClaim(note, candidateRelease, validatedVersion, 
     // This is a bounded prose check, not a general English grammar parser.
     if (/\b(?:once|when|if|after|before|until|unless)\s+(?:the\s+)?(?:release\s+)?$/i.test(prefix)) continue;
     report(issues, `docs/releases/${candidateRelease.noteBase}.md`, lineNumber(note, match.index), `candidate note claims release v${candidateRelease.tagLabel} is already published or available; qualify the statement until validation (canonical validated release is v${validatedVersion})`);
+  }
+
+  const validatedStatus = String.raw`(?:has\s+(?:(?:(?:already|now|just)\s+)?been\s+)?|is\s+|was\s+)(?:(?:already|currently|now)\s+)?(?:validated|qualified)`;
+  const validationClaim = new RegExp(String.raw`\b${candidate}\b(?:\s+release)?\s+${validatedStatus}\b`, "gi");
+  for (const match of claimText.matchAll(validationClaim)) {
+    const prefix = claimText.slice(0, match.index);
+    if (/\b(?:once|when|if|after|before|until|unless)\s+(?:the\s+)?(?:release\s+)?$/i.test(prefix)) continue;
+    report(issues, `docs/releases/${candidateRelease.noteBase}.md`, lineNumber(note, match.index), `candidate note claims release v${candidateRelease.tagLabel} is already validated before post-tag validation (canonical validated release is v${validatedVersion})`);
   }
 }
 
@@ -871,6 +910,7 @@ export async function checkDocumentationConsistency(root, expectedCliReference) 
 
   const packageClaim = /The current package\/candidate version is `([^`]+)`\./;
   let packageNote = "";
+  let packageIntermediateState = null;
   if (packageRelease) {
     checkVersionClaim({
       file: "docs/releases/index.md",
@@ -886,15 +926,19 @@ export async function checkDocumentationConsistency(root, expectedCliReference) 
       const row = intermediateIndex.rowsByPackageVersion.get(packageRelease.text);
       if (!row || row.tagLabel !== packageRelease.tagLabel) {
         report(issues, "package.json", 1, `package intermediate version ${packageRelease.text} is not recorded in the intermediate index with tag v${packageRelease.tagLabel}`);
-      } else if (row.state === "failed") {
-        report(issues, "package.json", 1, `package intermediate version ${packageRelease.text} is marked failed in the intermediate index`);
+      } else {
+        packageIntermediateState = row.state;
+        if (row.state === "failed") {
+          report(issues, "package.json", 1, `package intermediate version ${packageRelease.text} is marked failed in the intermediate index`);
+        }
       }
     }
   }
 
   if (validatedVersion && packageRelease && validatedRelease) {
     const order = compareVersions(packageRelease, validatedRelease);
-    const isCandidate = order > 0 || (order === 0 && packageRelease.kind === "intermediate");
+    const validatedIntermediate = packageRelease.kind === "intermediate" && packageIntermediateState === "validated";
+    const isCandidate = order > 0 || (order === 0 && packageRelease.kind === "intermediate" && !validatedIntermediate);
     if (isCandidate) checkPrematureValidatedClaim(packageNote, packageRelease, validatedVersion, issues);
   }
 

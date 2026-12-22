@@ -31,9 +31,14 @@ identity. The numeric stable sentinel, stable release table and default
 install guidance remain numeric. A candidate row cannot carry validation
 proof and must use `—`. A validated or failed row requires the candidate commit
 SHA to equal the peeled commit SHA, a distinct annotated tag object SHA, and an
-existing post-tag proof link. Missing or inconsistent proof rejects premature
-validation. An earlier numeric candidate fails against the numeric stable
-sentinel, while the normal next stable numeric candidate remains valid.
+existing separate post-tag proof record that names the build and is not the
+release index, any release note, or another canonical summary document. Missing
+or inconsistent proof rejects premature validation. An earlier numeric
+candidate fails against the numeric stable sentinel, while the normal next
+stable numeric candidate remains valid. Premature publication, availability,
+or validation claims are rejected in candidate notes until the matching
+intermediate row is validated; post-validation availability statements remain
+allowed for a validated row.
 
 ## Recovery from a failed qualification
 
