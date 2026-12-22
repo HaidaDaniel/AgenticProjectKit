@@ -1192,9 +1192,55 @@ test("premature validation claims are rejected while conditional and validated a
     "The v0.6.6a build's validation has not passed.",
     "Post-tag validation for v0.6.6a has not completed.",
     "The v0.6.6a build cannot be validated before post-tag qualification.",
+    "Published tags are immutable.",
+    "Released versions are immutable.",
+    "Validated releases are not modified.",
+    "Once the v0.6.6a build is validated, it is available.",
+    "When the v0.6.6a build is validated, it is available.",
+    "After validation, the v0.6.6a build is validated, and it is available.",
+    "The current release is being prepared for v0.6.6a.",
     "",
   ].join("\n"));
   issues = await checkDocumentationConsistency(conditional.root, cliReference);
+  assert.deepEqual(issues, []);
+
+  const wrappedConditional = await fixture(t, undefined, {
+    version: "0.6.6+a",
+    validatedVersion: "0.6.6",
+    intermediateRows: [intermediateRow({ letter: "a" })],
+  });
+  await write(wrappedConditional.root, "docs/releases/v0.6.6a.md", [
+    "# Agentic Project Kit v0.6.6a",
+    "",
+    "Once the v0.6.6a build is validated,",
+    "it is available.",
+    "",
+  ].join("\n"));
+  issues = await checkDocumentationConsistency(wrappedConditional.root, cliReference);
+  assert.deepEqual(issues, []);
+
+  const wrappedNegation = await fixture(t, undefined, {
+    version: "0.6.6+a",
+    validatedVersion: "0.6.6",
+    intermediateRows: [intermediateRow({ letter: "a" })],
+  });
+  await write(wrappedNegation.root, "docs/releases/v0.6.6a.md", [
+    "# Agentic Project Kit v0.6.6a",
+    "",
+    "The v0.6.6a build is not",
+    "validated.",
+    "",
+    "The v0.6.6a build is not yet",
+    "published.",
+    "",
+    "The v0.6.6a build has not been",
+    "validated.",
+    "",
+    "The v0.6.6a build is not",
+    "yet available.",
+    "",
+  ].join("\n"));
+  issues = await checkDocumentationConsistency(wrappedNegation.root, cliReference);
   assert.deepEqual(issues, []);
 
   const validated = await fixture(t, undefined, {
@@ -1299,6 +1345,26 @@ test("premature validation claims are rejected while conditional and validated a
     "The latest build is validated.",
     "The current candidate is validated.",
     "The latest candidate is validated.",
+    "The v0.6.6a build is not validated - it is available now.",
+    "The v0.6.6a build is not validated - available now.",
+    "No blockers remain - v0.6.6a is validated.",
+    "The v0.6.6a build is not validated yet it is available now.",
+    "Without validation the v0.6.6a build is available now.",
+    "Until validation, the v0.6.6a build is available.",
+    "Unless validation fails, the v0.6.6a build is available.",
+    "v0.6.6a passed all checks.",
+    "v0.6.6a has passed all post-tag checks.",
+    "All checks passed for v0.6.6a.",
+    "v0.6.6a checks passed.",
+    "The v0.6.6a build is ready to ship.",
+    "The v0.6.6a build is ready to be installed.",
+    "The v0.6.6a build is ready to publish.",
+    "The v0.6.6a build is green.",
+    "The v0.6.6a build is ready.",
+    "v0.6.6a is now the stable release.",
+    "v0.6.6a is now stable.",
+    "The v0.6.6a build is now current.",
+    "The v0.6.6a build is the current build.",
     "Validation for v0.6.6a is complete.",
     "The v0.6.6a build finished validation.",
     "The v0.6.6a validation has finished.",
