@@ -10,13 +10,20 @@ import test from "node:test";
 import {
   QUALIFICATION_PROTOCOL,
   REQUIRED_ROWS,
+  assertPreTagCheckout,
+  classifyCheckoutStatus,
   compareDistTrees,
+  detectNetworkIsolation,
   expectedVersionFromTag,
   packLocalPackage,
+  parseGateJsonProbe,
+  parseLockedDirectDependencies,
   parseQualificationArgs,
   redactText,
   runCommand,
+  selectUpgradeInstallEnvironment,
   validateEvidenceReport,
+  validateLockfile,
 } from "./standalone-qualification.mjs";
 
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
@@ -57,7 +64,174 @@ test("qualification argument parsing requires explicit modes and safe refs", () 
   assert.throws(() => parseQualificationArgs(["--mode", "local", "--mode", "local", "--package-dir", "."]), /Duplicate option/);
   assert.throws(() => parseQualificationArgs(["--mode", "local", "--package-dir", ".", "--bogus"]), /Unknown option/);
   assert.throws(() => parseQualificationArgs(["--mode"]), /--mode requires a value/);
+  const withUntracked = parseQualificationArgs([
+    "--mode", "local", "--package-dir", ".",
+    "--allow-untracked", "docs/adoption-report.md",
+    "--allow-untracked", "docs/reviews/",
+  ]);
+  assert.deepEqual(withUntracked.allowUntracked, ["docs/adoption-report.md", "docs/reviews/"]);
+  assert.throws(() => parseQualificationArgs(["--mode", "local", "--package-dir", ".", "--allow-untracked", "../escape"]), /contained relative path/);
+  assert.throws(() => parseQualificationArgs(["--mode", "local", "--package-dir", ".", "--allow-untracked", "/absolute"]), /contained relative path/);
   assert.equal(parseQualificationArgs(["--help"]).help, true);
+});
+
+test("checkout status classification separates declared pre-existing untracked files from drift", () => {
+  const clean = classifyCheckoutStatus("");
+  assert.equal(clean.clean, true);
+  const untracked = classifyCheckoutStatus("?? notes.txt\n?? docs/reviews/a.md\n");
+  assert.equal(untracked.clean, false);
+  assert.deepEqual(untracked.violations, ["untracked notes.txt", "untracked docs/reviews/a.md"]);
+  const declared = classifyCheckoutStatus("?? notes.txt\n?? docs/reviews/a.md\n?? docs/reviews/new.md\n", ["notes.txt", "docs/reviews/"]);
+  assert.equal(declared.clean, true);
+  assert.deepEqual(declared.allowedUntracked, ["docs/reviews/", "notes.txt"]);
+  const tracked = classifyCheckoutStatus(" M src/file.ts\n?? notes.txt\n", ["notes.txt"]);
+  assert.equal(tracked.clean, false);
+  assert.deepEqual(tracked.violations, ["tracked M src/file.ts"]);
+  assert.notEqual(clean.statusSha256, untracked.statusSha256);
+});
+
+test("gate JSON probe accepts JSON-capable prior builds and documented refusals", () => {
+  const capable = parseGateJsonProbe({ exitCode: 0, stdout: JSON.stringify({ protocol: "apk-task-gate-v1", passed: true }), stderr: "" });
+  assert.equal(capable.valid, true);
+  assert.equal(capable.supported, true);
+  const blockedCapable = parseGateJsonProbe({ exitCode: 1, stdout: JSON.stringify({ protocol: "apk-task-gate-v1", passed: false }), stderr: "" });
+  assert.equal(blockedCapable.valid, true);
+  assert.equal(blockedCapable.supported, true);
+  const old = parseGateJsonProbe({ exitCode: 1, stdout: "", stderr: "Unknown option: --json" });
+  assert.equal(old.valid, true);
+  assert.equal(old.supported, false);
+  assert.equal(old.documentedRefusal, true);
+  assert.equal(parseGateJsonProbe({ exitCode: 2, stdout: "", stderr: "boom" }).valid, false);
+  assert.equal(parseGateJsonProbe({ exitCode: 0, stdout: "{not json", stderr: "" }).valid, false);
+  assert.equal(parseGateJsonProbe({ exitCode: 1, stdout: "", stderr: "other failure" }).valid, false);
+});
+
+test("upgrade installation environment follows the current candidate install kind", () => {
+  const environments = { offlineEnv: { offline: true }, networkEnv: { offline: false } };
+  assert.equal(selectUpgradeInstallEnvironment({ kind: "local" }, environments).offline, true);
+  assert.equal(selectUpgradeInstallEnvironment({ kind: "remote" }, environments).offline, false);
+});
+
+test("lock parsers bind locked direct dependencies and remote commit provenance", async () => {
+  const lock = [
+    "lockfileVersion: '9.0'",
+    "",
+    "importers:",
+    "",
+    "  .:",
+    "    dependencies:",
+    "      handlebars:",
+    "        specifier: ^4.7.9",
+    "        version: 4.7.9",
+    "    devDependencies:",
+    "      c8:",
+    "        specifier: ^12.0.0",
+    "        version: 12.0.0",
+    "",
+    "packages:",
+    "",
+  ].join("\n");
+  assert.deepEqual(parseLockedDirectDependencies(lock), {
+    handlebars: { specifier: "^4.7.9", version: "4.7.9" },
+  });
+
+  const commit = "b".repeat(40);
+  const remoteLock = [
+    "lockfileVersion: '9.0'",
+    "importers:",
+    "  .:",
+    "    devDependencies:",
+    "      agentic-project-kit:",
+    "        specifier: github:HaidaDaniel/AgenticProjectKit#" + commit,
+    "        version: https://codeload.github.com/HaidaDaniel/AgenticProjectKit/tar.gz/" + commit,
+    "packages:",
+    "  agentic-project-kit@https://codeload.github.com/HaidaDaniel/AgenticProjectKit/tar.gz/" + commit + ":",
+    "    resolution: {integrity: sha512-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==, tarball: https://codeload.github.com/HaidaDaniel/AgenticProjectKit/tar.gz/" + commit + "}",
+    "    version: 0.7.0+a",
+    "snapshots:",
+  ].join("\n");
+  const prepared = { kind: "remote", expectedCommit: commit };
+  const verified = await validateLockfile(remoteLock, prepared, `github:HaidaDaniel/AgenticProjectKit#${commit}`, "/unused");
+  assert.equal(verified.expectedCommitBound, commit);
+  await assert.rejects(() => validateLockfile(remoteLock, { kind: "remote", expectedCommit: "c".repeat(40) }, `github:HaidaDaniel/AgenticProjectKit#${commit}`, "/unused"), /exact expected commit/);
+  await assert.rejects(() => validateLockfile(remoteLock, prepared, "github:HaidaDaniel/AgenticProjectKit#v0.7.0a", "/unused"), /exact specifier/);
+});
+
+test("local package packing rejects an installed dependency that differs from its lockfile", async () => {
+  await withTempDirectory(async (directory) => {
+    const packageDir = join(directory, "package");
+    await mkdir(join(packageDir, "dist"), { recursive: true });
+    await mkdir(join(packageDir, "node_modules", "handlebars"), { recursive: true });
+    await writeFile(join(packageDir, "dist", "index.js"), "export {};\n");
+    await writeFile(join(packageDir, "package.json"), JSON.stringify({
+      name: "agentic-project-kit",
+      version: "9.9.9",
+      files: ["dist"],
+      dependencies: { handlebars: "^4.7.9" },
+    }));
+    await writeFile(join(packageDir, "node_modules", "handlebars", "package.json"), JSON.stringify({ name: "handlebars", version: "4.7.10" }));
+    await writeFile(join(packageDir, "pnpm-lock.yaml"), "lockfileVersion: '9.0'\nimporters:\n\n  .:\n    dependencies:\n      handlebars:\n        specifier: ^4.7.9\n        version: 4.7.9\npackages:\n");
+    await assert.rejects(
+      () => packLocalPackage(packageDir, { workRoot: join(directory, "work"), artifactName: "bad-lock" }),
+      /dependency mismatch for handlebars: lockfile pins 4\.7\.9 but installed copy is 4\.7\.10/,
+    );
+  });
+});
+
+test("pre-tag checkout inspection requires exact HEAD and rejects undeclared untracked or tracked drift", async () => {
+  await withTempDirectory(async (directory) => {
+    const git = (...args) => execFileSync("git", args, { cwd: directory, encoding: "utf8" }).trim();
+    git("init", "--quiet");
+    git("config", "user.email", "fixture@example.test");
+    git("config", "user.name", "Fixture");
+    await writeFile(join(directory, "file.txt"), "v1\n");
+    git("add", "file.txt");
+    git("commit", "--quiet", "-m", "initial");
+    const head = git("rev-parse", "HEAD");
+    const context = {
+      gitBin: "git",
+      gitEnv: process.env,
+      baseEnv: process.env,
+      options: { allowUntracked: [] },
+      currentRow: null,
+      redactor: (value) => value,
+    };
+    const clean = await assertPreTagCheckout(context, directory, head);
+    assert.equal(clean.clean, true);
+    assert.equal(clean.headSha, head);
+    await assert.rejects(() => assertPreTagCheckout(context, directory, "f".repeat(40)), /exact candidate checkout/);
+
+    await writeFile(join(directory, "notes.txt"), "untracked\n");
+    await assert.rejects(() => assertPreTagCheckout(context, directory, head), /must be clean.*untracked notes\.txt/);
+    context.options.allowUntracked = ["notes.txt"];
+    const allowed = await assertPreTagCheckout(context, directory, head);
+    assert.deepEqual(allowed.allowedUntracked, ["notes.txt"]);
+
+    await writeFile(join(directory, "file.txt"), "modified\n");
+    await assert.rejects(() => assertPreTagCheckout(context, directory, head), /must be clean.*tracked/);
+  });
+});
+
+test("network isolation detection falls back cleanly when no compiler is available", async () => {
+  await withTempDirectory(async (directory) => {
+    const emptyBin = join(directory, "empty-bin");
+    await mkdir(emptyBin);
+    const previousCC = process.env.CC;
+    delete process.env.CC;
+    try {
+      const isolation = await detectNetworkIsolation({
+        workRoot: join(directory, "work"),
+        baseEnv: { PATH: emptyBin },
+        nodeBin: process.execPath,
+      });
+      assert.equal(isolation.method, "offline-env-proxy-only");
+      assert.equal(isolation.enforced, false);
+      assert.match(isolation.detail, /Could not build the temporary network-block shim/);
+    } finally {
+      if (previousCC === undefined) delete process.env.CC;
+      else process.env.CC = previousCC;
+    }
+  });
 });
 
 test("tag versions map to exact literal package versions for a through d", () => {
@@ -153,6 +327,7 @@ function validReport() {
       mode: "local-replay", packageSpecifier: "file:../pkg.tgz", manifest: { version: "9.9.9" },
       lockfile: { integrity: "sha512-test" }, freshStore: { createdFresh: true }, frozenReinstall: { exitCode: 0 },
       dist: { fileCount: 1 }, aliases: { apkit: { exitCode: 0 } }, toolchain: { node: "26.15.0" },
+      sourceRevision: { repository: "git", headSha: "a".repeat(40), clean: true },
     },
     "bootstrap": {
       init: { exitCode: 0 }, adoptPreview: { repositoryUnchanged: true }, adoptApply: { exitCode: 0 },
@@ -253,16 +428,23 @@ const hasCompiler = (() => {
 test("harness end-to-end passes the complete local matrix on the current package and prior stable", { skip: !hasCompiler ? "requires cc/gcc for enforced network isolation" : false }, async () => {
   await withTempDirectory(async (directory) => {
     const evidencePath = join(directory, "standalone-evidence.json");
+    const preexistingUntracked = execFileSync("git", ["status", "--porcelain", "--untracked-files=all"], { cwd: root, encoding: "utf8" })
+      .split(/\r?\n/)
+      .filter((line) => line.startsWith("?? "))
+      .map((line) => line.slice(3));
+    const allowUntrackedArgs = preexistingUntracked.flatMap((path) => ["--allow-untracked", path]);
     const run = spawnSync(process.execPath, [
       scriptPath,
       "--mode", "local",
       "--package-dir", root,
       "--prior-ref", "v0.6.6",
+      "--preceding-ref", "v0.6.6",
       "--output", evidencePath,
+      ...allowUntrackedArgs,
     ], {
       cwd: root,
       encoding: "utf8",
-      timeout: 240000,
+      timeout: 300000,
       maxBuffer: 16 * 1024 * 1024,
     });
     assert.equal(run.status, 0, `${run.stdout}\n${run.stderr}`);
@@ -274,14 +456,27 @@ test("harness end-to-end passes the complete local matrix on the current package
     assert.equal(report.releaseCheckRequirement, "Run alongside pnpm release:check; neither check replaces the other.");
     assert.equal(report.toolchain.networkIsolation.enforced, true);
     assert.equal(report.install.sourceKind, "local");
+    const head = execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" }).trim();
+    assert.equal(report.install.sourceRevision.headSha, head);
+    assert.equal(report.install.sourceRevision.clean, true);
+    assert.equal(report.install.manifest.directDependencyVersions.handlebars, "4.7.10");
+    assert.equal(report.install.manifest.exactDependencyVersions.handlebars, "4.7.10");
     assert.equal(report.install.dist.allShippedFilesMatch, true);
     assert.ok(report.install.dist.fileCount > 0);
     assert.equal(report.install.lockfile.frozenReinstallUnchanged, true);
     assert.deepEqual(Object.keys(report.install.aliases).sort(), ["agentic-project-kit", "apk", "apkit"]);
     const byKey = Object.fromEntries(report.rows.map((row) => [row.key, row]));
-    assert.equal(byKey["upgrade-and-recovery"].evidence.priorStable.priorVersion, "0.6.6");
-    assert.equal(byKey["upgrade-and-recovery"].evidence.preceding.status, "unavailable");
-    assert.equal(byKey["upgrade-and-recovery"].evidence.rollbackRead.disposableCopyUnchanged, true);
+    const upgrade = byKey["upgrade-and-recovery"].evidence;
+    assert.equal(upgrade.priorStable.priorVersion, "0.6.6");
+    assert.equal(upgrade.priorStable.priorCommit, "51019449393cf337a1e673926853df79176ae186");
+    assert.equal(upgrade.priorStable.priorDependencyPreparation, "frozen-production-install-of-snapshot-lockfile");
+    assert.equal(upgrade.priorStable.priorDirectDependencyVersions.handlebars, "4.7.9");
+    assert.equal(upgrade.priorStable.priorExactDependencyVersions.handlebars, "4.7.9");
+    assert.equal(upgrade.priorStable.readExisting.identities.owner, "upgrade-stable-old");
+    assert.equal(upgrade.preceding.priorVersion, "0.6.6");
+    assert.equal(upgrade.preceding.priorDirectDependencyVersions.handlebars, "4.7.9");
+    assert.equal(upgrade.rollbackRead.identitiesReadable, true);
+    assert.equal(upgrade.rollbackRead.disposableCopyUnchanged, true);
     assert.equal(byKey["contracts"].evidence.oldTagLimits.priorVersion, "0.6.6");
     assert.equal(byKey["contracts"].evidence.gateJson.protocol, "apk-task-gate-v1");
     assert.equal(byKey["independent-review"].evidence.gate.nextRole, null);
@@ -289,6 +484,37 @@ test("harness end-to-end passes the complete local matrix on the current package
     const serialized = JSON.stringify(report);
     assert.doesNotMatch(serialized, /\/tmp\/|\\Users\\|\/home\//);
     assert.match(serialized, /<fixture>/);
+  });
+});
+
+test("harness rejects stale committed-vs-working-tree dist before installation", async () => {
+  await withTempDirectory(async (directory) => {
+    const packageDir = join(directory, "stale-package");
+    const git = (...args) => execFileSync("git", args, { cwd: packageDir, encoding: "utf8" }).trim();
+    await mkdir(join(packageDir, "dist"), { recursive: true });
+    await writeFile(join(packageDir, "package.json"), `${JSON.stringify({
+      name: "agentic-project-kit",
+      version: "0.0.1",
+      bin: { apk: "dist/cli/index.js", apkit: "dist/cli/index.js", "agentic-project-kit": "dist/cli/index.js" },
+      files: ["dist"],
+      dependencies: {},
+    })}\n`);
+    await writeFile(join(packageDir, "dist", "index.js"), "export const version = 1;\n");
+    git("init", "--quiet");
+    git("config", "user.email", "fixture@example.test");
+    git("config", "user.name", "Fixture");
+    git("add", ".");
+    git("commit", "--quiet", "-m", "initial");
+    await writeFile(join(packageDir, "dist", "index.js"), "export const version = 2;\n");
+    const evidencePath = join(directory, "stale.json");
+    const run = spawnSync(process.execPath, [
+      scriptPath, "--mode", "local", "--package-dir", packageDir,
+      "--prior-ref", "v0.6.6", "--allow-network-fallback", "--output", evidencePath,
+    ], { cwd: root, encoding: "utf8", timeout: 120000, maxBuffer: 8 * 1024 * 1024 });
+    assert.equal(run.status, 1, `${run.stdout}\n${run.stderr}`);
+    const report = JSON.parse(await readFile(evidencePath, "utf8"));
+    assert.equal(report.outcome, "fail");
+    assert.match(report.error, /Stale dist/);
   });
 });
 
@@ -308,9 +534,13 @@ test("fail-closed qualification reports command failures without claiming pass",
     // The installed alias probe must fail on this deliberately broken package.
     const run = spawnSync(process.execPath, [
       scriptPath, "--mode", "local", "--package-dir", badPackage, "--prior-ref", "v0.6.6",
-      "--prior-package-dir", badPackage, "--allow-network-fallback", "--output", evidencePath,
+      "--prior-package-dir", badPackage, "--allow-network-fallback", "--keep-fixtures", "--output", evidencePath,
     ], { cwd: root, encoding: "utf8", timeout: 120000, maxBuffer: 8 * 1024 * 1024 });
     assert.equal(run.status, 1, `${run.stdout}\n${run.stderr}`);
+    const retained = /Qualification fixtures retained at (.+)/.exec(run.stderr)?.[1]?.trim();
+    assert.ok(retained, run.stderr);
+    await access(retained, fsConstants.F_OK);
+    await rm(retained, { recursive: true, force: true, maxRetries: 5, retryDelay: 20 });
     const report = JSON.parse(await readFile(evidencePath, "utf8"));
     assert.equal(report.outcome, "fail");
     assert.ok(report.rows.some((row) => row.status === "fail"));

@@ -48,7 +48,7 @@ const MAX_CAPTURE_BYTES = 8 * 1024 * 1024;
 const FORBIDDEN_RUNTIME_DEPENDENCIES = /(?:orchestrator|herdr|rigops|software[-_]?factory|nuts[-_]?garden|translator[-_]?agent|media[-_]?core)/i;
 
 const REQUIRED_ROW_EVIDENCE = Object.freeze({
-  "install-and-provenance": ["mode", "packageSpecifier", "manifest", "lockfile", "freshStore", "frozenReinstall", "dist", "aliases", "toolchain"],
+  "install-and-provenance": ["mode", "packageSpecifier", "manifest", "lockfile", "freshStore", "frozenReinstall", "dist", "aliases", "toolchain", "sourceRevision"],
   "bootstrap": ["init", "adoptPreview", "adoptApply", "sync", "lint", "doctor", "status", "selfAdoption"],
   "local-operation": ["human", "worker", "runtimeDependencies", "networkIsolation"],
   "independent-review": ["ambiguousRefusal", "changesRequested", "fixHandoff", "newVerification", "freshPass", "advisory", "gate", "done"],
@@ -113,6 +113,107 @@ export function expectedVersionFromTag(tag) {
   return match[2] ? `${match[1]}+${match[2]}` : match[1];
 }
 
+export function classifyCheckoutStatus(statusText, allowedUntracked = []) {
+  const allowed = allowedUntracked.map((entry) => String(entry).replace(/\\/g, "/").replace(/^\.\//, ""));
+  const violations = [];
+  const matchedAllowed = new Set();
+  for (const line of String(statusText).split(/\r?\n/).filter(Boolean)) {
+    const code = line.slice(0, 2);
+    let path = line.slice(3);
+    if (path.startsWith('"') && path.endsWith('"')) {
+      try {
+        path = JSON.parse(path);
+      } catch {
+        // Keep the raw quoted path for the diagnostic.
+      }
+    }
+    path = path.replace(/\\/g, "/");
+    if (code === "??") {
+      const match = allowed.find((entry) => path === entry || (entry.endsWith("/") && path.startsWith(entry)));
+      if (match) {
+        matchedAllowed.add(match);
+        continue;
+      }
+      violations.push(`untracked ${path}`);
+    } else {
+      violations.push(`tracked ${code.trim() || "changed"} ${path}`);
+    }
+  }
+  return {
+    clean: violations.length === 0,
+    violations,
+    allowedUntracked: [...matchedAllowed].sort(),
+    statusSha256: hashText(String(statusText)),
+  };
+}
+
+export function parseGateJsonProbe(result) {
+  const exitCode = result?.exitCode;
+  const stdout = String(result?.stdout ?? "").trim();
+  const diagnostic = `${result?.stderr ?? ""}\n${result?.stdout ?? ""}`;
+  if (!Number.isInteger(exitCode) || (exitCode !== 0 && exitCode !== 1)) {
+    return { valid: false, supported: false, unexpectedExit: true, exitCode };
+  }
+  if (stdout.startsWith("{")) {
+    try {
+      const payload = JSON.parse(stdout);
+      if (payload?.protocol === "apk-task-gate-v1" && typeof payload.passed === "boolean") {
+        return { valid: true, supported: true, exitCode, payload };
+      }
+      return { valid: false, supported: false, exitCode, reason: "JSON output is not apk-task-gate-v1" };
+    } catch {
+      return { valid: false, supported: false, exitCode, reason: "gate JSON output is malformed" };
+    }
+  }
+  if (exitCode === 1 && /Unknown option|--json/i.test(diagnostic)) {
+    return { valid: true, supported: false, documentedRefusal: true, exitCode };
+  }
+  return { valid: false, supported: false, exitCode, reason: "unexpected gate JSON probe output" };
+}
+
+export function selectUpgradeInstallEnvironment(currentPrepared, environments) {
+  return currentPrepared?.kind === "local" ? environments.offlineEnv : environments.networkEnv;
+}
+
+export function parseLockedDirectDependencies(lockText) {
+  const dependenciesSection = /\n    dependencies:\n([\s\S]*?)(?=\n    [A-Za-z]|\npackages:|\nsnapshots:|$)/.exec(String(lockText))?.[1] ?? "";
+  const entries = {};
+  const pattern = /^      ([^\n:]+):\n        specifier: ([^\n]+)\n        version: ([^\n]+)$/gm;
+  for (const match of dependenciesSection.matchAll(pattern)) {
+    const version = match[3].trim().replace(/^['"]|['"]$/g, "").split("(")[0];
+    entries[match[1].trim()] = {
+      specifier: match[2].trim().replace(/^['"]|['"]$/g, ""),
+      version,
+    };
+  }
+  return entries;
+}
+
+export async function verifyLocalDependencyLockfile(packageDir, directDependencyVersions, directNames = Object.keys(directDependencyVersions)) {
+  const lockPath = join(packageDir, "pnpm-lock.yaml");
+  let lockText;
+  try {
+    lockText = await readFile(lockPath, "utf8");
+  } catch (error) {
+    if (error && typeof error === "object" && "code" in error && error.code === "ENOENT") {
+      return { lockfileChecked: false, reason: "pnpm-lock.yaml absent" };
+    }
+    throw error;
+  }
+  const locked = parseLockedDirectDependencies(lockText);
+  const checked = {};
+  for (const name of directNames) {
+    const installed = directDependencyVersions[name];
+    ensure(installed, `Production dependency ${name} is not installed for local replay.`);
+    const expected = locked[name];
+    ensure(expected, `pnpm-lock.yaml does not pin direct production dependency ${name}.`);
+    ensure(expected.version === installed, `Local replay dependency mismatch for ${name}: lockfile pins ${expected.version} but installed copy is ${installed}.`);
+    ensure(satisfiesRange(installed, expected.specifier), `Installed ${name}@${installed} does not satisfy lockfile specifier ${expected.specifier}.`);
+    checked[name] = { specifier: expected.specifier, lockedVersion: expected.version, installedVersion: installed };
+  }
+  return { lockfileChecked: true, dependencies: checked, lockfileSha256: hashText(lockText) };
+}
+
 function readOptionValue(argv, index, flag) {
   const value = argv[index + 1];
   if (value === undefined || value.startsWith("-")) throw new Error(`${flag} requires a value.`);
@@ -137,6 +238,7 @@ export function parseQualificationArgs(argv) {
     json: false,
     keepFixtures: false,
     allowNetworkFallback: false,
+    allowUntracked: [],
     help: false,
   };
   const seen = new Set();
@@ -196,6 +298,10 @@ export function parseQualificationArgs(argv) {
       case "--allow-network-fallback":
         options.allowNetworkFallback = true;
         break;
+      case "--allow-untracked":
+        options.allowUntracked.push(readOptionValue(argv, index, flag));
+        index += 1;
+        break;
       default:
         throw new Error(`Unknown option: ${flag}`);
     }
@@ -220,6 +326,13 @@ export function parseQualificationArgs(argv) {
   if (options.precedingPackageDir !== undefined && !options.precedingRef) {
     options.precedingRef = "preceding";
   }
+  options.allowUntracked = options.allowUntracked.map((value) => {
+    const normalized = value.replace(/\\/g, "/").replace(/^\.\//, "");
+    if (!normalized || normalized.startsWith("/") || normalized.split("/").includes("..")) {
+      throw new Error(`--allow-untracked must name a contained relative path: ${value}`);
+    }
+    return normalized;
+  });
   options.packageDir = resolve(options.packageDir ?? process.cwd());
   if (options.priorPackageDir) options.priorPackageDir = resolve(options.priorPackageDir);
   if (options.precedingPackageDir) options.precedingPackageDir = resolve(options.precedingPackageDir);
@@ -422,6 +535,34 @@ async function executeStep(context, row, id, command, args, options = {}) {
   });
 }
 
+async function executeProbe(context, row, id, command, args, options = {}) {
+  const result = await runCommand({
+    command,
+    args,
+    cwd: options.cwd,
+    env: options.env ?? context.baseEnv,
+    timeoutMs: options.timeoutMs ?? 120000,
+  });
+  if (row) {
+    row.observations.push({
+      id,
+      command: describeCommand(result.command, result.args, context.redactor),
+      cwd: context.redactor(result.cwd ?? process.cwd()),
+      exitCode: result.exitCode,
+      expectedExit: result.exitCode,
+      probe: true,
+      durationMs: result.durationMs,
+      stdoutSha256: result.stdoutSha256,
+      stderrSha256: result.stderrSha256,
+      stdoutBytes: result.stdoutBytes,
+      stderrBytes: result.stderrBytes,
+      stdoutSummary: truncateRedacted(result.stdout, context.redactor, options.outputLimit ?? 500),
+      ...(result.stderr.trim() ? { stderrSummary: truncateRedacted(result.stderr, context.redactor, options.outputLimit ?? 500) } : {}),
+    });
+  }
+  return result;
+}
+
 function normalizeForComparison(value) {
   if (Array.isArray(value)) return value.map(normalizeForComparison);
   if (!isRecord(value)) return value;
@@ -525,7 +666,7 @@ async function assertGitDistClean(context, packageDir) {
   return { checked: true, clean: true };
 }
 
-async function assertPreTagCheckout(context, packageDir, commitSha) {
+export async function assertPreTagCheckout(context, packageDir, commitSha) {
   const inside = await runCommand({
     command: context.gitBin,
     args: ["rev-parse", "--is-inside-work-tree"],
@@ -535,6 +676,49 @@ async function assertPreTagCheckout(context, packageDir, commitSha) {
   ensure(inside.exitCode === 0 && inside.stdout.trim() === "true", "--mode pre-tag-sha requires --package-dir inside a Git checkout at the exact candidate SHA.");
   const head = await gitOutput(context, ["rev-parse", "HEAD"], { cwd: packageDir, env: context.gitEnv, row: context.currentRow, stepId: "pre-tag-head" });
   ensure(head === commitSha, `--mode pre-tag-sha requires the exact candidate checkout: HEAD is ${head}, requested ${commitSha}.`);
+  const status = await executeStep(context, context.currentRow, "pre-tag-status", context.gitBin, [
+    "status", "--porcelain", "--untracked-files=all",
+  ], { cwd: packageDir, env: context.gitEnv, outputLimit: 1200 });
+  const classification = classifyCheckoutStatus(status.stdout, context.options.allowUntracked ?? []);
+  ensure(classification.clean, `Pre-tag checkout must be clean at ${commitSha}; found ${classification.violations.slice(0, 8).join(", ")}${classification.violations.length > 8 ? ` (+${classification.violations.length - 8} more)` : ""}. Declare only unrelated pre-existing untracked files with --allow-untracked.`);
+  return {
+    repository: "git",
+    headSha: head,
+    clean: true,
+    allowedUntracked: classification.allowedUntracked,
+    statusSha256: classification.statusSha256,
+  };
+}
+
+async function collectLocalSourceRevision(context, packageDir) {
+  const inside = await runCommand({
+    command: context.gitBin,
+    args: ["rev-parse", "--is-inside-work-tree"],
+    cwd: packageDir,
+    env: context.gitEnv,
+  });
+  if (inside.exitCode !== 0 || inside.stdout.trim() !== "true") {
+    return { repository: "none", clean: false, statusSha256: hashText("not-a-git-worktree") };
+  }
+  const headResult = await runCommand({
+    command: context.gitBin,
+    args: ["rev-parse", "HEAD"],
+    cwd: packageDir,
+    env: context.gitEnv,
+  });
+  ensure(headResult.exitCode === 0 && /^[a-f0-9]{40}$/.test(headResult.stdout.trim()), "Local Git checkout HEAD could not be resolved for revision-bound evidence.");
+  const status = await executeStep(context, context.currentRow, "source-revision-status", context.gitBin, [
+    "status", "--porcelain", "--untracked-files=all",
+  ], { cwd: packageDir, env: context.gitEnv, outputLimit: 1200 });
+  const classification = classifyCheckoutStatus(status.stdout, context.options.allowUntracked ?? []);
+  return {
+    repository: "git",
+    headSha: headResult.stdout.trim(),
+    clean: classification.clean,
+    violations: classification.violations,
+    allowedUntracked: classification.allowedUntracked,
+    statusSha256: classification.statusSha256,
+  };
 }
 
 async function resolveLocalRef(context, repoDir, ref, row) {
@@ -629,6 +813,20 @@ async function collectProductionDependencies(packageDir, dependencyRoot) {
   return { manifest, dependencies: resolved };
 }
 
+async function collectInstalledProductionVersions(packageDir, dependencyRoot) {
+  const { manifest, dependencies } = await collectProductionDependencies(packageDir, dependencyRoot);
+  const versions = {};
+  for (const [name, depDir] of [...dependencies.entries()].sort(([left], [right]) => left.localeCompare(right))) {
+    const depManifest = await readJson(join(depDir, "package.json"));
+    versions[name] = depManifest.version;
+  }
+  const directNames = Object.keys({ ...(manifest.dependencies ?? {}), ...(manifest.optionalDependencies ?? {}) }).sort();
+  return {
+    all: versions,
+    direct: Object.fromEntries(directNames.map((name) => [name, versions[name]])),
+  };
+}
+
 async function copyTreeWithoutNodeModules(source, destination) {
   await cp(source, destination, {
     recursive: true,
@@ -668,6 +866,15 @@ export async function packLocalPackage(packageDir, options = {}) {
   for (const entry of ["README.md", "LICENSE", "LICENSE.md"]) await copyEntry(entry);
   ensure(await pathExists(join(stage, "dist")), "Local replay package must contain dist/.");
   const { dependencies } = await collectProductionDependencies(packageDir, dependencyRoot);
+  const dependencyVersions = {};
+  for (const [name, depDir] of [...dependencies.entries()].sort(([left], [right]) => left.localeCompare(right))) {
+    const depManifest = await readJson(join(depDir, "package.json"));
+    ensure(typeof depManifest.version === "string" && depManifest.version.length > 0, `Production dependency ${name} has no installed version.`);
+    dependencyVersions[name] = depManifest.version;
+  }
+  const directDependencyNames = Object.keys({ ...(manifest.dependencies ?? {}), ...(manifest.optionalDependencies ?? {}) }).sort();
+  const directDependencyVersions = Object.fromEntries(directDependencyNames.map((name) => [name, dependencyVersions[name]]));
+  const dependencyLockfile = await verifyLocalDependencyLockfile(packageDir, directDependencyVersions, directDependencyNames);
   for (const [name, depDir] of dependencies) {
     const depDestination = join(stage, "node_modules", name);
     await mkdir(dirname(depDestination), { recursive: true });
@@ -695,6 +902,9 @@ export async function packLocalPackage(packageDir, options = {}) {
     manifest,
     version: manifest.version,
     bundledDependencies: [...dependencies.keys()].sort(),
+    dependencyVersions,
+    directDependencyVersions,
+    dependencyLockfile,
     tarballIntegrity: `sha512-${hashBytes(tarballBytes)}`,
     tarballSha256: hashText(tarballBytes),
   };
@@ -804,7 +1014,7 @@ int connect(int sockfd, const struct sockaddr *addr, socklen_t addrlen) {
 }
 `;
 
-async function detectNetworkIsolation(context) {
+export async function detectNetworkIsolation(context) {
   const sourcePath = join(context.workRoot, "artifacts", "network-block.c");
   const libraryPath = join(context.workRoot, "artifacts", "network-block.so");
   await mkdir(dirname(sourcePath), { recursive: true });
@@ -813,9 +1023,18 @@ async function detectNetworkIsolation(context) {
   let compiler;
   let compileFailure;
   for (const candidate of compilers) {
-    const compile = await runCommandBuffer(candidate, [
-      "-shared", "-fPIC", "-O2", "-o", libraryPath, sourcePath, "-ldl",
-    ], { cwd: context.workRoot, env: context.baseEnv, timeoutMs: 60000 });
+    let compile;
+    try {
+      compile = await runCommandBuffer(candidate, [
+        "-shared", "-fPIC", "-O2", "-o", libraryPath, sourcePath, "-ldl",
+      ], { cwd: context.workRoot, env: context.baseEnv, timeoutMs: 60000 });
+    } catch (error) {
+      if (error && typeof error === "object" && "code" in error && error.code === "ENOENT") {
+        compileFailure = `${candidate} is not available`;
+        continue;
+      }
+      throw error;
+    }
     if (compile.exitCode === 0 && await pathExists(libraryPath)) {
       compiler = candidate;
       break;
@@ -876,7 +1095,7 @@ async function validateEngines(manifest, toolchain) {
   return results;
 }
 
-async function validateLockfile(lockText, prepared, specifier, consumerDir) {
+export async function validateLockfile(lockText, prepared, specifier, consumerDir) {
   ensure(typeof lockText === "string" && lockText.length > 0, "pnpm-lock.yaml is missing or empty.");
   ensure(lockText.includes(`specifier: ${specifier}`), `Lockfile importer does not pin the exact specifier ${specifier}.`);
   const packagesSection = lockText.split(/\npackages:\n/)[1]?.split(/\nsnapshots:\n/)[0] ?? "";
@@ -961,6 +1180,7 @@ async function installQualifiedPackage(context, row, options) {
   const installScripts = Object.keys(installedManifest.scripts ?? {}).filter((key) => /^(?:pre|post)?install$|^prepare$/.test(key));
   ensure(installScripts.length === 0, `Installed package declares install lifecycle scripts: ${installScripts.join(", ")}`);
   const engineCheck = await validateEngines(installedManifest, context.toolchain);
+  const installedDependencyVersions = await collectInstalledProductionVersions(installedDir, installedDir);
   const dist = await compareDistTrees(join(prepared.expectedPackageDir, "dist"), join(installedDir, "dist"));
   const aliasEvidence = {};
   for (const alias of ["apk", "apkit", "agentic-project-kit"]) {
@@ -991,6 +1211,7 @@ async function installQualifiedPackage(context, row, options) {
     expectedManifest,
     lock: frozenLock,
     installEnv,
+    baseEnv,
     defaultEnv,
     redactedConsumer: context.redactor(consumerDir),
     evidence: {
@@ -1001,6 +1222,8 @@ async function installQualifiedPackage(context, row, options) {
       expectedCommit: prepared.expectedCommit,
       annotatedTagObject: prepared.tagObject,
       fixtureOrigins: prepared.fixtureOrigins,
+      sourceRevision: prepared.sourceRevision,
+      dependencyPreparation: prepared.dependencyPreparation,
       manifest: {
         name: installedManifest.name,
         version: installedManifest.version,
@@ -1009,6 +1232,8 @@ async function installQualifiedPackage(context, row, options) {
         bin: installedManifest.bin,
         files: installedManifest.files,
         dependencies: installedManifest.dependencies ?? {},
+        exactDependencyVersions: installedDependencyVersions.all,
+        directDependencyVersions: installedDependencyVersions.direct,
         installScripts,
         bundledDependencies: installedManifest.bundledDependencies,
       },
@@ -1019,6 +1244,7 @@ async function installQualifiedPackage(context, row, options) {
         engines: engineCheck,
       },
       lockfile: { ...lockEvidence, frozenReinstallUnchanged: true },
+      localDependencyLockfileCheck: prepared.dependencyLockfile ?? null,
       freshStore: {
         createdFresh: true,
         path: context.redactor(storeDir),
@@ -1041,7 +1267,17 @@ async function installQualifiedPackage(context, row, options) {
   };
 }
 
-async function prepareLocalPrepared(context, { packageDir, dependencyRoot, artifactName, mode, prior = false }) {
+async function prepareLocalPrepared(context, {
+  packageDir,
+  dependencyRoot,
+  artifactName,
+  mode,
+  prior = false,
+  sourceCommit,
+  annotatedTagObject,
+  sourceRevision,
+  dependencyPreparation,
+}) {
   const packed = await packLocalPackage(packageDir, {
     workRoot: context.workRoot,
     dependencyRoot,
@@ -1056,31 +1292,40 @@ async function prepareLocalPrepared(context, { packageDir, dependencyRoot, artif
     tarballPath: packed.tarballPath,
     tarballIntegrity: packed.tarballIntegrity,
     bundledDependencies: packed.bundledDependencies,
+    dependencyVersions: packed.dependencyVersions,
+    directDependencyVersions: packed.directDependencyVersions,
+    dependencyLockfile: packed.dependencyLockfile,
     expectedPackageDir: packageDir,
     expectedVersion: packed.version,
-    expectedCommit: undefined,
+    expectedCommit: sourceCommit,
+    tagObject: annotatedTagObject,
+    sourceRevision,
+    dependencyPreparation: dependencyPreparation ?? "local-installed-dependencies",
     fixtureOrigins: prior ? "local-snapshot" : "local-checkout",
   };
+}
+
+async function installSnapshotProductionDependencies(context, snapshotDir, row, label) {
+  ensure(await pathExists(join(snapshotDir, "pnpm-lock.yaml")), `Materialized ${label} snapshot has no pnpm-lock.yaml; supply a local snapshot directory with installed locked production dependencies.`);
+  const storeDir = join(context.workRoot, "stores", `snapshot-${label}`);
+  const envDirs = await createEnvironmentDirs(join(context.workRoot, "envs", `snapshot-${label}`));
+  const env = buildBaseEnvironment(envDirs, context.hostCorepackHome);
+  await executeStep(context, row, `snapshot-${label}-production-install`, context.pnpmBin, [
+    "install", "--prod", "--frozen-lockfile", "--ignore-scripts", "--store-dir", storeDir, "--reporter=append-only",
+  ], { cwd: snapshotDir, env, timeoutMs: 300000, outputLimit: 300 });
+  return "frozen-production-install-of-snapshot-lockfile";
 }
 
 async function prepareCurrentSource(context) {
   const { options } = context;
   const packageDir = options.packageDir;
-  const manifest = await readJson(join(packageDir, "package.json"));
-  ensure(manifest.name === "agentic-project-kit", `Unexpected package in --package-dir: ${manifest.name}`);
-  await assertGitDistClean(context, packageDir);
-  if (options.mode === "local") {
-    return prepareLocalPrepared(context, {
-      packageDir,
-      dependencyRoot: packageDir,
-      artifactName: "current-local",
-      mode: "local-replay",
-    });
-  }
-  const repoSlug = packageRepoSlug(manifest);
-  ensure(repoSlug, "Package manifest repository URL is not a GitHub repository.");
   if (options.mode === "pre-tag-sha") {
-    await assertPreTagCheckout(context, packageDir, options.ref);
+    const preTagCheckout = await assertPreTagCheckout(context, packageDir, options.ref);
+    const manifest = await readJson(join(packageDir, "package.json"));
+    ensure(manifest.name === "agentic-project-kit", `Unexpected package in --package-dir: ${manifest.name}`);
+    await assertGitDistClean(context, packageDir);
+    const repoSlug = packageRepoSlug(manifest);
+    ensure(repoSlug, "Package manifest repository URL is not a GitHub repository.");
     return {
       kind: "remote",
       mode: "pre-tag-sha",
@@ -1088,9 +1333,26 @@ async function prepareCurrentSource(context) {
       expectedPackageDir: packageDir,
       expectedVersion: manifest.version,
       expectedCommit: options.ref,
+      sourceRevision: preTagCheckout,
       fixtureOrigins: "github-pinned-sha",
     };
   }
+  const manifest = await readJson(join(packageDir, "package.json"));
+  ensure(manifest.name === "agentic-project-kit", `Unexpected package in --package-dir: ${manifest.name}`);
+  await assertGitDistClean(context, packageDir);
+  if (options.mode === "local") {
+    const sourceRevision = await collectLocalSourceRevision(context, packageDir);
+    return prepareLocalPrepared(context, {
+      packageDir,
+      dependencyRoot: packageDir,
+      artifactName: "current-local",
+      mode: "local-replay",
+      sourceCommit: sourceRevision.headSha,
+      sourceRevision,
+    });
+  }
+  const repoSlug = packageRepoSlug(manifest);
+  ensure(repoSlug, "Package manifest repository URL is not a GitHub repository.");
   const tagObjectType = await runCommand({
     command: context.gitBin,
     args: ["cat-file", "-t", `refs/tags/${options.ref}`],
@@ -1110,6 +1372,13 @@ async function prepareCurrentSource(context) {
     expectedVersion: tagVersion,
     expectedCommit: resolved.commit,
     tagObject: resolved.tagObject,
+    sourceRevision: {
+      repository: "git",
+      ref: options.ref,
+      headSha: resolved.commit,
+      annotatedTagObject: resolved.tagObject,
+      clean: true,
+    },
     fixtureOrigins: "published-annotated-tag",
   };
 }
@@ -1118,24 +1387,39 @@ async function prepareNamedRef(context, ref, explicitDir, label, row) {
   if (explicitDir) {
     const manifest = await readJson(join(explicitDir, "package.json"));
     ensure(manifest.name === "agentic-project-kit", `Unexpected prior package in ${explicitDir}: ${manifest.name}`);
+    const sourceRevision = await collectLocalSourceRevision(context, explicitDir);
     return prepareLocalPrepared(context, {
       packageDir: explicitDir,
       dependencyRoot: explicitDir,
       artifactName: `${label}-local`,
       mode: "local-replay",
       prior: true,
+      sourceCommit: sourceRevision.headSha,
+      sourceRevision,
+      dependencyPreparation: "explicit-local-snapshot",
     });
   }
   ensure(context.options.mode === "local" || context.options.mode === "pre-tag-sha" || context.options.mode === "post-tag-ref", "Unsupported install mode.");
   const destination = join(context.workRoot, "snapshots", `${label}-${ref.replace(/[^A-Za-z0-9._-]/g, "-")}`);
   const materialized = await materializeLocalRef(context, context.options.packageDir, ref, destination, row);
   if (context.options.mode === "local") {
+    const dependencyPreparation = await installSnapshotProductionDependencies(context, materialized.dir, row, label);
     return prepareLocalPrepared(context, {
       packageDir: materialized.dir,
-      dependencyRoot: context.options.packageDir,
+      dependencyRoot: materialized.dir,
       artifactName: `${label}-local`,
       mode: "local-replay",
       prior: true,
+      sourceCommit: materialized.commit,
+      annotatedTagObject: materialized.tagObject,
+      sourceRevision: {
+        repository: "git",
+        ref,
+        headSha: materialized.commit,
+        annotatedTagObject: materialized.tagObject,
+        clean: true,
+      },
+      dependencyPreparation,
     });
   }
   return {
@@ -1146,6 +1430,13 @@ async function prepareNamedRef(context, ref, explicitDir, label, row) {
     expectedVersion: materialized.manifest.version,
     expectedCommit: materialized.commit,
     tagObject: materialized.tagObject,
+    sourceRevision: {
+      repository: "git",
+      ref,
+      headSha: materialized.commit,
+      annotatedTagObject: materialized.tagObject,
+      clean: true,
+    },
     fixtureOrigins: "remote-git-ref-with-local-expected-snapshot",
   };
 }
@@ -1748,13 +2039,18 @@ async function runContractsRow(context, priorConsumer) {
   const oldWorkHelp = await writeFixtureAliases(priorConsumer, "apk", ["work", "--help"], {
     row, id: "contracts-prior-work-help", cwd: gateFixture, env: context.fixtureEnv,
   });
-  const oldGateJson = await writeFixtureAliases(priorConsumer, "apk", ["task", "gate", "0001", "--json"], {
-    row, id: "contracts-prior-gate-json", cwd: gateFixture, env: context.fixtureEnv, expectedExit: 1,
-  });
-  const oldSupportsGateJson = oldGateJson.stdout.trim().startsWith("{");
-  if (!oldSupportsGateJson) {
-    ensure(/Unknown option|--json/i.test(oldGateJson.stderr + oldGateJson.stdout), "Prior build refused gate JSON without a clear option diagnostic.");
-  }
+  const oldGateJson = await executeProbe(
+    context,
+    row,
+    "contracts-prior-gate-json",
+    join(priorConsumer.binDir, "apk"),
+    ["task", "gate", "0001", "--json"],
+    { cwd: gateFixture, env: context.fixtureEnv },
+  );
+  const oldGateProbe = parseGateJsonProbe(oldGateJson);
+  ensure(oldGateProbe.valid, `Prior build gate JSON probe was neither versioned JSON nor a documented refusal: ${oldGateProbe.reason ?? oldGateProbe.exitCode}`);
+  const oldSupportsGateJson = oldGateProbe.supported;
+  const oldGateJsonExitCode = oldGateJson.exitCode;
   const oldTextGate = await writeFixtureAliases(priorConsumer, "apk", ["task", "gate", "0001"], {
     row, id: "contracts-prior-gate-text", cwd: gateFixture, env: context.fixtureEnv, expectedExit: 1,
   });
@@ -1856,6 +2152,7 @@ async function runContractsRow(context, priorConsumer) {
     oldTagLimits: {
       priorVersion: priorConsumer.manifest.version,
       supportsGateJson: oldSupportsGateJson,
+      gateJsonExitCode: oldGateJsonExitCode,
       gateJsonRefusalRecorded: !oldSupportsGateJson,
       textGateReadable: true,
       helpReadable: /Usage: apk work/i.test(oldWorkHelp.stdout),
@@ -1920,21 +2217,25 @@ async function hashProtectedFixtureState(directory) {
   return entries;
 }
 
-async function readOnlyChecks(context, row, binDir, alias, fixture, env, prefix) {
+async function readOnlyChecks(context, row, binDir, alias, fixture, env, prefix, expectedOwner) {
   const tasks = await writeFixtureAliases({ context, binDir, defaultEnv: env }, alias, ["tasks", "--all", "--json"], {
     row, id: `${prefix}-tasks`, cwd: fixture, env,
   });
-  ensure(tasks.stdout.includes("0001"), `${prefix} tasks projection did not retain task 0001.`);
+  ensure(tasks.stdout.includes("0001") && tasks.stdout.includes(expectedOwner), `${prefix} tasks projection did not retain task 0001 and owner ${expectedOwner}.`);
+  const agents = await writeFixtureAliases({ context, binDir, defaultEnv: env }, alias, ["agent", "list"], {
+    row, id: `${prefix}-agents`, cwd: fixture, env,
+  });
+  ensure(agents.stdout.includes(expectedOwner), `${prefix} agent registry did not retain identity ${expectedOwner}.`);
   const evidence = await writeFixtureAliases({ context, binDir, defaultEnv: env }, alias, ["task", "evidence", "0001"], {
     row, id: `${prefix}-evidence`, cwd: fixture, env,
   });
-  ensure(/Evidence:\s*[1-9]/.test(evidence.stdout), `${prefix} could not read the existing evidence record.`);
+  ensure(/Evidence:\s*[1-9]/.test(evidence.stdout) && evidence.stdout.includes(expectedOwner), `${prefix} could not read the existing evidence record with its owner identity.`);
   const evidenceId = (await journalEvidenceIds(fixture, "0001")).at(-1);
   ensure(evidenceId, `${prefix} evidence journal is missing the existing record.`);
   const provenance = await writeFixtureAliases({ context, binDir, defaultEnv: env }, alias, ["task", "provenance", "0001", "--json"], {
     row, id: `${prefix}-provenance`, cwd: fixture, env,
   });
-  ensure(provenance.stdout.includes("0001"), `${prefix} provenance did not retain task identity.`);
+  ensure(provenance.stdout.includes("0001") && provenance.stdout.includes(expectedOwner), `${prefix} provenance did not retain task and owner identity ${expectedOwner}.`);
   const gate = await writeFixtureAliases({ context, binDir, defaultEnv: env }, alias, ["task", "gate", "0001"], {
     row, id: `${prefix}-gate`, cwd: fixture, env,
   });
@@ -1943,7 +2244,18 @@ async function readOnlyChecks(context, row, binDir, alias, fixture, env, prefix)
     row, id: `${prefix}-status`, cwd: fixture, env,
   });
   ensure(/Tasks:/.test(status.stdout), `${prefix} status did not render task counts.`);
-  return { evidenceId, gateOutcome: /Gate: pass/.test(gate.stdout) ? "pass" : "blocked", statusRendered: true };
+  return {
+    evidenceId,
+    gateOutcome: /Gate: pass/.test(gate.stdout) ? "pass" : "blocked",
+    statusRendered: true,
+    identities: {
+      owner: expectedOwner,
+      retainedInAgentRegistry: true,
+      retainedInTasksProjection: true,
+      retainedInEvidence: true,
+      retainedInProvenance: true,
+    },
+  };
 }
 
 async function runUpgradeSource(context, row, options) {
@@ -1988,7 +2300,12 @@ async function runUpgradeSource(context, row, options) {
   manifest.devDependencies = { "agentic-project-kit": specifier };
   await writeFile(packageJsonPath, `${JSON.stringify(manifest, null, 2)}\n`, "utf8");
   const storeDir = join(context.workRoot, "stores", `upgrade-${label}-switch`);
-  const installEnv = prepared.kind === "local" ? priorConsumer.installEnv : priorConsumer.installEnv;
+  const upgradeEnvDirs = await createEnvironmentDirs(join(context.workRoot, "envs", `upgrade-${label}-current`));
+  const upgradeBaseEnv = buildBaseEnvironment(upgradeEnvDirs, context.hostCorepackHome);
+  const installEnv = selectUpgradeInstallEnvironment(context.currentPrepared, {
+    offlineEnv: buildOfflineEnvironment(upgradeBaseEnv),
+    networkEnv: upgradeBaseEnv,
+  });
   const args = ["install", "--no-frozen-lockfile", "--ignore-scripts", "--store-dir", storeDir, "--reporter=append-only"];
   if (context.currentPrepared.kind === "local") args.push("--offline");
   await executeStep(context, row, `upgrade-${label}-install-current`, context.pnpmBin, args, {
@@ -2001,7 +2318,7 @@ async function runUpgradeSource(context, row, options) {
   const currentBin = join(consumerDir, "node_modules", ".bin");
   const currentConsumer = { ...priorConsumer, binDir: currentBin, manifest: currentManifest };
 
-  const readReadOnly = await readOnlyChecks(context, row, currentBin, "apkit", fixture, context.fixtureEnv, `upgrade-${label}-current-read`);
+  const readReadOnly = await readOnlyChecks(context, row, currentBin, "apkit", fixture, context.fixtureEnv, `upgrade-${label}-current-read`, `upgrade-${label}-old`);
   const afterReadOnly = await hashProtectedFixtureState(fixture);
   ensure(before[".tasks"].treeHash === afterReadOnly[".tasks"].treeHash
     && before[".agentic"].treeHash === afterReadOnly[".agentic"].treeHash, "Read-only upgrade inspection mutated task or journal files.");
@@ -2025,11 +2342,11 @@ async function runUpgradeSource(context, row, options) {
   const rollbackTasks = await writeFixtureAliases(priorBase, "apk", ["tasks", "--all", "--json"], {
     row, id: `upgrade-${label}-rollback-tasks`, cwd: rollbackDir, env: context.fixtureEnv,
   });
-  ensure(rollbackTasks.stdout.includes("0002"), "Rollback prior build did not list the current-written task.");
+  ensure(rollbackTasks.stdout.includes("0002") && rollbackTasks.stdout.includes(`upgrade-${label}-new`), "Rollback prior build did not list the current-written task and owner identity.");
   const rollbackEvidence = await writeFixtureAliases(priorBase, "apk", ["task", "evidence", "0002"], {
     row, id: `upgrade-${label}-rollback-evidence`, cwd: rollbackDir, env: context.fixtureEnv,
   });
-  ensure(/Evidence:\s*[1-9]/.test(rollbackEvidence.stdout), "Rollback prior build could not read current-written evidence.");
+  ensure(/Evidence:\s*[1-9]/.test(rollbackEvidence.stdout) && rollbackEvidence.stdout.includes(`upgrade-${label}-new`), "Rollback prior build could not read current-written evidence with its owner identity.");
   const rollbackStatus = await writeFixtureAliases(priorBase, "apk", ["status"], {
     row, id: `upgrade-${label}-rollback-status`, cwd: rollbackDir, env: context.fixtureEnv,
   });
@@ -2038,19 +2355,17 @@ async function runUpgradeSource(context, row, options) {
     row, id: `upgrade-${label}-rollback-gate`, cwd: rollbackDir, env: context.fixtureEnv,
   });
   ensure(/Gate:/.test(rollbackGate.stdout), "Rollback prior build could not render historical gate.");
-  const rollbackGateJson = await writeFixtureAliases(priorBase, "apk", ["task", "gate", "0002", "--json"], {
-    row, id: `upgrade-${label}-rollback-gate-json`,
-    cwd: rollbackDir,
-    env: context.fixtureEnv,
-    expectedExit: 1,
-  }).catch((error) => {
-    if (error instanceof QualificationCommandError && error.details?.result?.exitCode === 1) return error.details.result;
-    throw error;
-  });
-  const rollbackSupportsGateJson = rollbackGateJson.stdout.trim().startsWith("{");
-  if (!rollbackSupportsGateJson) {
-    ensure(/Unknown option|--json/i.test(rollbackGateJson.stderr + rollbackGateJson.stdout), "Rollback gate JSON refusal lacked a bounded diagnostic.");
-  }
+  const rollbackGateJson = await executeProbe(
+    context,
+    row,
+    `upgrade-${label}-rollback-gate-json`,
+    join(priorBase.binDir, "apk"),
+    ["task", "gate", "0002", "--json"],
+    { cwd: rollbackDir, env: context.fixtureEnv },
+  );
+  const rollbackGateProbe = parseGateJsonProbe(rollbackGateJson);
+  ensure(rollbackGateProbe.valid, `Rollback gate JSON probe was neither versioned JSON nor a documented refusal: ${rollbackGateProbe.reason ?? rollbackGateProbe.exitCode}`);
+  const rollbackSupportsGateJson = rollbackGateProbe.supported;
   const rollbackAfter = await hashProtectedFixtureState(rollbackDir);
   ensure(rollbackBefore[".tasks"].treeHash === rollbackAfter[".tasks"].treeHash
     && rollbackBefore[".agentic"].treeHash === rollbackAfter[".agentic"].treeHash, "Rollback reading mutated the disposable copy.");
@@ -2060,7 +2375,12 @@ async function runUpgradeSource(context, row, options) {
       label,
       priorRef: options.ref,
       priorVersion: prepared.expectedVersion,
-      priorCommit: prepared.expectedCommit,
+      priorCommit: prepared.expectedCommit ?? null,
+      priorAnnotatedTagObject: prepared.tagObject ?? null,
+      priorSourceRevision: prepared.sourceRevision,
+      priorDependencyPreparation: prepared.dependencyPreparation,
+      priorExactDependencyVersions: priorBase.evidence.manifest.exactDependencyVersions,
+      priorDirectDependencyVersions: priorBase.evidence.manifest.directDependencyVersions,
       priorTaskEvidenceId: priorEvidenceId,
       priorState: { taskId: "0001", done: true },
       readExisting: {
@@ -2082,7 +2402,9 @@ async function runUpgradeSource(context, row, options) {
         statusReadable: true,
         textGateReadable: true,
         supportsGateJson: rollbackSupportsGateJson,
+        gateJsonExitCode: rollbackGateJson.exitCode,
         gateJsonLimitation: rollbackSupportsGateJson ? null : "Prior rollback binary lacks apk-task-gate-v1; text gate remains readable.",
+        identitiesReadable: true,
         disposableCopyUnchanged: true,
       },
     },
@@ -2367,7 +2689,7 @@ export async function runQualification(options) {
 
     report.limitations.push(
       "Qualification runs on Linux; macOS, Windows, and other container layouts are not blanket-supported by this harness.",
-      "Automated local replay bundles production dependencies from the installed source checkout into a local tarball; remote pre-tag SHA and post-tag ref modes install from GitHub and are intended for release qualification.",
+      "Local replay packs the current checkout with its installed locked production dependencies; materialized prior/preceding refs use a frozen production-only install of their own lockfile and may access the registry when exact packages are not cached. Supply --prior-package-dir/--preceding-package-dir with installed locked dependencies for fully offline replay. Remote pre-tag SHA and post-tag ref modes install from GitHub.",
       "One writer version per Git common directory is required. Rollback reading runs only on a disposable copy with the prior binary; concurrent mixed writers are unsupported.",
       "The harness creates no tags, pushes no refs, and edits no consumer repository.",
     );
@@ -2407,7 +2729,7 @@ export async function runQualification(options) {
     report.toolchain = { ...context.toolchain, ...(report.toolchain ?? {}) };
     if (options.keepFixtures) {
       report.fixtureRetained = true;
-      process.stderr.write(`Qualification fixtures retained under an isolated temporary directory.\n`);
+      process.stderr.write(`Qualification fixtures retained at ${workRoot}\n`);
     } else {
       await rm(workRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 20 });
     }
