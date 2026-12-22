@@ -16,6 +16,8 @@ Define a bounded compatible schema for severity, scope, stable key, claim, locat
 
 ## Context files
 
+- docs/releases/intermediate.md
+- docs/architecture.md
 - AGENTS.md
 - docs/assurance-campaign.md
 - docs/task-system.md
@@ -56,6 +58,8 @@ Define a bounded compatible schema for severity, scope, stable key, claim, locat
 
 ## Acceptance criteria
 
+- Round-trip legacy string findings and typed notes without losing blockers. Keep severity and scope explicit. Hold unsupported lossy conversions. No scheduler or client dependencies.
+- Include standalone and legacy regression cases. Check old and new v1 readers and writers, version any new mandatory semantics and preserve historical evidence. Release requires the standalone matrix. No publication in this task.
 - Reject pass with blockers on every path. Preserve advisory and pre-existing notes without expanding scope. Test repeated findings across candidates, truncation and legacy reading.
 - A distinct read-only reviewer must inspect the candidate and current checks before owner gate.
 

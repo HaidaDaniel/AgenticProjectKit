@@ -16,6 +16,8 @@ After W4 demonstrates review and fix, separate technical failure from content ve
 
 ## Context files
 
+- docs/releases/intermediate.md
+- docs/architecture.md
 - AGENTS.md
 - docs/assurance-campaign.md
 - docs/task-system.md
@@ -53,6 +55,8 @@ After W4 demonstrates review and fix, separate technical failure from content ve
 
 ## Acceptance criteria
 
+- Use synthetic events from callers only. Do not invoke clients, detect providers, choose models, manage sessions or retry. Missing observations stay unknown. Technical failure cannot grant review credit or a free attempt.
+- Include standalone and legacy regression cases. Check old and new v1 readers and writers, version any new mandatory semantics and preserve historical evidence. Release requires the standalone matrix. No publication in this task.
 - No false pass, free retry loop or fabricated zero cost. Retain existing ceilings and grants. Test interrupted provider calls, unknown resources, scarce limits and restart.
 - A distinct read-only reviewer must inspect the candidate and current checks before owner gate.
 

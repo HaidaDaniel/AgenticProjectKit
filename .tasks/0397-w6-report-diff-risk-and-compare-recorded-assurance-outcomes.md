@@ -16,6 +16,8 @@ Use a read-only report on actual candidate diff and project-sensitive paths incl
 
 ## Context files
 
+- docs/releases/intermediate.md
+- docs/architecture.md
 - AGENTS.md
 - docs/assurance-campaign.md
 - docs/task-system.md
@@ -53,6 +55,8 @@ Use a read-only report on actual candidate diff and project-sensitive paths incl
 
 ## Acceptance criteria
 
+- Run the local report offline with no pilot data, model or service. Separate consented comparison evidence from runtime inputs. Keep the evidence target for campaign qualification. No gate or scheduling change.
+- Include standalone and legacy regression cases. Check old and new v1 readers and writers, version any new mandatory semantics and preserve historical evidence. Release requires the standalone matrix. No publication in this task.
 - Exercise renames, tiny sensitive changes, oversized inputs and unavailable baselines. Publish sanitized denominators, false positives, missed findings and uncertainty. No gate changes, model calls or auto-enforcement.
 - A distinct read-only reviewer must inspect the candidate and current checks before owner gate.
 

@@ -3014,3 +3014,13 @@ Status: accepted
 Orchestrator 0244 exposed a defect in v1. Technical completion could publish a positive review containing an actionable finding. APK owns this invariant on both worker and standalone submission. A passing review may omit notes or mark each one as advisory. Any ambiguous finding requires reviewer clarification before evidence publication. Do not infer severity from prose or edit history. [Operator and reviewer instructions](assurance-campaign.md) cover the precise v1 compatibility boundary.
 
 APK controls quality requirements and evidence. Orchestrator controls execution. Later structured findings and measured diff recommendations must preserve this boundary and candidate identity.
+
+## ADR-0149 - Standalone APK and intermediate Git releases
+
+Status: accepted
+
+APK must support a complete local workflow without Orchestrator, Herdr, RigOps or Software Factory. APK owns policy, evidence, role eligibility, budgets and completion. Callers choose clients and models, manage sessions, processes, retries and infrastructure. Optional execution observations remain data. No provider calls or scheduler enter APK.
+
+Adopt the [standalone matrix and release policy](releases/intermediate.md) for every release. Intermediate Git tags a through d carry explicit SemVer build metadata, separate validation records and individual operator approval before publication. Preserve the stable roadmap. Trust requires qualified revision and artifacts. Consumers select required capabilities per operation.
+
+Keep apk-worker-v1 with the documented review admission tightening. Check both directions for optional extensions. Version mandatory semantics separately and hold any conversion that loses a blocker. Retain historical evidence. Future risk reports remain advisory.

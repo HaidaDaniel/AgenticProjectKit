@@ -56,3 +56,7 @@ post-tag results.
 The table retains the historical inventory from 2026-11-21 and subsequent releases. Before each release, recheck
 `package.json`, existing local and remote tags, and the exact candidate; do not infer a next
 version from this historical list.
+
+## Intermediate Git builds
+
+No validated intermediate release yet. See the [planned pairs and required standalone checks](intermediate.md). Record candidate and validated states separately here with the exact Git tag, literal package version, candidate and peeled SHA, annotated tag object, note and post-tag proof. Retain the stable marker and install guidance above.

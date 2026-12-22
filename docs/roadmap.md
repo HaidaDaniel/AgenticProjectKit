@@ -16,6 +16,10 @@ Tasks 0057-0081 are complete. Task 0075 validated frozen v0.3.1 candidate `5f65f
 
 Tasks 0082-0088 are complete and included in the [v0.4.0 release](releases/v0.4.0.md). The accepted design and current behavior are documented in [execution profiles](execution-profiles.md). Task 0092's canonical instruction-export consolidation is also complete ([contract](../.tasks/archive/0092-consolidate-agent-instruction-exports-around-canonical-agentsmd.md)).
 
+## Intermediate track
+
+W3.0 prepares standalone qualification and tooling in 0399–0401. R1 and R2 separate the candidate (0402) from publication and post-tag proof (0403). W4–W6 remain planned in 0394–0397. See the [intermediate track](releases/intermediate.md). These Git builds leave the stable v0.6.7 and later roadmap intact.
+
 ## Current state
 
 AgenticProjectKit remains the product identity. The latest validated installable release is v0.6.6. Tasks 0149 and 0150 remain deferred identity work and were not reopened. The Tasks 0244-0249 backlog, scratch, CI, and planning candidate has a bounded [integration readiness record](delivery/backlog-integration-readiness.md). It is ready for a planning commit and a subsequent integrated minor-release candidate after normal review and release evidence. It is not a tag or publication, and Task 0244 remains independently eligible for a small patch.

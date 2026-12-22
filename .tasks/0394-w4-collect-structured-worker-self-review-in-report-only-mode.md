@@ -7,7 +7,7 @@ Lane: implementation
 Scope: work,self-review
 Risk: high
 Parallel: false
-Depends on: 0393
+Depends on: 0393, 0403
 Tags: orchestration,invariant
 
 ## Goal
@@ -16,6 +16,8 @@ After external W3 acceptance, extend result parsing and worker instructions with
 
 ## Context files
 
+- docs/releases/intermediate.md
+- docs/architecture.md
 - AGENTS.md
 - docs/assurance-campaign.md
 - docs/task-system.md
@@ -51,6 +53,8 @@ After external W3 acceptance, extend result parsing and worker instructions with
 
 ## Acceptance criteria
 
+- Exercise direct human and local agent workflows without a coordinator. Self-review is optional for implement and fix. Missing reports never change eligibility. No independent credit or additional agent invocation.
+- Include standalone and legacy regression cases. Check old and new v1 readers and writers, version any new mandatory semantics and preserve historical evidence. Release requires the standalone matrix. No publication in this task.
 - Test missing, malformed, oversized and valid blocks. No extra reviewer invocation, assurance change or independent credit. Preserve historical results.
 - A distinct read-only reviewer must inspect the candidate and current checks before owner gate.
 

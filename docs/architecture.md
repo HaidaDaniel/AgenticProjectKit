@@ -182,3 +182,7 @@ The inventory also covers the four mutation-owning modules introduced by the wor
 ## Orchestrated execution
 
 APK resolves assurance, verification, role eligibility, budgets and completion for the current candidate. A coordinator may run the next eligible step under operator authority. It cannot infer success from process exit, skip verification or issue its own quality verdict. The [campaign contract](assurance-campaign.md) distinguishes the current review correction from future integrations.
+
+## Standalone operation
+
+A person can drive every native step through the CLI with repository-local state. A worker can be any compatible agent. Optional consumers observe the same gate as a human. Process control, client and model selection, retries and infrastructure stay with callers. Missing resource observations remain unknown. See ADR-0149 and the [release matrix](releases/intermediate.md).

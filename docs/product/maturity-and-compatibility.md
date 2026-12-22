@@ -37,3 +37,7 @@ CI planning for a host project is separate from this APK support matrix. It foll
 ## Updating this policy
 
 Recheck package metadata, CI, task/config parsing behavior, exporter tests, and the latest exact-tag validation when preparing a release. Change a matrix claim only when its evidence changes, and leave unsupported combinations explicitly marked unverified. Do not convert a local smoke, package engine range, or harness documentation into a wider platform or compatibility guarantee.
+
+## Standalone release requirement
+
+Every future release must pass the [standalone qualification matrix](../releases/intermediate.md) independently of any consumer. During upgrades check the actual Node and pnpm engines. W2 was qualified with pnpm 12.29.0. Existing pnpm 10 consumers need separate assessment. The [submission rules](../assurance-campaign.md) tighten review admission on main without rewriting historical records.

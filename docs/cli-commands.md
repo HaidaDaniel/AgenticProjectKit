@@ -287,3 +287,9 @@ Sync targets use the same canonical set and aliasing as export targets.
 - Commands should make the selected context explicit.
 - Commands should be usable in both greenfield and brownfield repos.
 - Commands should not imply deep code understanding, web UI, SaaS, or autonomous agent execution unless that behavior is implemented.
+
+## Review migration after v0.6.6
+
+On main, submit a clean v1 review with `--role review --status completed` and no reason or findings. On pass each optional finding or reason must be a single line beginning with `advisory: ` and nonblank content. Plain LGTM prose, conflicting evidence and extra verdict fields are rejected. Report defects as `changes_requested` with a reason. Never relabel a blocker as advisory. The standalone review command enforces the same rule on pass findings.
+
+Choose either a complete worker result JSON or individual result fields. Avoid duplicate scalar options. A rejected submission has no new verdict. Check the run before correction. Default gate text and exit codes remain available. The old tag lacks gate JSON. A fix may now hold for incomplete provenance or ambiguous ordering. See [examples](assurance-campaign.md).
