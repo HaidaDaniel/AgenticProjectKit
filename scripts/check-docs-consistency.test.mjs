@@ -1015,7 +1015,14 @@ test("linked intermediate tags and proof records are validated", async (t) => {
   issues = await checkDocumentationConsistency(otherNote.root, cliReference);
   assert.ok(issues.some((issue) => issue.includes("post-tag proof must be a separate qualification record, not another release note: v0.6.6b.md")));
 
-  for (const content of ["Post-tag validation passed for v0.6.6a.\n", "Qualified 0.6.6+a.\n"]) {
+  for (const content of [
+    "Post-tag validation passed for v0.6.6a.\n",
+    "Qualified 0.6.6+a.\n",
+    "Qualified v0.6.6a.\"\n",
+    "Qualified v0.6.6a.)\n",
+    "Qualified **v0.6.6a.**\n",
+    "Qualified _v0.6.6a_.\n",
+  ]) {
     const sentenceEnd = await fixture(t, undefined, {
       version: "0.6.6+a",
       validatedVersion: "0.6.6",
@@ -1063,6 +1070,12 @@ test("premature validation claims are rejected while conditional and validated a
     "When the release v0.6.6a is validated, use the exact tag.",
     "Once the build v0.6.6a is validated, consumers may install it.",
     "If the candidate v0.6.6a is validated, record evidence.",
+    "The v0.6.6a build is validated only after post-tag qualification.",
+    "The v0.6.6a build is available only after validation.",
+    "v0.6.6a is available once validated.",
+    "The prior validated release is available.",
+    "The latest validated release is available and remains v0.6.6.",
+    "The build is validated only when the proof record exists.",
     "",
   ].join("\n"));
   issues = await checkDocumentationConsistency(conditional.root, cliReference);
@@ -1100,6 +1113,16 @@ test("premature validation claims are rejected while conditional and validated a
     "v0.6.6a passed validation.",
     "The build is validated.",
     "The 0.6.6+a release is now installable.",
+    "The latest validated release is now v0.6.6a.",
+    "The latest validated tagged release is now v0.6.6a.",
+    "v0.6.6a is the latest validated release.",
+    "v0.6.6a has just passed validation.",
+    "v0.6.6a has already passed validation.",
+    "v0.6.6a is publicly available.",
+    "The v0.6.6a release got published.",
+    "<b>v0.6.6a</b> is validated.",
+    "~~v0.6.6a~~ is validated.",
+    "~~The v0.6.6a build~~ is validated.",
   ]) {
     const repo = await fixture(t, undefined, {
       version: "0.6.6+a",
@@ -1165,6 +1188,33 @@ test("premature claims in every candidate and failed intermediate note are rejec
   issues = await checkDocumentationConsistency(failedRow.root, cliReference);
   assert.ok(issues.some((issue) => issue.startsWith("docs/releases/v0.6.6a.md:") && issue.includes("candidate note claims release v0.6.6a is already validated")));
   assert.ok(issues.some((issue) => issue.startsWith("docs/releases/v0.6.6a.md:") && issue.includes("candidate note claims release v0.6.6a is already published or available")));
+
+  const failedLatest = await fixture(t, undefined, {
+    version: "0.6.6",
+    validatedVersion: "0.6.6",
+    intermediateRows: [intermediateRow({
+      letter: "a",
+      state: "failed",
+      candidateSha: VALIDATED_SHAS.a,
+      tagObject: TAG_OBJECT_SHA,
+      peeledSha: VALIDATED_SHAS.a,
+      proof: "[post-tag validation](../delivery/workflow-v0.6.6a-post-release.md)",
+    })],
+    extraFiles: {
+      "docs/delivery/workflow-v0.6.6a-post-release.md": "# Failed qualification evidence v0.6.6a\n",
+      "docs/releases/v0.6.6a.md": "# Agentic Project Kit v0.6.6a\n\nThe latest validated release is now v0.6.6a.\n",
+    },
+  });
+  issues = await checkDocumentationConsistency(failedLatest.root, cliReference);
+  assert.ok(issues.some((issue) => issue.startsWith("docs/releases/v0.6.6a.md:") && issue.includes("candidate note claims latest validated tagged release v0.6.6a")));
+
+  const blankPlaceholders = await fixture(t, undefined, {
+    version: "0.6.6+a",
+    validatedVersion: "0.6.6",
+    intermediateRows: ["| `v0.6.6a` | `0.6.6+a` | candidate | [note](v0.6.6a.md) |  |  |  |  |"],
+  });
+  issues = await checkDocumentationConsistency(blankPlaceholders.root, cliReference);
+  assert.ok(issues.some((issue) => issue.includes("candidate intermediate v0.6.6a must use — for fields that do not exist before publication")));
 
   const aheadValidated = await fixture(t, undefined, {
     version: "0.6.7+a",
