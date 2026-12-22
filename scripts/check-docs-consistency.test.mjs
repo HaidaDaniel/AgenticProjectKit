@@ -937,6 +937,26 @@ test("linked intermediate tags and proof records are validated", async (t) => {
   let issues = await checkDocumentationConsistency(linkedTable.root, cliReference);
   assert.ok(issues.some((issue) => issue.includes("stable release table must list only numeric stable tags; record 'v0.6.6a' in the intermediate index")));
 
+  for (const layout of [
+    {
+      from: "| `v0.1.0` | [historical note](v0.1.0.md) |",
+      to: "| `v0.1.0` | [historical note](v0.1.0.md) |\nv0.6.6a | [note](v0.6.6a.md)",
+      expected: "stable release table must list only numeric stable tags; record 'v0.6.6a' in the intermediate index",
+    },
+    {
+      from: "| Tag | Note |",
+      to: "| v0.6.6a | [note](v0.6.6a.md) |",
+      expected: "stable release table header must start with Tag",
+    },
+  ]) {
+    const repo = await fixture(t, undefined, { version: "0.6.6", validatedVersion: "0.6.6" });
+    const path = join(repo.root, "docs/releases/index.md");
+    const index = await readFile(path, "utf8");
+    await write(repo.root, "docs/releases/index.md", index.replace(layout.from, layout.to));
+    issues = await checkDocumentationConsistency(repo.root, cliReference);
+    assert.ok(issues.some((issue) => issue.includes(layout.expected)), layout.to);
+  }
+
   const missingStableHeading = await fixture(t, undefined, { version: "0.6.6", validatedVersion: "0.6.6" });
   const missingHeadingPath = join(missingStableHeading.root, "docs/releases/index.md");
   const missingHeadingIndex = await readFile(missingHeadingPath, "utf8");
@@ -1133,6 +1153,12 @@ test("premature validation claims are rejected while conditional and validated a
     "The v0.6.6a build is not yet publicly available.",
     "The v0.6.6a build is not officially released.",
     "No v0.6.6a build is available.",
+    "The v0.6.6a build is validated, but only after post-tag qualification.",
+    "The v0.6.6a build is available, but only if validation passes.",
+    "The v0.6.6a build is published, but only after validation.",
+    "The v0.6.6a build is non-validated.",
+    "The v0.6.6a candidate is being prepared and the v0.6.6 release is available now.",
+    "The current release notes mention v0.6.6a.",
     "",
   ].join("\n"));
   issues = await checkDocumentationConsistency(conditional.root, cliReference);
@@ -1217,6 +1243,24 @@ test("premature validation claims are rejected while conditional and validated a
     "The v0.6.6a build is not validated; it is published.",
     "The v0.6.6a build is not validated; it is available now.",
     "The v0.6.6a build supersedes v0.6.6 and is validated.",
+    "Validation for v0.6.6a is complete.",
+    "The v0.6.6a build finished validation.",
+    "The v0.6.6a validation has finished.",
+    "The v0.6.6a validation is done.",
+    "The v0.6.6a build is ready to install.",
+    "The v0.6.6a build is ready for installation.",
+    "The v0.6.6a build is now on the registry.",
+    "The v0.6.6a build is out now.",
+    "The current release is v0.6.6a.",
+    "The newest release is v0.6.6a.",
+    "The v0.6.6a build has no blockers and is available now.",
+    "The v0.6.6a build is not validated and is available now.",
+    "The v0.6.6a build is not yet published and is available now.",
+    "The v0.6.6a build is not validated, it is published now.",
+    "No v0.6.6a build is available and the latest validated release is v0.6.6a.",
+    "The v0.6.6a build is validated after qualification and is available now.",
+    "The v0.6.6a build is available only after validation and is now published.",
+    "The latest validated release is v0.6.6, while the v0.6.6a build is available.",
   ]) {
     const repo = await fixture(t, undefined, {
       version: "0.6.6+a",

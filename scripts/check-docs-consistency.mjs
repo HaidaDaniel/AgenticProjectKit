@@ -244,24 +244,38 @@ function checkStableReleaseTable(releaseIndex, issues) {
     report(issues, "docs/releases/index.md", headings[1] + 1, "duplicate '## Versioned release records' section");
   }
   const headingIndex = headings[0];
-  let inTable = false;
-  for (let index = headingIndex + 1; index < lines.length; index += 1) {
-    const line = lines[index];
-    if (/^#{1,6}\s/.test(line)) break;
-    if (!line.trim().startsWith("|")) {
-      if (inTable) inTable = false;
+  const cellsOf = (line) => line.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((cell) => cell.trim());
+  const isSeparator = (cells) => cells.length > 0 && cells.every((cell) => /^:?-{3,}:?$/.test(cell));
+
+  let index = headingIndex + 1;
+  while (index < lines.length && !/^#{1,6}\s/.test(lines[index]) && !lines[index].trim().includes("|")) index += 1;
+  if (index >= lines.length || /^#{1,6}\s/.test(lines[index])) {
+    report(issues, "docs/releases/index.md", headingIndex + 1, "stable release table is missing");
+    return;
+  }
+
+  const headerCells = cellsOf(lines[index]);
+  if (stableReleaseTagLabel(headerCells[0] ?? "") !== "Tag") {
+    report(issues, "docs/releases/index.md", index + 1, "stable release table header must start with Tag");
+  }
+  index += 1;
+  if (index < lines.length && lines[index].trim().includes("|") && isSeparator(cellsOf(lines[index]))) {
+    index += 1;
+  } else {
+    report(issues, "docs/releases/index.md", index + 1, "stable release table is missing its separator row");
+  }
+
+  while (index < lines.length && !/^#{1,6}\s/.test(lines[index]) && lines[index].trim().includes("|")) {
+    const cells = cellsOf(lines[index]);
+    if (isSeparator(cells)) {
+      index += 1;
       continue;
     }
-    const cells = line.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((cell) => cell.trim());
-    if (!inTable) {
-      inTable = true;
-      continue;
-    }
-    if (cells.every((cell) => /^:?-{3,}:?$/.test(cell))) continue;
     const tag = stableReleaseTagLabel(cells[0] ?? "");
     if (!/^v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/.test(tag)) {
       report(issues, "docs/releases/index.md", index + 1, `stable release table must list only numeric stable tags; record '${tag}' in the intermediate index`);
     }
+    index += 1;
   }
 }
 
@@ -518,17 +532,23 @@ function checkPrematureValidatedClaim(note, candidateRelease, validatedVersion, 
 
   const statusWords = "published|released|available|shipped|launched|live|installable|pushed|uploaded|deployed|tagged|distributed|validated|qualified|installed";
   const statusPattern = new RegExp(
-    `\\b(?:${statusWords})\\b|\\b(?:(?:post-tag|pre-tag)\\s+)?(?:validation|qualification)\\s+(?:(?:has|have|had)\\s+)?(?:passed|completed|succeeded)\\b|\\b(?:passed|passes|completed|completes|succeeded)\\s+(?:(?:its|the|all|own|successfully|fully)\\s+)*(?:(?:post-tag|pre-tag)\\s+)?(?:validation|qualification)\\b`,
+    `\\b(?:${statusWords})\\b|` +
+      `\\b(?:validation|qualification)\\b[^;\\n]{0,40}?\\b(?:is|has|have|had|was|were)\\s+(?:(?:now|already|fully|successfully|all|finally)\\s+)*(?:complete|completed|finished|done|passed|succeeded|green|ready)\\b|` +
+      `\\b(?:finished|finishes|completes|passed|passes|completed|succeeded|succeeds)\\s+(?:(?:its|the|all|own|successfully|fully)\\s+)*(?:(?:post-tag|pre-tag)\\s+)?(?:validation|qualification)\\b|` +
+      `\\b(?:(?:post-tag|pre-tag)\\s+)?(?:validation|qualification)\\s+(?:(?:has|have|had)\\s+)?(?:passed|completed|succeeded|finished)\\b|` +
+      `\\bready\\s+(?:to\\s+install|for\\s+(?:installation|release|use|distribution))\\b|` +
+      `\\bon\\s+(?:the\\s+)?(?:registry|npm|remote|marketplace)\\b|` +
+      `\\bis\\s+(?:now\\s+)?out\\b(?!\\s+of\\b)`,
     "gi",
   );
-  const latestPhrase = /\blatest\b(?:\s*,?\s*(?:(?:and|or)\s+)?(?:validated|tagged|published|available|installable|stable|qualified|released|supported|production))*\s+release\b/gi;
+  const latestPhrase = /\b(?:latest|newest|current)\b(?:\s*,?\s*(?:(?:and|or)\s+)?(?:validated|tagged|published|available|installable|stable|qualified|released|supported|production))*\s+release\b(?!\s+(?:note|notes|process|plan|timeline|history|page|document|file|branch|series|candidate|version)\b)/gi;
   const subjectPattern = /\b(?:candidate\s+build|candidate|build|release|tag|version)\b/gi;
   const versionTokenPattern = /\bv?\d+\.\d+\.\d+(?:[a-z]|\+[a-z])?\b/gi;
-  const negationAnywhere = /\b(?:not(?!\s+only)|never|no\s+longer|no|neither|nor|without)\b|\w+n['’]t/i;
-  const conditionalKeyword = /\b(?:once|when|whenever|if|after|until|unless|provided|assuming|while|subject\s+to|contingent\s+(?:on|upon)|awaiting)(?:\s+that)?\b/i;
+  const negationAnywhere = /\b(?:not(?!\s+only)|never|no\s+longer|no|neither|nor|without)\b|\bnon(?:-|\b)|\w+n['’]t/i;
+  const conditionalKeyword = /\b(?:once|when|whenever|if|after|until|unless|provided|assuming|subject\s+to|contingent\s+(?:on|upon)|awaiting)(?:\s+that)?\b/i;
   const futureKeyword = /\b(?:will|would|shall|should|expected\s+to|planned\s+to|scheduled\s+to|going\s+to|set\s+to|to\s+be)\b/i;
   const conditionalAfter = /\b(?:after|when|whenever|if|once|upon|until|unless|following|pending|provided|assuming|subject\s+to|contingent\s+(?:on|upon)|awaiting)\b/i;
-  const stableModifier = /\b(?:prior|previous|last|stable|current|latest|earlier|older|existing|already|previously|validated|installable|tagged|released|published|shipped|launched)\s+(?:(?:validated|installable|tagged|stable|released|published|shipped|launched)\s+)*$/i;
+  const stableModifier = /\b(?:prior|previous|last|stable|current|latest|newest|earlier|older|existing|already|previously|validated|installable|tagged|released|published|shipped|launched)\s+(?:(?:validated|installable|tagged|stable|released|published|shipped|launched)\s+)*$/i;
 
   const splitRanges = (text, regex, baseOffset = 0) => {
     const ranges = [];
@@ -542,95 +562,103 @@ function checkPrematureValidatedClaim(note, candidateRelease, validatedVersion, 
     return ranges;
   };
 
+  const predicateStarter = String.raw`(?:it|this|that|they|these|those|the|a|an|candidate|build|release|tag|version|is|are|was|were|has|have|had|will|would|can|could|should|shall|may|might|must|remains?|stays?|got|became|becomes|finished|completed|passed|succeeded|v?\d+)`;
+  const predicateBoundary = new RegExp(
+    String.raw`(?:\b(?:and|or)\b\s+(?=${predicateStarter}\b)|\b(?:but|however)\b\s+(?!(?:only\s+)?(?:after|when|if|once|until|unless|pending|provided|assuming|following|subject\s+to|contingent|awaiting)\b)(?=\S)|,\s*(?=(?:it|this|that|they|these|those)\b))`,
+    "gi",
+  );
+
   const sentences = splitRanges(claimText, /[.!?](?=\s|$)|\n[ \t]*\n+/g);
   let antecedentCandidate = false;
   for (const sentence of sentences) {
-    const clauses = splitRanges(sentence.text, /;\s*|,\s*(?:and|but|yet|however|so)\s+|\b(?:but|however)\b\s+/gi, sentence.start);
-
+    const clauses = splitRanges(sentence.text, /;\s*|\b(?:while|whereas)\b\s+|,\s*(?:while|whereas)\s+/gi, sentence.start);
     for (const clause of clauses) {
-      const clauseText = clause.text;
-      const withoutNegatedCandidates = clauseText.replace(new RegExp(candidateNegation.source, "gi"), (match) => " ".repeat(match.length));
-      const versions = [...withoutNegatedCandidates.matchAll(new RegExp(versionTokenPattern.source, "gi"))].map((match) => ({
-        start: match.index,
-        end: match.index + match[0].length,
-        candidate: candidateToken.test(match[0]),
-      }));
-      const candidatePresent = versions.some((version) => version.candidate);
-      const stablePresent = versions.some((version) => !version.candidate);
-      const subjects = [...clauseText.matchAll(new RegExp(subjectPattern.source, "gi"))];
+      const predicates = splitRanges(clause.text, predicateBoundary, clause.start);
+      for (const predicate of predicates) {
+        const predicateText = predicate.text;
+        const withoutNegatedCandidates = predicateText.replace(new RegExp(candidateNegation.source, "gi"), (match) => " ".repeat(match.length));
+        const versions = [...withoutNegatedCandidates.matchAll(new RegExp(versionTokenPattern.source, "gi"))].map((match) => ({
+          start: match.index,
+          end: match.index + match[0].length,
+          candidate: candidateToken.test(match[0]),
+        }));
+        const candidatePresent = versions.some((version) => version.candidate);
+        const stablePresent = versions.some((version) => !version.candidate);
+        const subjects = [...predicateText.matchAll(new RegExp(subjectPattern.source, "gi"))];
 
-      let subjectState = "neutral";
-      if (candidatePresent) subjectState = "candidate";
-      else if (stablePresent) subjectState = "stable";
-      else if (subjects.length > 0) {
-        const firstSubject = subjects[0];
-        subjectState = stableModifier.test(clauseText.slice(0, firstSubject.index)) ? "stable" : "candidate";
-      } else if (/\b(?:it|this|that|they|these|those)\b/i.test(clauseText)) {
-        subjectState = antecedentCandidate ? "candidate" : "neutral";
-      } else if (antecedentCandidate) {
-        subjectState = "candidate";
-      }
+        let subjectState = "neutral";
+        if (candidatePresent) subjectState = "candidate";
+        else if (stablePresent) subjectState = "stable";
+        else if (subjects.length > 0) {
+          const firstSubject = subjects[0];
+          subjectState = stableModifier.test(predicateText.slice(0, firstSubject.index)) ? "stable" : "candidate";
+        } else if (/\b(?:it|this|that|they|these|those)\b/i.test(predicateText)) {
+          subjectState = antecedentCandidate ? "candidate" : "neutral";
+        } else if (antecedentCandidate) {
+          subjectState = "candidate";
+        }
 
-      if (subjectState !== "candidate") {
-        antecedentCandidate = subjectState === "stable" ? false : antecedentCandidate;
-        continue;
-      }
+        if (subjectState !== "candidate") {
+          antecedentCandidate = subjectState === "stable" ? false : antecedentCandidate;
+          continue;
+        }
 
-      const nearestVersion = (start, end) => {
-        let nearest = null;
-        let nearestDistance = Infinity;
-        for (const version of versions) {
-          const distance = version.end <= start ? start - version.end : version.start >= end ? version.start - end : 0;
-          if (distance < nearestDistance || (distance === nearestDistance && version.candidate && nearest && !nearest.candidate)) {
-            nearest = version;
-            nearestDistance = distance;
+        const nearestVersion = (start, end) => {
+          let nearest = null;
+          let nearestDistance = Infinity;
+          for (const version of versions) {
+            const distance = version.end <= start ? start - version.end : version.start >= end ? version.start - end : 0;
+            if (distance < nearestDistance || (distance === nearestDistance && version.candidate && nearest && !nearest.candidate)) {
+              nearest = version;
+              nearestDistance = distance;
+            }
+          }
+          return nearest;
+        };
+
+        const latestMatches = [...predicateText.matchAll(new RegExp(latestPhrase.source, "gi"))];
+        let latestReported = false;
+        for (const match of latestMatches) {
+          const start = match.index;
+          const end = start + match[0].length;
+          const nearest = nearestVersion(start, end);
+          if (versions.length > 0 && !nearest?.candidate) continue;
+          const prefix = predicateText.slice(0, start);
+          const suffix = predicateText.slice(end);
+          if (conditionalKeyword.test(prefix) || futureKeyword.test(prefix) || futureKeyword.test(suffix)) continue;
+          if (conditionalAfter.test(suffix) || negationAnywhere.test(prefix) || candidateNegation.test(predicateText)) continue;
+          report(issues, noteFile, lineNumber(note, predicate.start + start), `candidate note claims latest validated tagged release v${candidateRelease.tagLabel}; canonical validated release is v${validatedVersion}`);
+          latestReported = true;
+          break;
+        }
+        if (latestReported) {
+          antecedentCandidate = true;
+          continue;
+        }
+
+        const reportedKinds = new Set();
+        for (const match of predicateText.matchAll(new RegExp(statusPattern.source, "gi"))) {
+          const start = match.index;
+          const end = start + match[0].length;
+          if (latestMatches.some((latest) => start >= latest.index && end <= latest.index + latest[0].length)) continue;
+          const prefix = predicateText.slice(0, start);
+          const suffix = predicateText.slice(end);
+          if (negationAnywhere.test(prefix)) continue;
+          if (futureKeyword.test(prefix)) continue;
+          if (conditionalKeyword.test(prefix) || conditionalAfter.test(suffix)) continue;
+
+          const isValidation = /validation|qualification|validated|qualified|complete|finished|done|passed|succeeded/i.test(match[0]);
+          const kind = isValidation ? "validation" : "publication";
+          if (reportedKinds.has(kind)) continue;
+          reportedKinds.add(kind);
+          if (isValidation) {
+            report(issues, noteFile, lineNumber(note, predicate.start + start), `candidate note claims release v${candidateRelease.tagLabel} is already validated before post-tag validation (canonical validated release is v${validatedVersion})`);
+          } else {
+            report(issues, noteFile, lineNumber(note, predicate.start + start), `candidate note claims release v${candidateRelease.tagLabel} is already published or available; qualify the statement until validation (canonical validated release is v${validatedVersion})`);
           }
         }
-        return nearest;
-      };
-
-      const latestMatches = [...clauseText.matchAll(new RegExp(latestPhrase.source, "gi"))];
-      let latestReported = false;
-      for (const match of latestMatches) {
-        const start = match.index;
-        const end = start + match[0].length;
-        const nearest = nearestVersion(start, end);
-        if (versions.length > 0 && !nearest?.candidate) continue;
-        const prefix = clauseText.slice(0, start);
-        const suffix = clauseText.slice(end);
-        if (conditionalKeyword.test(prefix) || futureKeyword.test(prefix) || futureKeyword.test(suffix)) continue;
-        if (conditionalAfter.test(suffix) || negationAnywhere.test(prefix) || candidateNegation.test(clauseText)) continue;
-        report(issues, noteFile, lineNumber(note, clause.start + start), `candidate note claims latest validated tagged release v${candidateRelease.tagLabel}; canonical validated release is v${validatedVersion}`);
-        latestReported = true;
-        break;
-      }
-      if (latestReported) {
         antecedentCandidate = true;
-        continue;
       }
-
-      const reportedKinds = new Set();
-      for (const match of clauseText.matchAll(new RegExp(statusPattern.source, "gi"))) {
-        const start = match.index;
-        const end = start + match[0].length;
-        if (latestMatches.some((latest) => start >= latest.index && end <= latest.index + latest[0].length)) continue;
-        const prefix = clauseText.slice(0, start);
-        const suffix = clauseText.slice(end);
-        if (negationAnywhere.test(prefix)) continue;
-        if (futureKeyword.test(prefix)) continue;
-        if (conditionalKeyword.test(prefix) || conditionalAfter.test(suffix)) continue;
-
-        const isValidation = /validation|qualification|validated|qualified/i.test(match[0]);
-        const kind = isValidation ? "validation" : "publication";
-        if (reportedKinds.has(kind)) continue;
-        reportedKinds.add(kind);
-        if (isValidation) {
-          report(issues, noteFile, lineNumber(note, clause.start + start), `candidate note claims release v${candidateRelease.tagLabel} is already validated before post-tag validation (canonical validated release is v${validatedVersion})`);
-        } else {
-          report(issues, noteFile, lineNumber(note, clause.start + start), `candidate note claims release v${candidateRelease.tagLabel} is already published or available; qualify the statement until validation (canonical validated release is v${validatedVersion})`);
-        }
-      }
-      antecedentCandidate = true;
     }
   }
 }
