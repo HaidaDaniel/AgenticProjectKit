@@ -1,7 +1,7 @@
 # Task 0401 - Qualify standalone CLI and worker compatibility
 
-State: todo
-Owner: none
+State: doing
+Owner: opencode-w3-impl
 Mode: maintenance
 Lane: W3
 Scope: release,compatibility

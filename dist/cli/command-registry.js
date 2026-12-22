@@ -251,7 +251,7 @@ export const PUBLIC_COMMANDS = [
         variants: [
             { usage: "review <task-id> --owner <agent-id>", description: "move the implementation task to review." },
             { usage: "review <task-id> --reviewer <reviewer-id> --prompt", description: "prepare a revision-bound review session and print its review run ID." },
-            { usage: "review <task-id> --reviewer <reviewer-id> --review-run <review-run-id> --result <pass|changes_requested|fail> [--finding <text>] [--implementation-run <run-id>]", description: "record the prepared review outcome; reviewer must be registered and separate from the owner." },
+            { usage: "review <task-id> --reviewer <reviewer-id> --review-run <review-run-id> --result <pass|changes_requested|fail> [--finding <text>] [--implementation-run <run-id>]", description: "record the prepared review outcome; reviewer must be registered and separate from the owner. On a pass every optional finding must be one line starting with `advisory: `; report defects as changes_requested with a finding." },
         ],
     },
     {
@@ -318,8 +318,8 @@ export const PUBLIC_COMMANDS = [
         handler: simple(runWorkCommand),
         variants: [
             { usage: "work <task-id> --owner <agent-id> --target <agent> [--resource <worker-id>] [--role implement|review|fix|verify] [--level 1|2|3|auto] [--write-session] [--json]", description: "claim or continue a task and persist an `apk-worker-v1` package; this does not launch an agent." },
-            { usage: "work result <task-id> --owner <agent-id> --run-id <run-id> --role <implement|review|fix|verify> --status <completed|failed|changes_requested> [--commit-id <sha>] [--diff-id <id>] [--evidence-json <json>] [--finding <text>] [--reason <text>] [--json]", description: "submit a result for the exact activated worker run; results do not replace canonical verification or review evidence." },
-            { usage: "work result <task-id> --owner <agent-id> --result-json <json> [--json]", description: "submit the complete JSON-compatible result instead of individual result fields." },
+            { usage: "work result <task-id> --owner <agent-id> --run-id <run-id> --role <implement|review|fix|verify> --status <completed|failed|changes_requested> [--commit-id <sha>] [--diff-id <id>] [--evidence-json <json>] [--finding <text>] [--reason <text>] [--json]", description: "submit a result for the exact activated worker run; results do not replace canonical verification or review evidence. A completed review pass requires each optional finding and reason to be one line starting with `advisory: `; report defects as changes_requested with a reason." },
+            { usage: "work result <task-id> --owner <agent-id> --result-json <json> [--json]", description: "submit the complete JSON-compatible result instead of individual result fields; never combine it with conflicting or duplicate result options." },
         ],
     },
     {
@@ -368,6 +368,12 @@ export function renderCliHelp() {
         "",
         "Global options:",
         "  --version  Print the installed APK package version.",
+        "",
+        "Compatibility notes:",
+        "  Worker v1 review migration (after v0.6.6): historical records remain readable.",
+        "  On a pass each optional finding or reason must be one line starting with 'advisory: '.",
+        "  Report defects as changes_requested with a reason; never relabel a blocker as advisory.",
+        "  Versioned gate JSON is available as apk-task-gate-v1 when supported; a null next role never marks a task done.",
     ].join("\n");
 }
 export const CLI_REFERENCE_START = "<!-- BEGIN GENERATED CLI COMMAND REFERENCE -->";

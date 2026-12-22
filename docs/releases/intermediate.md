@@ -1,6 +1,6 @@
 # Standalone qualification and intermediate Git releases
 
-Accepted policy under ADR-0149. This is a release requirement for every stable and intermediate APK build. The harness and intermediate tooling are planned in 0400–0401. No intermediate build is qualified by this document.
+Accepted policy under ADR-0149. This is a release requirement for every stable and intermediate APK build. Intermediate metadata checks are implemented in 0400 and the standalone harness in 0401. No intermediate build is qualified by this document.
 
 ## Release identity
 
@@ -69,10 +69,43 @@ Run against a clean installed distribution with no coordinator, client daemon, h
 
 Use [W2 qualification](orchestration-pin.md) and [prior publication evidence](../delivery/workflow-v0.6.6-post-release.md) as examples. A downstream integration run cannot replace this matrix. A missing external pilot is not a dependency of the installed CLI.
 
+## Standalone qualification harness
+
+`scripts/standalone-qualification.mjs` implements repeatable local qualification with redacted, revision-bound JSON evidence (`apk-standalone-qualification-v1`). Its self-tests live in `scripts/standalone-qualification.test.mjs`. Run it **alongside `pnpm release:check`** for every candidate; neither command replaces the other. `release:check` remains the canonical quality, coverage, build, lint, sync and audit composition, while the harness exercises installed artifacts in isolated disposable Git fixtures. A passing harness never substitutes for hosted exact-candidate CI, independent review, owner gate or separate per-tag operator approval.
+
+| Mode | Install source | Required use |
+| --- | --- | --- |
+| `local` | Local package snapshot packed with its locked production dependencies | Offline replay, targeted verification and the harness self-test; it does not resolve a remote published tag. |
+| `pre-tag-sha` | `github:...#<sha>` using the full 40-character candidate SHA | Candidate qualification before tag creation, run from the clean checkout at that exact SHA with matching committed `dist/`. |
+| `post-tag-ref` | `github:...#<tag>` using an explicit release tag | Post-publication qualification against the actual annotated tag; the local tag object and peeled commit must agree with the installed lock resolution. |
+
+Documented invocations (use `--output tmp/apk/<file>.json` for scratch evidence or a durable external evidence location for release records):
+
+```sh
+node scripts/standalone-qualification.mjs --mode local --package-dir . --prior-ref v0.6.6 --output tmp/apk/standalone-local.json
+node scripts/standalone-qualification.mjs --mode pre-tag-sha --ref <40-character-candidate-sha> --package-dir . --prior-ref v0.6.6 --output tmp/apk/standalone-pretag.json
+node scripts/standalone-qualification.mjs --mode post-tag-ref --ref v0.6.6a --package-dir . --prior-ref v0.6.6 --output tmp/apk/standalone-posttag.json
+```
+
+`--prior-ref` defaults to `v0.6.6`; supply `--prior-package-dir` for an offline local snapshot or `--prior-ref` for a Git ref. Supply `--preceding-ref` or `--preceding-package-dir` for a preceding intermediate build when one exists; otherwise the report records `preceding.status: unavailable`. `--json` prints the full report, `--keep-fixtures` retains disposable fixtures for inspection only, and `--allow-network-fallback` records a non-authoritative local-operation limitation when enforced network denial is unavailable.
+
+The harness covers every matrix row as follows:
+
+- **Install and provenance**: isolated fresh pnpm store, initial install, frozen reinstall from the resulting lockfile with unchanged lock bytes, exact source specifier and lockfile integrity/origin, installed manifest/engines and no install lifecycle scripts, no packaged source tree, every shipped `dist` file SHA-256 compared with the expected snapshot, and all three CLI aliases agreeing on version output. A stale `dist` working tree or a mismatched installed/expected hash fails closed.
+- **Bootstrap**: init, two syncing writes with an idempotence hash check, sync check, lint, doctor and status; adoption preview leaves the repository byte-identical before apply; apply, sync, lint, doctor and status pass; self-adoption on a disposable APK copy leaves source, lock and distribution hashes unchanged.
+- **Local operation**: a registered human identity and a single registered worker each complete a permitted task through installed aliases using native verification and owner gate. Production dependencies are checked for forbidden coordinator/consumer integrations and the workflow runs without coordinator, daemon, client or network access.
+- **Independent review**: separate identities exercise ambiguous pass refusal without a new verdict, `changes_requested`, current fix handoff, stale-evidence rejection, new-candidate re-verification, fresh pass with preserved `advisory:` note, owner gate and owner completion; a null next role never marks the task done.
+- **Contracts**: help output, default gate text with exit 0/1, versioned `apk-task-gate-v1` JSON (and recorded limitation when an older binary lacks it), old and current `apk-worker-v1` packages/results replayed in both directions, long-goal omission marker, blocked roles, duplicate/mixed flag refusals with unchanged journals, and ordinary statuses and text output.
+- **Upgrade and recovery**: the previous stable build is installed, used to create tasks and evidence, then sequentially replaced by the candidate build; historical tasks, evidence, identities and gate remain readable without bulk conversion or file mutation. The candidate writes another task; the prior binary reads it on a disposable rollback copy. A preceding intermediate build is exercised when supplied. Mixed writer versions in one common directory remain unsupported.
+
+Every command records a redacted command/cwd, expected and observed exit, duration, and stdout/stderr SHA-256 plus bounded redacted summaries; missing observations, evidence fields, toolchain identity or limitations fail closed. A failed command propagates a non-zero exit and is written into the failed row; it never becomes a pass. The harness creates no Git tags, pushes no refs and edits no consumer repository.
+
+Actual toolchain limits: the harness is qualified on Linux with Node.js satisfying the package engine (`>=22.22.1`; evidence records the observed Node, pnpm and Git), pnpm `12.29.0` invoked as the pinned toolchain, Git, `tar` for local ref snapshots, and a C compiler (`cc` or `gcc`) to build the temporary `LD_PRELOAD` socket shim that denies `AF_INET`/`AF_INET6` connections during local-operation commands while preserving `fsync`. Offline npm configuration and a dead proxy provide additional guidance, not the primary boundary. macOS, Windows, musl/static binaries and environments without a C compiler are not blanket-supported by this harness; without the shim it fails closed unless the operator explicitly records the non-authoritative `--allow-network-fallback` limitation. Install evidence records the exact top-level and production dependency versions.
+
 ## Publication procedure
 
 1. Freeze the candidate and release note. Preserve release:check, coverage, build parity, drift checks and the hosted exact-candidate job. Confirm its checked-out SHA on the designated same-repository PR. A skipped job or merge-only result is insufficient. Requalify after any candidate change.
-2. Run the matrix by SHA. Record post-commit results against that SHA outside the frozen tree. Require independent expert review, native gate and integration retaining the candidate. Keep lifecycle commits separate.
+2. Run `pnpm release:check` and the standalone qualification harness by SHA against that exact candidate commit. Record post-commit results outside the frozen tree. Require independent expert review, native gate and integration retaining the candidate. Keep lifecycle commits separate.
 3. For **each** intermediate tag request separate operator confirmation naming the tag and full candidate SHA. Stop before creation or push without it. A campaign approval, successful check, previous tag permission or push access cannot grant this authority.
-4. Check refs and publish only the approved annotated tag. Verify remote tag object and peeled SHA. Repeat the matrix using the actual published ref, including cold install. Preserve the exact lock resolution, SHA-512, installed distribution identity and migration evidence in a separate post-tag record.
+4. Check refs and publish only the approved annotated tag. Verify remote tag object and peeled SHA. Repeat the matrix using `post-tag-ref` against the actual published ref, including cold install and the prior stable upgrade. Preserve the exact lock resolution, SHA-512, installed distribution identity and migration evidence in a separate post-tag record.
 5. Validate the intermediate index only after successful checks. Require independent review and owner gate on that record before downstream adoption. On failure freeze rollout, preserve the tag, report evidence and keep the prior qualified build. Never auto-update consumers.

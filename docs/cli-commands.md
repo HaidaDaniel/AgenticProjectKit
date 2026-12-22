@@ -91,7 +91,7 @@ The command synopsis and option list below are rendered from `src/cli/command-re
 - `apkit release <task-id> --owner <agent-id>` - release a task owned by the registered agent.
 - `apkit review <task-id> --owner <agent-id>` - move the implementation task to review.
 - `apkit review <task-id> --reviewer <reviewer-id> --prompt` - prepare a revision-bound review session and print its review run ID.
-- `apkit review <task-id> --reviewer <reviewer-id> --review-run <review-run-id> --result <pass|changes_requested|fail> [--finding <text>] [--implementation-run <run-id>]` - record the prepared review outcome; reviewer must be registered and separate from the owner.
+- `apkit review <task-id> --reviewer <reviewer-id> --review-run <review-run-id> --result <pass|changes_requested|fail> [--finding <text>] [--implementation-run <run-id>]` - record the prepared review outcome; reviewer must be registered and separate from the owner. On a pass every optional finding must be one line starting with `advisory: `; report defects as changes_requested with a finding.
 - `apkit skills list [--json]` - list packaged skills and their canonical source/destination paths.
 - `apkit skills show <skill> [--json]` - show one packaged skill without writing project files.
 - `apkit skills materialize <skill> [--apply] [--force] [--json]` - preview or explicitly materialize one skill under `.agents/skills/<skill>/SKILL.md`; force is required for conflicts.
@@ -117,8 +117,8 @@ The command synopsis and option list below are rendered from `src/cli/command-re
 - `apkit task create --title <title> --scope <csv> --allowed <csv> [--type <name>|--template <name>] [--mode <mode>] [--lane <lane>] [--risk <risk>] [--context <csv>] [--forbidden <csv>] [--depends <csv>] [--parallel] [--tags <csv>] [--verification <csv>] [--verification-json <json>] [--lists-json <json>] [--goal <text>] [--steps <csv>] [--acceptance <csv>] [--docs <csv>] [--notes <csv>] [--assumptions <csv>] [--invariants <csv>] [--required-evidence <csv>] [--review-questions <csv>] [--counterexample-searches <csv>]` - generate a validated task file; explicit values override typed template defaults.
 - `apkit tasks [--all] [--state <state>] [--owner <agent-id>] [--json]` - list active tasks or filter the complete lifecycle set; json emits a machine-readable projection.
 - `apkit work <task-id> --owner <agent-id> --target <agent> [--resource <worker-id>] [--role implement|review|fix|verify] [--level 1|2|3|auto] [--write-session] [--json]` - claim or continue a task and persist an `apk-worker-v1` package; this does not launch an agent.
-- `apkit work result <task-id> --owner <agent-id> --run-id <run-id> --role <implement|review|fix|verify> --status <completed|failed|changes_requested> [--commit-id <sha>] [--diff-id <id>] [--evidence-json <json>] [--finding <text>] [--reason <text>] [--json]` - submit a result for the exact activated worker run; results do not replace canonical verification or review evidence.
-- `apkit work result <task-id> --owner <agent-id> --result-json <json> [--json]` - submit the complete JSON-compatible result instead of individual result fields.
+- `apkit work result <task-id> --owner <agent-id> --run-id <run-id> --role <implement|review|fix|verify> --status <completed|failed|changes_requested> [--commit-id <sha>] [--diff-id <id>] [--evidence-json <json>] [--finding <text>] [--reason <text>] [--json]` - submit a result for the exact activated worker run; results do not replace canonical verification or review evidence. A completed review pass requires each optional finding and reason to be one line starting with `advisory: `; report defects as changes_requested with a reason.
+- `apkit work result <task-id> --owner <agent-id> --result-json <json> [--json]` - submit the complete JSON-compatible result instead of individual result fields; never combine it with conflicting or duplicate result options.
 - `apkit workers [--json]` - project declared availability/capacity and canonical issued sessions; does not claim live process state.
 - `apkit workspaces create --task <task-id> --owner <agent-id> [--resource <worker-id>] [--run <run-id>] [--branch <name>] [--name <dir>] [--baseline <ref>] [--json]` - create a worktree after validating task/run/resource binding and path ownership; returns the usable checkout path.
 - `apkit workspaces prepare --task <task-id> --owner <agent-id> [--branch <name>] [--name <dir>] [--baseline <ref>] [--json]` - one-step coordinator prepare: reserve, create the canonical worktree, claim and return the exact cwd.
@@ -290,6 +290,18 @@ Sync targets use the same canonical set and aliasing as export targets.
 
 ## Review migration after v0.6.6
 
-On main, submit a clean v1 review with `--role review --status completed` and no reason or findings. On pass each optional finding or reason must be a single line beginning with `advisory: ` and nonblank content. Plain LGTM prose, conflicting evidence and extra verdict fields are rejected. Report defects as `changes_requested` with a reason. Never relabel a blocker as advisory. The standalone review command enforces the same rule on pass findings.
+On main, submit a clean v1 review with `--role review --status completed` and no reason or findings. On pass each optional finding or reason must be a single line beginning with `advisory: ` and nonblank content. Plain LGTM prose, conflicting evidence and extra verdict fields are rejected. Report defects as `changes_requested` with a reason. Never relabel a blocker as advisory. The standalone review command enforces the same rule on pass findings. `apk --help`, `apk work --help` and `apk review --help` print this migration guidance, while historical records remain readable and normal statuses, text gate output and exit codes stay unchanged.
 
 Choose either a complete worker result JSON or individual result fields. Avoid duplicate scalar options. A rejected submission has no new verdict. Check the run before correction. Default gate text and exit codes remain available. The old tag lacks gate JSON. A fix may now hold for incomplete provenance or ambiguous ordering. See [examples](assurance-campaign.md).
+
+## Standalone qualification harness
+
+Use installed aliases in isolated disposable Git fixtures for every release candidate. The repeatable harness is `scripts/standalone-qualification.mjs`; run it alongside `pnpm release:check`, never instead of it:
+
+```sh
+node scripts/standalone-qualification.mjs --mode local --package-dir . --prior-ref v0.6.6 --output tmp/apk/standalone-local.json
+node scripts/standalone-qualification.mjs --mode pre-tag-sha --ref <40-character-candidate-sha> --package-dir . --prior-ref v0.6.6 --output tmp/apk/standalone-pretag.json
+node scripts/standalone-qualification.mjs --mode post-tag-ref --ref v0.6.6a --package-dir . --prior-ref v0.6.6 --output tmp/apk/standalone-posttag.json
+```
+
+It records redacted `apk-standalone-qualification-v1` JSON evidence, rejects missing evidence and failed commands, detects stale `dist`, and documents mode, matrix coverage and actual toolchain limits in [the standalone qualification policy](releases/intermediate.md#standalone-qualification-harness).

@@ -157,6 +157,39 @@ test("CLI help lists implemented commands", async () => {
   assert.doesNotMatch(result.stdout, /^\s+apk /m);
 });
 
+test("CLI help publishes worker v1 migration guidance while preserving invalid-usage errors", async () => {
+  const mainHelp = await runCli(["--help"]);
+  assert.equal(mainHelp.exitCode, 0);
+  assert.match(mainHelp.stdout, /Worker v1 review migration \(after v0\.6\.6\): historical records remain readable\./);
+  assert.match(mainHelp.stdout, /On a pass each optional finding or reason must be one line starting with 'advisory: '\./);
+  assert.match(mainHelp.stdout, /null next role never marks a task done\./);
+
+  const workHelp = await runCli(["work", "--help"]);
+  assert.equal(workHelp.exitCode, 0);
+  assert.match(workHelp.stdout, /apk work result <task-id>/);
+  assert.match(workHelp.stdout, /Worker v1 migration \(after v0\.6\.6\):/);
+  assert.match(workHelp.stdout, /Existing apk-worker-v1 packages, results, and historical evidence remain readable\./);
+  assert.match(workHelp.stdout, /`advisory: `/);
+  assert.match(workHelp.stdout, /duplicate or conflicting options are rejected without a verdict/);
+
+  const reviewHelp = await runCli(["review", "--help"]);
+  assert.equal(reviewHelp.exitCode, 0);
+  assert.match(reviewHelp.stdout, /Usage: apk review <task-id> --reviewer <reviewer-id> --review-run/);
+  assert.match(reviewHelp.stdout, /Review v1 migration \(after v0\.6\.6\):/);
+  assert.match(reviewHelp.stdout, /pass its exact review run ID to --review-run/);
+  assert.match(reviewHelp.stdout, /never relabel a blocker as advisory/);
+
+  // Usage errors keep the original synopsis and do not append the help-only migration note.
+  const invalidWork = await runCli(["work"]);
+  assert.equal(invalidWork.exitCode, 1);
+  assert.match(invalidWork.stderr, /Usage: apk work <task-id>/);
+  assert.doesNotMatch(invalidWork.stderr, /Worker v1 migration/);
+  const invalidReview = await runCli(["review", "--reviewer", "codex-reviewer", "--prompt"]);
+  assert.equal(invalidReview.exitCode, 1);
+  assert.match(invalidReview.stderr, /Usage: apk review <task-id> --reviewer <reviewer-id> --prompt/);
+  assert.doesNotMatch(invalidReview.stderr, /Review v1 migration/);
+});
+
 test("installed-style CLI records an opt-in performance session and wrapped tool", async () => {
   await withTempDirectory(async (directory) => {
     const started = await runCli(["perf", "start", "--label", "cli-smoke"], directory);

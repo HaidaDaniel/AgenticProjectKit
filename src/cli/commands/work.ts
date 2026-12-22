@@ -26,6 +26,19 @@ const WORK_HELP_TEXT = [
   "Does not launch external AI agents.",
 ].join("\n");
 
+const WORK_MIGRATION_TEXT = [
+  "",
+  "Worker v1 migration (after v0.6.6):",
+  "  Existing apk-worker-v1 packages, results, and historical evidence remain readable.",
+  "  For a completed review pass, each optional --finding and --reason must be one line starting with `advisory: `.",
+  "  Report defects with --status changes_requested and --reason; never relabel a blocker as advisory.",
+  "  Submit either --result-json or individual result fields; duplicate or conflicting options are rejected without a verdict.",
+].join("\n");
+
+function renderWorkHelp(): string {
+  return `${WORK_HELP_TEXT}\n${WORK_MIGRATION_TEXT}`;
+}
+
 const WORK_VALUE_FLAGS = new Set(["--owner", "--target", "--resource", "--role", "--level"]);
 const RESULT_VALUE_FLAGS = new Set([
   "--owner", "--run-id", "--role", "--status", "--result-json", "--diff-id", "--evidence-json",
@@ -89,7 +102,7 @@ function parseLevel(value: string | undefined): WorkLevel {
 
 export async function runWorkCommand(argv: string[]): Promise<number> {
   if (hasHelpFlag(argv)) {
-    console.log(WORK_HELP_TEXT);
+    console.log(renderWorkHelp());
     return 0;
   }
 
@@ -158,7 +171,7 @@ export async function runWorkCommand(argv: string[]): Promise<number> {
 
 async function runWorkResultCommand(argv: string[]): Promise<number> {
   if (hasHelpFlag(argv)) {
-    console.log(WORK_HELP_TEXT);
+    console.log(renderWorkHelp());
     return 0;
   }
 

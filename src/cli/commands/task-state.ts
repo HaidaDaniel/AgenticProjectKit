@@ -69,14 +69,25 @@ function rejectUnknownOptions(
   }
 }
 
-function helpText(command: TaskCommand): string {
+const REVIEW_MIGRATION_TEXT = [
+  "",
+  "Review v1 migration (after v0.6.6):",
+  "  Historical review and completion evidence remains readable.",
+  "  Prepare with --prompt, then pass its exact review run ID to --review-run when recording a result.",
+  "  On --result pass every optional --finding must be one line starting with `advisory: `.",
+  "  Report defects with --result changes_requested and a finding; never relabel a blocker as advisory.",
+].join("\n");
+
+function helpText(command: TaskCommand, includeMigration = false): string {
   const reason = command === "block" || command === "cancel" ? " [--reason <text>]" : "";
   if (command === "review") {
-    return [
+    const lines = [
       "Usage: apk review <task-id> --owner <agent-id>",
       "Usage: apk review <task-id> --reviewer <reviewer-id> --prompt",
       "Usage: apk review <task-id> --reviewer <reviewer-id> --review-run <review-run-id> --result <pass|changes_requested|fail> [--finding <text>] [--implementation-run <run-id>]",
-    ].join("\n");
+    ];
+    if (includeMigration) lines.push(REVIEW_MIGRATION_TEXT);
+    return lines.join("\n");
   }
   return `Usage: apk ${command} <task-id> --owner <agent-id>${reason}`;
 }
@@ -94,7 +105,7 @@ export async function runTaskStateCommand(
   argv: string[],
 ): Promise<number> {
   if (hasHelpFlag(argv)) {
-    console.log(helpText(command));
+    console.log(helpText(command, true));
     return 0;
   }
 
@@ -122,7 +133,7 @@ export async function runTaskStateCommand(
       const rootDirectory = resolve(process.cwd());
       const config = await readAgenticConfigFile(rootDirectory);
       if (hasHelpFlag(argv)) {
-        console.log(helpText(command));
+        console.log(helpText(command, true));
         return 0;
       }
       if (argv.includes("--prompt")) {
