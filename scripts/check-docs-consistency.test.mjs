@@ -1199,6 +1199,10 @@ test("premature validation claims are rejected while conditional and validated a
     "When the v0.6.6a build is validated, it is available.",
     "After validation, the v0.6.6a build is validated, and it is available.",
     "The current release is being prepared for v0.6.6a.",
+    "Until v0.6.6a is validated, the latest validated release is v0.6.6.",
+    "Unless v0.6.6a is validated, the stable release remains v0.6.6.",
+    "Track candidate, failed and validated states separately in the table.",
+    "The v0.6.6a validation plan is complete.",
     "",
   ].join("\n"));
   issues = await checkDocumentationConsistency(conditional.root, cliReference);
@@ -1241,6 +1245,21 @@ test("premature validation claims are rejected while conditional and validated a
     "",
   ].join("\n"));
   issues = await checkDocumentationConsistency(wrappedNegation.root, cliReference);
+  assert.deepEqual(issues, []);
+
+  const wrappedStable = await fixture(t, undefined, {
+    version: "0.6.6+a",
+    validatedVersion: "0.6.6",
+    intermediateRows: [intermediateRow({ letter: "a" })],
+  });
+  await write(wrappedStable.root, "docs/releases/v0.6.6a.md", [
+    "# Agentic Project Kit v0.6.6a",
+    "",
+    "The stable v0.6.6",
+    "release is available now.",
+    "",
+  ].join("\n"));
+  issues = await checkDocumentationConsistency(wrappedStable.root, cliReference);
   assert.deepEqual(issues, []);
 
   const validated = await fixture(t, undefined, {
@@ -1365,6 +1384,16 @@ test("premature validation claims are rejected while conditional and validated a
     "v0.6.6a is now stable.",
     "The v0.6.6a build is now current.",
     "The v0.6.6a build is the current build.",
+    "The validated release is v0.6.6a.",
+    "The published release is v0.6.6a.",
+    "The stable release is v0.6.6a.",
+    "v0.6.6a is stable.",
+    "The v0.6.6a build is a stable release.",
+    "The latest validated release is available as v0.6.6a.",
+    "The current release can be installed at v0.6.6a.",
+    "## v0.6.6a is validated",
+    "The v0.6.6a build is not validated and now available.",
+    "The v0.6.6a build is not validated and already shipped.",
     "Validation for v0.6.6a is complete.",
     "The v0.6.6a build finished validation.",
     "The v0.6.6a validation has finished.",
