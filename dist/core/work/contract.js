@@ -253,7 +253,7 @@ function parseReviewBinding(value) {
 }
 /** v1 has no severity field. Never infer reviewer intent from free text. */
 export function assertAdvisoryNotes(notes) {
-    if (notes.some((note) => !/^advisory: +\S/u.test(note.trim()) || /[\r\n]/u.test(note))) {
+    if (notes.some((note) => !/^advisory: +\S/u.test(note.trim()) || /[\r\n\u0085\u2028\u2029]/u.test(note))) {
         throw new WorkerContractError("A passing review requires each finding and reason to start with 'advisory: ' on one line. For defects submit changes_requested with a reason.");
     }
 }
@@ -276,7 +276,10 @@ function parseResult(value) {
         ...(optionalText(raw.reason, "worker result.reason") ? { reason: raw.reason } : {}),
     };
     if (result.role === "review" && status === "completed") {
-        if (raw.findings !== undefined || raw.reviewOutcome !== undefined || raw.outcome !== undefined
+        const fields = new Set([
+            "protocol", "taskId", "role", "runId", "status", "commitIds", "diffId", "evidence", "reviewFindings", "reason", "provenance",
+        ]);
+        if (Object.keys(raw).some((field) => !fields.has(field))
             || result.evidence?.some((item) => item.type === "review" && item.result !== "pass")) {
             throw new WorkerContractError("Use v1 reviewFindings and status. Conflicting or unsupported review verdict.");
         }

@@ -3727,6 +3727,10 @@ test("v1 review completion needs unambiguous advisory notes and consistent evide
   for (const extra of [
     { findings: [{ severity: "blocking" }] },
     { reviewOutcome: "changes_requested" },
+    { blockingFindings: ["lost slot"] },
+    { reason: "advisory: ok\u2028blocking: defect" },
+    { reviewFindings: ["advisory: ok\u2029blocking: defect"] },
+    { reviewFindings: ["advisory: ok\u0085blocking: defect"] },
     { evidence: [{ type: "review", result: "fail", id: "check" }] },
     { reviewFindings: ["advisory: missing test\nblocking: broken"] },
   ]) {

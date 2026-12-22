@@ -2,7 +2,7 @@
 
 ## Review submission on main after 0390
 
-For an issued review, use the assigned reviewer and exact run ID. A positive review with no notes still uses `--role review --status completed`. Each optional `--finding` and `--reason` on that pass must be a single line starting with `advisory: ` followed by content. The same rule applies to JSON reviewFindings and reason, and to each standalone `review --result pass --finding`. This is a deliberate tightening for existing callers because v1 also copies a lone reason into findings.
+For an issued review, use the assigned reviewer and exact run ID. A positive review with no notes still uses `--role review --status completed`. Each optional `--finding` and `--reason` on that pass must be a single line starting with `advisory: ` followed by content. The same rule applies to JSON reviewFindings and reason, and to each standalone `review --result pass --finding`. Completed reviews must use only v1 result fields. This is a deliberate tightening for existing callers because v1 also copies a lone reason into findings.
 
 Use `--status changes_requested --finding "Preserve live slot occupancy" --reason "Doctor reports a live worker as free"` for a required fix. Standalone reviewers use `--result changes_requested`. Never treat a failed reviewer process as a pass. On rejection, correct the submission against the same run after checking its currency. Rejection appends no verdict. Existing evidence stays readable and unchanged. Treat suspicious historical passes as requiring independent reinspection. No prose classifier can establish that a reviewer labelled the finding honestly.
 
