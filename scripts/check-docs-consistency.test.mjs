@@ -1014,6 +1014,24 @@ test("linked intermediate tags and proof records are validated", async (t) => {
   });
   issues = await checkDocumentationConsistency(otherNote.root, cliReference);
   assert.ok(issues.some((issue) => issue.includes("post-tag proof must be a separate qualification record, not another release note: v0.6.6b.md")));
+
+  for (const content of ["Post-tag validation passed for v0.6.6a.\n", "Qualified 0.6.6+a.\n"]) {
+    const sentenceEnd = await fixture(t, undefined, {
+      version: "0.6.6+a",
+      validatedVersion: "0.6.6",
+      intermediateRows: [intermediateRow({
+        letter: "a",
+        state: "validated",
+        candidateSha: VALIDATED_SHAS.a,
+        tagObject: TAG_OBJECT_SHA,
+        peeledSha: VALIDATED_SHAS.a,
+        proof: "[post-tag validation](../delivery/workflow-v0.6.6a-post-release.md)",
+      })],
+      extraFiles: { "docs/delivery/workflow-v0.6.6a-post-release.md": content },
+    });
+    issues = await checkDocumentationConsistency(sentenceEnd.root, cliReference);
+    assert.deepEqual(issues, [], content);
+  }
 });
 
 test("premature validation claims are rejected while conditional and validated availability remain accepted", async (t) => {
@@ -1043,6 +1061,8 @@ test("premature validation claims are rejected while conditional and validated a
     "",
     "Once v0.6.6a is validated, consumers may install its tag.",
     "When the release v0.6.6a is validated, use the exact tag.",
+    "Once the build v0.6.6a is validated, consumers may install it.",
+    "If the candidate v0.6.6a is validated, record evidence.",
     "",
   ].join("\n"));
   issues = await checkDocumentationConsistency(conditional.root, cliReference);
@@ -1071,6 +1091,15 @@ test("premature validation claims are rejected while conditional and validated a
     "The 0.6.6+a build is available now.",
     "The [v0.6.6a release](v0.6.6a.md) is available now.",
     "The **v0.6.6a** release is available now.",
+    "_v0.6.6a_ is validated.",
+    "_0.6.6+a_ is available now.",
+    "The [_v0.6.6a_ build](v0.6.6a.md) is validated.",
+    "The release (v0.6.6a) is validated.",
+    "The latest validated, installable release is v0.6.6a.",
+    "The latest validated release is v0.6.6a.",
+    "v0.6.6a passed validation.",
+    "The build is validated.",
+    "The 0.6.6+a release is now installable.",
   ]) {
     const repo = await fixture(t, undefined, {
       version: "0.6.6+a",

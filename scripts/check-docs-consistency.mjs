@@ -157,6 +157,10 @@ function normalizeInlineMarkdown(source) {
   text = text.replace(/\*\*([^*\r\n]+)\*\*/g, preserve);
   text = text.replace(/\*([^*\r\n]+)\*/g, preserve);
   text = text.replace(/__([^_\r\n]+)__/g, preserve);
+  text = text.replace(/(^|[\s(])_([^_\r\n]+)_(?=$|[\s).,;:!?])/g, (markup, prefix, content) => {
+    const body = markup.slice(prefix.length);
+    return prefix + content.slice(0, body.length).padEnd(body.length);
+  });
   text = text.replace(/`([^`\r\n]*)`/g, preserve);
   return text;
 }
@@ -401,7 +405,7 @@ async function checkIntermediateIndex(root, releaseIndex, validatedVersion, issu
               const packageToken = `${tagInfo.numericText}+${tagInfo.letter}`;
               const namesBuild = [tagToken, packageToken].some((token) => {
                 const escaped = escapeRegExp(token);
-                return new RegExp(`(?:^|[^A-Za-z0-9._+-])${escaped}(?:$|[^A-Za-z0-9._+-])`).test(proofText);
+                return new RegExp(`(?:^|[^A-Za-z0-9._+-])${escaped}(?:$|[^A-Za-z0-9._+-]|\\.(?=\\s|$))`).test(proofText);
               });
               if (!namesBuild) {
                 report(issues, "docs/releases/index.md", lineNumberHere, `post-tag proof record must name the build ${tagToken} or ${packageToken}: ${proofTarget}`);
@@ -484,7 +488,7 @@ function checkPrematureValidatedClaim(note, candidateRelease, validatedVersion, 
   // Strip inline Markdown while preserving offsets and line numbers.
   const claimText = normalizeInlineMarkdown(note);
   const claimVersion = String.raw`\d+\.\d+\.\d+(?:[a-z]|\+[a-z])?`;
-  const pattern = new RegExp(String.raw`latest validated (?:tagged|installable) release\s*(?:is|:|=)\s*v?(${claimVersion})`, "gi");
+  const pattern = new RegExp(String.raw`latest validated(?:,?\s+(?:tagged|installable))*\s+release\s*(?:is|:|=)\s*v?(${claimVersion})`, "gi");
   for (const match of claimText.matchAll(pattern)) {
     if (match[1] !== validatedVersion) {
       report(issues, `docs/releases/${candidateRelease.noteBase}.md`, lineNumber(note, match.index), `candidate note claims latest validated tagged release v${match[1]}; canonical validated release is v${validatedVersion}`);
@@ -493,25 +497,34 @@ function checkPrematureValidatedClaim(note, candidateRelease, validatedVersion, 
 
   const candidateLabels = [...new Set([candidateRelease.tagLabel, candidateRelease.text])];
   const candidate = `(?:${candidateLabels.map((label) => `v?${escapeRegExp(label)}`).join("|")})`;
-  const subject = String.raw`\b${candidate}\b(?:\s+(?:release|build|candidate|tag|version)){0,2}`;
-  const publishedStatus = String.raw`(?:has\s+(?:(?:(?:already|now|just)\s+)?been\s+)?|is\s+|was\s+)(?:(?:already|currently|now)\s+)?(?:published|released|available|shipped|launched|live)`;
+  const noun = String.raw`(?:release|build|candidate|tag|version)`;
+  const closing = String.raw`(?:[)\]]+)?`;
+  const versionSubject = String.raw`\b${candidate}\b${closing}(?:\s+${noun}${closing}){0,2}`;
+  const genericSubject = String.raw`\b(?:the\s+)?(?:candidate\s+build|candidate|build|release|tag|version)\b`;
+  const publishedStatus = String.raw`(?:has\s+(?:(?:(?:already|now|just)\s+)?been\s+)?|is\s+|was\s+)(?:(?:already|currently|now)\s+)?(?:published|released|available|shipped|launched|live|installable)`;
+  const validatedStatus = String.raw`(?:(?:has\s+(?:(?:(?:already|now|just)\s+)?been\s+)?|is\s+|was\s+)(?:(?:already|currently|now)\s+)?(?:validated|qualified)|(?:has\s+|have\s+)?(?:passed|passes|completed)\s+(?:post-tag\s+)?(?:validation|qualification))`;
+  const conditionalPrefix = /\b(?:once|when|if|after|before|until|unless)\s+(?:(?:the|a|an)\s+)?(?:release\s+|build\s+|candidate\s+|tag\s+|version\s+){0,2}$/i;
+
   // Keep the predicate adjacent to its version subject: a nearby stable
   // release's availability must not become a claim about the candidate.
-  const publicationClaim = new RegExp(String.raw`${subject}\s+${publishedStatus}\b`, "gi");
-  for (const match of claimText.matchAll(publicationClaim)) {
-    const prefix = claimText.slice(0, match.index);
-    // A condition introducing this subject describes a possible future state.
-    // This is a bounded prose check, not a general English grammar parser.
-    if (/\b(?:once|when|if|after|before|until|unless)\s+(?:the\s+)?(?:release\s+)?$/i.test(prefix)) continue;
-    report(issues, `docs/releases/${candidateRelease.noteBase}.md`, lineNumber(note, match.index), `candidate note claims release v${candidateRelease.tagLabel} is already published or available; qualify the statement until validation (canonical validated release is v${validatedVersion})`);
-  }
+  for (const [subject, isGeneric] of [[versionSubject, false], [genericSubject, true]]) {
+    const publicationClaim = new RegExp(String.raw`${subject}\s+${publishedStatus}\b`, "gi");
+    for (const match of claimText.matchAll(publicationClaim)) {
+      const prefix = claimText.slice(0, match.index);
+      // A condition introducing this subject describes a possible future state.
+      // This is a bounded prose check, not a general English grammar parser.
+      if (conditionalPrefix.test(prefix)) continue;
+      if (isGeneric && /(?:^|[^A-Za-z0-9._+-])v?\d+\.\d+\.\d+(?:[a-z]|\+[a-z])?[ \t]*$/.test(prefix)) continue;
+      report(issues, `docs/releases/${candidateRelease.noteBase}.md`, lineNumber(note, match.index), `candidate note claims release v${candidateRelease.tagLabel} is already published or available; qualify the statement until validation (canonical validated release is v${validatedVersion})`);
+    }
 
-  const validatedStatus = String.raw`(?:has\s+(?:(?:(?:already|now|just)\s+)?been\s+)?|is\s+|was\s+)(?:(?:already|currently|now)\s+)?(?:validated|qualified)`;
-  const validationClaim = new RegExp(String.raw`${subject}\s+${validatedStatus}\b`, "gi");
-  for (const match of claimText.matchAll(validationClaim)) {
-    const prefix = claimText.slice(0, match.index);
-    if (/\b(?:once|when|if|after|before|until|unless)\s+(?:the\s+)?(?:release\s+)?$/i.test(prefix)) continue;
-    report(issues, `docs/releases/${candidateRelease.noteBase}.md`, lineNumber(note, match.index), `candidate note claims release v${candidateRelease.tagLabel} is already validated before post-tag validation (canonical validated release is v${validatedVersion})`);
+    const validationClaim = new RegExp(String.raw`${subject}\s+${validatedStatus}\b`, "gi");
+    for (const match of claimText.matchAll(validationClaim)) {
+      const prefix = claimText.slice(0, match.index);
+      if (conditionalPrefix.test(prefix)) continue;
+      if (isGeneric && /(?:^|[^A-Za-z0-9._+-])v?\d+\.\d+\.\d+(?:[a-z]|\+[a-z])?[ \t]*$/.test(prefix)) continue;
+      report(issues, `docs/releases/${candidateRelease.noteBase}.md`, lineNumber(note, match.index), `candidate note claims release v${candidateRelease.tagLabel} is already validated before post-tag validation (canonical validated release is v${validatedVersion})`);
+    }
   }
 }
 
