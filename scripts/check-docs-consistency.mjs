@@ -151,6 +151,16 @@ function markdownLinkTarget(cell) {
   return match ? match[1].trim() : null;
 }
 
+function normalizeInlineMarkdown(source) {
+  const preserve = (markup, content) => content.slice(0, markup.length).padEnd(markup.length);
+  let text = source.replace(/\[([^\]\r\n]*)\]\([^)\r\n]*\)/g, preserve);
+  text = text.replace(/\*\*([^*\r\n]+)\*\*/g, preserve);
+  text = text.replace(/\*([^*\r\n]+)\*/g, preserve);
+  text = text.replace(/__([^_\r\n]+)__/g, preserve);
+  text = text.replace(/`([^`\r\n]*)`/g, preserve);
+  return text;
+}
+
 function parseNumericCore(value) {
   const match = typeof value === "string" ? value.match(NUMERIC_SEMVER) : null;
   return match ? { text: value, parts: match.slice(1).map(BigInt) } : null;
@@ -205,9 +215,7 @@ function parseIntermediatePackage(cell, line, issues) {
 }
 
 function stableReleaseTagLabel(cell) {
-  const stripped = stripCodeCell(cell);
-  const link = stripped.match(/^\[([^\]]+)\]\([^)]+\)$/);
-  return stripCodeCell(link ? link[1] : stripped);
+  return normalizeInlineMarkdown(cell.trim()).trim();
 }
 
 function checkStableReleaseTable(releaseIndex, issues) {
@@ -229,13 +237,13 @@ function checkStableReleaseTable(releaseIndex, issues) {
     }
     if (cells.every((cell) => /^:?-{3,}:?$/.test(cell))) continue;
     const tag = stableReleaseTagLabel(cells[0] ?? "");
-    if (/^v\d+\.\d+\.\d+/.test(tag) && !/^v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/.test(tag)) {
+    if (!/^v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/.test(tag)) {
       report(issues, "docs/releases/index.md", index + 1, `stable release table must list only numeric stable tags; record '${tag}' in the intermediate index`);
     }
   }
 }
 
-async function checkIntermediateIndex(root, releaseIndex, issues) {
+async function checkIntermediateIndex(root, releaseIndex, validatedVersion, issues) {
   const rowsByTag = new Map();
   const rowsByPackageVersion = new Map();
   const lines = releaseIndex.split(/\r?\n/);
@@ -313,6 +321,7 @@ async function checkIntermediateIndex(root, releaseIndex, issues) {
     }
 
     const noteTarget = markdownLinkTarget(cells[3]);
+    let noteText = "";
     if (!noteTarget) {
       report(issues, "docs/releases/index.md", lineNumberHere, "intermediate Note must be a Markdown link such as [v0.6.6a](v0.6.6a.md)");
     } else if (tagInfo) {
@@ -325,7 +334,7 @@ async function checkIntermediateIndex(root, releaseIndex, issues) {
       } else {
         seenNotes.set(noteTarget, lineNumberHere);
       }
-      await readReleaseNote(root, `v${tagInfo.tagLabel}`, `intermediate v${tagInfo.tagLabel}`, issues);
+      noteText = await readReleaseNote(root, `v${tagInfo.tagLabel}`, `intermediate v${tagInfo.tagLabel}`, issues);
     }
 
     const candidateSha = stripCodeCell(cells[4]);
@@ -333,6 +342,14 @@ async function checkIntermediateIndex(root, releaseIndex, issues) {
     const peeledSha = stripCodeCell(cells[6]);
     const proofCell = cells[7].trim();
     const proofEmpty = isPlaceholderCell(proofCell);
+
+    if (validatedVersion && tagInfo && noteText && (state === "candidate" || state === "failed")) {
+      checkPrematureValidatedClaim(noteText, {
+        tagLabel: tagInfo.tagLabel,
+        text: `${tagInfo.numericText}+${tagInfo.letter}`,
+        noteBase: `v${tagInfo.tagLabel}`,
+      }, validatedVersion, issues);
+    }
 
     if (state === "candidate") {
       if (!isPlaceholderCell(cells[4]) || !isPlaceholderCell(cells[5]) || !isPlaceholderCell(cells[6]) || !proofEmpty) {
@@ -464,15 +481,10 @@ async function readReleaseNote(root, noteBase, label, issues) {
 }
 
 function checkPrematureValidatedClaim(note, candidateRelease, validatedVersion, issues) {
-  // Unwrap only version labels in inline code and Markdown links.
-  // Padding preserves offsets and line numbers in the original release note.
-  const versionToken = String.raw`v?\d+\.\d+\.\d+(?:[a-z]|\+[a-z])?`;
+  // Strip inline Markdown while preserving offsets and line numbers.
+  const claimText = normalizeInlineMarkdown(note);
   const claimVersion = String.raw`\d+\.\d+\.\d+(?:[a-z]|\+[a-z])?`;
-  const claimText = note.replace(
-    new RegExp(String.raw`\[` + "`?" + `(${versionToken})` + "`?" + String.raw`\]\([^\r\n)]*\)|` + "`" + `(${versionToken})` + "`", "g"),
-    (markup, linkedVersion, codeVersion) => (linkedVersion ?? codeVersion).padEnd(markup.length),
-  );
-  const pattern = new RegExp(String.raw`latest validated (?:tagged|installable) release\s*(?:is|:|=)\s*` + "`?v?" + `(${claimVersion})` + "`?", "gi");
+  const pattern = new RegExp(String.raw`latest validated (?:tagged|installable) release\s*(?:is|:|=)\s*v?(${claimVersion})`, "gi");
   for (const match of claimText.matchAll(pattern)) {
     if (match[1] !== validatedVersion) {
       report(issues, `docs/releases/${candidateRelease.noteBase}.md`, lineNumber(note, match.index), `candidate note claims latest validated tagged release v${match[1]}; canonical validated release is v${validatedVersion}`);
@@ -481,10 +493,11 @@ function checkPrematureValidatedClaim(note, candidateRelease, validatedVersion, 
 
   const candidateLabels = [...new Set([candidateRelease.tagLabel, candidateRelease.text])];
   const candidate = `(?:${candidateLabels.map((label) => `v?${escapeRegExp(label)}`).join("|")})`;
+  const subject = String.raw`\b${candidate}\b(?:\s+(?:release|build|candidate|tag|version)){0,2}`;
   const publishedStatus = String.raw`(?:has\s+(?:(?:(?:already|now|just)\s+)?been\s+)?|is\s+|was\s+)(?:(?:already|currently|now)\s+)?(?:published|released|available|shipped|launched|live)`;
   // Keep the predicate adjacent to its version subject: a nearby stable
   // release's availability must not become a claim about the candidate.
-  const publicationClaim = new RegExp(String.raw`\b${candidate}\b(?:\s+release)?\s+${publishedStatus}\b`, "gi");
+  const publicationClaim = new RegExp(String.raw`${subject}\s+${publishedStatus}\b`, "gi");
   for (const match of claimText.matchAll(publicationClaim)) {
     const prefix = claimText.slice(0, match.index);
     // A condition introducing this subject describes a possible future state.
@@ -494,7 +507,7 @@ function checkPrematureValidatedClaim(note, candidateRelease, validatedVersion, 
   }
 
   const validatedStatus = String.raw`(?:has\s+(?:(?:(?:already|now|just)\s+)?been\s+)?|is\s+|was\s+)(?:(?:already|currently|now)\s+)?(?:validated|qualified)`;
-  const validationClaim = new RegExp(String.raw`\b${candidate}\b(?:\s+release)?\s+${validatedStatus}\b`, "gi");
+  const validationClaim = new RegExp(String.raw`${subject}\s+${validatedStatus}\b`, "gi");
   for (const match of claimText.matchAll(validationClaim)) {
     const prefix = claimText.slice(0, match.index);
     if (/\b(?:once|when|if|after|before|until|unless)\s+(?:the\s+)?(?:release\s+)?$/i.test(prefix)) continue;
@@ -831,7 +844,7 @@ export async function checkDocumentationConsistency(root, expectedCliReference) 
   const validatedRelease = validatedReleaseVersion(releaseIndex, issues);
   const validatedVersion = validatedRelease?.text ?? "";
   checkStableReleaseTable(releaseIndex, issues);
-  const intermediateIndex = await checkIntermediateIndex(root, releaseIndex, issues);
+  const intermediateIndex = await checkIntermediateIndex(root, releaseIndex, validatedVersion, issues);
 
   if (packageRelease && validatedRelease && compareVersions(packageRelease, validatedRelease) < 0) {
     report(issues, "package.json", 1, `package version ${version} is below the latest validated release v${validatedVersion}`);
@@ -937,8 +950,9 @@ export async function checkDocumentationConsistency(root, expectedCliReference) 
 
   if (validatedVersion && packageRelease && validatedRelease) {
     const order = compareVersions(packageRelease, validatedRelease);
-    const validatedIntermediate = packageRelease.kind === "intermediate" && packageIntermediateState === "validated";
-    const isCandidate = order > 0 || (order === 0 && packageRelease.kind === "intermediate" && !validatedIntermediate);
+    const isCandidate = packageRelease.kind === "intermediate"
+      ? packageIntermediateState === null
+      : order > 0;
     if (isCandidate) checkPrematureValidatedClaim(packageNote, packageRelease, validatedVersion, issues);
   }
 

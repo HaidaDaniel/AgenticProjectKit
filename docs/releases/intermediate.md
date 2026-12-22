@@ -36,9 +36,9 @@ release index, any release note, or another canonical summary document. Missing
 or inconsistent proof rejects premature validation. An earlier numeric
 candidate fails against the numeric stable sentinel, while the normal next
 stable numeric candidate remains valid. Premature publication, availability,
-or validation claims are rejected in candidate notes until the matching
-intermediate row is validated; post-validation availability statements remain
-allowed for a validated row.
+or validation claims are rejected in each candidate or failed intermediate note
+until its matching row is validated; post-validation availability statements
+remain allowed for a validated row.
 
 ## Recovery from a failed qualification
 

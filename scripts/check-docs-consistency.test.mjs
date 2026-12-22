@@ -937,6 +937,21 @@ test("linked intermediate tags and proof records are validated", async (t) => {
   let issues = await checkDocumentationConsistency(linkedTable.root, cliReference);
   assert.ok(issues.some((issue) => issue.includes("stable release table must list only numeric stable tags; record 'v0.6.6a' in the intermediate index")));
 
+  for (const decorated of [
+    "| **`v0.6.6a`** | [note](v0.6.6a.md) |",
+    "| [**v0.6.6a**](v0.6.6a.md) | [note](v0.6.6a.md) |",
+  ]) {
+    const repo = await fixture(t, undefined, { version: "0.6.6", validatedVersion: "0.6.6" });
+    const path = join(repo.root, "docs/releases/index.md");
+    const index = await readFile(path, "utf8");
+    await write(repo.root, "docs/releases/index.md", index.replace(
+      "| `v0.1.0` | [historical note](v0.1.0.md) |",
+      `| \`v0.1.0\` | [historical note](v0.1.0.md) |\n${decorated}`,
+    ));
+    issues = await checkDocumentationConsistency(repo.root, cliReference);
+    assert.ok(issues.some((issue) => issue.includes("stable release table must list only numeric stable tags; record 'v0.6.6a' in the intermediate index")), decorated);
+  }
+
   const selfProof = await fixture(t, undefined, {
     version: "0.6.6+a",
     validatedVersion: "0.6.6",
@@ -1048,5 +1063,97 @@ test("premature validation claims are rejected while conditional and validated a
   });
   await write(validated.root, "docs/releases/v0.6.6a.md", "# Agentic Project Kit v0.6.6a\n\nThe v0.6.6a release is available now.\n");
   issues = await checkDocumentationConsistency(validated.root, cliReference);
+  assert.deepEqual(issues, []);
+
+  for (const claim of [
+    "The v0.6.6a build is validated.",
+    "The v0.6.6a candidate is validated.",
+    "The 0.6.6+a build is available now.",
+    "The [v0.6.6a release](v0.6.6a.md) is available now.",
+    "The **v0.6.6a** release is available now.",
+  ]) {
+    const repo = await fixture(t, undefined, {
+      version: "0.6.6+a",
+      validatedVersion: "0.6.6",
+      intermediateRows: [intermediateRow({ letter: "a" })],
+    });
+    await write(repo.root, "docs/releases/v0.6.6a.md", `# Agentic Project Kit v0.6.6a\n\n${claim}\n`);
+    const claimIssues = await checkDocumentationConsistency(repo.root, cliReference);
+    assert.ok(claimIssues.some((issue) => issue.startsWith("docs/releases/v0.6.6a.md:") && issue.includes("candidate note claims")), claim);
+  }
+});
+
+test("premature claims in every candidate and failed intermediate note are rejected", async (t) => {
+  const secondCandidate = await fixture(t, undefined, {
+    version: "0.6.6+a",
+    validatedVersion: "0.6.6",
+    intermediateRows: [
+      intermediateRow({
+        letter: "a",
+        state: "validated",
+        candidateSha: VALIDATED_SHAS.a,
+        tagObject: TAG_OBJECT_SHA,
+        peeledSha: VALIDATED_SHAS.a,
+        proof: "[post-tag validation](../delivery/workflow-v0.6.6a-post-release.md)",
+      }),
+      intermediateRow({ letter: "b" }),
+    ],
+    extraFiles: {
+      "docs/delivery/workflow-v0.6.6a-post-release.md": "# Post-tag validation v0.6.6a\n",
+      "docs/releases/v0.6.6b.md": "# Agentic Project Kit v0.6.6b\n\nv0.6.6b is validated.\n",
+    },
+  });
+  let issues = await checkDocumentationConsistency(secondCandidate.root, cliReference);
+  assert.ok(issues.some((issue) => issue.startsWith("docs/releases/v0.6.6b.md:") && issue.includes("candidate note claims release v0.6.6b is already validated")));
+
+  const stablePackageCandidate = await fixture(t, undefined, {
+    version: "0.6.6",
+    validatedVersion: "0.6.6",
+    intermediateRows: [intermediateRow({ letter: "a" })],
+    extraFiles: {
+      "docs/releases/v0.6.6a.md": "# Agentic Project Kit v0.6.6a\n\nThe v0.6.6a build is validated.\n",
+    },
+  });
+  issues = await checkDocumentationConsistency(stablePackageCandidate.root, cliReference);
+  assert.ok(issues.some((issue) => issue.startsWith("docs/releases/v0.6.6a.md:") && issue.includes("candidate note claims release v0.6.6a is already validated")));
+
+  const failedRow = await fixture(t, undefined, {
+    version: "0.6.6",
+    validatedVersion: "0.6.6",
+    intermediateRows: [intermediateRow({
+      letter: "a",
+      state: "failed",
+      candidateSha: VALIDATED_SHAS.a,
+      tagObject: TAG_OBJECT_SHA,
+      peeledSha: VALIDATED_SHAS.a,
+      proof: "[post-tag validation](../delivery/workflow-v0.6.6a-post-release.md)",
+    })],
+    extraFiles: {
+      "docs/delivery/workflow-v0.6.6a-post-release.md": "# Failed qualification evidence v0.6.6a\n",
+      "docs/releases/v0.6.6a.md": "# Agentic Project Kit v0.6.6a\n\nv0.6.6a is validated. The v0.6.6a release is available now.\n",
+    },
+  });
+  issues = await checkDocumentationConsistency(failedRow.root, cliReference);
+  assert.ok(issues.some((issue) => issue.startsWith("docs/releases/v0.6.6a.md:") && issue.includes("candidate note claims release v0.6.6a is already validated")));
+  assert.ok(issues.some((issue) => issue.startsWith("docs/releases/v0.6.6a.md:") && issue.includes("candidate note claims release v0.6.6a is already published or available")));
+
+  const aheadValidated = await fixture(t, undefined, {
+    version: "0.6.7+a",
+    validatedVersion: "0.6.6",
+    intermediateRows: [intermediateRow({
+      numeric: "0.6.7",
+      letter: "a",
+      state: "validated",
+      candidateSha: VALIDATED_SHAS.a,
+      tagObject: TAG_OBJECT_SHA,
+      peeledSha: VALIDATED_SHAS.a,
+      proof: "[post-tag validation](../delivery/workflow-v0.6.7a-post-release.md)",
+    })],
+    extraFiles: {
+      "docs/delivery/workflow-v0.6.7a-post-release.md": "# Post-tag validation v0.6.7a\n",
+    },
+  });
+  await write(aheadValidated.root, "docs/releases/v0.6.7a.md", "# Agentic Project Kit v0.6.7a\n\nThe v0.6.7a release is available now.\n");
+  issues = await checkDocumentationConsistency(aheadValidated.root, cliReference);
   assert.deepEqual(issues, []);
 });
