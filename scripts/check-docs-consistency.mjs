@@ -147,8 +147,14 @@ function isPlaceholderCell(cell) {
 }
 
 function markdownLinkTarget(cell) {
-  const match = cell.trim().match(/^\[[^\]]*\]\(([^)]+)\)$/);
-  return match ? match[1].trim() : null;
+  const match = cell.trim().match(/^\[[^\]]*\]\((.*)\)$/);
+  if (!match) return null;
+  const content = match[1].trim();
+  const destination = content.match(/^(<[^>]*>|[^\s]+)(?:\s+(?:"[^"]*"|'[^']*'|\([^)]*\)))?$/);
+  if (!destination) return null;
+  let target = destination[1].trim();
+  if (target.startsWith("<") && target.endsWith(">")) target = target.slice(1, -1).trim();
+  return target || null;
 }
 
 function normalizeInlineMarkdown(source) {
@@ -391,35 +397,40 @@ async function checkIntermediateIndex(root, releaseIndex, issues) {
         if (!proofTarget) {
           report(issues, "docs/releases/index.md", lineNumberHere, "post-tag proof must be a Markdown link to the validation record");
         } else {
-          const proofPath = resolve(root, "docs/releases", proofTarget);
-          const proofRelative = relative(root, proofPath);
-          const canonicalSummaries = new Set(LINK_CHECK_FILES.map((file) => resolve(root, file)));
-          if (tagInfo) canonicalSummaries.add(resolve(root, "docs/releases", `v${tagInfo.tagLabel}.md`));
-          const proofDisplay = proofRelative.split(sep).join("/");
-          if (isAbsolute(proofRelative) || proofRelative === ".." || proofRelative.startsWith(`..${sep}`)) {
-            report(issues, "docs/releases/index.md", lineNumberHere, `post-tag proof link escapes the repository: ${proofTarget}`);
-          } else if (!(await exists(proofPath))) {
-            report(issues, "docs/releases/index.md", lineNumberHere, `post-tag proof target does not exist: ${proofTarget}`);
-          } else if (canonicalSummaries.has(proofPath)) {
-            report(issues, "docs/releases/index.md", lineNumberHere, `post-tag proof must be a separate qualification record, not a canonical summary document: ${proofTarget}`);
-          } else if (proofDisplay.startsWith("docs/releases/")) {
-            report(issues, "docs/releases/index.md", lineNumberHere, `post-tag proof must be a separate qualification record, not another release note: ${proofTarget}`);
-          } else if (tagInfo) {
-            let proofText = null;
-            try {
-              proofText = await readFile(proofPath, "utf8");
-            } catch {
-              report(issues, "docs/releases/index.md", lineNumberHere, `post-tag proof record is unreadable: ${proofTarget}`);
-            }
-            if (proofText !== null) {
-              const tagToken = `v${tagInfo.tagLabel}`;
-              const packageToken = `${tagInfo.numericText}+${tagInfo.letter}`;
-              const namesBuild = [tagToken, packageToken].some((token) => {
-                const escaped = escapeRegExp(token);
-                return new RegExp(`(?:^|[^A-Za-z0-9.+-])${escaped}(?![A-Za-z0-9+-]|\\.[A-Za-z0-9])`).test(proofText);
-              });
-              if (!namesBuild) {
-                report(issues, "docs/releases/index.md", lineNumberHere, `post-tag proof record must name the build ${tagToken} or ${packageToken}: ${proofTarget}`);
+          const proofWithoutFragment = proofTarget.split("#")[0];
+          if (!proofWithoutFragment) {
+            report(issues, "docs/releases/index.md", lineNumberHere, `post-tag proof link is missing a file target: ${proofTarget}`);
+          } else {
+            const proofPath = resolve(root, "docs/releases", proofWithoutFragment);
+            const proofRelative = relative(root, proofPath);
+            const canonicalSummaries = new Set(LINK_CHECK_FILES.map((file) => resolve(root, file)));
+            if (tagInfo) canonicalSummaries.add(resolve(root, "docs/releases", `v${tagInfo.tagLabel}.md`));
+            const proofDisplay = proofRelative.split(sep).join("/");
+            if (isAbsolute(proofRelative) || proofRelative === ".." || proofRelative.startsWith(`..${sep}`)) {
+              report(issues, "docs/releases/index.md", lineNumberHere, `post-tag proof link escapes the repository: ${proofTarget}`);
+            } else if (!(await exists(proofPath))) {
+              report(issues, "docs/releases/index.md", lineNumberHere, `post-tag proof target does not exist: ${proofTarget}`);
+            } else if (canonicalSummaries.has(proofPath)) {
+              report(issues, "docs/releases/index.md", lineNumberHere, `post-tag proof must be a separate qualification record, not a canonical summary document: ${proofTarget}`);
+            } else if (proofDisplay.startsWith("docs/releases/")) {
+              report(issues, "docs/releases/index.md", lineNumberHere, `post-tag proof must be a separate qualification record, not another release note: ${proofTarget}`);
+            } else if (tagInfo) {
+              let proofText = null;
+              try {
+                proofText = await readFile(proofPath, "utf8");
+              } catch {
+                report(issues, "docs/releases/index.md", lineNumberHere, `post-tag proof record is unreadable: ${proofTarget}`);
+              }
+              if (proofText !== null) {
+                const tagToken = `v${tagInfo.tagLabel}`;
+                const packageToken = `${tagInfo.numericText}+${tagInfo.letter}`;
+                const namesBuild = [tagToken, packageToken].some((token) => {
+                  const escaped = escapeRegExp(token);
+                  return new RegExp(`(?:^|[^A-Za-z0-9.+-])${escaped}(?![A-Za-z0-9+-]|\\.[A-Za-z0-9])`).test(proofText);
+                });
+                if (!namesBuild) {
+                  report(issues, "docs/releases/index.md", lineNumberHere, `post-tag proof record must name the build ${tagToken} or ${packageToken}: ${proofTarget}`);
+                }
               }
             }
           }
@@ -503,103 +514,123 @@ function checkPrematureValidatedClaim(note, candidateRelease, validatedVersion, 
   const candidateLabels = [...new Set([candidateRelease.tagLabel, candidateRelease.text])];
   const candidateTokens = candidateLabels.map((label) => `v?${escapeRegExp(label)}`).join("|");
   const candidateToken = new RegExp(String.raw`(?<![A-Za-z0-9.+-])(?:${candidateTokens})(?![A-Za-z0-9+-]|\.[A-Za-z0-9])`, "i");
-  const candidateNegation = new RegExp(String.raw`\b(?:not(?:\s+yet)?|never|no\s+longer)\s+(?:(?:the|a|an)\s+)?(?:candidate\s+)?(?:${candidateTokens})(?![A-Za-z0-9+-]|\.[A-Za-z0-9])`, "i");
+  const candidateNegation = new RegExp(String.raw`\b(?:not(?:\s+yet)?|never|no\s+longer|no)\s+(?:(?:the|a|an)\s+)?(?:candidate\s+)?(?:${candidateTokens})(?![A-Za-z0-9+-]|\.[A-Za-z0-9])`, "i");
 
   const statusWords = "published|released|available|shipped|launched|live|installable|pushed|uploaded|deployed|tagged|distributed|validated|qualified|installed";
   const statusPattern = new RegExp(
     `\\b(?:${statusWords})\\b|\\b(?:(?:post-tag|pre-tag)\\s+)?(?:validation|qualification)\\s+(?:(?:has|have|had)\\s+)?(?:passed|completed|succeeded)\\b|\\b(?:passed|passes|completed|completes|succeeded)\\s+(?:(?:its|the|all|own|successfully|fully)\\s+)*(?:(?:post-tag|pre-tag)\\s+)?(?:validation|qualification)\\b`,
     "gi",
   );
-  const latestPhrase = /\blatest\s+validated(?:\s*,?\s*(?:(?:and|or)\s+)?(?:tagged|installable|qualified))*\s+release\b/gi;
+  const latestPhrase = /\blatest\b(?:\s*,?\s*(?:(?:and|or)\s+)?(?:validated|tagged|published|available|installable|stable|qualified|released|supported|production))*\s+release\b/gi;
   const subjectPattern = /\b(?:candidate\s+build|candidate|build|release|tag|version)\b/gi;
-  const conditionalKeyword = /\b(?:once|when|whenever|if|after|before|until|unless|provided|assuming|while|subject\s+to|contingent\s+(?:on|upon)|awaiting)(?:\s+that)?\b/i;
+  const versionTokenPattern = /\bv?\d+\.\d+\.\d+(?:[a-z]|\+[a-z])?\b/gi;
+  const negationAnywhere = /\b(?:not(?!\s+only)|never|no\s+longer|no|neither|nor|without)\b|\w+n['’]t/i;
+  const conditionalKeyword = /\b(?:once|when|whenever|if|after|until|unless|provided|assuming|while|subject\s+to|contingent\s+(?:on|upon)|awaiting)(?:\s+that)?\b/i;
   const futureKeyword = /\b(?:will|would|shall|should|expected\s+to|planned\s+to|scheduled\s+to|going\s+to|set\s+to|to\s+be)\b/i;
-  const negationBefore = /\b(?:not(?:\s+yet)?|never|no\s+longer|neither|nor|without(?:\s+being)?|\w+n['’]t)\s+(?:(?:yet|be|been|being|currently|already|fully|successfully|its|own|the|post-tag|validation|qualification)\s+)*$/i;
-  const conditionalAfter = /\b(?:after|when|whenever|if|once|upon|until|unless|following|pending|provided|assuming|before|subject\s+to|contingent\s+(?:on|upon)|awaiting)\b/i;
+  const conditionalAfter = /\b(?:after|when|whenever|if|once|upon|until|unless|following|pending|provided|assuming|subject\s+to|contingent\s+(?:on|upon)|awaiting)\b/i;
   const stableModifier = /\b(?:prior|previous|last|stable|current|latest|earlier|older|existing|already|previously|validated|installable|tagged|released|published|shipped|launched)\s+(?:(?:validated|installable|tagged|stable|released|published|shipped|launched)\s+)*$/i;
 
-  const segments = [];
-  let segmentStart = 0;
-  for (const boundary of claimText.matchAll(/(?:[.!?](?=\s|$)|;|\n[ \t]*\n+)/g)) {
-    const segmentEnd = boundary.index + boundary[0].length;
-    segments.push({ text: claimText.slice(segmentStart, segmentEnd), start: segmentStart });
-    segmentStart = segmentEnd;
-  }
-  if (segmentStart < claimText.length) segments.push({ text: claimText.slice(segmentStart), start: segmentStart });
+  const splitRanges = (text, regex, baseOffset = 0) => {
+    const ranges = [];
+    let start = 0;
+    const pattern = new RegExp(regex.source, regex.flags);
+    for (const boundary of text.matchAll(pattern)) {
+      if (boundary.index > start) ranges.push({ text: text.slice(start, boundary.index), start: baseOffset + start });
+      start = boundary.index + boundary[0].length;
+    }
+    if (start < text.length) ranges.push({ text: text.slice(start), start: baseOffset + start });
+    return ranges;
+  };
 
-  const versionTokenPattern = /\bv?\d+\.\d+\.\d+(?:[a-z]|\+[a-z])?\b/gi;
-  const attributiveAfter = /^\s+(?:(?:and|or)\s+|,\s*)?(?:tagged|installable|release|build|candidate|tag|version)\b/i;
+  const sentences = splitRanges(claimText, /[.!?](?=\s|$)|\n[ \t]*\n+/g);
+  let antecedentCandidate = false;
+  for (const sentence of sentences) {
+    const clauses = splitRanges(sentence.text, /;\s*|,\s*(?:and|but|yet|however|so)\s+|\b(?:but|however)\b\s+/gi, sentence.start);
 
-  for (const segment of segments) {
-    const segmentText = segment.text;
-    const versions = [...segmentText.matchAll(versionTokenPattern)].map((match) => ({
-      start: match.index,
-      end: match.index + match[0].length,
-      candidate: candidateToken.test(match[0]),
-    }));
-    const hasCandidate = versions.some((version) => version.candidate) || candidateToken.test(segmentText);
-    const latestMatches = [...segmentText.matchAll(latestPhrase)];
-    const nearestVersion = (start, end) => {
-      let nearest = null;
-      let nearestDistance = Infinity;
-      for (const version of versions) {
-        const distance = version.end <= start ? start - version.end : version.start >= end ? version.start - end : 0;
-        if (distance < nearestDistance || (distance === nearestDistance && version.candidate && nearest && !nearest.candidate)) {
-          nearest = version;
-          nearestDistance = distance;
-        }
+    for (const clause of clauses) {
+      const clauseText = clause.text;
+      const withoutNegatedCandidates = clauseText.replace(new RegExp(candidateNegation.source, "gi"), (match) => " ".repeat(match.length));
+      const versions = [...withoutNegatedCandidates.matchAll(new RegExp(versionTokenPattern.source, "gi"))].map((match) => ({
+        start: match.index,
+        end: match.index + match[0].length,
+        candidate: candidateToken.test(match[0]),
+      }));
+      const candidatePresent = versions.some((version) => version.candidate);
+      const stablePresent = versions.some((version) => !version.candidate);
+      const subjects = [...clauseText.matchAll(new RegExp(subjectPattern.source, "gi"))];
+
+      let subjectState = "neutral";
+      if (candidatePresent) subjectState = "candidate";
+      else if (stablePresent) subjectState = "stable";
+      else if (subjects.length > 0) {
+        const firstSubject = subjects[0];
+        subjectState = stableModifier.test(clauseText.slice(0, firstSubject.index)) ? "stable" : "candidate";
+      } else if (/\b(?:it|this|that|they|these|those)\b/i.test(clauseText)) {
+        subjectState = antecedentCandidate ? "candidate" : "neutral";
+      } else if (antecedentCandidate) {
+        subjectState = "candidate";
       }
-      return nearest;
-    };
 
-    let latestReported = false;
-    if (hasCandidate) {
+      if (subjectState !== "candidate") {
+        antecedentCandidate = subjectState === "stable" ? false : antecedentCandidate;
+        continue;
+      }
+
+      const nearestVersion = (start, end) => {
+        let nearest = null;
+        let nearestDistance = Infinity;
+        for (const version of versions) {
+          const distance = version.end <= start ? start - version.end : version.start >= end ? version.start - end : 0;
+          if (distance < nearestDistance || (distance === nearestDistance && version.candidate && nearest && !nearest.candidate)) {
+            nearest = version;
+            nearestDistance = distance;
+          }
+        }
+        return nearest;
+      };
+
+      const latestMatches = [...clauseText.matchAll(new RegExp(latestPhrase.source, "gi"))];
+      let latestReported = false;
       for (const match of latestMatches) {
-        const end = match.index + match[0].length;
-        const associated = nearestVersion(match.index, end);
-        if (!associated?.candidate) continue;
-        const prefix = segmentText.slice(0, match.index);
-        const suffix = segmentText.slice(end);
+        const start = match.index;
+        const end = start + match[0].length;
+        const nearest = nearestVersion(start, end);
+        if (versions.length > 0 && !nearest?.candidate) continue;
+        const prefix = clauseText.slice(0, start);
+        const suffix = clauseText.slice(end);
         if (conditionalKeyword.test(prefix) || futureKeyword.test(prefix) || futureKeyword.test(suffix)) continue;
-        if (conditionalAfter.test(suffix) || negationBefore.test(prefix) || candidateNegation.test(segmentText)) continue;
-        report(issues, noteFile, lineNumber(note, segment.start + match.index), `candidate note claims latest validated tagged release v${candidateRelease.tagLabel}; canonical validated release is v${validatedVersion}`);
+        if (conditionalAfter.test(suffix) || negationAnywhere.test(prefix) || candidateNegation.test(clauseText)) continue;
+        report(issues, noteFile, lineNumber(note, clause.start + start), `candidate note claims latest validated tagged release v${candidateRelease.tagLabel}; canonical validated release is v${validatedVersion}`);
         latestReported = true;
         break;
       }
-    }
-    if (latestReported) continue;
-
-    const reportedKinds = new Set();
-    for (const match of segmentText.matchAll(statusPattern)) {
-      const startLocal = match.index;
-      const endLocal = startLocal + match[0].length;
-      const prefix = segmentText.slice(0, startLocal);
-      const suffix = segmentText.slice(endLocal);
-
-      if (hasCandidate) {
-        const associated = nearestVersion(startLocal, endLocal);
-        if (!associated?.candidate) continue;
-        if (latestMatches.some((latest) => startLocal >= latest.index && endLocal <= latest.index + latest[0].length)) continue;
-        if (attributiveAfter.test(suffix)) continue;
-      } else {
-        const subjects = [...segmentText.slice(0, startLocal).matchAll(subjectPattern)];
-        const subject = subjects.at(-1);
-        if (!subject) continue;
-        if (stableModifier.test(segmentText.slice(0, subject.index))) continue;
-        if (attributiveAfter.test(suffix)) continue;
+      if (latestReported) {
+        antecedentCandidate = true;
+        continue;
       }
-      if (conditionalKeyword.test(prefix) || futureKeyword.test(prefix)) continue;
-      if (negationBefore.test(prefix) || conditionalAfter.test(suffix)) continue;
 
-      const isValidation = /validation|qualification|validated|qualified/i.test(match[0]);
-      const kind = isValidation ? "validation" : "publication";
-      if (reportedKinds.has(kind)) continue;
-      reportedKinds.add(kind);
-      if (isValidation) {
-        report(issues, noteFile, lineNumber(note, segment.start + startLocal), `candidate note claims release v${candidateRelease.tagLabel} is already validated before post-tag validation (canonical validated release is v${validatedVersion})`);
-      } else {
-        report(issues, noteFile, lineNumber(note, segment.start + startLocal), `candidate note claims release v${candidateRelease.tagLabel} is already published or available; qualify the statement until validation (canonical validated release is v${validatedVersion})`);
+      const reportedKinds = new Set();
+      for (const match of clauseText.matchAll(new RegExp(statusPattern.source, "gi"))) {
+        const start = match.index;
+        const end = start + match[0].length;
+        if (latestMatches.some((latest) => start >= latest.index && end <= latest.index + latest[0].length)) continue;
+        const prefix = clauseText.slice(0, start);
+        const suffix = clauseText.slice(end);
+        if (negationAnywhere.test(prefix)) continue;
+        if (futureKeyword.test(prefix)) continue;
+        if (conditionalKeyword.test(prefix) || conditionalAfter.test(suffix)) continue;
+
+        const isValidation = /validation|qualification|validated|qualified/i.test(match[0]);
+        const kind = isValidation ? "validation" : "publication";
+        if (reportedKinds.has(kind)) continue;
+        reportedKinds.add(kind);
+        if (isValidation) {
+          report(issues, noteFile, lineNumber(note, clause.start + start), `candidate note claims release v${candidateRelease.tagLabel} is already validated before post-tag validation (canonical validated release is v${validatedVersion})`);
+        } else {
+          report(issues, noteFile, lineNumber(note, clause.start + start), `candidate note claims release v${candidateRelease.tagLabel} is already published or available; qualify the statement until validation (canonical validated release is v${validatedVersion})`);
+        }
       }
+      antecedentCandidate = true;
     }
   }
 }
