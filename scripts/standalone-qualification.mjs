@@ -234,9 +234,14 @@ function shellDisplayArg(value) {
 }
 
 function createRedactor(roots) {
-  const replacements = [...new Set(roots.filter((entry) => typeof entry === "string" && entry.length > 0))]
-    .sort((left, right) => right.length - left.length)
-    .map((entry, index) => ({ pattern: entry, label: index === 0 ? "<fixture>" : `<path-${index}>` }));
+  const unique = [...new Set(roots.filter((entry) => typeof entry === "string" && entry.length > 0))];
+  const [primary, ...secondary] = unique;
+  const replacements = [
+    ...(primary ? [{ pattern: primary, label: "<fixture>" }] : []),
+    ...secondary
+      .sort((left, right) => right.length - left.length)
+      .map((entry, index) => ({ pattern: entry, label: `<path-${index + 1}>` })),
+  ];
   return (value) => {
     let text = String(value ?? "");
     for (const { pattern, label } of replacements) {
@@ -1446,7 +1451,7 @@ async function completeLocalTask(context, row, options) {
   });
   ensure(/State: done/.test(await readFile(taskPath, "utf8")), "Owner completion did not mark the task done.");
   await gitCommitAll(context, row, `${taskId}-lifecycle-commit`, directory, `record completion for task ${taskId}`, env);
-  return { taskId, agent, allowed, workerRunId, evidenceId, gatePassed: true, gateJsonSupported: gateJsonPassed, done: true, taskFile: taskPath };
+  return { taskId, agent, allowed, workerRunId, evidenceId, gatePassed: true, gateJsonSupported: gateJsonPassed, done: true, taskFile: context.redactor(taskPath) };
 }
 
 async function runLocalOperationRow(context) {
@@ -1490,7 +1495,12 @@ async function runLocalOperationRow(context) {
       noCoordinatorOrDaemonRequired: true,
       integrationEnvironmentVariables: integrationKeys,
     },
-    networkIsolation: context.networkIsolation,
+    networkIsolation: {
+      method: context.networkIsolation.method,
+      enforced: context.networkIsolation.enforced,
+      detail: context.networkIsolation.detail,
+      ...(context.networkIsolation.compiler ? { compiler: context.networkIsolation.compiler } : {}),
+    },
   };
 }
 
@@ -2181,6 +2191,15 @@ export function validateEvidenceReport(report) {
   }
   if (!Array.isArray(report.limitations) || report.limitations.length === 0) {
     issues.push("limitations must be recorded");
+  }
+  let serialized = "";
+  try {
+    serialized = JSON.stringify(report);
+  } catch {
+    issues.push("evidence report is not JSON serializable");
+  }
+  if (/\/(?:tmp|home)\/|\\Users\\/.test(serialized)) {
+    issues.push("evidence report contains an unredacted absolute path");
   }
   return issues;
 }

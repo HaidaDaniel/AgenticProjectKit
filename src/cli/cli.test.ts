@@ -182,7 +182,7 @@ test("CLI help publishes worker v1 migration guidance while preserving invalid-u
   // Usage errors keep the original synopsis and do not append the help-only migration note.
   const invalidWork = await runCli(["work"]);
   assert.equal(invalidWork.exitCode, 1);
-  assert.match(invalidWork.stderr, /Usage: apk work <task-id>/);
+  assert.match(invalidWork.stderr, /Usage:\n  apk work <task-id>/);
   assert.doesNotMatch(invalidWork.stderr, /Worker v1 migration/);
   const invalidReview = await runCli(["review", "--reviewer", "codex-reviewer", "--prompt"]);
   assert.equal(invalidReview.exitCode, 1);

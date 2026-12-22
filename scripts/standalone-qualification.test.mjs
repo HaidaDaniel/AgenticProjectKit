@@ -287,7 +287,7 @@ test("harness end-to-end passes the complete local matrix on the current package
     assert.equal(byKey["independent-review"].evidence.gate.nextRole, null);
     assert.equal(byKey["local-operation"].evidence.networkIsolation.enforced, true);
     const serialized = JSON.stringify(report);
-    assert.doesNotMatch(serialized, /apk-standalone-qualification-/);
+    assert.doesNotMatch(serialized, /\/tmp\/|\\Users\\|\/home\//);
     assert.match(serialized, /<fixture>/);
   });
 });
