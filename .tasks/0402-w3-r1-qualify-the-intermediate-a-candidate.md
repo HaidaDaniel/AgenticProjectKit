@@ -1,7 +1,7 @@
 # Task 0402 - W3 R1 qualify the intermediate a candidate
 
-State: todo
-Owner: none
+State: doing
+Owner: opencode-w3-impl
 Mode: maintenance
 Lane: W3
 Scope: release,compatibility

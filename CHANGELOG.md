@@ -12,6 +12,13 @@ version. During pre-tag work, the package may advance while this entry continues
 the previous validated release. See the [release index](docs/releases/index.md) for the
 canonical version marker and promotion chronology.
 
+## Intermediate candidates
+
+Candidate [v0.6.6a](docs/releases/v0.6.6a.md) is prepared for package version `0.6.6+a`
+with the W1 review-admission and W2 handoff/gate changes. It is not tagged, published
+or validated; v0.6.6 remains the latest validated release and the default installation
+pin. See the [candidate note](docs/releases/v0.6.6a.md) for scope and limits.
+
 ## v0.6.6
 
 The [release note](docs/releases/v0.6.6.md) covers task history, interrupted verification,
