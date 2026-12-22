@@ -533,7 +533,7 @@ function checkPrematureValidatedClaim(note, candidateRelease, validatedVersion, 
 
   const versionSource = String.raw`v?\d+\.\d+\.\d+(?:[a-z]|\+[a-z])?`;
   const validationGap = `(?:\\s+(?:for|of)\\s+(?:(?:the\\s+)?(?:candidate\\s+)?${versionSource}(?:\\s+(?:release|build))?))?`;
-  const statusWords = "published|released|available|shipped|launched|live|installable|pushed|uploaded|deployed|tagged|distributed|validated|qualified|installed|public|downloadable";
+  const statusWords = "published|released|available|shipped|shipping|launched|live|installable|installed|downloaded|pushed|uploaded|deployed|tagged|distributed|validated|qualified|public|downloadable";
   const statusPattern = new RegExp(
     `\\b(?:${statusWords})\\b|` +
       `\\b(?:validation|qualification)\\b${validationGap}\\s+(?:is|has|have|had|was|were)\\s+(?:(?:now|already|fully|successfully|all|finally)\\s+)*(?:complete|completed|finished|done|passed|succeeded|green|ready)\\b|` +
@@ -543,8 +543,9 @@ function checkPrematureValidatedClaim(note, candidateRelease, validatedVersion, 
       `\\b(?:all\\s+)?(?:checks?|tests?|gates?)\\b${validationGap}\\s+(?:are|is|were|was)\\s+(?:(?:now|all|officially)\\s+)?green\\b|` +
       `\\b(?:(?:post-tag|pre-tag)\\s+)?(?:validation|qualification)\\s+(?:(?:has|have|had)\\s+)?(?:passed|completed|succeeded|finished)\\b|` +
       `\\bstable\\s+release\\b|` +
+      `\\b(?:can|could|may|will|would)\\s+(?:now\\s+)?(?:install|download|obtain|adopt|use|upgrade\\s+to)\\b|` +
       `\\bready\\s+(?:to\\s+(?:install|ship|publish|deploy|release)|for\\s+(?:installation|release|use|distribution|publication)|to\\s+be\\s+(?:installed|shipped|published|released|deployed))\\b|` +
-      `\\bis\\s+(?:now\\s+)?ready\\b(?!\\s+for\\s+(?:review|validation|testing|inspection|feedback|evaluation|documentation)\\b)|\\bis\\s+(?:now\\s+)?green\\b|` +
+      `\\bis\\s+(?:now\\s+)?ready\\b(?!\\s+(?:for\\s+(?:review|validation|qualification|testing|inspection|feedback|evaluation|documentation|post-tag\\s+validation|successful\\s+validation)\\b|to\\s+(?:begin|start|enter|run|undergo)\\b))|\\bis\\s+(?:now\\s+)?green\\b|` +
       `\\b(?:in|on)\\s+(?:the\\s+)?(?:registry|store|marketplace|remote|npm)\\b|` +
       `\\bis\\s+(?:now\\s+)?out\\b(?!\\s+of\\b)`,
     "gi",
@@ -557,8 +558,8 @@ function checkPrematureValidatedClaim(note, candidateRelease, validatedVersion, 
   const versionTokenPattern = new RegExp(versionSource, "gi");
   const negationAnywhere = /\b(?:not(?!\s+only)|never|no\s+longer|no|none|zero|nothing|neither|nor|cannot|can['’]t)\b|\bnon(?:-|\b)|\w+n['’]t/i;
   const conditionalKeyword = /\b(?:once|when|whenever|if|after|provided|assuming|subject\s+to|contingent\s+(?:on|upon)|awaiting)(?:\s+that)?\b/i;
-  const futureKeyword = /\b(?:will|would|shall|should|expected\s+to|planned\s+to|scheduled\s+to|going\s+to|set\s+to|to\s+be)\b/i;
-  const conditionalAfter = /\b(?:after|when|whenever|if|once|upon|pending|provided|assuming|subject\s+to|contingent\s+(?:on|upon)|awaiting|post-validation)\b|\bfollowing\s+(?:validation|qualification|publication|review|approval|checks?|tests?|verification|proof)\b|\bon\s+(?:(?:successful\s+)?validation|qualification|publication|release)\b/i;
+  const futureKeyword = /\b(?:will|would|shall|should|may|might|expected\s+to|planned\s+to|scheduled\s+to|going\s+to|set\s+to|to\s+be)\b/i;
+  const conditionalAfter = /\b(?:after|when|whenever|if|once|upon|pending|provided|assuming|subject\s+to|contingent\s+(?:on|upon)|awaiting|post-validation)\b|\bfollowing\s+(?:(?:successful|final|post-tag|full)\s+)?(?:validation|qualification|publication|review|approval|checks?|tests?|verification|proof)\b|\bon\s+(?:(?:successful\s+)?validation|qualification|publication|release)\b|\bexcept\b/i;
   const stableModifier = /\b(?:prior|previous|last|stable|current|latest|newest|earlier|older|existing|already|previously|validated|installable|tagged|released|published|shipped|launched)\s+(?:(?:validated|installable|tagged|stable|released|published|shipped|launched)\s+)*$/i;
 
   const splitRanges = (text, regex, baseOffset = 0) => {
@@ -581,14 +582,19 @@ function checkPrematureValidatedClaim(note, candidateRelease, validatedVersion, 
 
   let analysisText = claimText
     .replace(/\(([^()\n]*\b(?:is|are|was|were|has|have|had|will|would|can|could|should|shall|must|remains?|stays?|available|validated|published|released|shipped|launched|installable|green|ready|complete|completed|finished|passed|succeeded)\b[^()\n]*)\)/g, (match, inner) => `;${inner} `)
-    .replace(/\b(?:unlike|compared\s+to|versus|vs\.?|than)\s+[^,.;\n]+/gi, (phrase) => " ".repeat(phrase.length))
+    .replace(/\b(?:unlike|compared\s+to|versus|vs\.?|than)\s+[^,;\n]+/gi, (phrase) => " ".repeat(phrase.length))
     .replace(/\bif\s+(?:ever|needed|possible|any)\b,?/gi, (phrase) => " ".repeat(phrase.length));
   const normalizedAnalysisText = analysisText.replace(/\n/g, (newline, offset) => {
+    const lineStart = analysisText.lastIndexOf("\n", offset - 1) + 1;
+    const before = analysisText.slice(lineStart, offset);
     const after = analysisText.slice(offset + 1);
-    if (/^[ \t]*(?:\n|[-*+]\s|\d+\.\s|#|```)/.test(after)) return newline;
+    if (before.trim() === "" || /^[ \t]*(?:\n|[-*+]\s|\d+\.\s|#|```)/.test(after)) return newline;
     return " ";
   });
-  const rawSentences = splitRanges(normalizedAnalysisText, /[.!?](?=\s|$)|\n+/g);
+  const rawSentences = splitRanges(normalizedAnalysisText, /[.!?](?=\s|$)|\n+/g).map((range) => ({
+    ...range,
+    question: normalizedAnalysisText[range.start + range.text.length] === "?",
+  }));
   const sentences = [];
   for (let index = 0; index < rawSentences.length; index += 1) {
     const current = rawSentences[index];
@@ -596,18 +602,19 @@ function checkPrematureValidatedClaim(note, candidateRelease, validatedVersion, 
       while (index + 1 < rawSentences.length && /^\s*$/.test(rawSentences[index + 1].text)) index += 1;
       if (index + 1 < rawSentences.length) {
         const next = rawSentences[index + 1];
-        sentences.push({ text: normalizedAnalysisText.slice(current.start, next.start + next.text.length), start: current.start });
+        sentences.push({ text: normalizedAnalysisText.slice(current.start, next.start + next.text.length), start: current.start, question: current.question || next.question });
         index += 1;
         continue;
       }
     }
     sentences.push(current);
   }
-  let antecedentCandidate = false;
+  let antecedentCandidate = true;
   for (const sentence of sentences) {
-    antecedentCandidate = false;
-    const sentenceLatestLabel = /\b(?:latest|newest|current|most\s+recent)\b(?:\s*,?\s*(?:(?:and|or)\s+)?(?:validated|tagged|published|available|installable|stable|qualified|released|supported|production))*\s+release\b\s*(?:is\s*)?(?::|—|–|--)\s*(?:(?:the|a|an)\s+)?(?:candidate\s+)?/gi;
-    for (const match of sentence.text.matchAll(sentenceLatestLabel)) {
+    if (sentence.question) continue;
+    const sentenceLatestLabel = /\b(?:latest|newest|current)\b(?:\s*,?\s*(?:(?:and|or)\s+)?(?:validated|tagged|published|available|installable|stable|qualified|released|supported|production))*\s+(?:release|version|tag|build)(?:\s+(?:tag|version|build))?\b\s*(?:is\s*)?(?::|—|–|--)\s*(?:(?:the|a|an|our)\s+)?(?:(?:candidate|build|release|version|tag)\s+)*/gi;
+    const bareLatestLabel = /\b(?:latest|newest|current)\b\s*(?:is\b\s*(?:(?:the|a|an|our)\s+)?(?:(?:candidate|build|release|version|tag)\s+)*|:\s*(?:(?:the|a|an|our)\s+)?(?:(?:candidate|build|release|version|tag)\s+)*)/gi;
+    for (const match of [...sentence.text.matchAll(sentenceLatestLabel), ...sentence.text.matchAll(bareLatestLabel)]) {
       const tail = sentence.text.slice(match.index + match[0].length);
       const versionMatch = tail.match(/^\s*(v?\d+\.\d+\.\d+(?:[a-z]|\+[a-z])?)\b/i);
       if (versionMatch && candidateToken.test(versionMatch[1])) {
@@ -629,7 +636,7 @@ function checkPrematureValidatedClaim(note, candidateRelease, validatedVersion, 
       clauses = splitRanges(sentence.text, /;\s*|:\s*|\s+[—–-]\s+|\s+--\s+|,\s*(?:yet|while|whereas)\s+|\byet\b\s+(?=(?:it|this|that|they|these|those|the|a|an|candidate|build|release|tag|version|is|are|was|were|has|have|had|will|would|can|could|should|shall|may|might|must|v?\d+)\b)|\b(?:while|whereas)\b\s+/gi, sentence.start).map((clause) => ({ ...clause, conditional: false }));
     }
     for (const clause of clauses) {
-      const clauseConditional = clause.conditional || /^\s*(?:once|when|whenever|if(?!\s+(?:ever|needed|possible|any)\b)|after|provided|assuming|whether)\b/i.test(clause.text);
+      const clauseConditional = clause.conditional || /\bwhether\b/i.test(clause.text) || /^\s*(?:once|when|whenever|if(?!\s+(?:ever|needed|possible|any)\b)|after|provided|assuming)\b/i.test(clause.text);
       if (clauseConditional) continue;
       let previousPredicateHadLatestPhrase = false;
       const predicates = splitRanges(clause.text, predicateBoundary, clause.start);
@@ -689,6 +696,7 @@ function checkPrematureValidatedClaim(note, candidateRelease, validatedVersion, 
           if (afterVersions.length > 0) {
             return afterVersions.some((version) => candidateToken.test(version[0])) ? "candidate" : "stable";
           }
+          if (/\bstable\s+release\b/i.test(matchText)) return "stable";
           if (/\b(?:it|this|that|they|these|those)\b/i.test(predicateText)) {
             return antecedentCandidate ? "candidate" : "neutral";
           }
@@ -711,10 +719,10 @@ function checkPrematureValidatedClaim(note, candidateRelease, validatedVersion, 
         const latestMatches = [...predicateText.matchAll(new RegExp(latestPhrase.source, "gi"))];
         const latestPredicateMatches = [...predicateText.matchAll(new RegExp(latestPredicatePhrase.source, "gi"))];
         const stablePredicateMatches = [...predicateText.matchAll(new RegExp(stablePredicatePhrase.source, "gi"))];
-        const candidateBeforeAssociation = new RegExp(String.raw`(?:${candidateTokens})(?:\s+(?:release|build|candidate|tag|version))?\s+(?:(?:is|was|became|remains?|has\s+(?:(?:now|just|already)\s+)?become)\s+)?(?:the\s+)?$`, "i");
+        const candidateBeforeAssociation = new RegExp(String.raw`(?:${candidateTokens})(?:\s+(?:release|build|candidate|tag|version))?\s+(?:(?:is|was|became|remains?|has\s+(?:(?:now|just|already)\s+)?become)\s+)?(?:(?:the|our|a|an)\s+)?$`, "i");
         const availabilityBridge = String.raw`(?:(?:available|installable|installed|current|live|public|downloadable|stable|validated|published|released)\s+(?:as\s+|at\s+)?)?`;
         const candidateAfterAssociation = new RegExp(
-          String.raw`^\s*(?:(?:is|was|remains?|became|has\s+(?:(?:now|just|already)\s+)?become)\s+(?:(?:now|currently|already)\s+)?` + availabilityBridge + String.raw`(?:(?:the|a|an)\s+)?(?:(?:candidate|build|release|version)\s+){0,2}|(?:can|could|may)\s+be\s+(?:installed|used|obtained|upgraded)\s+(?:at\s+|as\s+)?(?:(?:the|a|an)\s+)?(?:(?:candidate|build|release|version)\s+){0,2}|(?:,\s*|:\s*|=\s*|—\s*|–\s*|--\s*)(?:(?:the|a|an)\s+)?(?:(?:candidate|build|release|version)\s+){0,2})(?:${candidateTokens})\b`,
+          String.raw`^\s*(?:(?:is|was|remains?|became|has\s+(?:(?:now|just|already)\s+)?become)\s+(?:(?:now|currently|already)\s+)?` + availabilityBridge + String.raw`(?:(?:the|a|an)\s+)?(?:(?:candidate|build|release|version)\s+){0,2}|(?:can|could|may)\s+be\s+(?:installed|used|obtained|upgraded)\s+(?:at\s+|as\s+)?(?:(?:the|a|an)\s+)?(?:(?:candidate|build|release|version)\s+){0,2}|(?:,\s*|:\s*|=\s*|—\s*|–\s*|--\s*)(?:(?:the|a|an)\s+)?(?:(?:candidate|build|release|version)\s+){0,2}|[^.;\n]{0,40}?\b(?:is|are|was|were|remains?|became|becomes)\b(?:(?!\b(?:being|prepared|planned|pending|future|upcoming)\b)[^.;\n]){0,40}?)(?:${candidateTokens})\b`,
           "i",
         );
         for (const match of latestMatches) {
