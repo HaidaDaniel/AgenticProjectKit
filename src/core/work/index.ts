@@ -20,6 +20,7 @@ import {
   captureTaskCompletionCandidate,
   evaluateTaskCompletionGate,
   readTaskFrontierUsage,
+  type TaskCompletionGateResult,
 } from "../tasks/gate.js";
 import { resolveTaskPolicy } from "../tasks/policy.js";
 import {
@@ -412,19 +413,12 @@ function evidenceResult(status: WorkerStatus): TaskEvidenceRecord["result"] {
   return "changes_requested";
 }
 
-async function resolveCanonicalWorkerRole(
-  rootDirectory: string,
-  taskDirectory: string,
-  task: ProjectTask,
-): Promise<WorkerRole | undefined> {
+export function resolveWorkerRoleFromGate(
+  task: Pick<ProjectTask, "state" | "owner">,
+  gate: TaskCompletionGateResult,
+): WorkerRole | undefined {
   if (task.state === "todo") return "implement";
   if (task.state !== "doing" && task.state !== "review") return undefined;
-
-  const gate = await evaluateTaskCompletionGate({
-    rootDirectory,
-    taskDirectory,
-    taskId: task.id,
-  });
   if (gate.review.freshness === "current" && gate.review.outcome !== undefined && gate.review.outcome !== "pass") {
     return "fix";
   }
@@ -438,6 +432,21 @@ async function resolveCanonicalWorkerRole(
     if (!currentIndependentPass) return "review";
   }
   return undefined;
+}
+
+async function resolveCanonicalWorkerRole(
+  rootDirectory: string,
+  taskDirectory: string,
+  task: ProjectTask,
+): Promise<WorkerRole | undefined> {
+  if (task.state === "todo") return "implement";
+  if (task.state !== "doing" && task.state !== "review") return undefined;
+  const gate = await evaluateTaskCompletionGate({
+    rootDirectory,
+    taskDirectory,
+    taskId: task.id,
+  });
+  return resolveWorkerRoleFromGate(task, gate);
 }
 
 async function nextWorkerRoleAfterResult(

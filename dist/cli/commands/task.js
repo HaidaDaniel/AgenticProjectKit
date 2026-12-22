@@ -4,11 +4,12 @@ import { readAgenticConfigFile } from "../../core/config/index.js";
 import { resolveContainedAgenticPath, resolveContainedRepositoryPath } from "../../core/config/paths.js";
 import { getTaskTemplate, resolveTaskTemplateType, TASK_TEMPLATE_TYPES, } from "../../core/templates/task-templates.js";
 import { TASK_HUMAN_DECISIONS, MAX_HUMAN_REVIEW_GRANT_PASSES, recordTaskHumanDecision, renderTaskHumanDecisionResult, cancelTask, previewTaskContractAmendment, startTaskEpoch, } from "../../core/tasks/index.js";
-import { archiveAllTasks, archiveTask, previewArchiveTask, previewArchiveTasks, buildTaskProvenance, buildTaskDeps, createTask, evaluateTaskCompletionGate, findTaskFile, listArchivedTaskFiles, listTaskFiles, loadTaskFile, readTaskEvidence, renderTaskPolicy, renderTaskDeps, renderTaskEvidence, renderTaskCompletionGate, renderTaskProvenance, renderTaskVerifyResult, renderRecordManualVerificationResult, recordManualVerification, renderDogfoodResult, renderDogfoodSession, recordDogfoodResult, resolveTaskPolicy, startDogfoodSession, TASK_MODES, TASK_RISKS, TASK_VERIFICATION_PROFILES, PACKAGED_DIST_CHECK_ID, mayIncludePackagedSource, repositoryPackagedDistContract, normalizeVerificationCommands, taskPathPatternMayMatchDistOutput, verifyTask, } from "../../core/tasks/index.js";
+import { archiveAllTasks, archiveTask, previewArchiveTask, previewArchiveTasks, buildTaskProvenance, buildTaskDeps, createTask, evaluateTaskCompletionGate, findTaskFile, listArchivedTaskFiles, listTaskFiles, loadTaskFile, readTaskEvidence, renderTaskPolicy, renderTaskDeps, renderTaskEvidence, renderTaskCompletionGate, projectTaskGateJson, renderTaskProvenance, renderTaskVerifyResult, renderRecordManualVerificationResult, recordManualVerification, renderDogfoodResult, renderDogfoodSession, recordDogfoodResult, resolveTaskPolicy, startDogfoodSession, TASK_MODES, TASK_RISKS, TASK_VERIFICATION_PROFILES, PACKAGED_DIST_CHECK_ID, mayIncludePackagedSource, repositoryPackagedDistContract, normalizeVerificationCommands, taskPathPatternMayMatchDistOutput, verifyTask, } from "../../core/tasks/index.js";
 import { TASK_EVIDENCE_LOCK_PATH } from "../../core/tasks/evidence.js";
 import { applyHistoricalReconciliation, previewHistoricalReconciliation, renderTaskReconciliation, } from "../../core/tasks/reconciliation.js";
 import { classifyDuplicateTaskCompletions, inspectTaskClaim, recoverTaskClaim, renderDuplicateCompletionClassification, renderTaskClaimInspection, renderTaskClaimRecovery, } from "../../core/tasks/claim-recovery.js";
 import { inspectLocalMutationLock, recoverLocalLock, renderLocalLockInspection, } from "../../core/tasks/lock.js";
+import { resolveWorkerRoleFromGate } from "../../core/work/index.js";
 const TASK_HELP_TEXT = [
     "Agentic Project Kit",
     "",
@@ -19,7 +20,7 @@ const TASK_HELP_TEXT = [
     "  apk task lock status [--kind <task|evidence>] [--json]",
     "  apk task lock recover --kind <task|evidence> [--force]",
     "  apk task policy <task-id>",
-    "  apk task gate <task-id>",
+    "  apk task gate <task-id> [--json]",
     "  apk task amendment preview <task-id> --actor <human-id> --reason <text> [--prior-snapshot <path>]",
     "  apk task epoch <task-id> --owner <agent-id> --reason <text> [--prior-snapshot <path> --actor <human-id> --approval-digest <sha256>]",
     "  apk task decision <task-id> --actor <human-id> --result <decision> --reason <text> [--passes <1-2>] [--commits <sha,sha,...>] [--owner <agent-id>]",
@@ -88,10 +89,12 @@ const TASK_GATE_HELP_TEXT = [
     "Agentic Project Kit",
     "",
     "Usage:",
-    "  apk task gate <task-id>",
+    "  apk task gate <task-id> [--json]",
     "",
     "Preview verification, scope, dependency, policy, evidence, and review gates.",
     "The command is read-only and reports blockers for the current candidate.",
+    "--json emits the versioned apk-task-gate-v1 projection with candidate identity, verification, review verdict, evidence IDs, blockers, and next role.",
+    "A null next role never means the task is done; only the owner completion gate can mark it done.",
 ].join("\n");
 const TASK_EPOCH_HELP_TEXT = [
     "Agentic Project Kit",
@@ -812,18 +815,36 @@ async function runGateSubcommand(argv) {
         console.log(TASK_GATE_HELP_TEXT);
         return 0;
     }
-    rejectUnknownOptions(argv);
-    if (argv.length !== 1) {
-        throw new Error("Usage: apk task gate <task-id>");
+    const json = argv.includes("--json");
+    const positional = argv.filter((arg) => {
+        if (arg === "--json")
+            return false;
+        if (arg.startsWith("-")) {
+            if (arg === "--help" || arg === "-h")
+                return false;
+            throw new Error(`Unknown option: ${arg}`);
+        }
+        return true;
+    });
+    if (positional.length !== 1) {
+        throw new Error("Usage: apk task gate <task-id> [--json]");
     }
     const rootDirectory = resolve(process.cwd());
     const config = await readAgenticConfigFile(rootDirectory);
+    const taskPath = await findTaskFile(rootDirectory, positional[0], config.taskDirectory);
+    const taskFile = await loadTaskFile(taskPath);
     const result = await evaluateTaskCompletionGate({
         rootDirectory,
         taskDirectory: config.taskDirectory,
-        taskId: argv[0],
+        taskId: positional[0],
     });
-    console.log(renderTaskCompletionGate(result));
+    if (json) {
+        const nextRole = resolveWorkerRoleFromGate(taskFile.task, result) ?? null;
+        console.log(JSON.stringify(projectTaskGateJson(result, taskFile.task.state, nextRole), null, 2));
+    }
+    else {
+        console.log(renderTaskCompletionGate(result));
+    }
     return result.passed ? 0 : 1;
 }
 async function runEpochSubcommand(argv) {

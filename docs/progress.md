@@ -2,7 +2,7 @@
 
 ## Orchestration campaign W2
 
-0391 resolves fix-worker handoffs from current canonical candidate evidence. Stale worker failures are excluded, a newer current review pass clears older failures, run IDs and omission markers are preserved, and missing provenance or ambiguous ordering holds issuance. Regression coverage exercises stale failure/current standalone rejection/newer pass and malformed sources. W2 continues with 0392, 0393, then Orchestrator 0248. No release pin changed.
+0391 resolves fix-worker handoffs from current canonical candidate evidence. Stale worker failures are excluded, a newer current review pass clears older failures, run IDs and omission markers are preserved, and missing provenance or ambiguous ordering holds issuance. Regression coverage exercises stale failure/current standalone rejection/newer pass and malformed sources. 0392 adds the versioned `apk task gate --json` (`apk-task-gate-v1`) projection reusing canonical gate facts plus state and next role without changing text output or exit codes; explicit null next role never implies done. W2 continues with 0393, then Orchestrator 0248. No release pin changed.
 
 ## Orchestration campaign W1.2
 

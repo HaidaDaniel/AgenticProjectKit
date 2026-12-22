@@ -269,16 +269,11 @@ function evidenceResult(status) {
         return "fail";
     return "changes_requested";
 }
-async function resolveCanonicalWorkerRole(rootDirectory, taskDirectory, task) {
+export function resolveWorkerRoleFromGate(task, gate) {
     if (task.state === "todo")
         return "implement";
     if (task.state !== "doing" && task.state !== "review")
         return undefined;
-    const gate = await evaluateTaskCompletionGate({
-        rootDirectory,
-        taskDirectory,
-        taskId: task.id,
-    });
     if (gate.review.freshness === "current" && gate.review.outcome !== undefined && gate.review.outcome !== "pass") {
         return "fix";
     }
@@ -293,6 +288,18 @@ async function resolveCanonicalWorkerRole(rootDirectory, taskDirectory, task) {
             return "review";
     }
     return undefined;
+}
+async function resolveCanonicalWorkerRole(rootDirectory, taskDirectory, task) {
+    if (task.state === "todo")
+        return "implement";
+    if (task.state !== "doing" && task.state !== "review")
+        return undefined;
+    const gate = await evaluateTaskCompletionGate({
+        rootDirectory,
+        taskDirectory,
+        taskId: task.id,
+    });
+    return resolveWorkerRoleFromGate(task, gate);
 }
 async function nextWorkerRoleAfterResult(rootDirectory, taskDirectory, task, result) {
     if (result.status !== "completed") {

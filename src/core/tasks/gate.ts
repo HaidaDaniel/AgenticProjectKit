@@ -29,6 +29,7 @@ import {
   type ProjectTask,
   type TaskClaimBaseline,
   type TaskFileScopeResult,
+  type TaskState,
 } from "./index.js";
 import {
   compareTaskEvidenceFreshness,
@@ -59,6 +60,7 @@ import {
   repositoryPackagedDistContract,
 } from "./package-contract.js";
 import type { ResourceCostClass } from "../resources/index.js";
+import type { WorkerRole } from "../work/contract.js";
 import { listWorkerSessions, readActiveWorkerSession } from "../work/session.js";
 import {
   readTaskReconciliations,
@@ -150,6 +152,29 @@ export interface TaskCompletionGateResult {
     passesUsed: number;
     frontierPasses: number;
     frontierRuns: number;
+  };
+}
+
+export const TASK_GATE_JSON_PROTOCOL = "apk-task-gate-v1" as const;
+
+export interface TaskGateJsonProjection extends TaskCompletionGateResult {
+  protocol: typeof TASK_GATE_JSON_PROTOCOL;
+  state: TaskState;
+  nextRole: WorkerRole | null;
+  reviewVerdict: TaskEvidenceRecord["result"] | null;
+}
+
+export function projectTaskGateJson(
+  result: TaskCompletionGateResult,
+  state: TaskState,
+  nextRole: WorkerRole | null,
+): TaskGateJsonProjection {
+  return {
+    protocol: TASK_GATE_JSON_PROTOCOL,
+    ...result,
+    state,
+    nextRole,
+    reviewVerdict: result.review.outcome ?? null,
   };
 }
 

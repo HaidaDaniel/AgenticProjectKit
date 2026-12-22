@@ -1,7 +1,7 @@
 # Task 0392 - W2 Expose machine readable gate and next role
 
-State: todo
-Owner: none
+State: doing
+Owner: opencode-w2-impl
 Mode: maintenance
 Lane: implementation
 Scope: cli,gate

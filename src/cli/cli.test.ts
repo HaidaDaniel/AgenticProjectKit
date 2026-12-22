@@ -10,7 +10,7 @@ import ts from "typescript";
 
 import { readCliVersion } from "./version.js";
 import { DEFAULT_AGENT_POLICY, renderLegacyAgentExportFile } from "../core/exporters/index.js";
-import { startWork } from "../core/work/index.js";
+import { resolveWorkerRoleFromGate, startWork } from "../core/work/index.js";
 import { createWorkerPackage, parseWorkerPackage, parseWorkerResult, serializeWorkerPackage, WORKER_AUTHORITY_CHARACTERS, WORKER_ROLES } from "../core/work/contract.js";
 import { EXECUTION_ROLES } from "../core/execution/index.js";
 import {
@@ -27,7 +27,7 @@ import {
   type WorkspaceRecord,
 } from "../core/workspaces/index.js";
 import { acquireTaskReservation, forceReleaseTaskReservation, releaseTaskReservation } from "../core/workspaces/reservations.js";
-import { appendTaskEvidence, captureTaskEvidenceSubject, parseTaskContractSnapshot, parseTaskMarkdown, taskContractSnapshot } from "../core/tasks/index.js";
+import { appendTaskEvidence, captureTaskEvidenceSubject, parseTaskContractSnapshot, parseTaskMarkdown, projectTaskGateJson, taskContractSnapshot, type TaskCompletionGateResult, type TaskEvidenceCandidateSubject } from "../core/tasks/index.js";
 import {
   PUBLIC_COMMANDS,
   renderCliHelp,
@@ -5072,6 +5072,297 @@ test("CLI task gate --help shows usage", async () => {
   assert.equal(result.exitCode, 0);
   assert.match(result.stdout, /apk task gate <task-id>/);
   assert.match(result.stdout, /read-only/);
+  assert.match(result.stdout, /--json/);
+  assert.match(result.stdout, /apk-task-gate-v1/);
+});
+
+test("CLI task gate --json emits versioned facts without changing text defaults, exit codes, or state", async () => {
+  await withTempDirectory(async (directory) => {
+    const tasksDir = join(directory, ".tasks");
+    await mkdir(tasksDir, { recursive: true });
+    const taskPath = join(tasksDir, "0001-gated-task.md");
+    await writeFile(taskPath, buildTaskMarkdown("0001", "Gated Task", "doing", "codex-owner"), "utf8");
+    const original = await readFile(taskPath, "utf8");
+
+    const text = await runCli(["task", "gate", "0001"], directory);
+    const json = await runCli(["task", "gate", "0001", "--json"], directory);
+    assert.equal(text.exitCode, 1);
+    assert.equal(json.exitCode, 1);
+    assert.match(text.stdout, /Gate: blocked/);
+    assert.doesNotMatch(text.stdout, /apk-task-gate-v1|"passed"/);
+    const payload = JSON.parse(json.stdout) as {
+      protocol: string;
+      taskId: string;
+      state: string;
+      passed: boolean;
+      subject: { taskId: string; candidateId: string; baselineId: string; worktreeId: string };
+      policy: { requirements: { assurance: string } };
+      verification: Array<{ checkId: string; result: string }>;
+      review: { freshness: string };
+      reviewVerdict: string | null;
+      blockers: string[];
+      evidenceIds: string[];
+      nextRole: string | null;
+    };
+    assert.equal(payload.protocol, "apk-task-gate-v1");
+    assert.equal(payload.taskId, "0001");
+    assert.equal(payload.state, "doing");
+    assert.equal(payload.passed, false);
+    assert.equal(payload.subject.taskId, "0001");
+    assert.match(payload.subject.candidateId, /^candidate:/);
+    assert.match(payload.subject.baselineId, /^unclaimed:/);
+    assert.match(payload.subject.worktreeId, /^worktree:/);
+    assert.equal(payload.policy.requirements.assurance, "none");
+    assert.equal(payload.verification[0]?.checkId, "check-1");
+    assert.equal(payload.verification[0]?.result, "missing");
+    assert.equal(payload.review.freshness, "missing");
+    assert.equal(payload.reviewVerdict, null);
+    assert.ok(payload.blockers.some((blocker) => blocker.includes("missing verification evidence")));
+    assert.deepEqual(payload.evidenceIds, []);
+    assert.equal(payload.nextRole, "verify");
+    assert.equal(await readFile(taskPath, "utf8"), original);
+  });
+
+  await withTempDirectory(async (directory) => {
+    const git = async (...args: string[]) => {
+      await execFileAsync("git", args, { cwd: directory });
+    };
+    await git("init", "--quiet");
+    await git("config", "user.email", "codex@example.test");
+    await git("config", "user.name", "Codex");
+    await mkdir(join(directory, ".tasks"), { recursive: true });
+    const check = JSON.stringify({
+      id: "smoke",
+      type: "automated",
+      required: true,
+      environment: "local",
+      profile: "deterministic",
+      command: 'node -e "process.exit(0)"',
+    });
+    const markdown = buildTaskMarkdown("0001", "Passing Gate", "todo")
+      .replace("## Verification commands\n\n- pnpm test", `## Verification\n\n- \`${check}\``);
+    const taskPath = join(directory, ".tasks", "0001-passing-gate.md");
+    await writeFile(taskPath, markdown, "utf8");
+    await git("add", ".");
+    await git("commit", "--quiet", "-m", "initial");
+    assert.equal((await runCli([
+      "agent", "register", "--id", "codex-owner", "--platform", "codex", "--model", "gpt-5",
+    ], directory)).exitCode, 0);
+    assert.equal((await runCli(["claim", "0001", "--owner", "codex-owner"], directory)).exitCode, 0);
+    const verified = await runCli(["task", "verify", "0001", "--owner", "codex-owner"], directory);
+    assert.equal(verified.exitCode, 0, `${verified.stdout}${verified.stderr}`);
+
+    const text = await runCli(["task", "gate", "0001"], directory);
+    const json = await runCli(["task", "gate", "0001", "--json"], directory);
+    assert.equal(text.exitCode, 0, text.stdout);
+    assert.equal(json.exitCode, 0, json.stdout);
+    assert.match(text.stdout, /Gate: pass/);
+    const payload = JSON.parse(json.stdout) as {
+      protocol: string;
+      state: string;
+      passed: boolean;
+      verification: Array<{ checkId: string; result: string; freshness: string; evidenceId?: string }>;
+      evidenceIds: string[];
+      nextRole: string | null;
+    };
+    assert.equal(payload.protocol, "apk-task-gate-v1");
+    assert.equal(payload.state, "doing");
+    assert.equal(payload.passed, true);
+    assert.equal(payload.verification[0]?.checkId, "smoke");
+    assert.equal(payload.verification[0]?.result, "pass");
+    assert.equal(payload.verification[0]?.freshness, "current");
+    assert.ok(payload.verification[0]?.evidenceId);
+    assert.ok(payload.evidenceIds.includes(payload.verification[0]!.evidenceId!));
+    assert.equal(payload.nextRole, null);
+    assert.match(await readFile(taskPath, "utf8"), /State: doing/);
+  });
+});
+
+test("CLI task gate --json reports stale review evidence and routes to review", async () => {
+  await withTempDirectory(async (directory) => {
+    const git = async (...args: string[]) => {
+      await execFileAsync("git", args, { cwd: directory });
+    };
+    await git("init", "--quiet");
+    await git("config", "user.email", "fixture@example.test");
+    await git("config", "user.name", "Fixture");
+    await mkdir(join(directory, ".tasks"), { recursive: true });
+    await writeFile(join(directory, ".gitignore"), ".agentic/\n", "utf8");
+    const check = JSON.stringify({
+      id: "worker-check",
+      type: "automated",
+      required: true,
+      environment: "local",
+      profile: "report",
+      command: "node --version",
+      evidence: "synthetic report",
+    });
+    const markdown = buildTaskMarkdown("0001", "Stale Review", "todo")
+      .replace("Risk: low", "Risk: medium")
+      .replace("Tags: none", "Tags: worker")
+      .replace("- .tasks/0001-task.md", "- example.txt")
+      .replace("## Verification commands\n\n- pnpm test", `## Verification\n\n- \`${check}\``);
+    await writeFile(join(directory, ".tasks", "0001-stale-review.md"), markdown, "utf8");
+    await git("add", ".gitignore", ".tasks/0001-stale-review.md");
+    await git("commit", "--quiet", "-m", "initial");
+    for (const id of ["fixture-owner", "fixture-reviewer"]) {
+      assert.equal((await runCli([
+        "agent", "register", "--id", id, "--platform", "codex", "--model", "fixture",
+      ], directory)).exitCode, 0);
+    }
+    assert.equal((await runCli(["claim", "0001", "--owner", "fixture-owner"], directory)).exitCode, 0);
+    const verified = await runCli(["task", "verify", "0001", "--owner", "fixture-owner"], directory);
+    assert.equal(verified.exitCode, 0, verified.stdout + verified.stderr);
+    const records = (await readFile(join(directory, ".agentic/evidence.jsonl"), "utf8"))
+      .trim().split("\n").map((line) => JSON.parse(line) as { subject: Record<string, unknown> });
+    await appendTaskEvidence(directory, {
+      taskId: "0001",
+      runId: "review-stale",
+      agent: "fixture-reviewer",
+      gateEligible: true,
+      type: "review",
+      result: "pass",
+      time: "2026-02-01T00:00:00.000Z",
+      subject: { ...records[0]!.subject, candidateId: "candidate:other" } as unknown as TaskEvidenceCandidateSubject,
+      reviewer: "fixture-reviewer",
+      findings: ["advisory: stale pass"],
+    });
+    const gate = await runCli(["task", "gate", "0001", "--json"], directory);
+    assert.equal(gate.exitCode, 1);
+    const payload = JSON.parse(gate.stdout) as {
+      passed: boolean;
+      review: { freshness: string; outcome?: string };
+      reviewVerdict: string | null;
+      blockers: string[];
+      nextRole: string | null;
+    };
+    assert.equal(payload.passed, false);
+    assert.equal(payload.review.freshness, "stale");
+    assert.equal(payload.review.outcome, "pass");
+    assert.equal(payload.reviewVerdict, "pass");
+    assert.ok(payload.blockers.some((blocker) => blocker.includes("another candidate revision")));
+    assert.equal(payload.nextRole, "review");
+  });
+});
+
+test("gate JSON projection and next role cover five assurance levels and stale evidence", () => {
+  const evidenceId = "evidence-1797950000000-abcdef";
+  const baseGate = (
+    assurance: "none" | "self-check" | "fresh-context" | "independent" | "diverse",
+    independentReview: boolean,
+    overrides: Partial<TaskCompletionGateResult> = {},
+  ): TaskCompletionGateResult => ({
+    taskId: "0001",
+    passed: true,
+    subject: {
+      taskId: "0001",
+      repository: "git",
+      headSha: "a".repeat(40),
+      baselineId: "baseline:" + "b".repeat(64),
+      candidateId: "candidate:" + "c".repeat(64),
+      worktreeId: "worktree:" + "d".repeat(64),
+    },
+    changedFiles: ["src/file.ts"],
+    outOfScopeFiles: [],
+    forbiddenTouchedFiles: [],
+    policy: {
+      taskId: "0001",
+      risk: "medium",
+      classifications: [],
+      requirements: {
+        automatedVerification: true,
+        scope: true,
+        independentReview,
+        reviewLevel: independentReview ? "independent" : "none",
+        evidenceRequired: false,
+        evidenceCategories: [],
+        assurance,
+        assuranceTriggers: [],
+      },
+      declaredEvidenceCategories: [],
+      blockers: [],
+      diagnostics: [],
+      reasons: [],
+      legacyCompatible: false,
+    },
+    dependencies: [],
+    verification: [{
+      checkId: "check-1",
+      required: true,
+      result: "pass",
+      freshness: "current",
+      evidenceId,
+      reason: "current verification evidence passed",
+    }],
+    review: independentReview
+      ? { freshness: "missing", reason: "missing independent review evidence" }
+      : { freshness: "missing", reason: "independent review is not required" },
+    evidenceIds: [evidenceId],
+    blockers: [],
+    diagnostics: [],
+    comparisonKnown: true,
+    resourceUsageAtEval: { passesUsed: 0, frontierPasses: 0, frontierRuns: 0 },
+    ...overrides,
+  });
+
+  for (const [assurance, independentReview] of [
+    ["none", false],
+    ["self-check", false],
+    ["fresh-context", true],
+    ["independent", true],
+    ["diverse", true],
+  ] as const) {
+    const gate = baseGate(assurance, independentReview);
+    const next = resolveWorkerRoleFromGate({ state: "doing", owner: "owner" }, gate);
+    assert.equal(next, independentReview ? "review" : undefined, assurance);
+    const projected = projectTaskGateJson(gate, "doing", next ?? null);
+    assert.equal(projected.protocol, "apk-task-gate-v1");
+    assert.equal(projected.policy.requirements.assurance, assurance);
+    assert.equal(projected.reviewVerdict, null);
+    assert.equal(projected.nextRole, independentReview ? "review" : null);
+  }
+
+  const passedReview = {
+    freshness: "current" as const,
+    outcome: "pass" as const,
+    reviewer: "reviewer",
+    evidenceId,
+    reason: "current independent review passed",
+  };
+  for (const assurance of ["fresh-context", "independent", "diverse"] as const) {
+    const gate = baseGate(assurance, true, { review: passedReview });
+    assert.equal(resolveWorkerRoleFromGate({ state: "doing", owner: "owner" }, gate), undefined);
+    assert.equal(projectTaskGateJson(gate, "doing", null).reviewVerdict, "pass");
+  }
+
+  const staleReview = baseGate("fresh-context", true, {
+    review: { freshness: "stale", outcome: "pass", reviewer: "reviewer", evidenceId, reason: "review evidence stale" },
+  });
+  assert.equal(resolveWorkerRoleFromGate({ state: "doing", owner: "owner" }, staleReview), "review");
+  assert.equal(projectTaskGateJson(staleReview, "doing", "review").reviewVerdict, "pass");
+
+  const staleVerification = baseGate("none", false, {
+    verification: [{
+      checkId: "check-1",
+      required: true,
+      result: "pass",
+      freshness: "stale",
+      evidenceId,
+      reason: "verification evidence stale",
+    }],
+  });
+  assert.equal(resolveWorkerRoleFromGate({ state: "doing", owner: "owner" }, staleVerification), "verify");
+
+  const diverseBlocked = baseGate("diverse", true, {
+    passed: false,
+    review: passedReview,
+    blockers: ["Diverse assurance requires current passing review evidence from two model/resource families."],
+  });
+  assert.equal(resolveWorkerRoleFromGate({ state: "doing", owner: "owner" }, diverseBlocked), undefined);
+  const projectedBlocked = projectTaskGateJson(diverseBlocked, "doing", null);
+  assert.equal(projectedBlocked.passed, false);
+  assert.equal(projectedBlocked.nextRole, null);
+  assert.ok(projectedBlocked.blockers.length > 0);
 });
 
 test("CLI task epoch accepts flag values without treating them as task ids", async () => {

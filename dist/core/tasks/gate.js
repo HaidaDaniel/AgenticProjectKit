@@ -8,6 +8,16 @@ import { MAX_EFFECTIVE_REVIEW_PASSES, resolveTaskPolicy, } from "./policy.js";
 import { isPackagedInputPath, packagedDistTaskContractBlockers, repositoryPackagedDistContract, } from "./package-contract.js";
 import { listWorkerSessions, readActiveWorkerSession } from "../work/session.js";
 import { readTaskReconciliations, readTaskReconciliation, validateTaskReconciliationForGate, } from "./reconciliation.js";
+export const TASK_GATE_JSON_PROTOCOL = "apk-task-gate-v1";
+export function projectTaskGateJson(result, state, nextRole) {
+    return {
+        protocol: TASK_GATE_JSON_PROTOCOL,
+        ...result,
+        state,
+        nextRole,
+        reviewVerdict: result.review.outcome ?? null,
+    };
+}
 export class TaskCompletionGateError extends Error {
     gate;
     constructor(gate) {
