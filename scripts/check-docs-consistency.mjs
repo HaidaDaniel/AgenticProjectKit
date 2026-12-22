@@ -226,8 +226,18 @@ function stableReleaseTagLabel(cell) {
 
 function checkStableReleaseTable(releaseIndex, issues) {
   const lines = releaseIndex.split(/\r?\n/);
-  const headingIndex = lines.findIndex((line) => line.trim() === "## Versioned release records");
-  if (headingIndex === -1) return;
+  const headings = [];
+  for (let index = 0; index < lines.length; index += 1) {
+    if (lines[index].trim() === "## Versioned release records") headings.push(index);
+  }
+  if (headings.length === 0) {
+    report(issues, "docs/releases/index.md", 1, "missing the structured '## Versioned release records' section");
+    return;
+  }
+  if (headings.length > 1) {
+    report(issues, "docs/releases/index.md", headings[1] + 1, "duplicate '## Versioned release records' section");
+  }
+  const headingIndex = headings[0];
   let inTable = false;
   for (let index = headingIndex + 1; index < lines.length; index += 1) {
     const line = lines[index];
@@ -249,7 +259,11 @@ function checkStableReleaseTable(releaseIndex, issues) {
   }
 }
 
-async function checkIntermediateIndex(root, releaseIndex, validatedVersion, issues) {
+function isPrematureIntermediateState(state) {
+  return state === "candidate" || state === "failed";
+}
+
+async function checkIntermediateIndex(root, releaseIndex, issues) {
   const rowsByTag = new Map();
   const rowsByPackageVersion = new Map();
   const lines = releaseIndex.split(/\r?\n/);
@@ -349,14 +363,6 @@ async function checkIntermediateIndex(root, releaseIndex, validatedVersion, issu
     const proofCell = cells[7].trim();
     const proofEmpty = isPlaceholderCell(proofCell);
 
-    if (validatedVersion && tagInfo && noteText && (state === "candidate" || state === "failed")) {
-      checkPrematureValidatedClaim(noteText, {
-        tagLabel: tagInfo.tagLabel,
-        text: `${tagInfo.numericText}+${tagInfo.letter}`,
-        noteBase: `v${tagInfo.tagLabel}`,
-      }, validatedVersion, issues);
-    }
-
     if (state === "candidate") {
       if ([cells[4], cells[5], cells[6], cells[7]].some((cell) => stripCodeCell(cell) === "")) {
         report(issues, "docs/releases/index.md", lineNumberHere, `candidate intermediate v${tagInfo?.tagLabel ?? "?"} must use — for fields that do not exist before publication`);
@@ -422,17 +428,18 @@ async function checkIntermediateIndex(root, releaseIndex, validatedVersion, issu
     }
 
     if (tagInfo) {
+      const rowPackageVersion = packageInfo?.packageVersion ?? `${tagInfo.numericText}+${tagInfo.letter}`;
       if (rowsByTag.has(tagInfo.tagLabel)) {
         report(issues, "docs/releases/index.md", lineNumberHere, `duplicate intermediate tag v${tagInfo.tagLabel}`);
       } else {
-        rowsByTag.set(tagInfo.tagLabel, { state, line: lineNumberHere, packageVersion: packageInfo?.packageVersion });
+        rowsByTag.set(tagInfo.tagLabel, { state, line: lineNumberHere, packageVersion: rowPackageVersion, tagLabel: tagInfo.tagLabel, noteText });
       }
     }
     if (packageInfo) {
       if (rowsByPackageVersion.has(packageInfo.packageVersion)) {
         report(issues, "docs/releases/index.md", lineNumberHere, `duplicate intermediate package version ${packageInfo.packageVersion}`);
       } else {
-        rowsByPackageVersion.set(packageInfo.packageVersion, { state, line: lineNumberHere, tagLabel: tagInfo?.tagLabel });
+        rowsByPackageVersion.set(packageInfo.packageVersion, { state, line: lineNumberHere, tagLabel: tagInfo?.tagLabel, noteText });
       }
     }
   }
@@ -499,24 +506,34 @@ function checkPrematureValidatedClaim(note, candidateRelease, validatedVersion, 
   const closing = String.raw`(?:[)\]"'”’]+)?`;
   const versionSubject = String.raw`\b${candidate}\b${closing}(?:\s+${noun}${closing}){0,2}`;
   const genericSubject = String.raw`\b(?:the\s+)?(?:candidate\s+build|candidate|build|release|tag|version)\b`;
-  const publishedStatus = String.raw`(?:(?:has|have)\s+(?:(?:(?:already|currently|now|just)\s+)?been\s+)?|(?:is|was|were|got|became)\s+)(?:(?:already|currently|now|just|publicly|officially)\s+)*(?:published|released|available|shipped|launched|live|installable)\b`;
-  const validatedStatus = String.raw`(?:(?:(?:has|have)\s+(?:(?:(?:already|currently|now|just)\s+)?been\s+)?|(?:is|was|were|got|became)\s+)(?:(?:already|currently|now|just|publicly|officially)\s+)*(?:validated|qualified)|(?:(?:has|have)\s+(?:(?:already|currently|now|just)\s+)?)?(?:passed|passes|completed)\s+(?:post-tag\s+)?(?:validation|qualification))\b`;
+  const statusAdverbs = String.raw`(?:(?:already|currently|now|just|publicly|officially|successfully|fully)\s+)*`;
+  const postTagNoun = String.raw`(?:(?:its|the|all)\s+)?(?:post-tag\s+)?(?:validation|qualification)`;
+  const publishedStatus = String.raw`(?:(?:has|have)\s+(?:(?:(?:already|currently|now|just)\s+)?been\s+)?|(?:is|was|were|got|became)\s+)${statusAdverbs}(?:published|released|available|shipped|launched|live|installable|pushed|uploaded|deployed|tagged|distributed)\b`;
+  const validatedStatus = String.raw`(?:(?:(?:has|have)\s+(?:(?:(?:already|currently|now|just)\s+)?been\s+)?|(?:is|was|were|got|became)\s+)${statusAdverbs}(?:validated|qualified)|(?:(?:has|have)\s+(?:(?:already|currently|now|just)\s+)?)?(?:passed|passes|completed)\s+${postTagNoun})\b`;
   const conditionalPrefix = /\b(?:once|when|whenever|if|after|before|until|unless|provided|assuming|while)(?:\s+that)?\s+(?:(?:the|a|an)\s+)?(?:release\s+|build\s+|candidate\s+|tag\s+|version\s+){0,2}$/i;
+  const conditionalClause = /\b(?:once|when|whenever|if|after|before|until|unless|provided|assuming|while)(?:\s+that)?\b[^.;!?\r\n]*,\s*(?:(?:the|a|an)\s+)?(?:release\s+|build\s+|candidate\s+|tag\s+|version\s+){0,2}(?:(?:is|are|was|were|has|have|will|would|can|could|should)\s+)?$/i;
   const conditionalSuffix = /^\s*(?:only\s+)?(?:after|when|if|once|upon|until|unless|following|pending|provided|assuming)\b/i;
-  const stableSubjectPrefix = /\b(?:prior|previous|stable|current|latest|earlier|older|existing|validated|installable|tagged|released|published)\s+(?:(?:validated|installable|tagged|stable|released|published)\s+)*$/i;
+  const stableSubjectPrefix = /\b(?:prior|previous|last|stable|current|latest|earlier|older|existing|validated|installable|tagged|released|published)\s+(?:(?:validated|installable|tagged|stable|released|published)\s+)*$/i;
   const versionSubjectPrefix = /(?:^|[^A-Za-z0-9._+-])v?\d+\.\d+\.\d+(?:[a-z]|\+[a-z])?[ \t]*$/;
+  const conditionalLead = (prefix) => conditionalPrefix.test(prefix) || conditionalClause.test(prefix);
+  const tagConjunction = String.raw`(?:,?\s+(?:and\s+|or\s+)?(?:tagged|installable))*`;
 
-  const latestReleasePattern = new RegExp(String.raw`latest validated(?:,?\s+(?:tagged|installable))*\s+release\s*(?:is|:|=)\s*(?:(?:now|currently|already)\s+)?v?(${claimVersion})`, "gi");
+  const latestReleasePattern = new RegExp(String.raw`latest validated${tagConjunction}\s+release\s*(?:is|:|=)\s*(?:(?:now|currently|already)\s+)?(?:(?:the|a|an)\s+)?v?(${claimVersion})`, "gi");
   for (const match of claimText.matchAll(latestReleasePattern)) {
+    const start = match.index;
+    const end = start + match[0].length;
+    if (conditionalLead(claimText.slice(0, start)) || conditionalSuffix.test(claimText.slice(end))) continue;
     if (match[1] !== validatedVersion) {
-      report(issues, `docs/releases/${candidateRelease.noteBase}.md`, lineNumber(note, match.index), `candidate note claims latest validated tagged release v${match[1]}; canonical validated release is v${validatedVersion}`);
+      report(issues, `docs/releases/${candidateRelease.noteBase}.md`, lineNumber(note, start), `candidate note claims latest validated tagged release v${match[1]}; canonical validated release is v${validatedVersion}`);
     }
   }
 
-  const reversedLatestPattern = new RegExp(String.raw`\b${candidate}\b${closing}\s+(?:is|became)\s+(?:(?:now|currently)\s+)?the\s+latest\s+validated(?:,?\s+(?:tagged|installable))*\s+release\b`, "gi");
+  const reversedLatestPattern = new RegExp(String.raw`\b${candidate}\b${closing}\s+(?:is|became|has\s+(?:(?:now|just|already)\s+)?become)\s+(?:(?:now|currently)\s+)?the\s+latest\s+validated${tagConjunction}\s+release\b`, "gi");
   for (const match of claimText.matchAll(reversedLatestPattern)) {
-    if (conditionalPrefix.test(claimText.slice(0, match.index))) continue;
-    report(issues, `docs/releases/${candidateRelease.noteBase}.md`, lineNumber(note, match.index), `candidate note claims latest validated tagged release v${candidateRelease.tagLabel}; canonical validated release is v${validatedVersion}`);
+    const start = match.index;
+    const end = start + match[0].length;
+    if (conditionalLead(claimText.slice(0, start)) || conditionalSuffix.test(claimText.slice(end))) continue;
+    report(issues, `docs/releases/${candidateRelease.noteBase}.md`, lineNumber(note, start), `candidate note claims latest validated tagged release v${candidateRelease.tagLabel}; canonical validated release is v${validatedVersion}`);
   }
 
   // Keep the predicate adjacent to its version subject: a nearby stable
@@ -529,7 +546,7 @@ function checkPrematureValidatedClaim(note, candidateRelease, validatedVersion, 
       const prefix = claimText.slice(0, start);
       // A condition introducing this subject describes a possible future state.
       // This is a bounded prose check, not a general English grammar parser.
-      if (conditionalPrefix.test(prefix)) continue;
+      if (conditionalLead(prefix)) continue;
       if (conditionalSuffix.test(claimText.slice(end))) continue;
       if (isGeneric && (stableSubjectPrefix.test(prefix) || versionSubjectPrefix.test(prefix))) continue;
       report(issues, `docs/releases/${candidateRelease.noteBase}.md`, lineNumber(note, start), `candidate note claims release v${candidateRelease.tagLabel} is already published or available; qualify the statement until validation (canonical validated release is v${validatedVersion})`);
@@ -540,7 +557,7 @@ function checkPrematureValidatedClaim(note, candidateRelease, validatedVersion, 
       const start = match.index;
       const end = start + match[0].length;
       const prefix = claimText.slice(0, start);
-      if (conditionalPrefix.test(prefix)) continue;
+      if (conditionalLead(prefix)) continue;
       if (conditionalSuffix.test(claimText.slice(end))) continue;
       if (isGeneric && (stableSubjectPrefix.test(prefix) || versionSubjectPrefix.test(prefix))) continue;
       report(issues, `docs/releases/${candidateRelease.noteBase}.md`, lineNumber(note, start), `candidate note claims release v${candidateRelease.tagLabel} is already validated before post-tag validation (canonical validated release is v${validatedVersion})`);
@@ -877,7 +894,7 @@ export async function checkDocumentationConsistency(root, expectedCliReference) 
   const validatedRelease = validatedReleaseVersion(releaseIndex, issues);
   const validatedVersion = validatedRelease?.text ?? "";
   checkStableReleaseTable(releaseIndex, issues);
-  const intermediateIndex = await checkIntermediateIndex(root, releaseIndex, validatedVersion, issues);
+  const intermediateIndex = await checkIntermediateIndex(root, releaseIndex, issues);
 
   if (packageRelease && validatedRelease && compareVersions(packageRelease, validatedRelease) < 0) {
     report(issues, "package.json", 1, `package version ${version} is below the latest validated release v${validatedVersion}`);
@@ -982,11 +999,20 @@ export async function checkDocumentationConsistency(root, expectedCliReference) 
   }
 
   if (validatedVersion && packageRelease && validatedRelease) {
-    const order = compareVersions(packageRelease, validatedRelease);
-    const isCandidate = packageRelease.kind === "intermediate"
-      ? packageIntermediateState === null
-      : order > 0;
-    if (isCandidate) checkPrematureValidatedClaim(packageNote, packageRelease, validatedVersion, issues);
+    const packageOrder = compareVersions(packageRelease, validatedRelease);
+    const packageNeedsPrematureCheck = packageRelease.kind === "intermediate"
+      ? packageIntermediateState === null || isPrematureIntermediateState(packageIntermediateState)
+      : packageOrder > 0;
+    for (const row of intermediateIndex.rowsByTag.values()) {
+      if (!row.noteText || !isPrematureIntermediateState(row.state)) continue;
+      if (packageRelease.kind === "intermediate" && row.packageVersion === packageRelease.text) continue;
+      checkPrematureValidatedClaim(row.noteText, {
+        tagLabel: row.tagLabel,
+        text: row.packageVersion,
+        noteBase: `v${row.tagLabel}`,
+      }, validatedVersion, issues);
+    }
+    if (packageNeedsPrematureCheck) checkPrematureValidatedClaim(packageNote, packageRelease, validatedVersion, issues);
   }
 
   if (validatedVersion) {
