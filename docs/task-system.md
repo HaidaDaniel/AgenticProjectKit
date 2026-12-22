@@ -1064,3 +1064,7 @@ writer marker and any removal intent. Restoring only part of that set, or to
 another path, is outside the supported boundary. Upgrade with the same rule
 as above: stop writers, keep one writer version per common directory, and
 keep the writer marker.
+
+## Reviewer and operator instructions for v1 after task 0390
+
+Use [the review submission rules](assurance-campaign.md) for all new passes, including standalone review. On a rejected ambiguous submission inspect the original result and resubmit the same active run with the correct disposition. Do not relabel a defect advisory or open another run to bypass validation.

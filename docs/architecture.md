@@ -178,3 +178,7 @@ The inventory also covers the four mutation-owning modules introduced by the wor
 ## Independent security-verdict oracle
 
 `src/core/security/verdict-oracle.test.ts` and `scripts/benchmarks/verdict-oracle-fixture.mjs` verify APK security verdicts against ground truth obtained only from Node filesystem primitives and direct `git check-ignore`. The oracle never imports APK policy, gate, review, status projections, family tables, or blocker text, so APK cannot certify its own verdicts using the assumptions under test. Covered classes are deletion escape, report write escape, ignore-rule false pass, and self-certification; negative controls demonstrate that each original defect pattern would diverge from the oracle verdict. The oracle is deliberately narrow: it does not prove cross-platform behavior, dynamic imports, or Git subprocess mutations outside these fixtures.
+
+## Orchestrated execution
+
+APK resolves assurance, verification, role eligibility, budgets and completion for the current candidate. A coordinator may run the next eligible step under operator authority. It cannot infer success from process exit, skip verification or issue its own quality verdict. The [campaign contract](assurance-campaign.md) distinguishes the current review correction from future integrations.

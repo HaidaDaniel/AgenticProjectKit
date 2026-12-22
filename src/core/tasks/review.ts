@@ -28,7 +28,7 @@ import {
   type TaskEvidenceFreshness,
   type TaskHumanDecisionKind,
 } from "./evidence.js";
-import { isSafeRunId } from "../work/contract.js";
+import { assertAdvisoryNotes, isSafeRunId } from "../work/contract.js";
 import { resolveTaskPolicy, type AssuranceLevel } from "./policy.js";
 import type { ResourceCostClass } from "../resources/index.js";
 import {
@@ -633,6 +633,9 @@ async function recordTaskReviewAdmitted(options: Parameters<typeof recordTaskRev
     throw new Error(`Review run ${prepared.reviewRunId} changed files do not match the issued worker review package.`);
   }
   const runId = prepared.reviewRunId;
+  if (options.outcome === "pass") {
+    assertAdvisoryNotes(options.findings ?? []);
+  }
   const findings = normalizedFindings(options.findings);
   await assertReviewBudgetAllowsRecord({
     rootDirectory: options.rootDirectory,

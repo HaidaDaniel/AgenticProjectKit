@@ -11,7 +11,7 @@ import ts from "typescript";
 import { readCliVersion } from "./version.js";
 import { DEFAULT_AGENT_POLICY, renderLegacyAgentExportFile } from "../core/exporters/index.js";
 import { startWork } from "../core/work/index.js";
-import { createWorkerPackage, parseWorkerPackage, serializeWorkerPackage, WORKER_AUTHORITY_CHARACTERS, WORKER_ROLES } from "../core/work/contract.js";
+import { createWorkerPackage, parseWorkerPackage, parseWorkerResult, serializeWorkerPackage, WORKER_AUTHORITY_CHARACTERS, WORKER_ROLES } from "../core/work/contract.js";
 import { EXECUTION_ROLES } from "../core/execution/index.js";
 import {
   assessWorkspaceRun,
@@ -3722,6 +3722,25 @@ test("CLI work keeps the mutable-task guard independent of session activation", 
   });
 });
 
+test("v1 review completion needs unambiguous advisory notes and consistent evidence", () => {
+  const result = { protocol: "apk-worker-v1", role: "review", status: "completed", taskId: "0244", runId: "work-test" };
+  for (const extra of [
+    { findings: [{ severity: "blocking" }] },
+    { reviewOutcome: "changes_requested" },
+    { evidence: [{ type: "review", result: "fail", id: "check" }] },
+    { reviewFindings: ["advisory: missing test\nblocking: broken"] },
+  ]) {
+    assert.throws(() => parseWorkerResult({ ...result, ...extra }), /advisory:|unsupported review verdict/);
+  }
+  for (const valid of [
+    result,
+    { ...result, reason: "advisory: clean", reviewFindings: ["advisory: note"] },
+    { ...result, role: "implement", reason: "ordinary explanation" },
+  ]) {
+    assert.deepEqual(parseWorkerResult(valid), valid);
+  }
+});
+
 test("CLI work coordinates implementation, review, fixer, and gate roles", async () => {
   await withTempDirectory(async (directory) => {
     const git = async (...args: string[]) => {
@@ -4056,6 +4075,23 @@ test("CLI work coordinates implementation, review, fixer, and gate roles", async
     assert.equal(reviewWork.exitCode, 1);
     assert.ok(reviewWork.stderr.includes(`Worker run ${activatedRaceRunId} is already active`), reviewWork.stderr);
     const reviewRunId = activatedRaceRunId;
+    // Orchestrator 0244: an actionable orphan-slot finding was stored as pass.
+    const journal = join(directory, ".agentic", "evidence.jsonl");
+    const beforeReject = await readFile(journal, "utf8");
+    for (const flags of [
+      ["--finding", "Live orphan is reported FREE. Preserve occupancy."],
+      ["--reason", "Live orphan is reported FREE. Preserve occupancy."],
+      ["--finding", "advisory: note", "--finding", "blocking: slot lost"],
+      ["--finding", "advisory: note", "--reason", "blocking: slot lost"],
+    ]) {
+      const ambiguous = await runCli([
+        "work", "result", "0001", "--owner", "codex-reviewer", "--run-id", reviewRunId,
+        "--role", "review", "--status", "completed", ...flags,
+      ], directory);
+      assert.equal(ambiguous.exitCode, 1);
+      assert.match(ambiguous.stderr + ambiguous.stdout, /advisory:/);
+      assert.equal(await readFile(journal, "utf8"), beforeReject);
+    }
     const failedReview = await runCli([
       "work", "result", "0001", "--owner", "codex-reviewer", "--run-id", reviewRunId,
       "--role", "review", "--status", "changes_requested", "--finding", "Handle rollback path.",
@@ -4093,9 +4129,14 @@ test("CLI work coordinates implementation, review, fixer, and gate roles", async
     ], directory);
     const finalReviewRunId = finalReviewWork.stdout.match(/Run: (work-[^\n]+)/)?.[1];
     assert.ok(finalReviewRunId);
+    const invalidPass = await runCli([
+      "review", "0001", "--reviewer", "codex-reviewer", "--review-run", finalReviewRunId,
+      "--result", "pass", "--finding", "blocking: occupancy lost",
+    ], directory);
+    assert.match(invalidPass.stderr + invalidPass.stdout, /advisory:/);
     const finalReview = await runCli([
       "review", "0001", "--reviewer", "codex-reviewer", "--review-run", finalReviewRunId,
-      "--result", "pass",
+      "--result", "pass", "--finding", "advisory: expand examples later",
     ], directory);
     assert.equal(finalReview.exitCode, 0);
     const finalReviewEvidence = (await readFile(join(directory, ".agentic", "evidence.jsonl"), "utf8"))

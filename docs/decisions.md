@@ -3006,3 +3006,11 @@ Only status and attention may replay a failed read-only projection, once, when a
 Workspace inspections precede the ownership reads so slow Git inspections do not extend journal invalidation. The closing witness retains directory timestamps for absent inputs and transient create/remove cycles. A short-lived task lock is indistinguishable from a transient task using only the final directory metadata. Discarding and recapturing handles that case without deleting witnesses. Incomplete discovery, conflicting records and damaged preservation receipts cannot establish valid authority. No new coordination domain or persistent cache is introduced.
 
 A build-current command must propagate Git failure before checking the captured status. Keep all existing tracked, untracked and ignored dist checks. Earlier completion contracts retain their original command text. The 0385 evidence includes a separate conservative coverage comparison because incremental and batch V8 range merging can yield different branch counts.
+
+## ADR-0148 - Require explicit advisory review notes before publishing a pass
+
+Status: accepted
+
+Orchestrator 0244 exposed a defect in v1. Technical completion could publish a positive review containing an actionable finding. APK owns this invariant on both worker and standalone submission. A passing review may omit notes or mark each one as advisory. Any ambiguous finding requires reviewer clarification before evidence publication. Do not infer severity from prose or edit history. [Operator and reviewer instructions](assurance-campaign.md) cover the precise v1 compatibility boundary.
+
+APK controls quality requirements and evidence. Orchestrator controls execution. Later structured findings and measured diff recommendations must preserve this boundary and candidate identity.

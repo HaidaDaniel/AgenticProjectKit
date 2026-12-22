@@ -89,3 +89,7 @@ The old v0.1-v0.3 sections are historical planning summaries, not upcoming relea
 - **v0.3:** improved adoption/audit, mode-aware behavior, synchronization, templates, and tests.
 
 The earlier gated-workflow and resource-aware dependency maps remain available in the [historical delivery milestone record](delivery/milestones.md).
+
+## Orchestration assurance campaign
+
+[W1.2](assurance-campaign.md) fixes review admission on main. Future W2 exposes the current gate and qualifies a compatible pin. W3 exercises that pin downstream. W4 adds self-review and typed findings. W5 measures resource use. W6 evaluates risk in report-only mode. The existing publication, lifecycle storage and provenance projects retain separate scopes.

@@ -251,6 +251,12 @@ function parseReviewBinding(value) {
         changedFiles: packageContextFiles(raw.changedFiles, "worker package.review.changedFiles"),
     };
 }
+/** v1 has no severity field. Never infer reviewer intent from free text. */
+export function assertAdvisoryNotes(notes) {
+    if (notes.some((note) => !/^advisory: +\S/u.test(note.trim()) || /[\r\n]/u.test(note))) {
+        throw new WorkerContractError("A passing review requires each finding and reason to start with 'advisory: ' on one line. For defects submit changes_requested with a reason.");
+    }
+}
 function parseResult(value) {
     const raw = objectValue(value, "worker result");
     if (raw.protocol !== WORKER_PROTOCOL) {
@@ -269,6 +275,13 @@ function parseResult(value) {
         ...(optionalBoundedList(raw.reviewFindings, "worker result.reviewFindings", 32) ? { reviewFindings: raw.reviewFindings } : {}),
         ...(optionalText(raw.reason, "worker result.reason") ? { reason: raw.reason } : {}),
     };
+    if (result.role === "review" && status === "completed") {
+        if (raw.findings !== undefined || raw.reviewOutcome !== undefined || raw.outcome !== undefined
+            || result.evidence?.some((item) => item.type === "review" && item.result !== "pass")) {
+            throw new WorkerContractError("Use v1 reviewFindings and status. Conflicting or unsupported review verdict.");
+        }
+        assertAdvisoryNotes([...(result.reviewFindings ?? []), ...(result.reason ? [result.reason] : [])]);
+    }
     if (status !== "completed" && !result.reason) {
         throw new WorkerContractError(`worker result.reason is required when status is ${status}.`);
     }

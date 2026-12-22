@@ -6,7 +6,7 @@ import { readAgenticConfigFile } from "../config/file.js";
 import { resolveContainedAgenticPath } from "../config/paths.js";
 import { captureTaskEvidenceSubject, findTaskFile, loadTaskFile, readTaskBaseline, captureTaskScope, currentTaskAttributionApproval, validateTaskAttributionApproval, } from "./index.js";
 import { TASK_DECISION_TRUST_MODEL, TASK_ATTRIBUTION_BLOCKER, TASK_HUMAN_DECISIONS, TASK_REVIEW_EXHAUSTION_BLOCKER, appendTaskEvidence, compareTaskEvidenceFreshness, readTaskEvidence, } from "./evidence.js";
-import { isSafeRunId } from "../work/contract.js";
+import { assertAdvisoryNotes, isSafeRunId } from "../work/contract.js";
 import { resolveTaskPolicy } from "./policy.js";
 import { readActiveWorkerSession, withWorkerReviewLifecycleLock, } from "../work/session.js";
 import { withLocalMutationLock } from "./lock.js";
@@ -434,6 +434,9 @@ async function recordTaskReviewAdmitted(options) {
         throw new Error(`Review run ${prepared.reviewRunId} changed files do not match the issued worker review package.`);
     }
     const runId = prepared.reviewRunId;
+    if (options.outcome === "pass") {
+        assertAdvisoryNotes(options.findings ?? []);
+    }
     const findings = normalizedFindings(options.findings);
     await assertReviewBudgetAllowsRecord({
         rootDirectory: options.rootDirectory,

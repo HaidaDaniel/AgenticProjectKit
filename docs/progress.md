@@ -1,5 +1,9 @@
 # Progress
 
+## Orchestration campaign W1.2
+
+0390 reproduces and guards against ambiguous review completion. See [evidence, submission rules and next tasks](assurance-campaign.md). APK lifecycle state and review evidence establish completion. No consumer pin changed.
+
 ## v0.6.6 publication
 
 Task 0388 completed at `91b225d` after the operator authorized publication, the annotated tag
