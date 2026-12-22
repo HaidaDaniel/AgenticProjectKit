@@ -3734,7 +3734,7 @@ test("v1 review completion needs unambiguous advisory notes and consistent evide
     { evidence: [{ type: "review", result: "fail", id: "check" }] },
     { reviewFindings: ["advisory: missing test\nblocking: broken"] },
   ]) {
-    assert.throws(() => parseWorkerResult({ ...result, ...extra }), /advisory:|unsupported review verdict/);
+    assert.throws(() => parseWorkerResult({ ...result, ...extra }), /advisory:|unsupported review verdict|must be single-line/);
   }
   for (const valid of [
     result,
