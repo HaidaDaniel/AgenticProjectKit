@@ -8,7 +8,7 @@ Scope: release,compatibility
 Risk: high
 Parallel: false
 Depends on: 0402
-Tags: W3,invariant
+Tags: W3,invariant,release
 
 ## Goal
 
@@ -57,7 +57,7 @@ Codex only. Before claim require separate explicit operator approval naming v0.6
 
 - `{"id":"check-0","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"pnpm quality:static","evidenceRef":"docs/delivery/workflow-v0.6.6a-post-release.md"}`
 - `{"id":"check-1","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"node dist/cli/index.js lint --json > /dev/null","evidenceRef":"docs/delivery/workflow-v0.6.6a-post-release.md"}`
-- `{"id":"qualification","type":"manual","required":true,"environment":"local","profile":"report","instruction":"Record actual approval reference, published annotated object and peeled SHA, cold and frozen lock resolution, SHA-512, dist and CLI identities, upgrade, offline replay and standalone evidence.","evidenceRef":"docs/delivery/workflow-v0.6.6a-post-release.md"}`
+- `{"id":"qualification","type":"manual","required":true,"environment":"live","profile":"trusted","instruction":"Record actual approval reference, published annotated object and peeled SHA, cold and frozen lock resolution, SHA-512, dist and CLI identities, upgrade, offline replay and standalone evidence.","evidenceRef":"docs/delivery/workflow-v0.6.6a-post-release.md"}`
 
 ## Documentation updates
 

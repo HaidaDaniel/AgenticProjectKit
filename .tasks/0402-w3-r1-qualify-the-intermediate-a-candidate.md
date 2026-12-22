@@ -8,7 +8,7 @@ Scope: release,compatibility
 Risk: high
 Parallel: false
 Depends on: 0401
-Tags: W3,invariant
+Tags: W3,invariant,release
 
 ## Goal
 
@@ -57,7 +57,8 @@ Prepare the W1 and W2 release candidate with package version 0.6.6+a and candida
 ## Verification
 
 - `{"id":"check-0","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"pnpm release:check && changes=$(git status --porcelain --untracked-files=all --ignored=matching -- dist) && test -z \"$changes\" && git diff --exit-code","evidenceRef":"docs/releases/v0.6.6a.md"}`
-- `{"id":"qualification","type":"manual","required":true,"environment":"local","profile":"report","instruction":"Confirm the exact immutable 0402 candidate SHA, hosted Exact release candidate Quality on that SHA, independent release inspection, clean install by SHA, standalone matrix, aliases, frozen reinstall and migration. Record actual commands, hashes, run links, toolchains and rollback evidence in native verification. No tag.","evidenceRef":"docs/releases/v0.6.6a.md"}`
+- `{"id":"qualification","type":"manual","required":true,"environment":"live","profile":"trusted","instruction":"Confirm the exact immutable 0402 candidate SHA, independent release inspection, clean install by SHA, standalone matrix, aliases, frozen reinstall and migration. Record actual commands, hashes, run links, toolchains and rollback evidence in native verification. No tag.","evidenceRef":"docs/releases/v0.6.6a.md"}`
+- `{"id":"hosted-quality","type":"manual","required":true,"environment":"ci","profile":"trusted","instruction":"Verify successful Exact release candidate Quality job, run head and checked-out SHA for this candidate. Record run URL and attempt.","evidenceRef":"GitHub Actions exact candidate job"}`
 
 ## Documentation updates
 
