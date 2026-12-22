@@ -1,6 +1,6 @@
 # Task 0399 - W3 standalone release policy and execution contracts
 
-State: doing
+State: done
 Owner: codex-w3-plan-1222
 Mode: maintenance
 Lane: W3
