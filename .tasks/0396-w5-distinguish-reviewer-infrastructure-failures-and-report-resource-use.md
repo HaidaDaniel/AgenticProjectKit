@@ -1,0 +1,71 @@
+# Task 0396 - W5 Distinguish reviewer infrastructure failures and report resource use
+
+State: todo
+Owner: none
+Mode: maintenance
+Lane: implementation
+Scope: review,budget
+Risk: high
+Parallel: false
+Depends on: 0395
+Tags: orchestration,invariant
+
+## Goal
+
+After W4 demonstrates review and fix, separate technical failure from content verdict and expose requested and observed resource identity with unknowns. Account for actual activation separately.
+
+## Context files
+
+- AGENTS.md
+- docs/assurance-campaign.md
+- docs/task-system.md
+- docs/decisions.md
+- src/core/tasks/gate.ts
+- src/core/tasks/review.ts
+- src/core/work/index.ts
+- src/core/work/contract.ts
+
+## Files allowed to edit
+
+- src/core/tasks/gate.ts
+- src/core/tasks/review.ts
+- src/core/work/index.ts
+- src/core/work/contract.ts
+- src/core/tasks/evidence.ts
+- docs/assurance-campaign.md
+- docs/progress.md
+- docs/task-system.md
+- dist/**
+
+## Files forbidden to edit
+
+- .agentic/**
+- pnpm-lock.yaml
+- package.json
+- .github/**
+
+## Steps
+
+1. After W4 demonstrates review and fix, separate technical failure from content verdict and expose requested and observed resource identity with unknowns. Account for actual activation separately.
+2. Add regression controls and update the campaign handoff with actual evidence.
+
+## Acceptance criteria
+
+- No false pass, free retry loop or fabricated zero cost. Retain existing ceilings and grants. Test interrupted provider calls, unknown resources, scarce limits and restart.
+- A distinct read-only reviewer must inspect the candidate and current checks before owner gate.
+
+## Verification
+
+- `{"id":"check-0","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"pnpm quality:static","evidenceRef":"docs/assurance-campaign.md"}`
+- `{"id":"check-1","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"node scripts/test-source.mjs src/core/tasks/task.test.ts src/cli/cli.test.ts","evidenceRef":"docs/assurance-campaign.md"}`
+- `{"id":"build-current","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"rm -rf dist && pnpm build && dist_status=$(git status --porcelain --untracked-files=all --ignored=matching -- dist) && test -z \"$dist_status\""}`
+
+## Documentation updates
+
+- docs/assurance-campaign.md
+- docs/progress.md
+- docs/task-system.md
+
+## Notes
+
+- Use task verify --profile all --command-timeout-ms 1800000 for full source tests. OpenCode implements and fixes in the original task. Escalate repeated failures or scope expansion. Could a technical failure reset a scarce run limit or consume an unrelated verdict?

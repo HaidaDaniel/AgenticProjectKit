@@ -1,0 +1,72 @@
+# Task 0395 - W4 Preserve typed findings and repeat keys through fix
+
+State: todo
+Owner: none
+Mode: maintenance
+Lane: implementation
+Scope: work,review
+Risk: high
+Parallel: false
+Depends on: 0394
+Tags: orchestration,invariant
+
+## Goal
+
+Define a bounded compatible schema for severity, scope, stable key, claim, location, evidence, detector and repeat link. Map only current in-scope blocking items into actionable handoff.
+
+## Context files
+
+- AGENTS.md
+- docs/assurance-campaign.md
+- docs/task-system.md
+- docs/decisions.md
+- src/core/work/contract.ts
+- src/core/work/index.ts
+- src/core/tasks/review.ts
+- src/core/tasks/evidence.ts
+
+## Files allowed to edit
+
+- src/core/work/contract.ts
+- src/core/work/index.ts
+- src/core/tasks/review.ts
+- src/core/tasks/evidence.ts
+- src/cli/commands/work.ts
+- src/cli/commands/task-state.ts
+- docs/assurance-campaign.md
+- docs/progress.md
+- docs/task-system.md
+- dist/**
+
+## Files forbidden to edit
+
+- .agentic/**
+- pnpm-lock.yaml
+- package.json
+- .github/**
+
+## Steps
+
+1. Define a bounded compatible schema for severity, scope, stable key, claim, location, evidence, detector and repeat link. Map only current in-scope blocking items into actionable handoff.
+2. Add regression controls and update the campaign handoff with actual evidence.
+
+## Acceptance criteria
+
+- Reject pass with blockers on every path. Preserve advisory and pre-existing notes without expanding scope. Test repeated findings across candidates, truncation and legacy reading.
+- A distinct read-only reviewer must inspect the candidate and current checks before owner gate.
+
+## Verification
+
+- `{"id":"check-0","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"pnpm quality:static","evidenceRef":"docs/assurance-campaign.md"}`
+- `{"id":"check-1","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"node scripts/test-source.mjs src/core/tasks/task.test.ts src/cli/cli.test.ts","evidenceRef":"docs/assurance-campaign.md"}`
+- `{"id":"build-current","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"rm -rf dist && pnpm build && dist_status=$(git status --porcelain --untracked-files=all --ignored=matching -- dist) && test -z \"$dist_status\""}`
+
+## Documentation updates
+
+- docs/assurance-campaign.md
+- docs/progress.md
+- docs/task-system.md
+
+## Notes
+
+- Use task verify --profile all --command-timeout-ms 1800000 for full source tests. OpenCode implements and fixes in the original task. Escalate repeated failures or scope expansion. Can incompatible severity or stale repeat links be treated as a valid pass?
