@@ -27,6 +27,8 @@ After W4 demonstrates review and fix, separate technical failure from content ve
 
 ## Files allowed to edit
 
+- src/cli/cli.test.ts
+- src/core/tasks/task.test.ts
 - src/core/tasks/gate.ts
 - src/core/tasks/review.ts
 - src/core/work/index.ts

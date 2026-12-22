@@ -26,6 +26,8 @@ Use a read-only report on actual candidate diff and project-sensitive paths incl
 
 ## Files allowed to edit
 
+- src/cli/cli.test.ts
+- src/core/tasks/task.test.ts
 - src/core/tasks/policy.ts
 - src/core/tasks/assurance-report.ts
 - src/cli/commands/task.ts

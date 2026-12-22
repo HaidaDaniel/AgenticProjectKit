@@ -63,5 +63,3 @@ Ensure a positive CLI submission never silently drops a second conflicting verdi
 
 
 ## Notes
-
-

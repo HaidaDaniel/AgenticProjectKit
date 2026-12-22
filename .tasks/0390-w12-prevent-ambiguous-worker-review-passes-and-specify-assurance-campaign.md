@@ -67,5 +67,3 @@ W1.2 Prevent ambiguous worker review passes and specify assurance campaign
 
 
 ## Notes
-
-

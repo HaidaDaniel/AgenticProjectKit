@@ -26,6 +26,8 @@ Inventory work JSON and provenance first. Reuse existing projections and expose 
 
 ## Files allowed to edit
 
+- src/cli/cli.test.ts
+- src/core/tasks/task.test.ts
 - src/core/tasks/gate.ts
 - src/core/work/index.ts
 - src/cli/commands/task.ts

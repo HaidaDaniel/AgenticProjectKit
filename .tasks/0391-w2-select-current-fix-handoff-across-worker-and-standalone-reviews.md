@@ -26,6 +26,8 @@ Require completed W1.2 tasks 0390 and 0398 before execution. Replay a stale work
 
 ## Files allowed to edit
 
+- src/cli/cli.test.ts
+- src/core/tasks/task.test.ts
 - src/core/work/index.ts
 - src/core/tasks/review.ts
 - docs/assurance-campaign.md

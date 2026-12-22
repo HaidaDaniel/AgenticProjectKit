@@ -26,6 +26,8 @@ After external W3 acceptance, extend result parsing and worker instructions with
 
 ## Files allowed to edit
 
+- src/cli/cli.test.ts
+- src/core/tasks/task.test.ts
 - src/core/work/contract.ts
 - src/core/docs/prompt.ts
 - src/core/work/index.ts

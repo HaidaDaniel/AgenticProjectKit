@@ -27,6 +27,10 @@ Define a bounded compatible schema for severity, scope, stable key, claim, locat
 
 ## Files allowed to edit
 
+- src/cli/cli.test.ts
+- src/core/tasks/task.test.ts
+- src/cli/command-registry.ts
+- docs/cli-commands.md
 - src/core/work/contract.ts
 - src/core/work/index.ts
 - src/core/tasks/review.ts
