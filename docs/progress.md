@@ -2,7 +2,7 @@
 
 ## Orchestration campaign W2
 
-0391 resolves fix-worker handoffs from current canonical candidate evidence. Stale worker failures are excluded, a newer current review pass clears older failures, run IDs and omission markers are preserved, and missing provenance or ambiguous ordering holds issuance. Regression coverage exercises stale failure/current standalone rejection/newer pass and malformed sources. 0392 adds the versioned `apk task gate --json` (`apk-task-gate-v1`) projection reusing canonical gate facts plus state and next role without changing text output or exit codes; explicit null next role never implies done. W2 continues with 0393, then Orchestrator 0248. No release pin changed.
+0391 resolves fix-worker handoffs from current canonical candidate evidence. Stale worker failures are excluded, a newer current review pass clears older failures, run IDs and omission markers are preserved, and missing provenance or ambiguous ordering holds issuance. Regression coverage exercises stale failure/current standalone rejection/newer pass and malformed sources. 0392 adds the versioned `apk task gate --json` (`apk-task-gate-v1`) projection reusing canonical gate facts plus state and next role without changing text output or exit codes; explicit null next role never implies done. 0393 qualifies the reviewed full-SHA pin `773b69aee32ba1882299dcc8db797da3dbfa6eaa` for Orchestrator: cold install, lockfile resolution, installed aliases, source/dist hashes, review rejection, advisory acceptance, fix handoff, JSON gate and v0.6.6 rollback comparison are recorded in [the orchestration pin report](releases/orchestration-pin.md). No tag or consumer pin changed; Orchestrator 0248 remains the consumer update.
 
 ## Orchestration campaign W1.2
 
