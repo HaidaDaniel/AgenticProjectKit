@@ -1159,6 +1159,9 @@ test("premature validation claims are rejected while conditional and validated a
     "The v0.6.6a build is non-validated.",
     "The v0.6.6a candidate is being prepared and the v0.6.6 release is available now.",
     "The current release notes mention v0.6.6a.",
+    "The v0.6.6 release is available now (v0.6.6a is not yet validated).",
+    "The v0.6.6 release remains available as v0.6.6a is prepared.",
+    "The v0.6.6 release is available now, unlike v0.6.6a.",
     "",
   ].join("\n"));
   issues = await checkDocumentationConsistency(conditional.root, cliReference);
@@ -1243,6 +1246,18 @@ test("premature validation claims are rejected while conditional and validated a
     "The v0.6.6a build is not validated; it is published.",
     "The v0.6.6a build is not validated; it is available now.",
     "The v0.6.6a build supersedes v0.6.6 and is validated.",
+    "Validation of v0.6.6a succeeded.",
+    "Validation for v0.6.6a finished.",
+    "The v0.6.6a build is now in the registry.",
+    "The v0.6.6a build is now public.",
+    "The v0.6.6a build is now downloadable.",
+    "The most recent release is v0.6.6a.",
+    "The v0.6.6a release is the latest.",
+    "The v0.6.6a build has no blockers: it is validated.",
+    "No blockers remain — v0.6.6a is available now.",
+    "If readers need context: the v0.6.6a build is available now.",
+    "The v0.6.6a build will be documented: it is validated.",
+    "The v0.6.6a build is not validated, yet it is available now.",
     "Validation for v0.6.6a is complete.",
     "The v0.6.6a build finished validation.",
     "The v0.6.6a validation has finished.",
@@ -1363,6 +1378,25 @@ test("premature claims in every candidate and failed intermediate note are rejec
     },
   });
   issues = await checkDocumentationConsistency(failedPredicate.root, cliReference);
+  assert.ok(issues.some((issue) => issue.startsWith("docs/releases/v0.6.6a.md:") && issue.includes("candidate note claims release v0.6.6a is already validated")));
+
+  const failedClause = await fixture(t, undefined, {
+    version: "0.6.6",
+    validatedVersion: "0.6.6",
+    intermediateRows: [intermediateRow({
+      letter: "a",
+      state: "failed",
+      candidateSha: VALIDATED_SHAS.a,
+      tagObject: TAG_OBJECT_SHA,
+      peeledSha: VALIDATED_SHAS.a,
+      proof: "[post-tag validation](../delivery/workflow-v0.6.6a-post-release.md)",
+    })],
+    extraFiles: {
+      "docs/delivery/workflow-v0.6.6a-post-release.md": "# Failed qualification evidence v0.6.6a\n",
+      "docs/releases/v0.6.6a.md": "# Agentic Project Kit v0.6.6a\n\nThe v0.6.6a build has no blockers: it is validated.\n",
+    },
+  });
+  issues = await checkDocumentationConsistency(failedClause.root, cliReference);
   assert.ok(issues.some((issue) => issue.startsWith("docs/releases/v0.6.6a.md:") && issue.includes("candidate note claims release v0.6.6a is already validated")));
 
   const blankPlaceholders = await fixture(t, undefined, {
