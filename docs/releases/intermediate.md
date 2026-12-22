@@ -11,7 +11,40 @@ Accepted policy under ADR-0149. This is a release requirement for every stable a
 | `v0.6.6c` | `0.6.6+c` | W5 resource observations and failure classification |
 | `v0.6.6d` | `0.6.6+d` | W6 report-only risk |
 
-Keep the numeric stable release marker, default install instructions and roadmap starting at v0.6.7 independent. Track intermediate candidates and validated builds in the [index](index.md). Use explicit pairs and exact Git refs. Build metadata has equal SemVer precedence. Never use ranges, sorting, package version alone or patch/minor/major bump helpers to choose these builds. Keep published tags immutable. A replacement needs a new agreed identity and approval.
+Keep the numeric stable release marker, default install instructions and roadmap starting at v0.6.7 independent. Track intermediate candidates and validated builds in the [index](index.md#intermediate-git-builds). Use explicit pairs and exact Git refs. Build metadata has equal SemVer precedence. Never use ranges, sorting, package version alone or patch/minor/major bump helpers to choose these builds. Keep published tags immutable. A replacement needs a new agreed identity and approval.
+
+## Candidate and validation records
+
+Track each planned build as an explicit tag/package pair in the intermediate
+index table: the exact Git tag `vX.Y.Z<letter>`, literal package version
+`X.Y.Z+<letter>` with a letter `a` through `d`, note
+`docs/releases/vX.Y.Z<letter>.md`, and state `candidate`, `validated`, or
+`failed`. The package/candidate claim in `package.json` and the index must use
+the same literal version, and that intermediate version must have a matching
+index row. The candidate note uses the tag label as its heading
+(`# Agentic Project Kit vX.Y.Z<letter>`).
+
+Build metadata has equal SemVer precedence. Never select, order, promote, or
+validate a build by comparing build suffixes, package version alone, ranges,
+or bump helpers; only explicit pairs and qualification records establish
+identity. The numeric stable sentinel, stable release table and default
+install guidance remain numeric. A candidate row cannot carry validation
+proof and must use `—`. A validated or failed row requires the candidate commit
+SHA to equal the peeled commit SHA, a distinct annotated tag object SHA, and an
+existing post-tag proof link. Missing or inconsistent proof rejects premature
+validation. An earlier numeric candidate fails against the numeric stable
+sentinel, while the normal next stable numeric candidate remains valid.
+
+## Recovery from a failed qualification
+
+A failed build never becomes validated and never changes the stable sentinel,
+default install examples, or roadmap baseline. Freeze rollout and keep the
+prior qualified build available. Preserve the published immutable tag and its
+objects, record the failure evidence in the post-tag proof, and mark its index
+row `failed` rather than rewriting or deleting it. Do not reuse or move that
+tag and never auto-update consumers. A replacement needs a new agreed
+tag/build identity with its own review and separate operator confirmation
+under the publication procedure below.
 
 ## Required standalone matrix
 

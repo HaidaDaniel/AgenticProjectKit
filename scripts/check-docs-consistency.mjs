@@ -46,6 +46,21 @@ async function exists(path) {
 }
 
 const NUMERIC_SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
+const INTERMEDIATE_BUILD_LETTERS = new Set(["a", "b", "c", "d"]);
+const INTERMEDIATE_PACKAGE = /^((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))\+([a-z])$/;
+const INTERMEDIATE_TAG = /^v((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))([a-z])$/;
+const COMMIT_SHA = /^[a-f0-9]{40}$/;
+const INTERMEDIATE_INDEX_HEADING = "## Intermediate Git builds";
+const INTERMEDIATE_INDEX_COLUMNS = [
+  "Tag",
+  "Package version",
+  "State",
+  "Note",
+  "Candidate SHA",
+  "Annotated tag object",
+  "Peeled SHA",
+  "Post-tag proof",
+];
 
 function numericVersion(value, file, issues, description) {
   const match = typeof value === "string" ? value.match(NUMERIC_SEMVER) : null;
@@ -57,7 +72,36 @@ function numericVersion(value, file, issues, description) {
 }
 
 function packageVersion(value, file, issues) {
-  return numericVersion(value?.version, file, issues, "package.json version");
+  const raw = value?.version;
+  if (typeof raw === "string" && raw.includes("+")) {
+    const match = raw.match(INTERMEDIATE_PACKAGE);
+    if (!match || !INTERMEDIATE_BUILD_LETTERS.has(match[2])) {
+      report(issues, file, 1, "package.json version must be numeric X.Y.Z or an intermediate X.Y.Z+[a-d] pair with a build letter a through d");
+      return null;
+    }
+    const core = numericVersion(match[1], file, issues, "package.json intermediate numeric version");
+    if (!core) return null;
+    return {
+      kind: "intermediate",
+      text: raw,
+      numericText: core.text,
+      parts: core.parts,
+      build: match[2],
+      tagLabel: `${core.text}${match[2]}`,
+      noteBase: `v${core.text}${match[2]}`,
+    };
+  }
+  const numeric = numericVersion(raw, file, issues, "package.json version");
+  if (!numeric) return null;
+  return {
+    kind: "stable",
+    text: raw,
+    numericText: numeric.text,
+    parts: numeric.parts,
+    build: null,
+    tagLabel: numeric.text,
+    noteBase: `v${numeric.text}`,
+  };
 }
 
 function compareVersions(left, right) {
@@ -86,7 +130,259 @@ function validatedReleaseVersion(markdown, issues) {
   }
 
   const rawVersion = marker[1].slice(1);
+  if (/^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)[a-z]$/.test(rawVersion) || rawVersion.includes("+")) {
+    report(issues, "docs/releases/index.md", lineNumber(markdown, matches[0].index), "validated-release sentinel must remain a numeric stable release vX.Y.Z; track intermediate builds in the intermediate index");
+    return "";
+  }
   return numericVersion(rawVersion, "docs/releases/index.md", issues, "validated-release sentinel version");
+}
+
+function stripCodeCell(cell) {
+  return cell.trim().replace(/^`+|`+$/g, "").trim();
+}
+
+function isPlaceholderCell(cell) {
+  const value = stripCodeCell(cell);
+  return value === "" || value === "—";
+}
+
+function markdownLinkTarget(cell) {
+  const match = cell.trim().match(/^\[[^\]]*\]\(([^)]+)\)$/);
+  return match ? match[1].trim() : null;
+}
+
+function parseNumericCore(value) {
+  const match = typeof value === "string" ? value.match(NUMERIC_SEMVER) : null;
+  return match ? { text: value, parts: match.slice(1).map(BigInt) } : null;
+}
+
+function parseIntermediateTag(cell, line, issues) {
+  const raw = stripCodeCell(cell);
+  if (!raw.startsWith("v")) {
+    report(issues, "docs/releases/index.md", line, `intermediate tag '${raw}' must be an exact Git tag vX.Y.Z<letter>`);
+    return null;
+  }
+  if (raw.includes("+")) {
+    report(issues, "docs/releases/index.md", line, `intermediate Git tag '${raw}' must not contain '+'; use vX.Y.Z<letter> with build metadata only in the literal package version`);
+    return null;
+  }
+  const match = raw.match(INTERMEDIATE_TAG);
+  if (!match) {
+    report(issues, "docs/releases/index.md", line, `intermediate tag '${raw}' must be vX.Y.Z<letter>`);
+    return null;
+  }
+  const core = parseNumericCore(match[1]);
+  if (!core) {
+    report(issues, "docs/releases/index.md", line, `intermediate tag '${raw}' must use a numeric X.Y.Z version without leading zeroes`);
+    return null;
+  }
+  const letter = match[2];
+  if (!INTERMEDIATE_BUILD_LETTERS.has(letter)) {
+    report(issues, "docs/releases/index.md", line, `intermediate tag '${raw}' uses unsupported build letter '${letter}'; accepted letters are a through d`);
+    return null;
+  }
+  return { raw, numericText: core.text, letter, tagLabel: `${core.text}${letter}` };
+}
+
+function parseIntermediatePackage(cell, line, issues) {
+  const raw = stripCodeCell(cell);
+  const match = raw.match(INTERMEDIATE_PACKAGE);
+  if (!match) {
+    report(issues, "docs/releases/index.md", line, `intermediate package version '${raw}' must be X.Y.Z+<letter>`);
+    return null;
+  }
+  const core = parseNumericCore(match[1]);
+  if (!core) {
+    report(issues, "docs/releases/index.md", line, `intermediate package version '${raw}' must use a numeric X.Y.Z core without leading zeroes`);
+    return null;
+  }
+  const letter = match[2];
+  if (!INTERMEDIATE_BUILD_LETTERS.has(letter)) {
+    report(issues, "docs/releases/index.md", line, `intermediate package version '${raw}' uses unsupported build letter '${letter}'; accepted letters are a through d`);
+    return null;
+  }
+  return { raw, numericText: core.text, letter, packageVersion: `${core.text}+${letter}` };
+}
+
+function checkStableReleaseTable(releaseIndex, issues) {
+  const lines = releaseIndex.split(/\r?\n/);
+  const headingIndex = lines.findIndex((line) => line.trim() === "## Versioned release records");
+  if (headingIndex === -1) return;
+  let inTable = false;
+  for (let index = headingIndex + 1; index < lines.length; index += 1) {
+    const line = lines[index];
+    if (/^#{1,6}\s/.test(line)) break;
+    if (!line.trim().startsWith("|")) {
+      if (inTable) inTable = false;
+      continue;
+    }
+    const cells = line.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((cell) => cell.trim());
+    if (!inTable) {
+      inTable = true;
+      continue;
+    }
+    if (cells.every((cell) => /^:?-{3,}:?$/.test(cell))) continue;
+    const tag = stripCodeCell(cells[0] ?? "");
+    if (/^v\d+\.\d+\.\d+/.test(tag) && !/^v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/.test(tag)) {
+      report(issues, "docs/releases/index.md", index + 1, `stable release table must list only numeric stable tags; record '${tag}' in the intermediate index`);
+    }
+  }
+}
+
+async function checkIntermediateIndex(root, releaseIndex, issues) {
+  const rowsByTag = new Map();
+  const rowsByPackageVersion = new Map();
+  const lines = releaseIndex.split(/\r?\n/);
+  const headings = [];
+  for (let index = 0; index < lines.length; index += 1) {
+    if (lines[index].trim() === INTERMEDIATE_INDEX_HEADING) headings.push(index);
+  }
+  if (headings.length === 0) {
+    report(issues, "docs/releases/index.md", 1, "missing the structured '## Intermediate Git builds' section");
+    return { rowsByTag, rowsByPackageVersion };
+  }
+  if (headings.length > 1) {
+    report(issues, "docs/releases/index.md", headings[1] + 1, "duplicate '## Intermediate Git builds' section");
+  }
+  const start = headings[0];
+  let end = lines.length;
+  for (let index = start + 1; index < lines.length; index += 1) {
+    if (/^#{1,6}\s/.test(lines[index])) {
+      end = index;
+      break;
+    }
+  }
+
+  let headerIndex = -1;
+  for (let index = start + 1; index < end; index += 1) {
+    if (lines[index].trim().startsWith("|")) {
+      headerIndex = index;
+      break;
+    }
+  }
+  if (headerIndex === -1) {
+    report(issues, "docs/releases/index.md", start + 1, "intermediate build table is missing");
+    return { rowsByTag, rowsByPackageVersion };
+  }
+
+  const headerCells = lines[headerIndex].trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((cell) => cell.trim());
+  if (headerCells.join("|") !== INTERMEDIATE_INDEX_COLUMNS.join("|")) {
+    report(issues, "docs/releases/index.md", headerIndex + 1, `intermediate build table header must be: ${INTERMEDIATE_INDEX_COLUMNS.join(" | ")}`);
+    return { rowsByTag, rowsByPackageVersion };
+  }
+
+  let sawSeparator = false;
+  const seenNotes = new Map();
+  for (let index = headerIndex + 1; index < end; index += 1) {
+    const line = lines[index];
+    if (!line.trim().startsWith("|")) {
+      if (line.trim() === "") continue;
+      break;
+    }
+    const cells = line.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((cell) => cell.trim());
+    if (!sawSeparator) {
+      if (!cells.every((cell) => /^:?-{3,}:?$/.test(cell))) {
+        report(issues, "docs/releases/index.md", index + 1, "intermediate build table is missing its separator row");
+      } else if (cells.length !== INTERMEDIATE_INDEX_COLUMNS.length) {
+        report(issues, "docs/releases/index.md", index + 1, `intermediate build table separator must have ${INTERMEDIATE_INDEX_COLUMNS.length} columns`);
+      }
+      sawSeparator = true;
+      continue;
+    }
+    const lineNumberHere = index + 1;
+    if (cells.length !== INTERMEDIATE_INDEX_COLUMNS.length) {
+      report(issues, "docs/releases/index.md", lineNumberHere, `intermediate build row must have ${INTERMEDIATE_INDEX_COLUMNS.length} columns; found ${cells.length}`);
+      continue;
+    }
+
+    const tagInfo = parseIntermediateTag(cells[0], lineNumberHere, issues);
+    const packageInfo = parseIntermediatePackage(cells[1], lineNumberHere, issues);
+    if (tagInfo && packageInfo && (tagInfo.numericText !== packageInfo.numericText || tagInfo.letter !== packageInfo.letter)) {
+      report(issues, "docs/releases/index.md", lineNumberHere, `intermediate tag 'v${tagInfo.tagLabel}' does not match package version '${packageInfo.raw}'; expected '${tagInfo.numericText}+${tagInfo.letter}'`);
+    }
+
+    const state = stripCodeCell(cells[2]);
+    if (!["candidate", "validated", "failed"].includes(state)) {
+      report(issues, "docs/releases/index.md", lineNumberHere, `intermediate state '${state}' must be candidate, validated, or failed`);
+    }
+
+    const noteTarget = markdownLinkTarget(cells[3]);
+    if (!noteTarget) {
+      report(issues, "docs/releases/index.md", lineNumberHere, "intermediate Note must be a Markdown link such as [v0.6.6a](v0.6.6a.md)");
+    } else if (tagInfo) {
+      const expectedNote = `v${tagInfo.tagLabel}.md`;
+      if (noteTarget !== expectedNote) {
+        report(issues, "docs/releases/index.md", lineNumberHere, `intermediate note link '${noteTarget}' must target '${expectedNote}'`);
+      }
+      if (seenNotes.has(noteTarget)) {
+        report(issues, "docs/releases/index.md", lineNumberHere, `duplicate intermediate note link '${noteTarget}'`);
+      } else {
+        seenNotes.set(noteTarget, lineNumberHere);
+      }
+      await readReleaseNote(root, `v${tagInfo.tagLabel}`, `intermediate v${tagInfo.tagLabel}`, issues);
+    }
+
+    const candidateSha = stripCodeCell(cells[4]);
+    const tagObject = stripCodeCell(cells[5]);
+    const peeledSha = stripCodeCell(cells[6]);
+    const proofCell = cells[7].trim();
+    const proofEmpty = isPlaceholderCell(proofCell);
+
+    if (state === "candidate") {
+      if (!isPlaceholderCell(cells[4]) || !isPlaceholderCell(cells[5]) || !isPlaceholderCell(cells[6]) || !proofEmpty) {
+        report(issues, "docs/releases/index.md", lineNumberHere, `candidate intermediate v${tagInfo?.tagLabel ?? "?"} must not record validation proof before validation; use — for SHA fields and post-tag proof`);
+      }
+    } else if (state === "validated" || state === "failed") {
+      for (const [value, label] of [[candidateSha, "candidate SHA"], [tagObject, "annotated tag object"], [peeledSha, "peeled SHA"]]) {
+        if (isPlaceholderCell(value)) {
+          report(issues, "docs/releases/index.md", lineNumberHere, `${state} intermediate v${tagInfo?.tagLabel ?? "?"} requires ${label === "annotated tag object" ? "an" : "a"} ${label}`);
+        } else if (!COMMIT_SHA.test(value)) {
+          report(issues, "docs/releases/index.md", lineNumberHere, `${state} intermediate v${tagInfo?.tagLabel ?? "?"} ${label} must be a 40-character lowercase commit SHA`);
+        }
+      }
+      if (COMMIT_SHA.test(candidateSha) && COMMIT_SHA.test(peeledSha) && candidateSha !== peeledSha) {
+        report(issues, "docs/releases/index.md", lineNumberHere, `${state} intermediate v${tagInfo?.tagLabel ?? "?"} peeled SHA must equal its candidate SHA`);
+      }
+      if (COMMIT_SHA.test(tagObject) && COMMIT_SHA.test(peeledSha) && tagObject === peeledSha) {
+        report(issues, "docs/releases/index.md", lineNumberHere, `${state} intermediate v${tagInfo?.tagLabel ?? "?"} annotated tag object must differ from its peeled commit SHA`);
+      }
+      if (proofEmpty) {
+        report(issues, "docs/releases/index.md", lineNumberHere, `${state} intermediate v${tagInfo?.tagLabel ?? "?"} requires a post-tag proof link`);
+      } else {
+        const proofTarget = markdownLinkTarget(proofCell);
+        if (!proofTarget) {
+          report(issues, "docs/releases/index.md", lineNumberHere, "post-tag proof must be a Markdown link to the validation record");
+        } else {
+          const proofPath = resolve(root, "docs/releases", proofTarget);
+          const proofRelative = relative(root, proofPath);
+          if (isAbsolute(proofRelative) || proofRelative === ".." || proofRelative.startsWith(`..${sep}`)) {
+            report(issues, "docs/releases/index.md", lineNumberHere, `post-tag proof link escapes the repository: ${proofTarget}`);
+          } else if (!(await exists(proofPath))) {
+            report(issues, "docs/releases/index.md", lineNumberHere, `post-tag proof target does not exist: ${proofTarget}`);
+          }
+        }
+      }
+    }
+
+    if (tagInfo) {
+      if (rowsByTag.has(tagInfo.tagLabel)) {
+        report(issues, "docs/releases/index.md", lineNumberHere, `duplicate intermediate tag v${tagInfo.tagLabel}`);
+      } else {
+        rowsByTag.set(tagInfo.tagLabel, { state, line: lineNumberHere, packageVersion: packageInfo?.packageVersion });
+      }
+    }
+    if (packageInfo) {
+      if (rowsByPackageVersion.has(packageInfo.packageVersion)) {
+        report(issues, "docs/releases/index.md", lineNumberHere, `duplicate intermediate package version ${packageInfo.packageVersion}`);
+      } else {
+        rowsByPackageVersion.set(packageInfo.packageVersion, { state, line: lineNumberHere, tagLabel: tagInfo?.tagLabel });
+      }
+    }
+  }
+  if (!sawSeparator) {
+    report(issues, "docs/releases/index.md", headerIndex + 1, "intermediate build table is missing its separator row");
+  }
+  return { rowsByTag, rowsByPackageVersion };
 }
 
 function checkInstallCommand({ file, text, expectedInstall, description, issues }) {
@@ -122,33 +418,38 @@ function escapeRegExp(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-async function readReleaseNote(root, version, label, issues) {
-  const path = `docs/releases/v${version}.md`;
+async function readReleaseNote(root, noteBase, label, issues) {
+  const path = `docs/releases/${noteBase}.md`;
   if (!(await exists(resolve(root, path)))) {
     report(issues, "docs/releases/index.md", 1, `${label} release note does not exist: ${path}`);
     return "";
   }
 
   const text = await readText(root, path, issues);
-  if (!new RegExp(`^# Agentic Project Kit v${escapeRegExp(version)}\\s*$`, "m").test(text)) {
-    report(issues, path, 1, `${label} release note heading must name v${version}`);
+  if (!new RegExp(`^# Agentic Project Kit ${escapeRegExp(noteBase)}\\s*$`, "m").test(text)) {
+    report(issues, path, 1, `${label} release note heading must name ${noteBase}`);
   }
   return text;
 }
 
-function checkPrematureValidatedClaim(note, candidateVersion, validatedVersion, issues) {
-  // Unwrap only numeric version labels in inline code and Markdown links.
+function checkPrematureValidatedClaim(note, candidateRelease, validatedVersion, issues) {
+  // Unwrap only version labels in inline code and Markdown links.
   // Padding preserves offsets and line numbers in the original release note.
-  const claimText = note.replace(/\[`?(v?\d+\.\d+\.\d+)`?\]\([^\r\n)]*\)|`(v?\d+\.\d+\.\d+)`/g,
-    (markup, linkedVersion, codeVersion) => (linkedVersion ?? codeVersion).padEnd(markup.length));
-  const pattern = /latest validated tagged release\s*(?:is|:|=)\s*`?v?(\d+\.\d+\.\d+)`?/gi;
+  const versionToken = String.raw`v?\d+\.\d+\.\d+(?:[a-z]|\+[a-z])?`;
+  const claimVersion = String.raw`\d+\.\d+\.\d+(?:[a-z]|\+[a-z])?`;
+  const claimText = note.replace(
+    new RegExp(String.raw`\[` + "`?" + `(${versionToken})` + "`?" + String.raw`\]\([^\r\n)]*\)|` + "`" + `(${versionToken})` + "`", "g"),
+    (markup, linkedVersion, codeVersion) => (linkedVersion ?? codeVersion).padEnd(markup.length),
+  );
+  const pattern = new RegExp(String.raw`latest validated (?:tagged|installable) release\s*(?:is|:|=)\s*` + "`?v?" + `(${claimVersion})` + "`?", "gi");
   for (const match of claimText.matchAll(pattern)) {
     if (match[1] !== validatedVersion) {
-      report(issues, `docs/releases/v${candidateVersion}.md`, lineNumber(note, match.index), `candidate note claims latest validated tagged release v${match[1]}; canonical validated release is v${validatedVersion}`);
+      report(issues, `docs/releases/${candidateRelease.noteBase}.md`, lineNumber(note, match.index), `candidate note claims latest validated tagged release v${match[1]}; canonical validated release is v${validatedVersion}`);
     }
   }
 
-  const candidate = `v?${escapeRegExp(candidateVersion)}`;
+  const candidateLabels = [...new Set([candidateRelease.tagLabel, candidateRelease.text])];
+  const candidate = `(?:${candidateLabels.map((label) => `v?${escapeRegExp(label)}`).join("|")})`;
   const publishedStatus = String.raw`(?:has\s+(?:(?:(?:already|now|just)\s+)?been\s+)?|is\s+|was\s+)(?:(?:already|currently|now)\s+)?(?:published|released|available|shipped|launched|live)`;
   // Keep the predicate adjacent to its version subject: a nearby stable
   // release's availability must not become a claim about the candidate.
@@ -158,7 +459,7 @@ function checkPrematureValidatedClaim(note, candidateVersion, validatedVersion, 
     // A condition introducing this subject describes a possible future state.
     // This is a bounded prose check, not a general English grammar parser.
     if (/\b(?:once|when|if|after|before|until|unless)\s+(?:the\s+)?(?:release\s+)?$/i.test(prefix)) continue;
-    report(issues, `docs/releases/v${candidateVersion}.md`, lineNumber(note, match.index), `candidate note claims release v${candidateVersion} is already published or available; qualify the statement until validation (canonical validated release is v${validatedVersion})`);
+    report(issues, `docs/releases/${candidateRelease.noteBase}.md`, lineNumber(note, match.index), `candidate note claims release v${candidateRelease.tagLabel} is already published or available; qualify the statement until validation (canonical validated release is v${validatedVersion})`);
   }
 }
 
@@ -490,6 +791,8 @@ export async function checkDocumentationConsistency(root, expectedCliReference) 
   const cliReference = documents.get("docs/cli-commands.md") ?? "";
   const validatedRelease = validatedReleaseVersion(releaseIndex, issues);
   const validatedVersion = validatedRelease?.text ?? "";
+  checkStableReleaseTable(releaseIndex, issues);
+  const intermediateIndex = await checkIntermediateIndex(root, releaseIndex, issues);
 
   if (packageRelease && validatedRelease && compareVersions(packageRelease, validatedRelease) < 0) {
     report(issues, "package.json", 1, `package version ${version} is below the latest validated release v${validatedVersion}`);
@@ -563,12 +866,12 @@ export async function checkDocumentationConsistency(root, expectedCliReference) 
       report(issues, "docs/releases/index.md", lineNumber(releaseIndex, releaseIndex.indexOf(tagRows[0])), `v${validatedVersion} row must link its matching versioned release note`);
     }
 
-    await readReleaseNote(root, validatedVersion, "validated", issues);
+    await readReleaseNote(root, `v${validatedVersion}`, "validated", issues);
   }
 
-  const packageClaim = /The current package\/candidate version is `(\d+\.\d+\.\d+)`\./;
+  const packageClaim = /The current package\/candidate version is `([^`]+)`\./;
   let packageNote = "";
-  if (version) {
+  if (packageRelease) {
     checkVersionClaim({
       file: "docs/releases/index.md",
       text: releaseIndex,
@@ -578,11 +881,21 @@ export async function checkDocumentationConsistency(root, expectedCliReference) 
       description: "current package/candidate version",
       issues,
     });
-    packageNote = await readReleaseNote(root, version, "package candidate", issues);
+    packageNote = await readReleaseNote(root, packageRelease.noteBase, "package candidate", issues);
+    if (packageRelease.kind === "intermediate") {
+      const row = intermediateIndex.rowsByPackageVersion.get(packageRelease.text);
+      if (!row || row.tagLabel !== packageRelease.tagLabel) {
+        report(issues, "package.json", 1, `package intermediate version ${packageRelease.text} is not recorded in the intermediate index with tag v${packageRelease.tagLabel}`);
+      } else if (row.state === "failed") {
+        report(issues, "package.json", 1, `package intermediate version ${packageRelease.text} is marked failed in the intermediate index`);
+      }
+    }
   }
 
-  if (version && validatedVersion && packageRelease && validatedRelease && compareVersions(packageRelease, validatedRelease) > 0) {
-    checkPrematureValidatedClaim(packageNote, version, validatedVersion, issues);
+  if (validatedVersion && packageRelease && validatedRelease) {
+    const order = compareVersions(packageRelease, validatedRelease);
+    const isCandidate = order > 0 || (order === 0 && packageRelease.kind === "intermediate");
+    if (isCandidate) checkPrematureValidatedClaim(packageNote, packageRelease, validatedVersion, issues);
   }
 
   if (validatedVersion) {

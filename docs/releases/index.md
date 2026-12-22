@@ -59,4 +59,7 @@ version from this historical list.
 
 ## Intermediate Git builds
 
-No validated intermediate release yet. See the [planned pairs and required standalone checks](intermediate.md). Record candidate and validated states separately here with the exact Git tag, literal package version, candidate and peeled SHA, annotated tag object, note and post-tag proof. Retain the stable marker and install guidance above.
+No validated intermediate release yet. See the [planned pairs and required standalone checks](intermediate.md). Record candidate, failed and validated states separately in the table with the exact Git tag, literal package version, candidate and peeled SHA, annotated tag object, note and post-tag proof. Use `—` for fields that do not exist before publication; only validated or failed rows after publication may carry the proof fields. Retain the stable marker and install guidance above.
+
+| Tag | Package version | State | Note | Candidate SHA | Annotated tag object | Peeled SHA | Post-tag proof |
+| --- | --- | --- | --- | --- | --- | --- | --- |
