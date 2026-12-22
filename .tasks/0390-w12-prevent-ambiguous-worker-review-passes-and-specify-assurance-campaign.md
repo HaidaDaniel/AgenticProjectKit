@@ -1,6 +1,6 @@
 # Task 0390 - W1.2 Prevent ambiguous worker review passes and specify assurance campaign
 
-State: doing
+State: done
 Owner: codex-kit-w12
 Mode: maintenance
 Lane: implementation
