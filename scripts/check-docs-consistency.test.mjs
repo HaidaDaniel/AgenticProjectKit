@@ -1090,6 +1090,13 @@ test("premature validation claims are rejected while conditional and validated a
     "After validation, the v0.6.6a build is validated and available.",
     "Once the latest validated release is v0.6.6a, consumers can upgrade.",
     "The last release is available.",
+    "The v0.6.6a build is available for installation after validation.",
+    "The v0.6.6a build is available to consumers only after validation.",
+    "The v0.6.6a build is not validated and not available.",
+    "The v0.6.6a build is neither validated nor available.",
+    "Subject to validation, the v0.6.6a build is available.",
+    "The v0.6.6a build is available subject to validation.",
+    "The already validated release is available.",
     "",
   ].join("\n"));
   issues = await checkDocumentationConsistency(conditional.root, cliReference);
@@ -1145,6 +1152,17 @@ test("premature validation claims are rejected while conditional and validated a
     "v0.6.6a has become the latest validated release.",
     "The latest validated and installable release is v0.6.6a.",
     "v0.6.6a has been pushed to the remote.",
+    "The v0.6.6a build has successfully been validated.",
+    "The v0.6.6a build successfully passed validation.",
+    "Post-tag validation passed for v0.6.6a.",
+    "The v0.6.6a build has passed its own post-tag validation.",
+    "The v0.6.6a build's validation has passed.",
+    "The v0.6.6a build had passed validation.",
+    "The latest validated release remains v0.6.6a.",
+    "The latest validated release, v0.6.6a, is ready.",
+    "The latest validated release is the candidate v0.6.6a.",
+    "The v0.6.6a release can now be installed.",
+    "v0.6.6a released.",
   ]) {
     const repo = await fixture(t, undefined, {
       version: "0.6.6+a",
