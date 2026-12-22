@@ -1,6 +1,6 @@
 # Task 0393 - W2 Qualify immutable APK integration pin for Orchestrator
 
-State: doing
+State: done
 Owner: opencode-w2-impl
 Mode: maintenance
 Lane: implementation
