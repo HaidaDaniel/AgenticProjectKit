@@ -27,7 +27,7 @@ import {
   type WorkspaceRecord,
 } from "../core/workspaces/index.js";
 import { acquireTaskReservation, forceReleaseTaskReservation, releaseTaskReservation } from "../core/workspaces/reservations.js";
-import { captureTaskEvidenceSubject, parseTaskContractSnapshot, parseTaskMarkdown, taskContractSnapshot } from "../core/tasks/index.js";
+import { appendTaskEvidence, captureTaskEvidenceSubject, parseTaskContractSnapshot, parseTaskMarkdown, taskContractSnapshot } from "../core/tasks/index.js";
 import {
   PUBLIC_COMMANDS,
   renderCliHelp,
@@ -4221,6 +4221,192 @@ test("CLI work explains the lifecycle transition for standalone review findings"
     );
     assert.match(await readFile(taskPath, "utf8"), /State: doing/);
   });
+});
+
+test("CLI fix handoff selects current candidate evidence and clears it on a newer pass", async () => {
+  await withTempDirectory(async (directory) => {
+    const git = async (...args: string[]) => {
+      await execFileAsync("git", args, { cwd: directory });
+    };
+    await git("init", "--quiet");
+    await git("config", "user.email", "codex@example.test");
+    await git("config", "user.name", "Codex");
+    await mkdir(join(directory, ".tasks"), { recursive: true });
+    await mkdir(join(directory, ".agentic"), { recursive: true });
+    await writeFile(join(directory, ".agentic", "config.json"), JSON.stringify({ schemaVersion: 2 }), "utf8");
+    const markdown = buildTaskMarkdown("0001", "Current Handoff", "review", "codex-owner");
+    await writeFile(join(directory, ".tasks", "0001-current-handoff.md"), markdown, "utf8");
+    await git("add", ".");
+    await git("commit", "--quiet", "-m", "initial");
+    for (const id of ["codex-owner", "codex-implementer", "codex-reviewer", "codex-fixer"]) {
+      assert.equal((await runCli(["agent", "register", "--id", id, "--platform", "codex", "--model", "gpt-5"], directory)).exitCode, 0);
+    }
+    const subject = await captureTaskEvidenceSubject(directory, parseTaskMarkdown(markdown), []);
+    await appendTaskEvidence(directory, {
+      taskId: "0001",
+      runId: "work-stale-failure",
+      agent: "codex-implementer",
+      gateEligible: false,
+      type: "report",
+      result: "fail",
+      time: "2026-12-22T10:00:00.000Z",
+      subject: { ...subject, candidateId: "candidate:stale" },
+      workerProtocol: "apk-worker-v1",
+      workerRole: "implement",
+      workerStatus: "failed",
+      findings: ["Stale worker finding must not reach fix."],
+      summary: "Stale worker failure.",
+    });
+    const summary = `Current standalone rejection ${"r".repeat(360)}`;
+    await appendTaskEvidence(directory, {
+      taskId: "0001",
+      runId: "review-current-rejection",
+      agent: "codex-reviewer",
+      gateEligible: true,
+      type: "review",
+      result: "changes_requested",
+      time: "2026-12-22T10:01:00.000Z",
+      subject,
+      reviewer: "codex-reviewer",
+      findings: ["Fix the current standalone boundary."],
+      summary,
+    });
+
+    const firstFix = await runCli([
+      "work", "0001", "--owner", "codex-fixer", "--target", "opencode", "--role", "fix", "--json",
+    ], directory);
+    assert.equal(firstFix.exitCode, 0, `${firstFix.stdout}${firstFix.stderr}`);
+    const firstPayload = JSON.parse(firstFix.stdout) as {
+      runId: string;
+      workerPackage: { handoff?: { fromRunId: string; fromRole: string; status: string; findings: string[]; reason?: string } };
+    };
+    const handoff = firstPayload.workerPackage.handoff;
+    assert.ok(handoff);
+    assert.equal(handoff.fromRunId, "review-current-rejection");
+    assert.equal(handoff.fromRole, "review");
+    assert.equal(handoff.status, "changes_requested");
+    assert.deepEqual(handoff.findings, ["Fix the current standalone boundary."]);
+    assert.equal(handoff.reason?.length, 320);
+    assert.match(handoff.reason!, /… \[full: \.agentic\/evidence\.jsonl; fromRunId\]$/);
+    assert.doesNotMatch(JSON.stringify(handoff), /Stale worker/);
+
+    const fixResult = await runCli([
+      "work", "result", "0001", "--owner", "codex-fixer", "--run-id", firstPayload.runId,
+      "--role", "fix", "--status", "completed",
+    ], directory);
+    assert.equal(fixResult.exitCode, 0, `${fixResult.stdout}${fixResult.stderr}`);
+
+    await appendTaskEvidence(directory, {
+      taskId: "0001",
+      runId: "review-current-pass",
+      agent: "codex-reviewer",
+      gateEligible: true,
+      type: "review",
+      result: "pass",
+      time: "2026-12-22T10:02:00.000Z",
+      subject,
+      reviewer: "codex-reviewer",
+      findings: ["advisory: later pass"],
+      summary: "Independent review passed.",
+    });
+    const secondFix = await runCli([
+      "work", "0001", "--owner", "codex-fixer", "--target", "opencode", "--role", "fix", "--json",
+    ], directory);
+    assert.equal(secondFix.exitCode, 0, `${secondFix.stdout}${secondFix.stderr}`);
+    const secondPackage = (JSON.parse(secondFix.stdout) as { workerPackage: { handoff?: unknown } }).workerPackage;
+    assert.equal(secondPackage.handoff, undefined);
+  });
+});
+
+test("CLI fix handoff holds on missing provenance and ambiguous ordering", async () => {
+  for (const scenario of ["ambiguous", "missing-reviewer", "missing-worker-protocol", "missing-candidate"] as const) {
+    await withTempDirectory(async (directory) => {
+      const git = async (...args: string[]) => {
+        await execFileAsync("git", args, { cwd: directory });
+      };
+      await git("init", "--quiet");
+      await git("config", "user.email", "codex@example.test");
+      await git("config", "user.name", "Codex");
+      await mkdir(join(directory, ".tasks"), { recursive: true });
+      await mkdir(join(directory, ".agentic"), { recursive: true });
+      await writeFile(join(directory, ".agentic", "config.json"), JSON.stringify({ schemaVersion: 2 }), "utf8");
+      const markdown = buildTaskMarkdown("0001", "Invalid Handoff", "review", "codex-owner");
+      await writeFile(join(directory, ".tasks", "0001-invalid-handoff.md"), markdown, "utf8");
+      await git("add", ".");
+      await git("commit", "--quiet", "-m", "initial");
+      for (const id of ["codex-owner", "codex-reviewer", "codex-implementer", "codex-fixer"]) {
+        assert.equal((await runCli(["agent", "register", "--id", id, "--platform", "codex", "--model", "gpt-5"], directory)).exitCode, 0);
+      }
+      const subject = await captureTaskEvidenceSubject(directory, parseTaskMarkdown(markdown), []);
+      if (scenario === "ambiguous") {
+        for (const [runId, result] of [["review-tie-a", "changes_requested"], ["review-tie-b", "pass"]] as const) {
+          await appendTaskEvidence(directory, {
+            taskId: "0001",
+            runId,
+            agent: "codex-reviewer",
+            gateEligible: true,
+            type: "review",
+            result,
+            time: "2026-12-22T10:00:00.000Z",
+            subject,
+            reviewer: "codex-reviewer",
+            ...(result === "pass" ? { findings: ["advisory: clean"] } : { findings: ["Fix it."] }),
+          });
+        }
+      } else if (scenario === "missing-reviewer") {
+        await appendTaskEvidence(directory, {
+          taskId: "0001",
+          runId: "review-missing-reviewer",
+          agent: "codex-reviewer",
+          gateEligible: true,
+          type: "review",
+          result: "changes_requested",
+          time: "2026-12-22T10:00:00.000Z",
+          subject,
+          findings: ["Fix it."],
+        });
+      } else if (scenario === "missing-worker-protocol") {
+        await appendTaskEvidence(directory, {
+          taskId: "0001",
+          runId: "work-missing-protocol",
+          agent: "codex-implementer",
+          gateEligible: false,
+          type: "report",
+          result: "fail",
+          time: "2026-12-22T10:00:00.000Z",
+          subject,
+          workerRole: "implement",
+          workerStatus: "failed",
+          findings: ["Fix it."],
+        });
+      } else {
+        await appendTaskEvidence(directory, {
+          taskId: "0001",
+          runId: "review-missing-candidate",
+          agent: "codex-reviewer",
+          gateEligible: true,
+          type: "review",
+          result: "changes_requested",
+          time: "2026-12-22T10:00:00.000Z",
+          subject: { ...subject, candidateId: "candidate:unknown" },
+          reviewer: "codex-reviewer",
+          findings: ["Fix it."],
+        });
+      }
+      const issued = await runCli([
+        "work", "0001", "--owner", "codex-fixer", "--target", "opencode", "--role", "fix", "--json",
+      ], directory);
+      assert.equal(issued.exitCode, 1, `${scenario}: ${issued.stdout}${issued.stderr}`);
+      const expected = scenario === "ambiguous"
+        ? /ambiguous ordering/
+        : scenario === "missing-reviewer"
+          ? /missing reviewer provenance/
+          : scenario === "missing-worker-protocol"
+            ? /missing apk-worker-v1 protocol provenance/
+            : /missing complete candidate provenance/;
+      assert.match(issued.stderr + issued.stdout, expected);
+    });
+  }
 });
 
 test("CLI work rejects issued-run collisions without deleting the original session", async () => {

@@ -1,5 +1,9 @@
 # Progress
 
+## Orchestration campaign W2
+
+0391 resolves fix-worker handoffs from current canonical candidate evidence. Stale worker failures are excluded, a newer current review pass clears older failures, run IDs and omission markers are preserved, and missing provenance or ambiguous ordering holds issuance. Regression coverage exercises stale failure/current standalone rejection/newer pass and malformed sources. W2 continues with 0392, 0393, then Orchestrator 0248. No release pin changed.
+
 ## Orchestration campaign W1.2
 
 0398 adds CLI input checks for duplicate verdicts and mixed JSON submissions. 0390 reproduces and guards against ambiguous review completion. See [evidence, submission rules and next tasks](assurance-campaign.md). APK lifecycle state and review evidence establish completion. No consumer pin changed.

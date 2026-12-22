@@ -1,7 +1,7 @@
 # Task 0391 - W2 Select current fix handoff across worker and standalone reviews
 
-State: todo
-Owner: none
+State: doing
+Owner: opencode-w2-impl
 Mode: maintenance
 Lane: implementation
 Scope: work,review

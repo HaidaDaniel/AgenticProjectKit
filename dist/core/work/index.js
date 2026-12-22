@@ -6,14 +6,14 @@ import { appendRunLog, requireAgent } from "../agents/index.js";
 import { readAgenticConfigFile } from "../config/index.js";
 import { resolveContainedAgenticPath } from "../config/paths.js";
 import { buildTaskPromptInput, renderTaskPrompt } from "../docs/prompt.js";
-import { appendTaskEvidence, readTaskEvidence, TASK_EVIDENCE_PATH } from "../tasks/evidence.js";
+import { appendTaskEvidence, compareTaskEvidenceFreshness, readTaskEvidence, readTaskEvidenceWithSources, TASK_EVIDENCE_PATH, } from "../tasks/evidence.js";
 import { captureTaskCompletionCandidate, evaluateTaskCompletionGate, readTaskFrontierUsage, } from "../tasks/gate.js";
 import { resolveTaskPolicy } from "../tasks/policy.js";
 import { cleanupPreparedWorkerReview, prepareTaskReview, recordTaskReview, withTaskReviewBudgetLock, } from "../tasks/review.js";
 import { withCommonTaskLock } from "../tasks/common-lock.js";
 import { claimTask, requireTaskActor, reviewTask } from "../tasks/workflow.js";
 import { assessTaskContractPin, taskContractSnapshot, findTaskFile, loadTaskFile, withTaskMutationLock } from "../tasks/index.js";
-import { createWorkerPackage, parseWorkerPackage, parseWorkerResult, serializeWorkerPackage, validateWorkerRunId, WORKER_PROTOCOL, } from "./contract.js";
+import { createWorkerPackage, parseWorkerPackage, parseWorkerResult, serializeWorkerPackage, validateWorkerRunId, WORKER_PROTOCOL, WORKER_ROLES, WORKER_STATUSES, } from "./contract.js";
 import { readActiveWorkerSession, withWorkerReviewLifecycleLock, WORK_SESSION_DIRECTORY } from "./session.js";
 export * from "./contract.js";
 function resolveLevel(task, level) {
@@ -344,43 +344,132 @@ function boundedHandoff(handoff) {
         ...(reason === undefined ? {} : { reason }),
     };
 }
-function handoffFromRecord(record) {
-    if (!record.workerRole || !record.workerStatus)
-        return undefined;
+function hasCompleteCandidateProvenance(subject) {
+    if (subject.taskId.trim().length === 0
+        || subject.baselineId.trim().length === 0
+        || subject.candidateId.trim().length === 0
+        || subject.worktreeId.trim().length === 0
+        || (subject.repository === "git" && !subject.headSha?.trim())) {
+        return false;
+    }
+    return subject.baselineId !== "unknown"
+        && subject.candidateId !== "candidate:unknown"
+        && subject.worktreeId !== "worktree:unknown";
+}
+function hasWorkerProvenanceFields(record) {
+    return record.workerProtocol !== undefined
+        || record.workerRole !== undefined
+        || record.workerStatus !== undefined;
+}
+function validateWorkerProvenance(record) {
+    if (record.workerProtocol !== WORKER_PROTOCOL) {
+        throw new Error(`Cannot resolve fix handoff: worker evidence ${record.id} is missing ${WORKER_PROTOCOL} protocol provenance.`);
+    }
+    if (!record.workerRole
+        || !record.workerStatus
+        || !WORKER_ROLES.includes(record.workerRole)
+        || !WORKER_STATUSES.includes(record.workerStatus)) {
+        throw new Error(`Cannot resolve fix handoff: worker evidence ${record.id} is missing a valid worker role/status provenance pair.`);
+    }
     const role = record.workerRole;
     const status = record.workerStatus;
+    const expectedResult = status === "completed" ? "pass" : status === "failed" ? "fail" : "changes_requested";
+    if (record.result !== expectedResult) {
+        throw new Error(`Cannot resolve fix handoff: worker evidence ${record.id} has contradictory status/result provenance.`);
+    }
+    if (!hasCompleteCandidateProvenance(record.subject)) {
+        throw new Error(`Cannot resolve fix handoff: worker evidence ${record.id} is missing complete candidate provenance.`);
+    }
+    return { role, status };
+}
+function classifyHandoffEvidence(record) {
+    if (record.type === "review") {
+        const outcome = record.result === "pass"
+            ? "pass"
+            : record.result === "changes_requested" ? "changes_requested" : record.result === "fail" ? "failed" : undefined;
+        if (outcome === undefined)
+            return undefined;
+        if (hasWorkerProvenanceFields(record))
+            validateWorkerProvenance(record);
+        if (!record.reviewer?.trim()) {
+            throw new Error(`Cannot resolve fix handoff: review evidence ${record.id} is missing reviewer provenance.`);
+        }
+        if (!hasCompleteCandidateProvenance(record.subject)) {
+            throw new Error(`Cannot resolve fix handoff: review evidence ${record.id} is missing complete candidate provenance.`);
+        }
+        return { record, kind: "review", outcome };
+    }
+    if (!hasWorkerProvenanceFields(record))
+        return undefined;
+    const { role, status } = validateWorkerProvenance(record);
+    if (role === "review" || status === "completed")
+        return undefined;
+    return {
+        record,
+        kind: "worker",
+        outcome: status === "failed" ? "failed" : "changes_requested",
+    };
+}
+function handoffFromWorkerRecord(record) {
     const findings = [...(record.findings ?? [])];
     if (findings.length === 0 && record.summary)
         findings.push(record.summary);
     return boundedHandoff({
         fromRunId: record.runId,
-        fromRole: role,
-        status,
+        fromRole: record.workerRole,
+        status: record.workerStatus,
         findings,
         ...(record.summary ? { reason: record.summary } : {}),
     });
 }
-async function resolveLatestHandoff(rootDirectory, taskId) {
-    const records = await readTaskEvidence(rootDirectory, taskId);
-    const workerFailure = [...records]
-        .filter((record) => record.workerRole && record.workerStatus && record.workerStatus !== "completed")
-        .sort((left, right) => left.time.localeCompare(right.time))
-        .at(-1);
-    if (workerFailure)
-        return handoffFromRecord(workerFailure);
-    const reviewFailure = [...records]
-        .filter((record) => record.type === "review" && record.result !== "pass")
-        .sort((left, right) => left.time.localeCompare(right.time))
-        .at(-1);
-    if (!reviewFailure)
-        return undefined;
+function handoffFromReviewRecord(record) {
     return boundedHandoff({
-        fromRunId: reviewFailure.runId,
+        fromRunId: record.runId,
         fromRole: "review",
-        status: reviewFailure.result === "changes_requested" ? "changes_requested" : "failed",
-        findings: reviewFailure.findings ?? [reviewFailure.summary ?? "Review requires fixes."],
-        ...(reviewFailure.summary ? { reason: reviewFailure.summary } : {}),
+        status: record.result === "changes_requested" ? "changes_requested" : "failed",
+        findings: record.findings ?? [record.summary ?? "Review requires fixes."],
+        ...(record.summary ? { reason: record.summary } : {}),
     });
+}
+async function resolveLatestHandoff(rootDirectory, taskId, currentSubject) {
+    if (!hasCompleteCandidateProvenance(currentSubject)) {
+        throw new Error("Cannot resolve fix handoff: the current candidate provenance is incomplete.");
+    }
+    const evidence = await readTaskEvidenceWithSources(rootDirectory, taskId);
+    if (!evidence.complete) {
+        throw new Error(`Cannot resolve fix handoff: task evidence sources are incomplete.${evidence.diagnostics.length > 0 ? ` ${evidence.diagnostics.join(" ")}` : ""}`);
+    }
+    const current = [];
+    for (const record of evidence.records) {
+        const classified = classifyHandoffEvidence(record);
+        if (!classified)
+            continue;
+        const freshness = compareTaskEvidenceFreshness(record, currentSubject);
+        if (freshness.freshness === "stale")
+            continue;
+        if (freshness.freshness !== "current") {
+            throw new Error(`Cannot resolve fix handoff: evidence ${record.id} has unknown candidate freshness (${freshness.reason}).`);
+        }
+        const time = Date.parse(record.time);
+        if (Number.isNaN(time)) {
+            throw new Error(`Cannot resolve fix handoff: evidence ${record.id} has an invalid timestamp.`);
+        }
+        current.push({ evidence: classified, time });
+    }
+    if (current.length === 0)
+        return undefined;
+    current.sort((left, right) => left.time - right.time);
+    for (let index = 1; index < current.length; index += 1) {
+        if (current[index].time === current[index - 1].time) {
+            throw new Error(`Cannot resolve fix handoff: current evidence ${current[index - 1].evidence.record.id} and ${current[index].evidence.record.id} have ambiguous ordering (identical timestamps).`);
+        }
+    }
+    const latest = current[current.length - 1].evidence;
+    if (latest.kind === "review" && latest.outcome === "pass")
+        return undefined;
+    return latest.kind === "worker"
+        ? handoffFromWorkerRecord(latest.record)
+        : handoffFromReviewRecord(latest.record);
 }
 function summarizeWorkerEvidence(result) {
     if (!result.evidence || result.evidence.length === 0) {
@@ -577,9 +666,6 @@ async function issueCoordinatedWork(options, budgetHeld) {
         taskFile: relative(options.rootDirectory, taskFile).replace(/\\/g, "/"),
     });
     const runId = workRunId();
-    const handoff = role === "fix"
-        ? await resolveLatestHandoff(options.rootDirectory, task.id)
-        : undefined;
     if (selectedResource?.costClass === "scarce-frontier") {
         const budget = resolveTaskPolicy(task).requirements.reviewBudget;
         if (budget) {
@@ -610,7 +696,6 @@ async function issueCoordinatedWork(options, budgetHeld) {
         role, runId,
         ...(selectedResource ? { resourceId: selectedResource.id, resourceCostClass: selectedResource.costClass,
             resourceFamily: config.resources?.models.find((model) => model.id === selectedResource.modelId)?.family } : {}),
-        ...(handoff ? { handoff } : {}),
     });
     const initialPrompt = role === "review" ? "" : renderTaskPrompt(promptInput);
     const directory = issuedSessionDirectory(options.rootDirectory, task.id, runId);
@@ -643,6 +728,9 @@ async function issueCoordinatedWork(options, budgetHeld) {
         if (pin.mismatch)
             throw new Error(pin.mismatch);
         await rejectDuplicateIssuance(options, role, candidate.subject);
+        const handoff = role === "fix"
+            ? await resolveLatestHandoff(options.rootDirectory, task.id, candidate.subject)
+            : undefined;
         publishing = true;
         reviewPreparation = role === "review"
             ? await prepareTaskReview({
@@ -664,6 +752,7 @@ async function issueCoordinatedWork(options, budgetHeld) {
         const subject = reviewPreparation?.subject ?? candidate.subject;
         const workerPackage = parseWorkerPackage({
             ...draft,
+            ...(handoff ? { handoff } : {}),
             provenance: { ...draft.provenance, ...provenanceForSubject(subject, options.resourceId) },
             ...(reviewPreparation ? {
                 review: {
