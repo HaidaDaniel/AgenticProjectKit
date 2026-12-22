@@ -535,7 +535,7 @@ function checkPrematureValidatedClaim(note, candidateRelease, validatedVersion, 
     `\\b(?:${statusWords})\\b|` +
       `\\b(?:validation|qualification)\\b[^;\\n]{0,40}?\\b(?:is|has|have|had|was|were)\\s+(?:(?:now|already|fully|successfully|all|finally)\\s+)*(?:complete|completed|finished|done|passed|succeeded|green|ready)\\b|` +
       `\\b(?:validation|qualification)\\b[^;\\n]{0,40}?\\b(?:passed|completed|succeeded|finished|done|complete)\\b|` +
-      `\\b(?:finished|finishes|completes|passed|passes|completed|succeeded|succeeds)\\s+(?:(?:its|the|all|own|successfully|fully)\\s+)*(?:(?:post-tag|pre-tag)\\s+)?(?:validation|qualification)\\b|` +
+      `\\b(?:finished|finishes|completes|passed|passes|completed|succeeded|succeeds)\\s+(?:in\\s+)?(?:(?:its|the|all|own|successfully|fully)\\s+)*(?:(?:post-tag|pre-tag)\\s+)?(?:validation|qualification)\\b|` +
       `\\b(?:(?:post-tag|pre-tag)\\s+)?(?:validation|qualification)\\s+(?:(?:has|have|had)\\s+)?(?:passed|completed|succeeded|finished)\\b|` +
       `\\bready\\s+(?:to\\s+install|for\\s+(?:installation|release|use|distribution))\\b|` +
       `\\b(?:in|on)\\s+(?:the\\s+)?(?:registry|store|marketplace|remote|npm)\\b|` +
@@ -543,7 +543,7 @@ function checkPrematureValidatedClaim(note, candidateRelease, validatedVersion, 
     "gi",
   );
   const latestPhrase = /\b(?:latest|newest|current|most\s+recent)\b(?:\s*,?\s*(?:(?:and|or)\s+)?(?:validated|tagged|published|available|installable|stable|qualified|released|supported|production))*\s+release\b(?!\s+(?:note|notes|process|plan|timeline|history|page|document|file|branch|series|candidate|version)\b)/gi;
-  const latestPredicatePhrase = /\b(?:is|remains?|became|has\s+(?:(?:now|just|already)\s+)?become)\s+the\s+(?:latest|newest|current|most\s+recent)(?:\s+release)?\b/gi;
+  const latestPredicatePhrase = /\b(?:is|remains?|became|has\s+(?:(?:now|just|already)\s+)?become)\s+(?:the\s+)?(?:latest|newest|current|most\s+recent)(?:\s+release)?\b(?!\s+(?:candidate|build|note|notes|draft|plan|change|commit|patch|test|suite)\b)/gi;
   const subjectPattern = /\b(?:candidate\s+build|candidate|build|release|tag|version)\b/gi;
   const versionTokenPattern = /\bv?\d+\.\d+\.\d+(?:[a-z]|\+[a-z])?\b/gi;
   const negationAnywhere = /\b(?:not(?!\s+only)|never|no\s+longer|no|neither|nor|without)\b|\bnon(?:-|\b)|\w+n['’]t/i;
