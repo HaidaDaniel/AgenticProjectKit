@@ -19,7 +19,8 @@ const WORK_HELP_TEXT = [
   "",
   "Usage:",
   `  apk work <task-id> --owner <agent-id> --target <agent> [--resource <worker-id>] [--role ${WORKER_ROLES.join("|")}] [--level 1|2|3|auto] [--write-session] [--json]`,
-  "  apk work result <task-id> --owner <agent-id> --run-id <run-id> --role <role> --status <status> [--result-json <json>] [--json]",
+  "  apk work result <task-id> --owner <agent-id> --run-id <run-id> --role <role> --status <status> [--finding <text>] [--reason <text>] [--json]",
+  "  apk work result <task-id> --owner <agent-id> --result-json <json> [--json]",
   "",
   "Claim or continue a task, render its prompt, or record a result from an external worker.",
   "Does not launch external AI agents.",
@@ -94,7 +95,7 @@ export async function runWorkCommand(argv: string[]): Promise<number> {
 
   try {
     if (argv[0] === "result") {
-      return runWorkResultCommand(argv.slice(1));
+      return await runWorkResultCommand(argv.slice(1));
     }
     const knownFlags = new Set(["--owner", "--target", "--resource", "--role", "--level", "--write-session", "--json"]);
     for (const arg of argv) {
@@ -164,6 +165,14 @@ async function runWorkResultCommand(argv: string[]): Promise<number> {
   for (const arg of argv) {
     if (arg.startsWith("-") && arg !== "--json" && !RESULT_VALUE_FLAGS.has(arg)) {
       throw new Error(`Unknown option: ${arg}`);
+    }
+  }
+  for (const flag of RESULT_VALUE_FLAGS) {
+    if (flag !== "--finding" && flag !== "--commit-id" && argv.indexOf(flag) !== argv.lastIndexOf(flag)) {
+      throw new Error(`Duplicate result option: ${flag}`);
+    }
+    if (argv.includes("--result-json") && flag !== "--owner" && flag !== "--result-json" && argv.includes(flag)) {
+      throw new Error(`--result-json cannot be combined with ${flag}.`);
     }
   }
   const positional = positionalArgs(argv, RESULT_VALUE_FLAGS);

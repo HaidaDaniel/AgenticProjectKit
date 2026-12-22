@@ -318,7 +318,7 @@ export const PUBLIC_COMMANDS = [
         handler: simple(runWorkCommand),
         variants: [
             { usage: "work <task-id> --owner <agent-id> --target <agent> [--resource <worker-id>] [--role implement|review|fix|verify] [--level 1|2|3|auto] [--write-session] [--json]", description: "claim or continue a task and persist an `apk-worker-v1` package; this does not launch an agent." },
-            { usage: "work result <task-id> --owner <agent-id> --run-id <run-id> --role <implement|review|fix|verify> --status <completed|failed|changes_requested> [--result-json <json>] [--commit-id <sha>] [--diff-id <id>] [--evidence-json <json>] [--finding <text>] [--reason <text>] [--json]", description: "submit a result for the exact activated worker run; results do not replace canonical verification or review evidence." },
+            { usage: "work result <task-id> --owner <agent-id> --run-id <run-id> --role <implement|review|fix|verify> --status <completed|failed|changes_requested> [--commit-id <sha>] [--diff-id <id>] [--evidence-json <json>] [--finding <text>] [--reason <text>] [--json]", description: "submit a result for the exact activated worker run; results do not replace canonical verification or review evidence." },
             { usage: "work result <task-id> --owner <agent-id> --result-json <json> [--json]", description: "submit the complete JSON-compatible result instead of individual result fields." },
         ],
     },

@@ -4082,6 +4082,26 @@ test("CLI work coordinates implementation, review, fixer, and gate roles", async
     // Orchestrator 0244: an actionable orphan-slot finding was stored as pass.
     const journal = join(directory, ".agentic", "evidence.jsonl");
     const beforeReject = await readFile(journal, "utf8");
+    const jsonPass = JSON.stringify({
+      taskId: "0001", runId: reviewRunId, protocol: "apk-worker-v1", role: "review", status: "completed",
+    });
+    for (const flags of [
+      ["--result-json", jsonPass, "--finding", "blocking: slot lost"],
+      ["--result-json", jsonPass, "--result-json", "{}"],
+      ["--run-id", reviewRunId, "--role", "review", "--status", "completed", "--reason", "advisory: ok", "--reason", "slot lost"],
+    ]) {
+      const rejected = await runCli(["work", "result", "0001", "--owner", "codex-reviewer", ...flags], directory);
+      assert.equal(rejected.exitCode, 1);
+      assert.match(rejected.stderr + rejected.stdout, /Duplicate result option|cannot be combined/);
+    }
+    for (const flags of [["--result", "changes_requested"], ["--finding"], ["--reason", "slot lost"]]) {
+      const rejected = await runCli([
+        "review", "0001", "--reviewer", "codex-reviewer", "--review-run", reviewRunId, "--result", "pass", ...flags,
+      ], directory);
+      assert.equal(rejected.exitCode, 1);
+      assert.match(rejected.stderr + rejected.stdout, /Duplicate review option|requires a value|Unknown review option/);
+    }
+    assert.equal(await readFile(journal, "utf8"), beforeReject);
     for (const flags of [
       ["--finding", "Live orphan is reported FREE. Preserve occupancy."],
       ["--reason", "Live orphan is reported FREE. Preserve occupancy."],

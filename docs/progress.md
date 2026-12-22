@@ -2,7 +2,7 @@
 
 ## Orchestration campaign W1.2
 
-0390 reproduces and guards against ambiguous review completion. See [evidence, submission rules and next tasks](assurance-campaign.md). APK lifecycle state and review evidence establish completion. No consumer pin changed.
+0398 adds CLI input checks for duplicate verdicts and mixed JSON submissions. 0390 reproduces and guards against ambiguous review completion. See [evidence, submission rules and next tasks](assurance-campaign.md). APK lifecycle state and review evidence establish completion. No consumer pin changed.
 
 ## v0.6.6 publication
 

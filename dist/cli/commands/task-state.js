@@ -70,6 +70,17 @@ export async function runTaskStateCommand(command, argv) {
             argv.includes("--prompt"))) {
             const allowedReviewFlags = ["--reviewer", "--result", "--review-run", "--finding", "--implementation-run", "--prompt"];
             rejectUnknownOptions(argv, allowedReviewFlags);
+            for (const [index, flag] of argv.entries()) {
+                if (!flag.startsWith("-"))
+                    continue;
+                if (!allowedReviewFlags.includes(flag))
+                    throw new Error(`Unknown review option: ${flag}`);
+                if (flag !== "--finding" && argv.indexOf(flag) !== index)
+                    throw new Error(`Duplicate review option: ${flag}`);
+                if (flag !== "--prompt" && (!argv[index + 1]?.trim() || argv[index + 1].startsWith("-"))) {
+                    throw new Error(`${flag} requires a value.`);
+                }
+            }
             const taskId = readTaskId(argv, ["--reviewer", "--result", "--review-run", "--finding", "--implementation-run"]);
             const reviewer = readFlagValue(argv, "--reviewer");
             if (!taskId || !reviewer) {
