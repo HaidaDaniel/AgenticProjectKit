@@ -1,6 +1,6 @@
 # Task 0404 - Shard source tests across CPU cores
 
-State: doing
+State: done
 Owner: claude-test-speed
 Mode: maintenance
 Lane: tooling
