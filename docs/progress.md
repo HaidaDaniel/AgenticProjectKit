@@ -1,5 +1,9 @@
 # Progress
 
+## Test tooling
+
+0404 runs the largest source test files as parallel shards. RAM-backed fixtures, named in the task goal, were tried and dropped because they made a test unstable. See the [testing strategy](engineering/testing-strategy.md#apk-local-quality-guardrails).
+
 ## W3 planning
 
 0399 records ADR-0149 and the [standalone release policy](releases/intermediate.md). 0400–0403 define future implementation and qualification. Publication still requires explicit approval per tag. See the [handoff](assurance-campaign.md).
