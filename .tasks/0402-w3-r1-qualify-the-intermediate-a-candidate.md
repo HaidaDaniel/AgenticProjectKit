@@ -1,7 +1,7 @@
 # Task 0402 - W3 R1 qualify the intermediate a candidate
 
-State: doing
-Owner: opencode-w3-impl
+State: blocked
+Owner: none
 Mode: maintenance
 Lane: W3
 Scope: release,compatibility
@@ -69,3 +69,4 @@ Prepare the W1 and W2 release candidate with package version 0.6.6+a and candida
 ## Notes
 
 - One task per checkout. Commit before verification. Use task verify --profile all --command-timeout-ms 1800000. Record manual evidence only for observed outcomes. Commit lifecycle separately. No consumer changes, live sessions or implicit publication.
+- block: pnpm release:check fails in src/core/tasks/task.test.ts: APK identity assertions only allow numeric versions, while 0402 requires package version 0.6.6+a; that test/source path is outside 0402 allowed files and operator amendment authority is absent. Exact hosted release-candidate CI also requires an authorized same-repository release branch/PR with no available operator authority.
