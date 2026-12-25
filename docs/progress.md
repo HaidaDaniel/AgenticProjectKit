@@ -2,6 +2,8 @@
 
 ## Test tooling
 
+The source runner omits inline source text and compiler coverage. Each task fixture cleans up its linked checkouts. Only old compiler workspaces whose owner process is missing on the same host are eligible for automatic cleanup. Local quality:ci passed 1330 source tests with 91.45% line coverage.
+
 0404 runs the largest source test files as parallel shards. RAM-backed fixtures, named in the task goal, were tried and dropped because they made a test unstable. See the [testing strategy](engineering/testing-strategy.md#apk-local-quality-guardrails).
 
 ## W3 planning

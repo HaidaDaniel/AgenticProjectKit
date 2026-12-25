@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { cp, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { removeStaleWorkspaces, workspacePrefix } from "./test-workspaces.mjs";
 import { availableParallelism } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -67,8 +68,8 @@ async function writeTestEntries(output, workspace) {
   return entries;
 }
 
-async function run(args) {
-  const child = spawn(process.execPath, args, { cwd: root, stdio: "inherit" });
+async function run(args, env = process.env) {
+  const child = spawn(process.execPath, args, { cwd: root, stdio: "inherit", env });
   // Outlive the child on interruption so the cleanup below still runs.
   const forward = (signal) => child.kill(signal);
   process.on("SIGINT", forward).on("SIGTERM", forward);
@@ -84,14 +85,20 @@ async function run(args) {
 
 const cache = join(root, "node_modules/.cache");
 await mkdir(cache, { recursive: true });
-const workspace = await mkdtemp(join(cache, "apk-source-tests-"));
+await removeStaleWorkspaces(cache);
+const workspace = await mkdtemp(join(cache, workspacePrefix));
 try {
   await writeFile(join(workspace, "package.json"), await readFile(join(root, "package.json")));
   const output = join(workspace, "dist");
+  // Only the test processes need to report source coverage to c8.
+  const compilerEnv = { ...process.env };
+  delete compilerEnv.NODE_V8_COVERAGE;
   const compilation = await run([
     join(root, "node_modules/typescript/bin/tsc"), "-p", join(root, "tsconfig.json"),
-    "--outDir", output, "--sourceMap", "--inlineSources",
-  ]);
+    // Coverage stores every loaded source map once per process, so sources
+    // stay out of the maps; c8 reads them from src/ instead.
+    "--outDir", output, "--sourceMap",
+  ], compilerEnv);
   if (compilation !== 0) {
     process.exitCode = compilation;
   } else {

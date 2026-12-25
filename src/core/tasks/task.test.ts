@@ -208,20 +208,27 @@ const TASK: ProjectTask = {
   notes: ["Prefer explicit fields over inferred task metadata."],
 };
 
+// Track sibling checkouts per fixture, including those a test never receives
+// because setup throws. Most fixtures only create the primary directory.
+const fixturePaths = new Map<string, string[]>();
+
 async function withTempDirectory(
   run: (directory: string) => Promise<void>,
 ): Promise<void> {
   const directory = await mkdtemp(join(tmpdir(), "apk-task-"));
+  const paths = [directory];
+  fixturePaths.set(directory, paths);
 
   try {
     await run(directory);
   } finally {
-    await rm(directory, {
+    fixturePaths.delete(directory);
+    await Promise.all(paths.map((path) => rm(path, {
       force: true,
       recursive: true,
       maxRetries: 5,
       retryDelay: 20,
-    });
+    })));
   }
 }
 
@@ -16002,12 +16009,25 @@ async function setupCanonicalCleanupFixture(directory: string, options: { tracke
 }
 
 async function createLinkedClaimCheckout(directory: string): Promise<string> {
+  const paths = fixturePaths.get(directory);
+  assert.ok(paths, "linked checkout requires a managed test fixture");
   const linked = await mkdtemp(join(tmpdir(), "apk-linked-"));
-  await rm(linked, { recursive: true, force: true });
+  paths.push(linked);
   const branch = `side-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
   await execFileAsync("git", ["worktree", "add", "--quiet", "-b", branch, linked, "HEAD"], { cwd: directory });
   return linked;
 }
+
+test("failed task fixtures remove their linked checkout", async () => {
+  let linked = "";
+  await assert.rejects(withTempDirectory(async (directory) => {
+    await initClaimRepo(directory);
+    linked = await createLinkedClaimCheckout(directory);
+    await stat(join(linked, ".git"));
+    throw new Error("fixture interrupted");
+  }), /fixture interrupted/);
+  await assert.rejects(stat(linked), { code: "ENOENT" });
+});
 
 test("claim inspection is read-only and never steals a live claim", async () => {
   await withTempDirectory(async (directory) => {

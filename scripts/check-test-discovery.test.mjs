@@ -1,11 +1,30 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { readFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, utimes } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { removeStaleWorkspaces, workspacePrefix } from "./test-workspaces.mjs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
+
+test("stale cleanup needs both an old workspace and a missing owner", async (t) => {
+  const cache = await mkdtemp(resolve(tmpdir(), "apk-cache-"));
+  t.after(() => rm(cache, { recursive: true, force: true }));
+  const old = workspacePrefix + "abcdef";
+  const fresh = workspacePrefix + "123456";
+  const legacy = "apk-source-tests-abcdef";
+  for (const name of [old, fresh, legacy]) {
+    await mkdir(resolve(cache, name));
+    if (name !== fresh) await utimes(resolve(cache, name), 1, 1);
+  }
+  await removeStaleWorkspaces(cache);
+  await removeStaleWorkspaces(cache, () => { throw Object.assign(new Error(), { code: "EPERM" }); });
+  assert.equal((await readdir(cache)).length, 3);
+  await removeStaleWorkspaces(cache, () => { throw Object.assign(new Error(), { code: "ESRCH" }); });
+  assert.deepEqual((await readdir(cache)).sort(), [fresh, legacy].sort());
+});
 
 // Every tracked source test that is intentionally kept out of the canonical
 // runner must be listed here with a reason. The list is empty today: any new
