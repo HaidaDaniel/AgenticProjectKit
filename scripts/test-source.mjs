@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { cp, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { availableParallelism } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -82,15 +82,28 @@ async function run(args) {
   }
 }
 
+// A killed run cannot remove its own workspace.
+async function removeStaleWorkspaces(directory, prefix, maxAgeMs = 24 * 60 * 60 * 1000) {
+  for (const name of await readdir(directory)) {
+    if (!name.startsWith(prefix)) continue;
+    const path = join(directory, name);
+    const info = await stat(path).catch(() => undefined);
+    if (info && Date.now() - info.mtimeMs > maxAgeMs) await rm(path, { recursive: true, force: true });
+  }
+}
+
 const cache = join(root, "node_modules/.cache");
 await mkdir(cache, { recursive: true });
+await removeStaleWorkspaces(cache, "apk-source-tests-");
 const workspace = await mkdtemp(join(cache, "apk-source-tests-"));
 try {
   await writeFile(join(workspace, "package.json"), await readFile(join(root, "package.json")));
   const output = join(workspace, "dist");
   const compilation = await run([
     join(root, "node_modules/typescript/bin/tsc"), "-p", join(root, "tsconfig.json"),
-    "--outDir", output, "--sourceMap", "--inlineSources",
+    // Coverage stores every loaded source map once per process, so sources
+    // stay out of the maps; c8 reads them from src/ instead.
+    "--outDir", output, "--sourceMap",
   ]);
   if (compilation !== 0) {
     process.exitCode = compilation;
