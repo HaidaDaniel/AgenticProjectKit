@@ -1,7 +1,7 @@
 # Task 0405 - Check the exact loaded APK identity in operation tests
 
-State: todo
-Owner: none
+State: doing
+Owner: codex-w2-version
 Mode: maintenance
 Lane: tooling
 Type: bugfix
