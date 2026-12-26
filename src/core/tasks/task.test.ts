@@ -1222,6 +1222,15 @@ test("builtin APK verification runs without shell commands and records resolved 
   });
 });
 
+async function expectedApkIdentity(): Promise<string> {
+  // The compiled test runner copies the package manifest beside dist/.
+  const manifest = new URL("../../../package.json", import.meta.url);
+  const { name, version } = JSON.parse(await readFile(manifest, "utf8")) as { name: string; version: string };
+  assert.equal(name, "agentic-project-kit");
+  assert.match(version, /^\d+\.\d+\.\d+(?:\+[a-d])?$/);
+  return `${name}@${version}:current-process`;
+}
+
 test("default APK operation resolver is path-independent and read-only", async () => {
   await withTempDirectory(async (directory) => {
     const spacedDirectory = join(directory, "repository with spaces");
@@ -1231,7 +1240,7 @@ test("default APK operation resolver is path-independent and read-only", async (
     const after = await readdir(spacedDirectory);
 
     assert.equal(result.exitCode, 0);
-    assert.match(result.resolvedApkIdentity, /^agentic-project-kit@\d+\.\d+\.\d+:current-process$/);
+    assert.equal(result.resolvedApkIdentity, await expectedApkIdentity());
     assert.deepEqual(after, before);
   });
 });
@@ -1244,13 +1253,14 @@ test("builtin APK operations ignore unavailable launchers, shims, and spaced roo
     await mkdir(shimDirectory, { recursive: true });
     await writeFile(join(shimDirectory, "apkit.cmd"), "@echo off\r\necho unexpected > shim-used\r\n", "utf8");
     await writeFile(join(shimDirectory, "apkit.ps1"), "Set-Content shim-used unexpected\n", "utf8");
+    const expectedIdentity = await expectedApkIdentity();
     const originalPath = process.env.PATH;
     process.env.PATH = shimDirectory;
 
     try {
       for (const operation of ["lint", "doctor", "sync-check", "status"] as const) {
         const result = await runTaskApkOperation(spacedRoot, operation);
-        assert.match(result.resolvedApkIdentity, /^agentic-project-kit@\d+\.\d+\.\d+:current-process$/);
+        assert.equal(result.resolvedApkIdentity, expectedIdentity);
         assert.equal(typeof result.exitCode, "number");
       }
     } finally {
