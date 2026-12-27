@@ -1,6 +1,6 @@
 import { withLifecycleAdmission, withLifecycleCheckoutAdmission } from "../repository/lifecycle-publication.js";
 import type { HistoricalCompletionFormat } from "./completion-format.js";
-import type { TaskDiagnosticSnapshot } from "./diagnostics.js";
+import { withDiagnosticSnapshot, type TaskDiagnosticSnapshot } from "./diagnostics.js";
 import { spawn, type ChildProcess } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
@@ -40,6 +40,7 @@ import {
 import { PROCESS_START, withLocalMutationLock } from "./lock.js";
 import {
   appendVerificationRunRecord,
+  readVerificationRunRecords,
   startVerificationRun,
   VERIFICATION_RUNS_LOCK_PATH,
   VERIFICATION_RUNS_PATH,
@@ -8491,6 +8492,71 @@ function unknownTaskEvidenceSubject(
     candidateId: "candidate:unknown",
     worktreeId: "worktree:unknown",
   };
+}
+
+/** A read-only observation. Verification still performs admission and rechecks each result. */
+export async function planTaskVerification(options: Pick<TaskVerifyOptions,
+  "rootDirectory" | "taskDirectory" | "taskId" | "profile" | "resume"
+> & { owner: string }) {
+  const { rootDirectory, taskDirectory, taskId, owner } = options;
+  rejectGitAuthorityOverrides();
+  return withDiagnosticSnapshot(rootDirectory, taskDirectory, async (snapshot) => {
+    const taskPath = await findTaskFile(rootDirectory, taskId, taskDirectory);
+    const { task } = await loadTaskFile(taskPath);
+    if ((task.state !== "doing" && task.state !== "review") || task.owner === "none" || task.owner !== owner) {
+      throw new Error("Verification planning requires the registered owner of a doing or review task.");
+    }
+    await requireAgent(rootDirectory, owner);
+    const issue = verificationCommandIssue(task);
+    if (issue) throw new Error(issue);
+    const baseline = await readTaskBaseline(rootDirectory, task.id, snapshot);
+    if (!baseline) throw new Error("Verification planning requires a claim baseline.");
+    const pin = await assessTaskContractPin(rootDirectory, task, baseline);
+    if (pin.mismatch) throw new Error(pin.mismatch);
+
+    const scope = await captureTaskScope({ rootDirectory, task, taskPath, baseline, diagnosticSnapshot: snapshot });
+    const captured = await captureTaskEvidenceSubject(rootDirectory, task, scope.changedFiles, baseline, {
+      allowUnresolvedLineage: true, taskPath: relative(rootDirectory, taskPath), diagnosticSnapshot: snapshot,
+    });
+    const subject = { ...captured, baselineId: baseline.baselineId };
+    snapshot.bindCandidate(subject);
+    const blockers: string[] = [];
+    if (subject.candidateId === "candidate:unknown") blockers.push("unknown-candidate");
+    if (!scope.comparisonKnown || scope.outOfScopeFiles.length || scope.forbiddenTouchedFiles.length) {
+      const approval = await currentTaskAttributionApproval({
+        rootDirectory, task, baseline, subject, diagnosticSnapshot: snapshot,
+        changedFiles: scope.changedFiles, outOfScopeFiles: scope.outOfScopeFiles,
+        forbiddenTouchedFiles: scope.forbiddenTouchedFiles,
+      });
+      if (!approval?.valid) blockers.push("unresolved-file-scope");
+    }
+
+    // Never settle a previous attempt in a preview, even if it looks dead.
+    const runs = await readVerificationRunRecords(rootDirectory, task.id);
+    const finished = new Set(runs.filter(r => r.event === "terminal").map(r => r.runId));
+    if (runs.some(r => r.event === "started" && !finished.has(r.runId))) blockers.push("unsettled-verification");
+
+    const reuse = options.resume && !blockers.length;
+    const records = reuse ? await readTaskEvidence(rootDirectory, task.id, snapshot) : [];
+    const reconciliationTime = reuse
+      ? (await (await import("./reconciliation.js")).readTaskReconciliation(rootDirectory, task.id, undefined, snapshot)).record?.time
+      : undefined;
+    const checks = getTaskVerification(task).map(check => {
+      const row = { id: check.id, required: check.required, profile: check.profile, environment: check.environment };
+      if (!isSelectedVerificationProfile(check, options.profile)) return { ...row, action: "skip", reason: "profile" };
+      if (check.type === "manual") return { ...row, action: "external", reason: "manual" };
+      if (check.environment === "live") return { ...row, action: "external", reason: "live" };
+      if (blockers.length) return { ...row, action: "blocked", reason: blockers[0] };
+      if (!check.command && !check.apkOperation) return { ...row, action: "blocked", reason: "missing-runner" };
+      const evidence = reuse && findReusableVerificationEvidence({ task, check, records, subject, reconciliationTime });
+      if (evidence) return { ...row, action: "reuse", reason: "current-local-pass", evidenceId: evidence.id };
+      return { ...row, action: "run", reason: options.resume ? "no-reusable-pass" : "resume-disabled" };
+    });
+    return {
+      protocol: "apk-verification-plan-v1" as const, taskId: task.id, candidateId: subject.candidateId,
+      owner, resume: Boolean(options.resume), profile: options.profile ?? "all", blockers, checks,
+    };
+  });
 }
 
 export async function verifyTask(options: TaskVerifyOptions): Promise<TaskVerifyResult> {

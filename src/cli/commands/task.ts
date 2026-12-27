@@ -58,6 +58,7 @@ import {
   type TaskVerificationCheck,
   type TaskEvidenceMetrics,
   type TaskArchivePlan,
+  planTaskVerification,
   verifyTask,
   type TaskCreateInput,
 } from "../../core/tasks/index.js";
@@ -101,6 +102,7 @@ const TASK_HELP_TEXT = [
   "  apk task provenance <task-id> [--json]",
   "  apk task dogfood start <task-id> --owner <agent-id> --tool <tool> --scenario <text>",
   "  apk task dogfood result <task-id> --owner <agent-id> --session <session-id> --outcome <pass|fail>",
+  "  apk task verify <task-id> --plan --owner <agent-id> [--resume] [--profile <profile|all>] [--json]",
   "  apk task verify <task-id> [--check-files-only] [--profile <profile|all>] [--owner <agent-id>]",
   "  apk task verify <task-id> --record --owner <agent-id> --check <check-id> --result <pass|fail> --evidence <reference> [--summary <text>]",
   "  apk task create --title <title> --scope <csv> --allowed <csv> [--type <name>|--template <name>] [--mode <mode>] [--lane <lane>] [--risk <risk>] [--context <csv>] [--verification <csv>] [--verification-json <json>] [--lists-json <json>] [--goal <text>]",
@@ -260,6 +262,7 @@ const TASK_VERIFY_HELP_TEXT = [
   "Agentic Project Kit",
   "",
   "Usage:",
+  "  apk task verify <task-id> --plan --owner <agent-id> [--resume] [--profile <profile|all>] [--json]",
   "  apk task verify <task-id> [--check-files-only] [--profile <profile|all>] [--owner <agent-id>] [--resume] [--command-timeout-ms <ms>] [--max-output-bytes <bytes>] [--output-log <path>]",
   "  apk task verify <task-id> --record --owner <agent-id> --check <check-id> --result <pass|fail> --evidence <reference> [--summary <text>]",
   "",
@@ -269,6 +272,7 @@ const TASK_VERIFY_HELP_TEXT = [
   "Command output is drained and bounded at 2 MiB by default; a verbose command is never failed solely for output volume. Use --max-output-bytes (1024 to 64 MiB) or --output-log <repository .agentic/verify/... path> for explicit bounded capture.",
   "Timeout, output overflow, external signal, cancellation, spawn failure, and observed exit are reported distinctly with duration and configured limits.",
   "Manual/live and unselected checks remain visible as unavailable or not-run.",
+  "Use --plan with the active owner to inspect scope and selected checks without running commands or changing journals. Add --resume for reuse decisions.",
   "Use --resume to reuse existing gate-eligible PASS evidence for the unchanged current candidate instead of rerunning expensive checks; stale, changed, unknown, or failed checks still run.",
   "Every verification run is journaled in .agentic/verification-runs.jsonl: a started record (runId, task, owner, PID plus process-start identity, checkout identity) is appended before checks execute and a terminal pass/fail record after. A run killed abnormally leaves its started record unsettled, and per-check evidence appended before the terminal record can remain on disk after such a crash. That evidence is gate-eligible only while bound to the current candidate and is honored by gate and --resume; the next verify of the same task names any such evidence in its settlement diagnostics, classifies provably dead runs as interrupted, and reruns safely. Runs whose recorded process is still alive or whose liveness cannot be proven are left unsettled.",
   "On Linux, each shell check has a journaled process-group guardian. Losing the APK control pipe stops guard-owned processes; rerun verify for interrupted-run settlement. An unresolved group is reported and never signalled from a saved PID.",
@@ -1146,7 +1150,19 @@ async function runVerifySubcommand(argv: string[]): Promise<number> {
   }
 
   const recording = hasFlag(argv, "--record");
+  const planning = hasFlag(argv, "--plan");
+  if (planning) {
+    const seen = new Set<string>();
+    for (const flag of argv.filter(arg => arg.startsWith("-"))) {
+      if (!["--plan", "--owner", "--profile", "--resume", "--json"].includes(flag)) {
+        throw new Error(`Cannot combine --plan with ${flag}.`);
+      }
+      if (seen.has(flag)) throw new Error(`Duplicate option: ${flag}`);
+      seen.add(flag);
+    }
+  }
   const knownVerifyFlags = new Set([
+    ...(planning ? ["--plan", "--json"] : []),
     "--check-files-only", "--profile", "--owner", "--resume", "--command-timeout-ms", "--max-output-bytes", "--output-log",
     "--help", "-h",
     ...(recording ? ["--record", "--check", "--result", "--evidence", "--summary"] : []),
@@ -1199,6 +1215,23 @@ async function runVerifySubcommand(argv: string[]): Promise<number> {
     !(TASK_VERIFICATION_PROFILES as readonly string[]).includes(profile)
   ) {
     throw new Error(`--profile must be one of: all, ${TASK_VERIFICATION_PROFILES.join(", ")}.`);
+  }
+  if (planning) {
+    const owner = parseFlag(argv, "--owner");
+    if (!owner) throw new Error("--owner is required for --plan.");
+    const plan = await planTaskVerification({
+      rootDirectory, taskDirectory: config.taskDirectory, taskId: positional[0], owner,
+      profile: profile as (typeof TASK_VERIFICATION_PROFILES)[number] | "all" | undefined,
+      resume: hasFlag(argv, "--resume"),
+    });
+    if (hasFlag(argv, "--json")) console.log(JSON.stringify(plan, null, 2));
+    else {
+      console.log(`Verification plan for ${plan.taskId} at ${plan.candidateId} (read-only)`);
+      for (const blocker of plan.blockers) console.log(`Hold: ${blocker}`);
+      for (const check of plan.checks) console.log(`  ${check.id}  ${check.action} (${check.reason})`);
+      console.log("No checks started. Verification rechecks the candidate and evidence.");
+    }
+    return plan.blockers.length || plan.checks.some(check => check.action === "blocked") ? 1 : 0;
   }
   const commandTimeoutMs = parseBoundedIntegerFlag(
     argv,

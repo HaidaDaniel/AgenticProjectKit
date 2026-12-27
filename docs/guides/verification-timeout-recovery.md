@@ -6,6 +6,32 @@ blocked after implementation. It applies to APK v0.6.4 and later; v0.6.3 exposed
 the failure described below without the timeout and output controls documented
 here.
 
+## Preview checks on the v0.6.8 development branch
+
+For a claimed task in `doing` or `review`, use the registered owner's ID.
+Run the same profile selection you intend to verify.
+
+```sh
+apk task verify 0042 --owner agent-a --plan --profile deterministic
+apk task verify 0042 --owner agent-a --plan --resume --json
+```
+
+The `apk-verification-plan-v1` report identifies the candidate and lists
+each check as `run`, `reuse`, `external`, `skip` or `blocked`. With
+`--resume`, reuse requires the same current local pass as real verification.
+The check ID and matching evidence ID are visible. Commands are omitted.
+An external check still needs its own evidence process. A profile exclusion
+remains visible even when that check is required.
+
+A successful plan means the observation completed. It grants no gate
+approval and does not run commands or settle prior attempts. An unsettled
+verification or unresolved scope blocks planning of local work (exit 1).
+Inspect the earlier attempt before retrying. File, configuration or journal
+changes during capture can require another observation. Actual verification
+performs its own admission checks and can stop after an earlier failure.
+Planning cannot predict later changes, tool availability or hosted CI results.
+Omit `--plan` and `--json` when you intend to execute checks.
+
 ## What changed
 
 `apk task verify` executes each declared check with a bounded command runner.

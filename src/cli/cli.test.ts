@@ -6089,6 +6089,43 @@ test("CLI task evidence lists records for one task", async () => {
   });
 });
 
+test("CLI verification plan never starts checks or records evidence, even with conflicting flags", async () => {
+  await withTempDirectory(async (directory) => {
+    await initGitRepo(directory);
+    const create = await runCli(["task", "create", "--title", "Read only plan", "--mode", "mvp", "--lane", "verification", "--scope", "docs",
+      "--risk", "low", "--allowed", "README.md", "--context", "README.md", "--verification", "echo ran > effect.log"], directory);
+    assert.equal(create.exitCode, 0, create.stderr);
+    const file = ".tasks/0001-read-only-plan.md";
+    await execFileAsync("git", ["add", "--", file], { cwd: directory });
+    await execFileAsync("git", ["commit", "-qm", "task"], { cwd: directory });
+    for (const args of [["agent", "register", "--id", "owner", "--platform", "codex", "--model", "test"],
+      ["claim", "0001", "--owner", "owner"]]) {
+      const result = await runCli(args, directory);
+      assert.equal(result.exitCode, 0, result.stderr);
+    }
+    const before = await readFile(join(directory, file), "utf8");
+    const args = ["task", "verify", "0001", "--owner", "owner", "--plan"];
+    const json = await runCli([...args, "--resume", "--json"], directory);
+    assert.equal(json.exitCode, 0, json.stderr);
+    const plan = JSON.parse(json.stdout);
+    assert.equal(plan.protocol, "apk-verification-plan-v1");
+    assert.equal(plan.checks[0].action, "run");
+    assert.doesNotMatch(json.stdout, /effect.log/);
+    const text = await runCli(args, directory);
+    assert.equal(text.exitCode, 0, text.stderr);
+    assert.match(text.stdout, /No checks started/);
+    for (const extra of [["--record"], ["--check-files-only"], ["--output-log", "anything"], ["--owner", "other"]]) {
+      const failed = await runCli([...args, ...extra], directory);
+      assert.equal(failed.exitCode, 1);
+      assert.match(failed.stderr, /Cannot combine|Duplicate option/);
+    }
+    assert.equal(await readFile(join(directory, file), "utf8"), before);
+    for (const path of ["effect.log", ".agentic/evidence.jsonl", ".agentic/verification-runs.jsonl"]) {
+      await assert.rejects(stat(join(directory, path)), { code: "ENOENT" });
+    }
+  });
+});
+
 test("CLI task verify --record stores operator manual evidence and unblocks the gate", async () => {
   await withTempDirectory(async (directory) => {
     const git = async (...args: string[]) => {

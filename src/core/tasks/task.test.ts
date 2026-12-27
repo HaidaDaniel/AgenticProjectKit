@@ -114,6 +114,7 @@ import {
   recoverLocalLock,
   validateTaskDependencies,
   verificationCommandIssue,
+  planTaskVerification,
   verifyTask,
   verifyTaskFileScope,
   recordManualVerification,
@@ -7431,6 +7432,56 @@ test("verification command at 240 UTF-16 units retains exact evidence on failure
     assert.deepEqual(calls, [command, command]);
     const evidence = await readTaskEvidence(directory, "0007");
     assert.deepEqual(evidence.map((row) => [row.command, row.result]), [[command, "fail"], [command, "pass"]]);
+  });
+});
+
+test("verification plan shares resume freshness and leaves evidence and interrupted runs alone", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupClaimedVerificationTask(directory, [
+      { id: "unit", type: "automated", required: true, environment: "local", profile: "deterministic", command: "echo private-text" },
+      { id: "deploy", type: "manual", required: true, environment: "live", profile: "trusted", instruction: "Observe" },
+    ]);
+    const options = { rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a" };
+    const preview = () => planTaskVerification({ ...options, resume: true });
+    const journals = () => Promise.all(["evidence.jsonl", "verification-runs.jsonl"].map(path =>
+      readFile(join(directory, ".agentic", path), "utf8").catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== "ENOENT") throw error;
+        return null;
+      })));
+    const initial = await journals();
+    await assert.rejects(planTaskVerification({ ...options, owner: "agent-b" }), /registered owner/);
+    const plan = await preview();
+    assert.deepEqual(plan.checks.map(c => c.action), ["run", "external"]);
+    assert.doesNotMatch(JSON.stringify(plan), /private-text|Observe/);
+    assert.deepEqual(await journals(), initial);
+
+    await verifyTask({ ...options, runCommand: async () => 0 });
+    const written = await journals();
+    const reused = await preview();
+    assert.deepEqual(reused.checks.map(c => c.action), ["reuse", "external"]);
+    assert.ok(reused.checks[0].evidenceId);
+    const forced = await planTaskVerification({ ...options, profile: "deterministic" });
+    assert.deepEqual(forced.checks.map(c => c.action), ["run", "skip"]);
+    assert.deepEqual(await journals(), written);
+    await verifyTask({ ...options, runCommand: async () => 1 });
+    assert.equal((await preview()).checks[0].action, "run", "new failure supersedes pass");
+    await verifyTask({ ...options, runCommand: async () => 0 });
+    assert.equal((await preview()).checks[0].action, "reuse");
+    await mkdir(join(directory, "src/core/tasks"), { recursive: true });
+    await writeFile(join(directory, "src/core/tasks/change.ts"), "export {};");
+    assert.equal((await preview()).checks[0].action, "run", "changed candidate invalidates reuse");
+    await writeFile(join(directory, "outside.txt"), "out of scope");
+    assert.ok((await preview()).blockers.includes("unresolved-file-scope"));
+    await rm(join(directory, "outside.txt"));
+    await appendVerificationRunRecord(directory, {
+      event: "started", taskId: "0007", runId: "vrun-before-plan", owner: "agent-a",
+      process: { pid: 424242, processStart: "2026-01-01T00:00:00.000Z" }, checkout: { repository: "none" },
+    });
+    const interrupted = await journals();
+    const held = await preview();
+    assert.deepEqual(held.blockers, ["unsettled-verification"]);
+    assert.equal(held.checks[0].action, "blocked");
+    assert.deepEqual(await journals(), interrupted);
   });
 });
 
