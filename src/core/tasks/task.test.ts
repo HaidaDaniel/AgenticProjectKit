@@ -7459,7 +7459,7 @@ test("verification plan shares resume freshness and leaves evidence and interrup
     const written = await journals();
     const reused = await preview();
     assert.deepEqual(reused.checks.map(c => c.action), ["reuse", "external"]);
-    assert.ok(reused.checks[0].evidenceId);
+    assert.ok("evidenceId" in reused.checks[0] && reused.checks[0].evidenceId);
     const forced = await planTaskVerification({ ...options, profile: "deterministic" });
     assert.deepEqual(forced.checks.map(c => c.action), ["run", "skip"]);
     assert.deepEqual(await journals(), written);
