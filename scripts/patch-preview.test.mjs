@@ -90,7 +90,10 @@ test("manual patch inspection in a claimed APK task", async t => {
     const late = inspect(expired, { ...proposal, attemptId: expired });
     refuse(late);
     assert.match(late.stderr, /outside its review window/);
-    for (const bad of [{ ...proposal, file: other }, { attemptId, replacement: original },
+    const json = JSON.stringify(proposal);
+    ok(inspect(attemptId, " \t" + json + "\r\n"));
+    for (const bad of ["\v" + json, json + "\f", "\ufeff" + json, "\u00a0" + json,
+      { ...proposal, file: other }, { attemptId, replacement: original },
       { attemptId, replacement: "a".repeat(16385) }, { attemptId, replacement: "\u0000BAD_PAYLOAD" },
       "{BAD_PAYLOAD", "x".repeat(42000), '{"attemptId":"BAD_PAYLOAD",' + JSON.stringify(proposal).slice(1)]) {
       refuse(inspect(attemptId, bad));

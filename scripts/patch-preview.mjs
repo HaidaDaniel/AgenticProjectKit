@@ -104,10 +104,12 @@ async function readProposal(attemptId) {
     ensure(size <= proposalLimit, "Proposal exceeds the byte limit.");
     chunks.push(chunk);
   }
-  const raw = new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks)).trim();
+  // Parse the exact input first. Trimming ahead of parsing would silently
+  // accept padding outside the JSON whitespace grammar.
+  const raw = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(Buffer.concat(chunks));
   const data = JSON.parse(raw);
   ensure(data && Object.keys(data).sort().join(",") === "attemptId,replacement" &&
-    JSON.stringify(data) === raw && data.attemptId === attemptId, "Expected a compact proposal for this attempt.");
+    JSON.stringify(data) === raw.trim() && data.attemptId === attemptId, "Expected a compact proposal for this attempt.");
   checkText(data.replacement);
   return data.replacement;
 }
