@@ -1,6 +1,6 @@
 # Task 0416 - Detect changes after a verification plan and show outstanding external evidence
 
-State: doing
+State: done
 Owner: codex-0416-20261227
 Mode: maintenance
 Lane: implementation
