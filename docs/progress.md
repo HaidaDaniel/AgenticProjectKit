@@ -57,6 +57,11 @@ on the v0.6.8 preview. The registered owner can inspect check selection,
 scope holds and current resume evidence before starting a run.
 0413 adds matching usage to both help screens and the [CLI reference](cli-commands.md).
 
+0416 adds `--expect-plan` to stop a stale verification request before
+starting checks. Plans show local tracking state, required observations
+outside the chosen profile and outstanding external proof. The guard
+contacts no remote and preserves the ordinary verification and gate rules.
+
 ## W3 planning
 
 0399 records ADR-0149 and the [standalone release policy](releases/intermediate.md). 0400–0403 define future implementation and qualification. Publication still requires explicit approval per tag. See the [handoff](assurance-campaign.md).

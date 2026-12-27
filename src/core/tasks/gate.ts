@@ -30,6 +30,7 @@ import {
   type TaskClaimBaseline,
   type TaskFileScopeResult,
   type TaskState,
+  type TaskVerificationCheck,
 } from "./index.js";
 import {
   compareTaskEvidenceFreshness,
@@ -295,6 +296,30 @@ function currentRecord(
       ? "unknown"
       : "stale",
   };
+}
+
+/** Shared per-check selection. A current observation alone never implies a passing gate. */
+export function selectVerificationObservation(
+  task: ProjectTask, check: TaskVerificationCheck, records: readonly TaskEvidenceRecord[],
+  registeredAgents: ReadonlySet<string>, subject: TaskEvidenceCandidateSubject,
+  inEvidenceSet: (id: string) => boolean = () => true,
+) {
+  // Local automated verification evidence is bound to the current task owner.
+  // Hosted CI trials are recorded externally, and manual/live observations may
+  // come from an operator or reviewer, so they stay outside this binding.
+  const ownerBoundAutomated = check.type === "automated" && check.environment !== "ci";
+  const checkRecords = records.filter((record) => (
+    inEvidenceSet(record.id) &&
+    record.type !== "review" &&
+    record.type !== "completion" &&
+    isGateEligibleEvidence(record, registeredAgents) &&
+    (!ownerBoundAutomated || (task.owner !== "none" && record.agent === task.owner)) &&
+    record.checkId === check.id &&
+    (check.environment !== "ci" || record.type === "ci") &&
+    (check.evidenceType !== "benchmark" || record.type === "benchmark") &&
+    (!check.artifact || record.artifact === check.artifact)
+  ));
+  return { checkRecords, selected: currentRecord(checkRecords, subject) };
 }
 
 function isOtherCandidate(record: TaskEvidenceRecord, subject: TaskEvidenceCandidateSubject): boolean {
@@ -1084,22 +1109,9 @@ async function evaluateCompletionGateForCandidate(
   const verification: TaskGateVerification[] = [];
   for (const check of getTaskVerification(task)) {
     if (!check.required) continue;
-    // Local automated verification evidence is bound to the current task owner.
-    // Hosted CI trials are recorded externally, and manual/live observations may
-    // come from an operator or reviewer, so they stay outside this binding.
-    const ownerBoundAutomated = check.type === "automated" && check.environment !== "ci";
-    const checkRecords = records.filter((record) => (
-      inEvidenceSet(record.id) &&
-      record.type !== "review" &&
-      record.type !== "completion" &&
-      isGateEligibleEvidence(record, registeredAgents) &&
-      (!ownerBoundAutomated || (task.owner !== "none" && record.agent === task.owner)) &&
-      record.checkId === check.id &&
-      (check.environment !== "ci" || record.type === "ci") &&
-      (check.evidenceType !== "benchmark" || record.type === "benchmark") &&
-      (!check.artifact || record.artifact === check.artifact)
-    ));
-    const selected = currentRecord(checkRecords, subject);
+    const { checkRecords, selected } = selectVerificationObservation(
+      task, check, records, registeredAgents, subject, inEvidenceSet,
+    );
     if (!selected.record) {
       const otherCandidate = checkRecords.find((record) => isOtherCandidate(record, subject));
       const reason = checkRecords.length === 0

@@ -9,7 +9,7 @@ import { constants as osConstants } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { createInterface } from "node:readline";
 
-import { appendRunLog, readAuthoritativeRunLog, requireAgent } from "../agents/index.js";
+import { appendRunLog, listAgents, readAuthoritativeRunLog, requireAgent } from "../agents/index.js";
 import { resolveContainedAgenticPath, resolveContainedRepositoryPath, repositoryRelativeDirectoryIssue } from "../config/paths.js";
 import { readAgenticConfigFile } from "../config/index.js";
 import {
@@ -2299,6 +2299,7 @@ export interface TaskVerifyOptions {
   maxOutputBytes?: number;
   outputLogPath?: string;
   signal?: AbortSignal;
+  expectedPlanId?: string;
   resume?: boolean;
 }
 
@@ -8534,17 +8535,31 @@ export async function planTaskVerification(options: Pick<TaskVerifyOptions,
     }
 
     // Never settle a previous attempt in a preview, even if it looks dead.
+    await snapshot.watchInput(rootDirectory, join(rootDirectory, VERIFICATION_RUNS_PATH));
     const runs = await readVerificationRunRecords(rootDirectory, task.id);
     const finished = new Set(runs.filter(r => r.event === "terminal").map(r => r.runId));
     if (runs.some(r => r.event === "started" && !finished.has(r.runId))) blockers.push("unsettled-verification");
 
+    const { selectVerificationObservation } = await import("./gate.js");
+    const { records, complete } = await readTaskEvidenceWithSources(rootDirectory, task.id, snapshot);
+    if (!complete) blockers.push("incomplete-evidence");
+    const registered = new Set((await listAgents(rootDirectory, snapshot)).map(agent => agent.id));
+    const reconciliation = (await (await import("./reconciliation.js")).readTaskReconciliation(
+      rootDirectory, task.id, undefined, snapshot,
+    )).record;
+    const reconciliationTime = reconciliation?.time;
     const reuse = options.resume && !blockers.length;
-    const records = reuse ? await readTaskEvidence(rootDirectory, task.id, snapshot) : [];
-    const reconciliationTime = reuse
-      ? (await (await import("./reconciliation.js")).readTaskReconciliation(rootDirectory, task.id, undefined, snapshot)).record?.time
-      : undefined;
     const checks = getTaskVerification(task).map(check => {
-      const row = { id: check.id, required: check.required, profile: check.profile, environment: check.environment };
+      const { selected } = selectVerificationObservation(task, check, records, registered, subject);
+      const observed = selected.record;
+      const predates = observed && reconciliationTime && Date.parse(observed.time) < Date.parse(reconciliationTime);
+      const observation = predates ? "stale" : observed?.result ?? selected.freshness;
+      const external = isHostedCiCheck(check) ? "ci" : check.environment === "live" ? "live"
+        : check.type === "manual" ? "manual" : null;
+      const row = {
+        id: check.id, required: check.required, profile: check.profile, environment: check.environment,
+        external, observation, ...(observed && !predates ? { observationId: observed.id } : {}),
+      };
       if (!isSelectedVerificationProfile(check, options.profile)) return { ...row, action: "skip", reason: "profile" };
       if (check.type === "manual") return { ...row, action: "external", reason: "manual" };
       if (check.environment === "live") return { ...row, action: "external", reason: "live" };
@@ -8554,10 +8569,24 @@ export async function planTaskVerification(options: Pick<TaskVerifyOptions,
       if (evidence) return { ...row, action: "reuse", reason: "current-local-pass", evidenceId: evidence.id };
       return { ...row, action: "run", reason: options.resume ? "no-reusable-pass" : "resume-disabled" };
     });
-    return {
-      protocol: "apk-verification-plan-v1" as const, taskId: task.id, candidateId: subject.candidateId,
-      owner, resume: Boolean(options.resume), profile: options.profile ?? "all", blockers, checks,
+    const { identity, ...checkout } = await snapshot.verificationCheckout();
+    const outstanding = checks.filter(c => c.required && c.observation !== "pass");
+    const summary = {
+      run: checks.filter(c => c.action === "run").length,
+      reusable: checks.filter(c => c.action === "reuse").length,
+      missingExternal: outstanding.filter(c => c.external).map(c => c.id),
+      missingExcluded: outstanding.filter(c => c.action === "skip").map(c => c.id),
     };
+    const plan = {
+      protocol: "apk-verification-plan-v1" as const, taskId: task.id, candidateId: subject.candidateId,
+      owner, resume: Boolean(options.resume), profile: options.profile ?? "all", blockers, checks, checkout, summary,
+    };
+    const latestClaim = (await readTaskBaselineHistory(rootDirectory, task.id, snapshot)).at(-1);
+    const planId = "plan:" + hashCandidatePart([
+      plan, subject, identity, task.state, latestClaim?.baselineId, latestClaim?.time,
+      reconciliation?.id, runs.map(run => [run.runId, run.event]),
+    ]);
+    return { ...plan, planId };
   }).catch((error: unknown) => {
     // Parser and filesystem diagnostics can contain excerpts of private input.
     if (error instanceof VerificationPlanError) throw error;
@@ -8566,7 +8595,19 @@ export async function planTaskVerification(options: Pick<TaskVerifyOptions,
 }
 
 export async function verifyTask(options: TaskVerifyOptions): Promise<TaskVerifyResult> {
-  return withLifecycleAdmission(options.rootDirectory, () => verifyAdmittedTask(options));
+  return withLifecycleAdmission(options.rootDirectory, async () => {
+    if (options.expectedPlanId !== undefined) {
+      if (!options.owner || options.checkFilesOnly || options.changedFiles !== undefined || !/^plan:[a-f0-9]{64}$/.test(options.expectedPlanId)) {
+        throw new VerificationPlanError("Expected a valid plan ID and owner for ordinary verification.");
+      }
+      const current = await planTaskVerification({ ...options, owner: options.owner });
+      if (current.planId !== options.expectedPlanId || current.blockers.length || current.checks.some(c => c.action === "blocked")) {
+        throw new VerificationPlanError("Verification plan changed or blocked. No checks started. Inspect a fresh --plan before retrying.");
+      }
+    }
+    // A matching observation is not authority. Recompute the normal admission and evidence.
+    return verifyAdmittedTask(options);
+  });
 }
 
 async function verifyAdmittedTask(options: TaskVerifyOptions): Promise<TaskVerifyResult> {

@@ -6136,6 +6136,48 @@ test("CLI task evidence lists records for one task", async () => {
   });
 });
 
+test("CLI guarded verification compares the exact plan before starting a run", async () => {
+  await withTempDirectory(async directory => {
+    await initGitRepo(directory);
+    const git = (...args: string[]) => execFileAsync("git", args, { cwd: directory });
+    const task = ".tasks/0001-guard-plan.md";
+    const create = await runCli(["task", "create", "--title", "Guard plan", "--mode", "mvp", "--lane", "tests",
+      "--scope", "docs", "--risk", "low", "--allowed", "README.md", "--context", "README.md", "--verification", "echo unit"], directory);
+    assert.equal(create.exitCode, 0, create.stderr);
+    await git("add", "--", task);
+    await git("commit", "-qm", "task");
+    for (const args of [["agent", "register", "--id", "owner", "--platform", "codex", "--model", "test"],
+      ["claim", "0001", "--owner", "owner"]]) {
+      const result = await runCli(args, directory);
+      assert.equal(result.exitCode, 0, result.stderr);
+    }
+    const base = ["task", "verify", "0001", "--owner", "owner", "--resume"];
+    const plan = async () => {
+      const json = await runCli([...base, "--plan", "--json"], directory);
+      assert.equal(json.exitCode, 0, json.stderr);
+      assert.doesNotMatch(json.stdout + json.stderr, /PRIVATE_SETTING|echo unit/);
+      return JSON.parse(json.stdout);
+    };
+    const first = await plan();
+    assert.match(first.planId, /^plan:[0-9a-f]{64}$/);
+    for (const extra of [["--check-files-only"], ["--record"], ["--plan"], ["--expect-plan", first.planId]]) {
+      const failure = await runCli([...base, "--expect-plan", first.planId, ...extra], directory);
+      assert.equal(failure.exitCode, 1);
+      assert.match(failure.stderr, /Cannot combine|Duplicate option/);
+    }
+    await git("config", "fixture.setting", "PRIVATE_SETTING");
+    const rejected = await runCli([...base, "--expect-plan", first.planId], directory);
+    assert.equal(rejected.exitCode, 1);
+    assert.match(rejected.stderr, /plan changed/);
+    assert.doesNotMatch(rejected.stderr, /PRIVATE_SETTING|echo unit/);
+    await assert.rejects(stat(join(directory, ".agentic/verification-runs.jsonl")), { code: "ENOENT" });
+    const current = await plan();
+    const verified = await runCli([...base, "--expect-plan", current.planId], directory);
+    assert.equal(verified.exitCode, 0, verified.stderr + verified.stdout);
+    assert.equal((await plan()).summary.reusable, 1);
+  });
+});
+
 test("CLI verification plan never starts checks or records evidence, even with conflicting flags", async () => {
   await withTempDirectory(async (directory) => {
     await initGitRepo(directory);

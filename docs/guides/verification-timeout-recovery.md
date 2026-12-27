@@ -32,6 +32,53 @@ performs its own admission checks and can stop after an earlier failure.
 Planning cannot predict later changes, tool availability or hosted CI results.
 Omit `--plan` and `--json` when you intend to execute checks.
 
+### Check setup before a long verification
+
+Set up the branch and its upstream before planning. Keep Git configuration
+stable until verification finishes. The plan reads the local checkout and
+tracking refs without contacting a remote. An upstream of `same-head`
+compares the local tracking ref with HEAD. It cannot establish which remote
+commit a hosted job ran, whether its selector matched or whether it succeeded.
+A missing or different upstream is advisory because local workflows may have
+no upstream at all. Inspect the workflow, branch conditions and exact run
+separately when the task requires hosted proof.
+
+Run the plan first, inspect it and pass the returned ID to a separate run.
+
+```sh
+apk task verify 0042 --owner agent-a --profile all --resume --plan
+apk task verify 0042 --owner agent-a --profile all --resume --expect-plan "$PLAN_ID"
+```
+
+Set `PLAN_ID` to the full printed `plan:…` value, or read `planId` from
+the JSON response. Keep the same task, owner, profile and resume choice.
+The opt-in comparison includes the claim, candidate, HEAD, local Git setup,
+tracking state, selected observations, reconciliation and previous attempts.
+A stale or blocked plan exits before starting or settling a run. Inspect the
+new plan and the reason for the change before retrying. Ordinary unguarded
+verification remains available, including settlement of interrupted attempts.
+Avoid moving the branch or editing configuration during either command.
+
+The ID is a change detector. It carries no approval, saves no result and
+provides no lock against later edits. The comparison does not inspect remote
+services, installed tools or every environment variable. Verification still
+checks admission, execution and publication independently. Comparing a plan
+costs an additional local read, so use it where a stale run is expensive.
+
+### Read the evidence separately from the action
+
+`observation` and `observationId` describe the current per-check evidence.
+`external` identifies a separate CI, live or manual observation. For example,
+a CI command can have `action: run` locally while its required CI observation
+is still missing. A skipped or failed hosted job needs investigation even
+when the local command passed. Never record the local result as a hosted pass.
+
+`summary.missingExternal` lists required external checks without a current
+pass. `summary.missingExcluded` lists required checks outside the selected
+profile without a current pass. A check can appear in both. An empty list
+does not satisfy dependencies, review, scope or other gate requirements.
+Use `apk task gate 0042` to see those decisions.
+
 ## What changed
 
 `apk task verify` executes each declared check with a bounded command runner.

@@ -102,6 +102,7 @@ const TASK_HELP_TEXT = [
   "  apk task provenance <task-id> [--json]",
   "  apk task dogfood start <task-id> --owner <agent-id> --tool <tool> --scenario <text>",
   "  apk task dogfood result <task-id> --owner <agent-id> --session <session-id> --outcome <pass|fail>",
+  "  apk task verify <task-id> --expect-plan <plan-id> --owner <agent-id> [--resume] [--profile <profile|all>]",
   "  apk task verify <task-id> --plan --owner <agent-id> [--resume] [--profile <profile|all>] [--json]",
   "  apk task verify <task-id> [--check-files-only] [--profile <profile|all>] [--owner <agent-id>]",
   "  apk task verify <task-id> --record --owner <agent-id> --check <check-id> --result <pass|fail> --evidence <reference> [--summary <text>]",
@@ -262,6 +263,7 @@ const TASK_VERIFY_HELP_TEXT = [
   "Agentic Project Kit",
   "",
   "Usage:",
+  "  apk task verify <task-id> --expect-plan <plan-id> --owner <agent-id> [--resume] [--profile <profile|all>]",
   "  apk task verify <task-id> --plan --owner <agent-id> [--resume] [--profile <profile|all>] [--json]",
   "  apk task verify <task-id> [--check-files-only] [--profile <profile|all>] [--owner <agent-id>] [--resume] [--command-timeout-ms <ms>] [--max-output-bytes <bytes>] [--output-log <path>]",
   "  apk task verify <task-id> --record --owner <agent-id> --check <check-id> --result <pass|fail> --evidence <reference> [--summary <text>]",
@@ -272,6 +274,7 @@ const TASK_VERIFY_HELP_TEXT = [
   "Command output is drained and bounded at 2 MiB by default; a verbose command is never failed solely for output volume. Use --max-output-bytes (1024 to 64 MiB) or --output-log <repository .agentic/verify/... path> for explicit bounded capture.",
   "Timeout, output overflow, external signal, cancellation, spawn failure, and observed exit are reported distinctly with duration and configured limits.",
   "Manual/live and unselected checks remain visible as unavailable or not-run.",
+  "Use --expect-plan with the same owner, profile and resume choice to reject changes before verification.",
   "Use --plan with the active owner to inspect scope and check selection without starting or settling a run. Add --resume for reuse decisions.",
   "Use --resume to reuse existing gate-eligible PASS evidence for the unchanged current candidate instead of rerunning expensive checks; stale, changed, unknown, or failed checks still run.",
   "Every verification run is journaled in .agentic/verification-runs.jsonl: a started record (runId, task, owner, PID plus process-start identity, checkout identity) is appended before checks execute and a terminal pass/fail record after. A run killed abnormally leaves its started record unsettled, and per-check evidence appended before the terminal record can remain on disk after such a crash. That evidence is gate-eligible only while bound to the current candidate and is honored by gate and --resume; the next verify of the same task names any such evidence in its settlement diagnostics, classifies provably dead runs as interrupted, and reruns safely. Runs whose recorded process is still alive or whose liveness cannot be proven are left unsettled.",
@@ -1151,6 +1154,21 @@ async function runVerifySubcommand(argv: string[]): Promise<number> {
 
   const recording = hasFlag(argv, "--record");
   const planning = hasFlag(argv, "--plan");
+  const guarded = hasFlag(argv, "--expect-plan");
+  if (guarded) {
+    const seen = new Set<string>();
+    for (const flag of argv.filter(arg => arg.startsWith("-"))) {
+      if (["--record", "--plan", "--check-files-only"].includes(flag)) {
+        throw new Error(`Cannot combine --expect-plan with ${flag}.`);
+      }
+      if (seen.has(flag)) throw new Error(`Duplicate option: ${flag}`);
+      seen.add(flag);
+    }
+    if (!parseFlag(argv, "--owner")) throw new Error("--owner is required for --expect-plan.");
+    if (!/^plan:[a-f0-9]{64}$/.test(parseFlag(argv, "--expect-plan") ?? "")) {
+      throw new Error("Invalid --expect-plan ID. Use the value returned by --plan.");
+    }
+  }
   if (planning) {
     const seen = new Set<string>();
     for (const flag of argv.filter(arg => arg.startsWith("-"))) {
@@ -1162,7 +1180,7 @@ async function runVerifySubcommand(argv: string[]): Promise<number> {
     }
   }
   const knownVerifyFlags = new Set([
-    ...(planning ? ["--plan", "--json"] : []),
+    "--expect-plan", ...(planning ? ["--plan", "--json"] : []),
     "--check-files-only", "--profile", "--owner", "--resume", "--command-timeout-ms", "--max-output-bytes", "--output-log",
     "--help", "-h",
     ...(recording ? ["--record", "--check", "--result", "--evidence", "--summary"] : []),
@@ -1176,7 +1194,7 @@ async function runVerifySubcommand(argv: string[]): Promise<number> {
   const valueFlags = new Set(
     recording
       ? ["--owner", "--profile", "--check", "--result", "--evidence", "--summary"]
-      : ["--owner", "--profile", "--command-timeout-ms", "--max-output-bytes", "--output-log"],
+      : ["--owner", "--profile", "--expect-plan", "--command-timeout-ms", "--max-output-bytes", "--output-log"],
   );
   const positional = argv.filter((arg, index) => (
     !arg.startsWith("-") && !valueFlags.has(argv[index - 1] ?? "")
@@ -1188,7 +1206,7 @@ async function runVerifySubcommand(argv: string[]): Promise<number> {
 
   const rootDirectory = resolve(process.cwd());
   const config = await readAgenticConfigFile(rootDirectory).catch((error: unknown) => {
-    if (planning) throw new Error("Cannot plan verification. Check the repository configuration.");
+    if (planning || guarded) throw new Error("Cannot plan verification. Check the repository configuration.");
     throw error;
   });
 
@@ -1230,8 +1248,16 @@ async function runVerifySubcommand(argv: string[]): Promise<number> {
     if (hasFlag(argv, "--json")) console.log(JSON.stringify(plan, null, 2));
     else {
       console.log(`Verification plan for ${plan.taskId} at ${plan.candidateId} (read-only)`);
+      console.log(`Plan ID: ${plan.planId}`);
+      console.log(`Checkout: ${plan.checkout.branch}, upstream ${plan.checkout.upstream}. Local observations only.`);
       for (const blocker of plan.blockers) console.log(`Hold: ${blocker}`);
-      for (const check of plan.checks) console.log(`  ${check.id}  ${check.action} (${check.reason})`);
+      for (const check of plan.checks) {
+        const source = check.external ? ` (${check.external} observation)` : "";
+        console.log(`  ${check.id}  ${check.action} (${check.reason})  evidence=${check.observation}${source}`);
+      }
+      console.log(`Local runs: ${plan.summary.run}. Reusable: ${plan.summary.reusable}.`);
+      if (plan.summary.missingExternal.length) console.log(`External proof needed: ${plan.summary.missingExternal.join(", ")}`);
+      if (plan.summary.missingExcluded.length) console.log(`Required outside profile: ${plan.summary.missingExcluded.join(", ")}`);
       console.log("No checks started. Verification rechecks the candidate and evidence.");
     }
     return plan.blockers.length || plan.checks.some(check => check.action === "blocked") ? 1 : 0;
@@ -1259,6 +1285,7 @@ async function runVerifySubcommand(argv: string[]): Promise<number> {
       taskId: positional[0],
       owner: parseFlag(argv, "--owner"),
       checkFilesOnly: hasFlag(argv, "--check-files-only"),
+      expectedPlanId: parseFlag(argv, "--expect-plan"),
       profile: profile as (typeof TASK_VERIFICATION_PROFILES)[number] | "all" | undefined,
       resume: hasFlag(argv, "--resume"),
       signal: cancellation.signal,

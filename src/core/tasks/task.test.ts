@@ -7435,6 +7435,110 @@ test("verification command at 240 UTF-16 units retains exact evidence on failure
   });
 });
 
+test("verification plan separates hosted and manual observations from local actions", async () => {
+  await withTempDirectory(async directory => {
+    await setupClaimedVerificationTask(directory, [
+      { id: "unit", type: "automated", required: true, environment: "local", profile: "deterministic", command: "echo sample" },
+      { id: "hosted", type: "automated", required: true, environment: "ci", profile: "trusted", command: "echo diagnostic" },
+      { id: "observe", type: "manual", required: true, environment: "live", profile: "trusted", instruction: "private observation" },
+      { id: "optional", type: "manual", required: false, environment: "live", profile: "trusted", instruction: "optional" },
+    ]);
+    const options = { rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a" };
+    const plan = () => planTaskVerification({ ...options, resume: true });
+    const before = await planTaskVerification({ ...options, profile: "deterministic" });
+    assert.deepEqual(before.summary.missingExcluded, ["hosted", "observe"]);
+    assert.deepEqual(before.summary.missingExternal, ["hosted", "observe"]);
+    assert.equal(before.summary.run, 1);
+    await verifyTask({ ...options, runCommand: async () => 0 });
+    const local = await plan();
+    assert.equal(local.summary.reusable, 1);
+    assert.deepEqual(local.summary.missingExternal, ["hosted", "observe"]);
+    assert.equal(local.checks[1].external, "ci");
+    assert.equal(local.checks[1].action, "run");
+    assert.equal(local.checks[1].observation, "missing");
+    const record = (checkId: string, result: "pass" | "fail") =>
+      recordManualVerification({ ...options, checkId, result, evidence: "fixture-observation" });
+    const ci = await record("hosted", "pass");
+    await record("observe", "pass");
+    const seen = await plan();
+    assert.notEqual(local.planId, seen.planId);
+    assert.deepEqual(seen.summary.missingExternal, []);
+    assert.equal(seen.checks[1].observationId, ci.record.id);
+    assert.equal(seen.checks[1].action, "run", "hosted evidence is never reusable locally");
+    assert.equal(seen.checks[2].action, "external");
+    assert.doesNotMatch(JSON.stringify(seen), /fixture-observation|echo diagnostic|private observation/);
+    await record("hosted", "fail");
+    const failed = await plan();
+    assert.deepEqual(failed.summary.missingExternal, ["hosted"]);
+    assert.equal(failed.checks[1].observation, "fail");
+    const gate = await evaluateTaskCompletionGate(options);
+    assert.equal(gate.verification.find(c => c.checkId === "hosted")?.evidenceId, failed.checks[1].observationId);
+    await mkdir(join(directory, "src/core/tasks"), { recursive: true });
+    await writeFile(join(directory, "src/core/tasks/edit.ts"), "export {};");
+    const changed = await plan();
+    assert.deepEqual(changed.summary.missingExternal, ["hosted", "observe"]);
+    assert.equal(changed.checks[2].observation, "stale");
+  });
+});
+
+test("guarded verification refuses drift before running checks or settling prior attempts", async () => {
+  await withTempDirectory(async directory => {
+    await setupClaimedVerificationTask(directory, [
+      { id: "unit", type: "automated", required: true, environment: "local", profile: "deterministic", command: "echo PRIVATE_CMD" },
+    ]);
+    const git = (...args: string[]) => execFileAsync("git", args, { cwd: directory });
+    const options = { rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a", resume: true };
+    const plan = () => planTaskVerification(options);
+    let calls = 0;
+    const run = (expectedPlanId: string) => verifyTask({ ...options, expectedPlanId, runCommand: async () => { calls++; return 0; } });
+    const initial = await plan();
+    assert.match(initial.planId, /^plan:[0-9a-f]{64}$/);
+    assert.equal(initial.planId, (await plan()).planId);
+    assert.equal(initial.checkout.upstream, "missing");
+    assert.equal(initial.checkout.branch, "attached");
+    await assert.rejects(verifyTask({ ...options, expectedPlanId: initial.planId, resume: false }), /plan changed/);
+    await assert.rejects(verifyTask({ ...options, expectedPlanId: initial.planId, profile: "trusted" }), /plan changed/);
+    await assert.rejects(verifyTask({ ...options, expectedPlanId: initial.planId, owner: "agent-b" }), /registered owner/);
+    await git("config", "fixture.example", "PRIVATE_CONFIG");
+    await assert.rejects(run(initial.planId), /plan changed/);
+    const configured = await plan();
+    await git("branch", "PRIVATE_TRACKING", "HEAD");
+    await git("branch", "--set-upstream-to=PRIVATE_TRACKING");
+    await assert.rejects(run(configured.planId), /plan changed/);
+    const tracked = await plan();
+    assert.equal(tracked.checkout.upstream, "same-head");
+    assert.doesNotMatch(JSON.stringify(tracked), /PRIVATE_|\.git|\.tasks/);
+    await git("checkout", "--detach", "-q");
+    await assert.rejects(run(tracked.planId), /plan changed/);
+    const detached = await plan();
+    assert.equal(detached.checkout.branch, "detached");
+    await mkdir(join(directory, "src/core/tasks"), { recursive: true });
+    await writeFile(join(directory, "src/core/tasks/source.ts"), "export {};");
+    await assert.rejects(run(detached.planId), /plan changed/);
+    assert.equal(calls, 0);
+    assert.deepEqual(await readTaskEvidence(directory), []);
+    await assert.rejects(readFile(join(directory, ".agentic/verification-runs.jsonl")), { code: "ENOENT" });
+    const current = await plan();
+    assert.equal((await run(current.planId)).passed, true);
+    assert.equal(calls, 1);
+    await assert.rejects(run(current.planId), /plan changed/);
+    const next = await plan();
+    assert.equal(next.summary.reusable, 1);
+    assert.equal((await run(next.planId)).passed, true);
+    assert.equal(calls, 1);
+    await appendVerificationRunRecord(directory, {
+      event: "started", taskId: "0007", runId: "prior-unsettled", owner: "agent-a",
+      process: { pid: 424242, processStart: "2026-01-01T00:00:00.000Z" }, checkout: { repository: "none" },
+    });
+    const held = await plan();
+    assert.deepEqual(held.blockers, ["unsettled-verification"]);
+    const journal = join(directory, ".agentic/verification-runs.jsonl");
+    const before = await readFile(journal, "utf8");
+    await assert.rejects(run(held.planId), /blocked/);
+    assert.equal(await readFile(journal, "utf8"), before);
+  });
+});
+
 test("verification plan shares resume freshness and leaves evidence and interrupted runs alone", async () => {
   await withTempDirectory(async (directory) => {
     await setupClaimedVerificationTask(directory, [
