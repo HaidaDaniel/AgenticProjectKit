@@ -6123,6 +6123,17 @@ test("CLI verification plan never starts checks or records evidence, even with c
     for (const path of ["effect.log", ".agentic/evidence.jsonl", ".agentic/verification-runs.jsonl"]) {
       await assert.rejects(stat(join(directory, path)), { code: "ENOENT" });
     }
+    const journal = join(directory, ".agentic/verification-runs.jsonl");
+    const invalid = "REVIEW_PRIVATE_DATA\n";
+    await writeFile(journal, invalid);
+    for (const extra of [[], ["--resume", "--json"]]) {
+      const failed = await runCli([...args, ...extra], directory);
+      assert.equal(failed.exitCode, 1);
+      assert.match(failed.stderr, /Cannot plan verification/);
+      assert.doesNotMatch(failed.stdout + failed.stderr, /REVIEW_PRIVATE_DATA|effect.log/);
+    }
+    assert.equal(await readFile(journal, "utf8"), invalid);
+    await assert.rejects(stat(join(directory, "effect.log")), { code: "ENOENT" });
   });
 });
 

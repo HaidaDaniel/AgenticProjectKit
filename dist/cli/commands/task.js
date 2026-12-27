@@ -1023,7 +1023,11 @@ async function runVerifySubcommand(argv) {
         throw new Error("Usage: apk task verify <task-id> [--check-files-only] [--owner <agent-id>]");
     }
     const rootDirectory = resolve(process.cwd());
-    const config = await readAgenticConfigFile(rootDirectory);
+    const config = await readAgenticConfigFile(rootDirectory).catch((error) => {
+        if (planning)
+            throw new Error("Cannot plan verification. Check the repository configuration.");
+        throw error;
+    });
     if (recording) {
         const owner = parseFlag(argv, "--owner");
         if (!owner) {

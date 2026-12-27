@@ -8494,6 +8494,8 @@ function unknownTaskEvidenceSubject(
   };
 }
 
+class VerificationPlanError extends Error {}
+
 /** A read-only observation. Verification still performs admission and rechecks each result. */
 export async function planTaskVerification(options: Pick<TaskVerifyOptions,
   "rootDirectory" | "taskDirectory" | "taskId" | "profile" | "resume"
@@ -8501,18 +8503,18 @@ export async function planTaskVerification(options: Pick<TaskVerifyOptions,
   const { rootDirectory, taskDirectory, taskId, owner } = options;
   rejectGitAuthorityOverrides();
   return withDiagnosticSnapshot(rootDirectory, taskDirectory, async (snapshot) => {
-    const taskPath = await findTaskFile(rootDirectory, taskId, taskDirectory);
-    const { task } = await loadTaskFile(taskPath);
+    const taskPath = await findTaskFile(rootDirectory, taskId, taskDirectory, snapshot);
+    const { task } = await loadTaskFile(taskPath, snapshot);
     if ((task.state !== "doing" && task.state !== "review") || task.owner === "none" || task.owner !== owner) {
-      throw new Error("Verification planning requires the registered owner of a doing or review task.");
+      throw new VerificationPlanError("Verification planning requires the registered owner of a doing or review task.");
     }
-    await requireAgent(rootDirectory, owner);
+    await requireAgent(rootDirectory, owner, snapshot);
     const issue = verificationCommandIssue(task);
-    if (issue) throw new Error(issue);
+    if (issue) throw new VerificationPlanError("Verification planning requires valid check commands.");
     const baseline = await readTaskBaseline(rootDirectory, task.id, snapshot);
-    if (!baseline) throw new Error("Verification planning requires a claim baseline.");
+    if (!baseline) throw new VerificationPlanError("Verification planning requires a claim baseline.");
     const pin = await assessTaskContractPin(rootDirectory, task, baseline);
-    if (pin.mismatch) throw new Error(pin.mismatch);
+    if (pin.mismatch) throw new VerificationPlanError("The current task contract differs from the claim.");
 
     const scope = await captureTaskScope({ rootDirectory, task, taskPath, baseline, diagnosticSnapshot: snapshot });
     const captured = await captureTaskEvidenceSubject(rootDirectory, task, scope.changedFiles, baseline, {
@@ -8556,6 +8558,10 @@ export async function planTaskVerification(options: Pick<TaskVerifyOptions,
       protocol: "apk-verification-plan-v1" as const, taskId: task.id, candidateId: subject.candidateId,
       owner, resume: Boolean(options.resume), profile: options.profile ?? "all", blockers, checks,
     };
+  }).catch((error: unknown) => {
+    // Parser and filesystem diagnostics can contain excerpts of private input.
+    if (error instanceof VerificationPlanError) throw error;
+    throw new VerificationPlanError("Cannot plan verification. Check the task, claim, journals and checkout for invalid or changing inputs.");
   });
 }
 

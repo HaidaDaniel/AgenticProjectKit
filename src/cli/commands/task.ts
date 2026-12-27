@@ -1184,7 +1184,10 @@ async function runVerifySubcommand(argv: string[]): Promise<number> {
   }
 
   const rootDirectory = resolve(process.cwd());
-  const config = await readAgenticConfigFile(rootDirectory);
+  const config = await readAgenticConfigFile(rootDirectory).catch((error: unknown) => {
+    if (planning) throw new Error("Cannot plan verification. Check the repository configuration.");
+    throw error;
+  });
 
   if (recording) {
     const owner = parseFlag(argv, "--owner");
