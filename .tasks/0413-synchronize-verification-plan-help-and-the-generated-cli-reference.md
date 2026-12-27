@@ -1,6 +1,6 @@
 # Task 0413 - Synchronize verification plan help and the generated CLI reference
 
-State: doing
+State: done
 Owner: codex-0413-20261227
 Mode: maintenance
 Lane: implementation
