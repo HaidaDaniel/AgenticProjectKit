@@ -4924,10 +4924,16 @@ test("CLI SIGINT aborts the active verification process group", { skip: process.
     await mkdir(join(directory, ".tasks"), { recursive: true });
     await mkdir(join(directory, ".agentic"), { recursive: true });
     await writeFile(join(directory, ".agentic", "config.json"), "{}\n", "utf8");
-    const pidFile = join(directory, "descendant.pid").replace(/\\/g, "/");
-    const command = `node -e "const {spawn}=require('child_process');const fs=require('fs');const c=spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:'ignore'});fs.writeFileSync('${pidFile}',String(c.pid));setInterval(()=>{},1000)"`;
+    const pidFile = join(directory, "descendant.pid");
+    await writeFile(join(directory, "signal.cjs"), `
+      const { spawn } = require("node:child_process");
+      const { writeFileSync } = require("node:fs");
+      const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
+      writeFileSync("descendant.pid", String(child.pid));
+      setInterval(() => {}, 1000);
+    `);
     const taskMarkdown = buildTaskMarkdown("0007", "Signal Task", "todo")
-      .replace("- pnpm test", `- ${command}`);
+      .replace("- pnpm test", "- node signal.cjs");
     await writeFile(join(directory, ".tasks", "0007-signal-task.md"), taskMarkdown, "utf8");
     await execFileAsync("git", ["init", "--quiet"], { cwd: directory });
     await execFileAsync("git", ["config", "user.email", "codex@example.test"], { cwd: directory });

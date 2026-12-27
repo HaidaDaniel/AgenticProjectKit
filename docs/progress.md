@@ -11,6 +11,12 @@ The [recovery guide](guides/verification-timeout-recovery.md#command-length-and-
 explains how to inspect prior effects and correct a claimed task.
 The evidence format and consumer pins are unchanged.
 
+Task 0407 moves the SIGINT test program into the fixture repository.
+[Quality run 52094258702](https://github.com/HaidaDaniel/AgenticProjectKit/actions/runs/52094258702)
+reported a 248-unit inline command. The fixed command `node signal.cjs`
+keeps the temporary path out of the task and still exercises cancellation
+of a live descendant.
+
 ## Test tooling
 
 The source runner omits inline source text and compiler coverage. Each task fixture cleans up its linked checkouts. Only old compiler workspaces whose owner process is missing on the same host are eligible for automatic cleanup. Local quality:ci passed 1330 source tests with 91.45% line coverage.
