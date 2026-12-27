@@ -1,7 +1,7 @@
 # Task 0419 - Register timeline projection coverage in the canonical source suite
 
-State: todo
-Owner: none
+State: doing
+Owner: codex-0419-20261227
 Mode: maintenance
 Lane: implementation
 Scope: tests
@@ -54,8 +54,8 @@ Keep all v0.6.8 timing assertions in the standard source suite and the focused s
 
 ## Verification
 
-- `{"id":"quality","type":"automated","required":true,"profile":"deterministic","environment":"local","command":"mkdir -p tmp/apk/0419 && pnpm quality >tmp/apk/0419/quality.log 2>&1"}`
-- `{"id":"whitespace","type":"automated","required":true,"profile":"deterministic","environment":"local","command":"git diff --check 0c2b359 HEAD"}`
+- `{"id":"quality","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"mkdir -p tmp/apk/0419 && pnpm quality >tmp/apk/0419/quality.log 2>&1"}`
+- `{"id":"whitespace","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"git diff --check 0c2b359 HEAD"}`
 
 ## Documentation updates
 
