@@ -1,7 +1,7 @@
 # Task 0414 - Separate workspace and intermediate preview progress entries
 
-State: todo
-Owner: none
+State: doing
+Owner: codex-0414-20261227
 Mode: maintenance
 Lane: implementation
 Scope: docs
@@ -48,9 +48,9 @@ Prevent the v0.6.7 progress notes from conflicting with the v0.6.6a preview when
 
 ## Verification
 
-- `{"id":"docs","type":"automated","required":true,"profile":"deterministic","environment":"local","command":"node scripts/check-docs-consistency.mjs"}`
-- `{"id":"merge","type":"automated","required":true,"profile":"deterministic","environment":"local","command":"git merge-tree --write-tree HEAD a0e1620ba6cc3f1257b2d046e36400bcb07cfd0b"}`
-- `{"id":"whitespace","type":"automated","required":true,"profile":"deterministic","environment":"local","command":"git diff --check HEAD~1 HEAD"}`
+- `{"id":"docs","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"node scripts/check-docs-consistency.mjs"}`
+- `{"id":"merge","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"git merge-tree --write-tree HEAD a0e1620ba6cc3f1257b2d046e36400bcb07cfd0b"}`
+- `{"id":"whitespace","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"git diff --check HEAD~1 HEAD"}`
 
 ## Documentation updates
 
