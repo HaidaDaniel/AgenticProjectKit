@@ -1,6 +1,6 @@
 # Task 0414 - Separate workspace and intermediate preview progress entries
 
-State: doing
+State: done
 Owner: codex-0414-20261227
 Mode: maintenance
 Lane: implementation
