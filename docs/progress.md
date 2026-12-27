@@ -75,6 +75,10 @@ a single run ID, consistent with settlement and timeline reporting.
 and one held hosted-check simulation. The guard prevented five deliberate
 stale launches. It added time for these short checks and remains optional.
 
+0421 protects the Git index when a diagnostic diff encounters a restored
+tracked file. The paired measurements above predate this change. See
+[restoring tracked content](guides/verification-timeout-recovery.md#restoring-tracked-content).
+
 ## W3 planning
 
 0399 records ADR-0149 and the [standalone release policy](releases/intermediate.md). 0400–0403 define future implementation and qualification. Publication still requires explicit approval per tag. See the [handoff](assurance-campaign.md).

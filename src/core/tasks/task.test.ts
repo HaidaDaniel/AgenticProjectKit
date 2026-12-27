@@ -7539,6 +7539,89 @@ test("guarded verification refuses drift before running checks or settling prior
   });
 });
 
+test("verification plan leaves the original index intact after a tracked file is restored", async () => {
+  await withTempDirectory(async directory => {
+    await setupClaimedVerificationTask(directory, [{
+      id: "unit", type: "automated", required: true, environment: "local", profile: "deterministic", command: "echo unit",
+    }]);
+    const git = (...args: string[]) => execFileAsync("git", args, { cwd: directory });
+    await git("config", "diff.autoRefreshIndex", "true");
+    const file = join(directory, "src/core/tasks/example.txt");
+    await mkdir(dirname(file), { recursive: true });
+    await writeFile(file, "candidate\n");
+    await git("add", "--", "src/core/tasks/example.txt", ".tasks/0007-integrity.md");
+    await git("commit", "-qm", "candidate");
+    const options = { rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a", resume: true };
+    await verifyTask({ ...options, runCommand: async () => 0 });
+    const first = await planTaskVerification(options);
+    assert.equal(first.checks[0].action, "reuse");
+    await writeFile(file, "discarded edit\n");
+    await writeFile(file, "candidate\n");
+    await utimes(file, 123456, 123456);
+    const index = join(directory, ".git/index");
+    const observe = () => Promise.all([
+      readFile(index), stat(index, { bigint: true }).then(s => [s.ino, s.ctimeNs]),
+      readFile(join(directory, ".agentic/verification-runs.jsonl")), readFile(join(directory, ".agentic/evidence.jsonl")),
+    ]);
+    const before = await observe();
+    assert.deepEqual(await planTaskVerification(options), first);
+    assert.deepEqual(await observe(), before);
+    await writeFile(file, "real edit\n");
+    const changed = await planTaskVerification(options);
+    assert.equal(changed.checks[0].action, "run");
+    assert.notEqual(changed.planId, first.planId);
+    await assert.rejects(verifyTask({ ...options, expectedPlanId: first.planId }), /plan changed/);
+    assert.deepEqual(await observe(), before);
+  });
+});
+
+test("diagnostic worktree paths match ordinary Git scope without refreshing stat-only changes", async () => {
+  await withTempDirectory(async directory => {
+    const git = (...args: string[]) => execFileAsync("git", args, { cwd: directory });
+    const write = (name: string, data: string) => writeFile(join(directory, name), data);
+    await git("init", "-q");
+    await git("config", "user.name", "Fixture");
+    await git("config", "user.email", "fixture@example.test");
+    await git("config", "diff.autoRefreshIndex", "true");
+    const special = process.platform === "win32" ? "with space" : "with\ttab";
+    const files = ["binary", "clean", "restored", "removed", "staged", "mode", "stable-binary", special];
+    for (const file of files) await write(file, file.includes("binary") ? "one\0x" : "base");
+    await git("add", "--", ...files);
+    await git("commit", "-qm", "baseline");
+    const headSha = (await git("rev-parse", "HEAD")).stdout.trim();
+    const baseline = { repository: "git", headSha } as TaskClaimBaseline;
+    await write("restored", "committed");
+    await git("add", "--", "restored");
+    await git("commit", "-qm", "second");
+    await write("restored", "base");
+    await write("staged", "uncommitted");
+    await write("new", "");
+    await git("add", "--", "staged", "new");
+    await write("staged", "base");
+    await write("binary", "one\0y");
+    await write("untracked", "untracked");
+    await write(special, "changed");
+    await rm(join(directory, "removed"));
+    if (process.platform !== "win32") await chmod(join(directory, "mode"), 0o755);
+    for (const file of ["clean", "stable-binary"]) await utimes(join(directory, file), 123456, 123456);
+    const index = join(directory, ".git/index");
+    const before = await readFile(index);
+    const [scope, local] = await withDiagnosticSnapshot(directory, ".tasks", async snapshot => [
+      await listTaskChangedFilesSinceBaseline(directory, baseline, snapshot),
+      await listGitChangedFiles(directory, snapshot),
+    ]);
+    assert.deepEqual(await readFile(index), before);
+    assert.deepEqual(scope, await listTaskChangedFilesSinceBaseline(directory, baseline));
+    assert.deepEqual(local, await listGitChangedFiles(directory));
+    assert.ok(!scope.includes("restored") && local.includes("restored"));
+    for (const paths of [scope, local]) {
+      for (const file of ["binary", "removed", "staged", "new", "untracked", special]) assert.ok(paths.includes(file), file);
+      if (process.platform !== "win32") assert.ok(paths.includes("mode"));
+      assert.ok(!paths.includes("clean") && !paths.includes("stable-binary"));
+    }
+  });
+});
+
 test("verification plan refuses duplicate starts before reporting reuse, execution or settlement", async () => {
   for (const outcome of ["pass", "interrupted", "unsettled"]) {
     await withTempDirectory(async directory => {

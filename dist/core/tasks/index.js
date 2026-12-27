@@ -3,8 +3,8 @@ import { withDiagnosticSnapshot } from "./diagnostics.js";
 import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { appendFile, chmod, link, lstat, mkdir, open, opendir, readFile, readlink, readdir, rename, rm, stat, unlink, writeFile } from "node:fs/promises";
-import { constants as osConstants } from "node:os";
+import { appendFile, chmod, copyFile, link, lstat, mkdir, mkdtemp, open, opendir, readFile, readlink, readdir, rename, rm, stat, unlink, utimes, writeFile } from "node:fs/promises";
+import { constants as osConstants, tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { appendRunLog, listAgents, readAuthoritativeRunLog, requireAgent } from "../agents/index.js";
@@ -1967,14 +1967,48 @@ export function verifyTaskFileScope(task, changedFiles) {
         forbiddenTouchedFiles,
     };
 }
+// Git 2.43 can refresh the index on a read-only diff despite GIT_OPTIONAL_LOCKS=0.
+// Disabling diff.autoRefreshIndex alone reports stat-only changes as edits.
+// Give just this comparison a private index. The snapshot still witnesses the
+// actual index, config and worktree on both sides of the projection.
+async function diagnosticDiff(rootDirectory, snapshot, run) {
+    const path = (await gitOutput(rootDirectory, ["rev-parse", "--path-format=absolute", "--git-path", "index"], snapshot))
+        .replace(/\r?\n$/, "");
+    if (!isAbsolute(path) || /[\r\n]/.test(path))
+        throw new Error("Cannot resolve the diagnostic Git index.");
+    const info = await lstat(path).catch((error) => {
+        if (errorCode(error) !== "ENOENT")
+            throw error;
+        return undefined;
+    });
+    if (info && !info.isFile())
+        throw new Error("Expected a regular Git index.");
+    const scratch = await mkdtemp(resolve(tmpdir(), "apk-diff-"));
+    try {
+        const index = join(scratch, "index");
+        if (info) {
+            await copyFile(path, index, constants.COPYFILE_EXCL);
+            // A newer copy could hide racy-clean entries. Round down so Git still
+            // rechecks files written in the same second as the original index.
+            const seconds = Math.max(1, Math.floor(info.mtimeMs / 1000));
+            await utimes(index, seconds, seconds);
+        }
+        return await run({ ...lifecycleGitEnvironment(), GIT_INDEX_FILE: index });
+    }
+    finally {
+        await rm(scratch, { recursive: true, force: true });
+    }
+}
 async function gitPaths(rootDirectory, args, diagnosticSnapshot) {
     const load = async () => {
-        const result = await observedExecFile("git", lifecycleGitArgs(args), {
-            cwd: rootDirectory, env: lifecycleGitEnvironment(),
+        const worktreeDiff = diagnosticSnapshot && args.includes("diff") && !args.includes("--cached");
+        const run = (env) => observedExecFile("git", lifecycleGitArgs(worktreeDiff ? ["-c", "core.splitIndex=false", ...args] : args), {
+            cwd: rootDirectory, env,
             encoding: "buffer",
             maxBuffer: 8 * 1024 * 1024,
             windowsHide: true,
         });
+        const result = worktreeDiff ? await diagnosticDiff(rootDirectory, diagnosticSnapshot, run) : await run(lifecycleGitEnvironment());
         const output = result.stdout;
         const paths = [];
         let start = 0;
