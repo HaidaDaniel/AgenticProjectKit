@@ -35,6 +35,13 @@ The source runner omits inline source text and compiler coverage. Each task fixt
 
 0391 resolves fix-worker handoffs from current canonical candidate evidence. Stale worker failures are excluded, a newer current review pass clears older failures, run IDs and omission markers are preserved, and missing provenance or ambiguous ordering holds issuance. Regression coverage exercises stale failure/current standalone rejection/newer pass and malformed sources. 0392 adds the versioned `apk task gate --json` (`apk-task-gate-v1`) projection reusing canonical gate facts plus state and next role without changing text output or exit codes; explicit null next role never implies done. 0393 qualifies the reviewed full-SHA pin `773b69aee32ba1882299dcc8db797da3dbfa6eaa` for Orchestrator: cold install, lockfile resolution, installed aliases, source/dist hashes, review rejection, advisory acceptance, fix handoff, JSON gate and v0.6.6 rollback comparison are recorded in [the orchestration pin report](releases/orchestration-pin.md). No tag or consumer pin changed; Orchestrator 0248 remains the consumer update.
 
+## Manual test patch preview
+
+0415 provides an [offline packet and inspection script](guides/patch-preview.md)
+for one tracked test on the v0.7.0 development branch. The owner retains
+the task and reviews each proposed edit before any change or verification.
+No model, remote dispatch or automatic acceptance is enabled.
+
 ## Orchestration campaign W1.2
 
 0398 adds CLI input checks for duplicate verdicts and mixed JSON submissions. 0390 reproduces and guards against ambiguous review completion. See [evidence, submission rules and next tasks](assurance-campaign.md). APK lifecycle state and review evidence establish completion. No consumer pin changed.
