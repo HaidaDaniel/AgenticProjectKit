@@ -27,6 +27,7 @@ The implementation should use tests to protect the CLI and repository generation
 - test task and context contracts explicitly;
 - include regression coverage for exporter output where practical.
 - keep CLI smoke tests temp-directory based and deterministic.
+- Exercise task timeline intervals, missing dates and event bounds in `src/core/tasks/timeline.test.ts`. Keep actual journal reads, redaction and write detection in the CLI fixture. Both files run under `pnpm test:source`.
 - verify team analytics with sharded log fixtures.
 - keep dogfooding evidence separate from automated tests and benchmark fixtures; never treat a failed session as a pass.
 - cover legacy verification evidence round trips, evidenceRef/summary bounds and alias conflicts, and task-create path-overlap preflight with focused parser, lint, and CLI fixtures.

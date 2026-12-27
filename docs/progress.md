@@ -65,7 +65,8 @@ contacts no remote and preserves the ordinary verification and gate rules.
 0417 adds a [task timeline](guides/verification-timeout-recovery.md#inspect-a-task-timeline).
 It groups existing lifecycle events and measures verification time in
 the current checkout without counting overlapping intervals twice.
-The canonical CLI suite covers timing, output limits and journal immutability.
+0419 registers the timing and output tests in the canonical source suite.
+The CLI fixture checks that reading a timeline leaves the journals intact.
 
 0418 makes planning and the optional guard refuse duplicate starts for
 a single run ID, consistent with settlement and timeline reporting.
