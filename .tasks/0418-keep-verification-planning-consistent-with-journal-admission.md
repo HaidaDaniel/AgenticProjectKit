@@ -1,6 +1,6 @@
 # Task 0418 - Keep verification planning consistent with journal admission
 
-State: doing
+State: done
 Owner: codex-0418-20261227
 Mode: maintenance
 Lane: implementation
