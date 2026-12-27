@@ -1,6 +1,6 @@
 # Task 0415 - Preview a single bounded test edit for manual delegation
 
-State: doing
+State: done
 Owner: codex-0415-20261227
 Mode: maintenance
 Lane: implementation
