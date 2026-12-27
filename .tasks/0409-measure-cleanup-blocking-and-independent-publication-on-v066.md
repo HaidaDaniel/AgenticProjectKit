@@ -1,7 +1,7 @@
 # Task 0409 - Measure cleanup blocking and independent publication on v0.6.6
 
-State: todo
-Owner: none
+State: doing
+Owner: codex-0409-20261227
 Mode: maintenance
 Lane: research
 Type: benchmark
@@ -75,9 +75,9 @@ Establish a repeatable R02 and R03 baseline for v0.6.7 preparation in disposable
 
 ## Verification
 
-- `{"type":"automated","required":true,"profile":"deterministic","environment":"local","id":"baseline","command":"node scripts/benchmarks/workspace-removal.mjs","evidenceType":"benchmark","evidenceRef":"docs/research/v067-removal-baseline.md"}`
-- `{"type":"automated","required":true,"profile":"deterministic","environment":"local","id":"controls","command":"node --import tsx --test --test-name-pattern \"C1 an unverifiable native|C1 a failed native|N1 recovery accepts|guardian identity from another boot\" src/core/tasks/task.test.ts"}`
-- `{"type":"automated","required":true,"profile":"deterministic","environment":"local","id":"docs","command":"node scripts/check-docs-consistency.mjs && git diff --check HEAD~1 HEAD"}`
+- `{"id":"baseline","type":"automated","required":true,"environment":"local","profile":"deterministic","evidenceType":"benchmark","command":"node scripts/benchmarks/workspace-removal.mjs","evidenceRef":"docs/research/v067-removal-baseline.md"}`
+- `{"id":"controls","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"node --import tsx --test --test-name-pattern \"C1 an unverifiable native|C1 a failed native|N1 recovery accepts|guardian identity from another boot\" src/core/tasks/task.test.ts"}`
+- `{"id":"docs","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"node scripts/check-docs-consistency.mjs && git diff --check HEAD~1 HEAD"}`
 
 ## Documentation updates
 
