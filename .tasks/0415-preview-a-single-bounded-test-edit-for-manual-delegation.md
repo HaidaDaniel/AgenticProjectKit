@@ -1,7 +1,7 @@
 # Task 0415 - Preview a single bounded test edit for manual delegation
 
-State: todo
-Owner: none
+State: doing
+Owner: codex-0415-20261227
 Mode: maintenance
 Lane: implementation
 Scope: work,tests
@@ -54,9 +54,9 @@ Give the v0.7.0 preview a local, manual way to inspect a proposed test change fo
 
 ## Verification
 
-- `{"id":"pilot","type":"automated","required":true,"profile":"deterministic","environment":"local","command":"node --test scripts/patch-preview.test.mjs"}`
-- `{"id":"docs","type":"automated","required":true,"profile":"deterministic","environment":"local","command":"node scripts/check-docs-consistency.mjs"}`
-- `{"id":"whitespace","type":"automated","required":true,"profile":"deterministic","environment":"local","command":"git diff --check HEAD~1 HEAD"}`
+- `{"id":"pilot","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"node --test scripts/patch-preview.test.mjs"}`
+- `{"id":"docs","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"node scripts/check-docs-consistency.mjs"}`
+- `{"id":"whitespace","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"git diff --check HEAD~1 HEAD"}`
 
 ## Documentation updates
 
