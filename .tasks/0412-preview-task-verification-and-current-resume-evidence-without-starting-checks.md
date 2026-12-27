@@ -1,6 +1,6 @@
 # Task 0412 - Preview task verification and current resume evidence without starting checks
 
-State: doing
+State: done
 Owner: codex-0412-20261227
 Mode: maintenance
 Lane: implementation
