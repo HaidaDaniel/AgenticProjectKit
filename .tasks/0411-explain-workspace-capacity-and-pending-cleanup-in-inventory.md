@@ -1,6 +1,6 @@
 # Task 0411 - Explain workspace capacity and pending cleanup in inventory
 
-State: doing
+State: done
 Owner: codex-0411-20261227
 Mode: maintenance
 Lane: implementation
