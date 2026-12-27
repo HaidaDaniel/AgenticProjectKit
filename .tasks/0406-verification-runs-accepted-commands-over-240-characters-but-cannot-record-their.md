@@ -1,7 +1,7 @@
 # Task 0406 - Verification runs accepted commands over 240 characters but cannot record their evidence
 
-State: todo
-Owner: none
+State: doing
+Owner: codex-0406-20261227
 Mode: maintenance
 Lane: implementation
 Type: bugfix
