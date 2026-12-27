@@ -35,20 +35,16 @@ Omit `--plan` and `--json` when you intend to execute checks.
 ### Restoring tracked content
 
 On Git 2.43, a worktree diff can rewrite the index after an edit is
-undone, even with optional locks disabled. Diagnostic worktree diffs
-use a private copy of the selected Git index in the system temporary
-directory. This costs a local read and space for the index. APK removes
-the temporary directory when the comparison returns or throws. An abrupt
-process kill can leave a copy behind. No task evidence is stored there.
+undone, even with optional locks disabled. Diagnostic diffs suppress
+that refresh. They compare ambiguous modifications against the original
+Git blob in bounded batches. The comparison adds reads on edited files
+without creating a temporary index.
 
-The original index and settings remain part of snapshot validation.
-Concurrent edits can still invalidate a plan. Keep the temporary directory
-separate from Git configuration directories. Creating a temporary entry
-next to a watched missing configuration file can invalidate the snapshot.
-A split index can also
-cause Git to touch the shared index while reading status. If that
-happens the diagnostic remains unavailable. The comparison never
-overrides a change detected by the snapshot.
+A mode change remains visible. A path with a clean filter or worktree
+bytes changed by line-ending conversion can conservatively remain in
+scope. The extra byte comparison uses Git's unfiltered object ID.
+The original index and settings remain part of snapshot validation. A split index can cause Git to
+touch the shared index during status, which can still invalidate a snapshot.
 
 ### Check setup before a long verification
 

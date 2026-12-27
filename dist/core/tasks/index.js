@@ -3,12 +3,12 @@ import { withDiagnosticSnapshot } from "./diagnostics.js";
 import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { appendFile, chmod, copyFile, link, lstat, mkdir, mkdtemp, open, opendir, readFile, readlink, readdir, rename, rm, stat, unlink, utimes, writeFile } from "node:fs/promises";
-import { constants as osConstants, tmpdir } from "node:os";
+import { appendFile, chmod, link, lstat, mkdir, open, opendir, readFile, readlink, readdir, rename, rm, stat, unlink, writeFile } from "node:fs/promises";
+import { constants as osConstants } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { appendRunLog, listAgents, readAuthoritativeRunLog, requireAgent } from "../agents/index.js";
-import { resolveContainedAgenticPath, resolveContainedRepositoryPath, repositoryRelativeDirectoryIssue } from "../config/paths.js";
+import { resolveContainedAgenticPath, resolveContainedRepositoryPath, repositoryRelativeDirectoryIssue, repositoryRelativePathIssue } from "../config/paths.js";
 import { readAgenticConfigFile } from "../config/index.js";
 import { appendTaskEvidence, compareTaskEvidenceFreshness, readTaskEvidence, readTaskEvidenceWithSources, TASK_EVIDENCE_COMMAND_MAX_LENGTH, TASK_EVIDENCE_REFERENCE_MAX_LENGTH, TASK_EVIDENCE_SUMMARY_MAX_LENGTH, } from "./evidence.js";
 import { TASK_APK_OPERATIONS, runTaskApkOperation, } from "./apk-verification.js";
@@ -1967,48 +1967,75 @@ export function verifyTaskFileScope(task, changedFiles) {
         forbiddenTouchedFiles,
     };
 }
-// Git 2.43 can refresh the index on a read-only diff despite GIT_OPTIONAL_LOCKS=0.
-// Disabling diff.autoRefreshIndex alone reports stat-only changes as edits.
-// Give just this comparison a private index. The snapshot still witnesses the
-// actual index, config and worktree on both sides of the projection.
-async function diagnosticDiff(rootDirectory, snapshot, run) {
-    const path = (await gitOutput(rootDirectory, ["rev-parse", "--path-format=absolute", "--git-path", "index"], snapshot))
-        .replace(/\r?\n$/, "");
-    if (!isAbsolute(path) || /[\r\n]/.test(path))
-        throw new Error("Cannot resolve the diagnostic Git index.");
-    const info = await lstat(path).catch((error) => {
-        if (errorCode(error) !== "ENOENT")
-            throw error;
-        return undefined;
-    });
-    if (info && !info.isFile())
-        throw new Error("Expected a regular Git index.");
-    const scratch = await mkdtemp(resolve(tmpdir(), "apk-diff-"));
-    try {
-        const index = join(scratch, "index");
-        if (info) {
-            await copyFile(path, index, constants.COPYFILE_EXCL);
-            // A newer copy could hide racy-clean entries. Round down so Git still
-            // rechecks files written in the same second as the original index.
-            const seconds = Math.max(1, Math.floor(info.mtimeMs / 1000));
-            await utimes(index, seconds, seconds);
+// Git 2.43 can refresh the real index during diff despite GIT_OPTIONAL_LOCKS=0.
+// With auto-refresh off, raw M records can be stat-only. Only suppress one
+// after comparing the worktree object with Git's original blob.
+async function diagnosticDiffPaths(root, fields) {
+    const changed = [];
+    const compare = new Map();
+    for (let i = 0; i < fields.length; i += 2) {
+        const header = /^:(\d{6}) (\d{6}) ([0-9a-f]{40}|[0-9a-f]{64}) ([0-9a-f]{40}|[0-9a-f]{64}) ([ACDMTUXB])$/.exec(fields[i]);
+        const path = fields[i + 1];
+        if (!header || !path)
+            throw new Error("Git returned an invalid worktree diff record.");
+        const [, before, after, object, current, status] = header;
+        // Keep noncanonical names visible as a single path without opening them.
+        if (status !== "M" || before !== after || !/^0+$/.test(current) || repositoryRelativePathIssue(path, "file")) {
+            changed.push(path);
         }
-        return await run({ ...lifecycleGitEnvironment(), GIT_INDEX_FILE: index });
+        else if (before === "120000") {
+            const target = await readlink(join(root, path), { encoding: "buffer" });
+            if (gitBlobObjectId(target, object) !== object)
+                changed.push(path);
+        }
+        else if (before === "100644" || before === "100755") {
+            await resolveContainedRepositoryPath(root, path, "file");
+            compare.set(path, object);
+        }
+        else {
+            changed.push(path);
+        }
     }
-    finally {
-        await rm(scratch, { recursive: true, force: true });
+    for (const batch of gitPathspecBatches([...compare.keys()])) {
+        // A conversion can make a byte comparison inconclusive. Keep paths
+        // with clean filters in scope and never run filters to dismiss an edit.
+        const attrs = await gitPaths(root, ["check-attr", "-z", "filter", "--", ...batch]);
+        if (attrs.length !== batch.length * 3)
+            throw new Error("Incomplete Git filter inventory.");
+        const regular = batch.filter((path, i) => {
+            if (attrs[3 * i] !== path || attrs[3 * i + 1] !== "filter")
+                throw new Error("Invalid Git filter inventory.");
+            if (attrs[3 * i + 2] === "unspecified" || attrs[3 * i + 2] === "unset")
+                return true;
+            changed.push(path);
+            return false;
+        });
+        if (!regular.length)
+            continue;
+        const hashes = (await gitOutput(root, ["hash-object", "--no-filters", "--", ...regular])).trimEnd().split(/\r?\n/);
+        if (hashes.length !== regular.length)
+            throw new Error("Incomplete Git worktree comparison.");
+        for (const [i, path] of regular.entries()) {
+            if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(hashes[i]))
+                throw new Error("Invalid Git worktree object ID.");
+            if (hashes[i] !== compare.get(path))
+                changed.push(path);
+        }
     }
+    return changed;
 }
 async function gitPaths(rootDirectory, args, diagnosticSnapshot) {
     const load = async () => {
-        const worktreeDiff = diagnosticSnapshot && args.includes("diff") && !args.includes("--cached");
-        const run = (env) => observedExecFile("git", lifecycleGitArgs(worktreeDiff ? ["-c", "core.splitIndex=false", ...args] : args), {
-            cwd: rootDirectory, env,
+        const worktree = diagnosticSnapshot && args.includes("diff") && args.includes("--name-only") && !args.includes("--cached");
+        const comparison = worktree
+            ? ["-c", "diff.autoRefreshIndex=false", ...args.flatMap(arg => arg === "--name-only" ? ["--raw", "--no-abbrev"] : [arg])]
+            : args;
+        const result = await observedExecFile("git", lifecycleGitArgs(comparison), {
+            cwd: rootDirectory, env: lifecycleGitEnvironment(),
             encoding: "buffer",
             maxBuffer: 8 * 1024 * 1024,
             windowsHide: true,
         });
-        const result = worktreeDiff ? await diagnosticDiff(rootDirectory, diagnosticSnapshot, run) : await run(lifecycleGitEnvironment());
         const output = result.stdout;
         const paths = [];
         let start = 0;
@@ -2028,7 +2055,7 @@ async function gitPaths(rootDirectory, args, diagnosticSnapshot) {
         if (start !== output.length) {
             throw new Error("Git path output is not NUL-terminated; attribution fails closed.");
         }
-        return paths;
+        return worktree ? diagnosticDiffPaths(rootDirectory, paths) : paths;
     };
     return diagnosticSnapshot ? diagnosticSnapshot.memo(rootDirectory, `git-paths:${JSON.stringify(args)}`, load) : load();
 }

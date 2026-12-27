@@ -7583,7 +7583,7 @@ test("diagnostic worktree paths match ordinary Git scope without refreshing stat
     await git("config", "user.name", "Fixture");
     await git("config", "user.email", "fixture@example.test");
     await git("config", "diff.autoRefreshIndex", "true");
-    const special = process.platform === "win32" ? "with space" : "with\ttab";
+    const special = process.platform === "win32" ? "with space" : "with\ttab\nand newline";
     const files = ["binary", "clean", "restored", "removed", "staged", "mode", "stable-binary", special];
     for (const file of files) await write(file, file.includes("binary") ? "one\0x" : "base");
     await git("add", "--", ...files);
@@ -7619,6 +7619,28 @@ test("diagnostic worktree paths match ordinary Git scope without refreshing stat
       if (process.platform !== "win32") assert.ok(paths.includes("mode"));
       assert.ok(!paths.includes("clean") && !paths.includes("stable-binary"));
     }
+  });
+});
+
+test("diagnostic worktree comparison distinguishes a restored link from a new target", {
+  skip: process.platform === "win32",
+}, async () => {
+  await withTempDirectory(async directory => {
+    const git = (...args: string[]) => execFileAsync("git", args, { cwd: directory });
+    await git("init", "-q");
+    const link = join(directory, "pointer");
+    await symlink("first", link);
+    await git("add", "--", "pointer");
+    await git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "commit", "-qm", "link");
+    const read = () => withDiagnosticSnapshot(directory, ".tasks", snapshot => listGitChangedFiles(directory, snapshot));
+    const before = await readFile(join(directory, ".git/index"));
+    await unlink(link);
+    await symlink("other", link);
+    assert.deepEqual(await read(), ["pointer"]);
+    await unlink(link);
+    await symlink("first", link);
+    assert.deepEqual(await read(), []);
+    assert.deepEqual(await readFile(join(directory, ".git/index")), before);
   });
 });
 
