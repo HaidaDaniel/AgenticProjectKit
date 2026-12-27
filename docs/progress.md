@@ -1,5 +1,15 @@
 # Progress
 
+## Workspace cleanup measurements
+
+0409 reproduced a blocked second cleanup in five disposable v0.6.6
+repositories. An independent agent registration succeeded during every
+hold. Both workspaces were removed after restoring access and retrying.
+The [R02 and R03 baseline](research/v067-removal-baseline.md) records the
+timings, dependency controls and the remaining VM checks. These trials
+cover a permission error with a known stopped process. Recovery after
+power loss remains untested.
+
 ## Verification command length
 
 Task 0406 applies the existing 240 UTF-16 code unit, single-line evidence
