@@ -1,8 +1,9 @@
 # Verification runs accepted commands over 240 characters but cannot record their evidence
 
 Backlog-Id: b411bc2e-95f4-46a7-9e2c-cd71e1456a7f
-Status: idea
+Status: promoted
 Priority: high
+Promoted-Task: 0406
 
 ## Motivation
 

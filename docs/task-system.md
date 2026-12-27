@@ -308,6 +308,10 @@ The bounded `apkOperation` vocabulary is `lint`, `doctor`, `sync-check`, and `st
 
 The legacy `## Verification commands` section remains valid and is normalized in memory to required automated checks with `environment: local` and `profile: deterministic`. Legacy task files are not migrated automatically. The compatible `verificationCommands` projection remains available to existing command execution until profile-aware verification is enabled.
 
+Each verification command must fit a single line (no CR or LF) and at most **240 UTF-16 code units**. Measure the decoded command with JavaScript `command.length`. A supplementary character such as 🚀 counts as two units. Evidence stores the exact command. Truncation would lose its identity, and longer entries would make the shared journal unreadable to older APK versions.
+
+`task create` rejects an invalid command before writing the task. `lint` reports `verification-command-invalid` on unfinished tasks, including edited Markdown. Before opening a run, `task verify` checks the entire command list, including on `--resume` and with a profile selected. An invalid command prevents every check in that invocation from starting. Historical contracts remain readable. For previously claimed tasks, follow the [recovery guide](guides/verification-timeout-recovery.md#command-length-and-missing-evidence).
+
 Adoption compatibility is explicit: newly generated config writes `schemaVersion: 2`; a missing marker or version `1` is a legacy v0.3.1-style config. `apk adopt --preview`/`--dry-run` reports the exact missing files and optional config-marker update without writing. `apk adopt --apply` applies that marker update only when explicitly requested, preserves unknown config keys and customized files, and is idempotent. Invalid or newer config schemas fail closed for migration.
 
 Use structured verification directly from the API or through the CLI:

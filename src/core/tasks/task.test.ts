@@ -113,6 +113,7 @@ import {
   inspectLocalLock,
   recoverLocalLock,
   validateTaskDependencies,
+  verificationCommandIssue,
   verifyTask,
   verifyTaskFileScope,
   recordManualVerification,
@@ -482,6 +483,7 @@ test("legacy verification commands preserve indented command continuations", () 
 
   assert.deepEqual(parsed.verificationCommands, ["pnpm test\n--runInBand"]);
   assert.deepEqual(parseTaskMarkdown(renderTaskMarkdown(parsed)), parsed);
+  assert.match(verificationCommandIssue(parsed) ?? "", /check-1.*single-line/);
 });
 
 test("Steps keep their existing physical-line parser semantics", () => {
@@ -7393,6 +7395,52 @@ test("non-owner automated verification is diagnostic-only", async () => {
     assert.equal(evidence.at(-1)?.gateEligible, false);
     const gate = await evaluateTaskCompletionGate({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007" });
     assert.equal(gate.passed, false);
+  });
+});
+
+test("verification command preflight leaves a pinned task, prior evidence and run journal intact", async () => {
+  await withTempDirectory(async (directory) => {
+    const checks = normalizeVerificationCommands(["first", "x".repeat(293), "last"]);
+    await setupClaimedVerificationTask(directory, checks);
+    const taskPath = join(directory, ".tasks", "0007-integrity.md");
+    const original = await readFile(taskPath);
+    const baseline = await readTaskBaseline(directory, "0007");
+    await appendTaskEvidence(directory, {
+      taskId: "0007", runId: "earlier", agent: "agent-a", type: "automated-test", result: "fail",
+      checkId: "check-1", command: "first",
+      subject: { taskId: "0007", repository: "git", headSha: "abc", baselineId: "a", candidateId: "b", worktreeId: "c" },
+    });
+    const prior = await readFile(join(directory, TASK_EVIDENCE_PATH));
+    const calls: string[] = [];
+    for (const resume of [false, true]) {
+      await assert.rejects(verifyTask({
+        rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a", resume,
+        runCommand: async (command) => { calls.push(command); return 0; },
+      }), /0007.*check-2.*293 UTF-16.*amendment.*prior runs/);
+    }
+    assert.deepEqual(calls, []);
+    assert.deepEqual(await readFile(taskPath), original);
+    assert.deepEqual(await readTaskBaseline(directory, "0007"), baseline);
+    assert.deepEqual(await readFile(join(directory, TASK_EVIDENCE_PATH)), prior);
+    await assert.rejects(stat(join(directory, ".agentic/verification-runs.jsonl")), { code: "ENOENT" });
+  });
+});
+
+test("verification command at 240 UTF-16 units retains exact evidence on failure, pass and resume", async () => {
+  await withTempDirectory(async (directory) => {
+    const command = "a".repeat(238) + "🚀";
+    await setupClaimedVerificationTask(directory, normalizeVerificationCommands([command]));
+    const calls: string[] = [];
+    const verify = (exit: number) => verifyTask({
+      rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a", resume: true,
+      runCommand: async (text) => { calls.push(text); return exit; },
+    });
+    assert.equal((await verify(1)).passed, false);
+    assert.equal((await verify(0)).passed, true);
+    assert.equal((await verify(1)).passed, true);
+    assert.deepEqual(calls, [command, command]);
+    const evidence = await readTaskEvidence(directory, "0007");
+    assert.deepEqual(evidence.map((row) => [row.command, row.result]), [[command, "fail"], [command, "pass"]]);
   });
 });
 
@@ -19815,13 +19863,15 @@ async function waitForLinuxVerificationProcessStop(pid: number): Promise<void> {
 test("guardian cannot launch a verification command if APK dies before publishing GO", { skip: process.platform !== "linux", timeout: 30_000 }, async () => {
   await withTempDirectory(async (directory) => {
     const marker = join(directory, "never-launched");
-    const guardianModule = new URL("./verification-processes.js", import.meta.url).href;
+    const sourceMode = import.meta.url.endsWith(".ts");
+    const guardianModule = new URL(sourceMode ? "./verification-processes.ts" : "./verification-processes.js", import.meta.url).href;
+    const loader = sourceMode ? ["--import", import.meta.resolve("tsx")] : [];
     const program = `
       import { spawnVerificationGuardian } from ${JSON.stringify(guardianModule)};
       const guardian = spawnVerificationGuardian("touch never-launched", process.cwd(), 100, process.env, "test-pre-go-death");
       guardian.once("spawn", () => console.log(guardian.pid));
     `;
-    const parent = spawn(process.execPath, ["--input-type=module", "-e", program], { cwd: directory, stdio: ["ignore", "pipe", "inherit"] });
+    const parent = spawn(process.execPath, [...loader, "--input-type=module", "-e", program], { cwd: directory, stdio: ["ignore", "pipe", "inherit"] });
     const exit = waitForExit(parent, 20_000);
     const pid = await new Promise<number>((resolve, reject) => {
       parent.stdout.once("data", (bytes) => resolve(Number(String(bytes).trim())));

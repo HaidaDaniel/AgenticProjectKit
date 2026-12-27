@@ -12,6 +12,7 @@ import { TASK_APK_OPERATIONS, type TaskApkOperation } from "./apk-verification.j
 export const TASK_EVIDENCE_PATH = ".agentic/evidence.jsonl";
 export const TASK_EVIDENCE_LOCK_PATH = ".agentic/evidence.append.lock";
 export const TASK_EVIDENCE_REFERENCE_MAX_LENGTH = 240;
+export const TASK_EVIDENCE_COMMAND_MAX_LENGTH = 240;
 export const TASK_EVIDENCE_SUMMARY_MAX_LENGTH = 1000;
 
 export const TASK_EVIDENCE_TYPES = [
@@ -539,7 +540,7 @@ function normalizeEvidenceRecord(
     },
     checkId: optionalText(value.checkId, `${prefix}.checkId`, issues, 120),
     profile: optionalText(value.profile, `${prefix}.profile`, issues, 120),
-    command: optionalText(value.command, `${prefix}.command`, issues),
+    command: optionalText(value.command, `${prefix}.command`, issues, TASK_EVIDENCE_COMMAND_MAX_LENGTH),
     apkOperation: value.apkOperation === undefined
       ? undefined
       : oneOf(value.apkOperation, TASK_APK_OPERATIONS, `${prefix}.apkOperation`, issues),

@@ -9,7 +9,7 @@ import { createInterface } from "node:readline";
 import { appendRunLog, readAuthoritativeRunLog, requireAgent } from "../agents/index.js";
 import { resolveContainedAgenticPath, resolveContainedRepositoryPath, repositoryRelativeDirectoryIssue } from "../config/paths.js";
 import { readAgenticConfigFile } from "../config/index.js";
-import { appendTaskEvidence, compareTaskEvidenceFreshness, readTaskEvidence, readTaskEvidenceWithSources, TASK_EVIDENCE_REFERENCE_MAX_LENGTH, TASK_EVIDENCE_SUMMARY_MAX_LENGTH, } from "./evidence.js";
+import { appendTaskEvidence, compareTaskEvidenceFreshness, readTaskEvidence, readTaskEvidenceWithSources, TASK_EVIDENCE_COMMAND_MAX_LENGTH, TASK_EVIDENCE_REFERENCE_MAX_LENGTH, TASK_EVIDENCE_SUMMARY_MAX_LENGTH, } from "./evidence.js";
 import { TASK_APK_OPERATIONS, runTaskApkOperation, } from "./apk-verification.js";
 import { taskEvidenceCategoryBlockers, taskEvidenceCategoryRemediation } from "./policy.js";
 import { LifecycleInputChanged, assertLifecycleCheckoutRoot, assertLifecycleSourceInventory, lifecycleGitArgs, lifecycleGitEnvironment, listLifecycleSources, readLifecycleTextFiles, rejectGitAuthorityOverrides, requireCompleteGitHistory, requireLifecycleCheckoutRoot, } from "../repository/lifecycle-sources.js";
@@ -414,6 +414,20 @@ export function normalizeVerificationCommands(commands) {
 }
 export function getTaskVerification(task) {
     return task.verification ?? normalizeVerificationCommands(task.verificationCommands);
+}
+// Keep old contracts parseable for history, release and amendment. Check the
+// whole list before execution because evidence is published after the last check.
+export function verificationCommandIssue(task) {
+    for (const { id, command } of getTaskVerification(task)) {
+        if (command === undefined)
+            continue;
+        if (command.length > TASK_EVIDENCE_COMMAND_MAX_LENGTH || /[\r\n]/.test(command)) {
+            return `Task ${task.id} check ${JSON.stringify(id)} has a command of ${command.length} UTF-16 code units. `
+                + `Evidence requires a single-line command of at most ${TASK_EVIDENCE_COMMAND_MAX_LENGTH} UTF-16 code units. `
+                + "Shorten it or invoke a tracked script. For a claimed task, use an operator-approved amendment.";
+        }
+    }
+    return undefined;
 }
 function verificationCommandsFromChecks(checks) {
     return checks
@@ -1708,7 +1722,10 @@ export async function createTaskUnderTaskLock(rootDirectory, taskDirectory, inpu
         throw err;
     }
     try {
-        parseTaskMarkdown(renderTaskMarkdown(task));
+        const parsed = parseTaskMarkdown(renderTaskMarkdown(task));
+        const issue = verificationCommandIssue(parsed);
+        if (issue)
+            throw taskCreateError(issue);
     }
     catch (error) {
         if (error instanceof TaskFormatError) {
@@ -7137,6 +7154,10 @@ export async function verifyTask(options) {
 async function verifyAdmittedTask(options) {
     const taskPath = await findTaskFile(options.rootDirectory, options.taskId, options.taskDirectory);
     const { task } = await loadTaskFile(taskPath);
+    const issue = verificationCommandIssue(task);
+    if (issue) {
+        throw new Error(`${issue} No checks started. Inspect prior runs for side effects before retrying.`);
+    }
     const baseline = await readTaskBaseline(options.rootDirectory, task.id);
     const ownerAgent = options.owner
         ? await requireAgent(options.rootDirectory, options.owner)
