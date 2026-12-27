@@ -1,6 +1,6 @@
 # Task 0419 - Register timeline projection coverage in the canonical source suite
 
-State: doing
+State: done
 Owner: codex-0419-20261227
 Mode: maintenance
 Lane: implementation
