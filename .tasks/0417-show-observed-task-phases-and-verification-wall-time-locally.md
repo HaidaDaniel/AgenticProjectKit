@@ -1,6 +1,6 @@
 # Task 0417 - Show observed task phases and verification wall time locally
 
-State: doing
+State: done
 Owner: codex-0417-20261227
 Mode: maintenance
 Lane: implementation
