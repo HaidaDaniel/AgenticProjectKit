@@ -10,9 +10,22 @@
 repositories. An independent agent registration succeeded during every
 hold. Both workspaces were removed after restoring access and retrying.
 The [R02 and R03 baseline](research/v067-removal-baseline.md) records the
-timings, dependency controls and the remaining VM checks. These trials
+timings, dependency controls and limits of these trials. They
 cover a permission error with a known stopped process. Recovery after
 power loss remains untested.
+
+## Workspace diagnostic tests
+
+0408 isolates the R07 journal test in a temporary Git repository with a
+committed task and an ignored runtime journal. On the original fixture,
+an empty parent `.git` prevented recapture and a parent repository caused
+a root mismatch before the first journal read. Both command tests passed
+under neutral, empty-marker and Git parents after isolation. They cover
+one journal change, persistent writes, recovery and refusal to use another
+checkout's root. Production diagnostics and retry limits are unchanged.
+
+0414 groups the workspace test results here so the intermediate build and
+workspace previews can be combined without competing edits to Test tooling.
 
 ## Verification command length
 
@@ -32,14 +45,6 @@ keeps the temporary path out of the task and still exercises cancellation
 of a live descendant.
 
 ## Test tooling
-
-0408 isolates the R07 journal test in a temporary Git repository with a
-committed task and an ignored runtime journal. On the original fixture,
-an empty parent `.git` prevented recapture and a parent repository caused
-a root mismatch before the first journal read. Both command tests passed
-under neutral, empty-marker and Git parents after isolation. They cover
-one journal change, persistent writes, recovery and refusal to use another
-checkout's root. Production diagnostics and retry limits are unchanged.
 
 The source runner omits inline source text and compiler coverage. Each task fixture cleans up its linked checkouts. Only old compiler workspaces whose owner process is missing on the same host are eligible for automatic cleanup. Local quality:ci passed 1330 source tests with 91.45% line coverage.
 
