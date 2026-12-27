@@ -1997,11 +1997,32 @@ test("worker packages summarize long goals without losing the canonical goal or 
   }
 });
 
+test("status and attention refuse a project nested under a different Git root", async () => {
+  await withTempDirectory(async (parent) => {
+    fixtureGit(parent, "init", "-q");
+    const directory = join(parent, "project");
+    await writeExecutionRepo(directory);
+    for (const args of [["status", "--detail"], ["attention", "--json"]]) {
+      const result = await runCommand(args, directory);
+      assert.equal(result.exitCode, 1);
+      assert.equal(result.stdout, "");
+      assert.match(result.stderr, /Git worktree root differs from the checkout selected by APK/);
+    }
+  });
+});
+
 test("status and attention recapture one journal change and refuse persistent churn", async () => {
   for (const args of [["status", "--detail"], ["attention", "--json"]]) {
-    await withTempDirectory(async (directory) => {
+    await withTempDirectory(async (parent) => {
+      // Reproduce the stray Git marker seen under some temporary roots.
+      await mkdir(join(parent, ".git"));
+      const directory = join(parent, "project");
       await writeExecutionRepo(directory);
-      await writeFile(join(directory, ".tasks/0001-snapshot.md"), buildTaskMarkdown("0001", "Snapshot", "doing", "fixture"));
+      initFixtureGit(directory);
+      await fixtureCommit(directory, "snapshot fixture", {
+        ".gitignore": ".agentic/\n",
+        ".tasks/0001-snapshot.md": buildTaskMarkdown("0001", "Snapshot", "doing", "fixture"),
+      });
       const journal = join(directory, ".agentic/evidence.jsonl");
       await writeFile(journal, "");
       const original = fsPromises.readFile;
@@ -2017,8 +2038,8 @@ test("status and attention recapture one journal change and refuse persistent ch
       syncBuiltinESMExports();
       try {
         const fresh = await runCommand(args, directory);
-        assert.equal(changes, 1);
         assert.equal(fresh.exitCode, 0, fresh.stderr);
+        assert.equal(changes, 1);
         persistent = true;
         const result = await runCommand(args, directory);
         assert.ok(changes >= 3);
@@ -2283,14 +2304,18 @@ function lifecycleTaskMarkdown(id: string, allowed: string[], state = "todo", ow
     .replace("- pnpm test", "- node -e \"process.exit(0)\"");
 }
 
+function initFixtureGit(directory: string): void {
+  fixtureGit(directory, "init", "-q");
+  fixtureGit(directory, "config", "user.email", "fixture@example.test");
+  fixtureGit(directory, "config", "user.name", "Fixture");
+}
+
 async function createLifecycleRepo(
   directory: string,
   tasks: Record<string, string[]>,
   agents: readonly string[],
 ): Promise<string> {
-  fixtureGit(directory, "init", "-q");
-  fixtureGit(directory, "config", "user.email", "fixture@example.test");
-  fixtureGit(directory, "config", "user.name", "Fixture");
+  initFixtureGit(directory);
   const files: Record<string, string> = { ".gitignore": ".agentic/\n.apk-workspaces/\n", "README.md": "fixture\n" };
   for (const [id, allowed] of Object.entries(tasks)) files[`.tasks/${id}-task.md`] = lifecycleTaskMarkdown(id, allowed);
   const base = await fixtureCommit(directory, "fixture contracts", files);
