@@ -19853,13 +19853,15 @@ async function waitForLinuxVerificationProcessStop(pid: number): Promise<void> {
 test("guardian cannot launch a verification command if APK dies before publishing GO", { skip: process.platform !== "linux", timeout: 30_000 }, async () => {
   await withTempDirectory(async (directory) => {
     const marker = join(directory, "never-launched");
-    const guardianModule = new URL("./verification-processes.js", import.meta.url).href;
+    const sourceMode = import.meta.url.endsWith(".ts");
+    const guardianModule = new URL(sourceMode ? "./verification-processes.ts" : "./verification-processes.js", import.meta.url).href;
+    const loader = sourceMode ? ["--import", import.meta.resolve("tsx")] : [];
     const program = `
       import { spawnVerificationGuardian } from ${JSON.stringify(guardianModule)};
       const guardian = spawnVerificationGuardian("touch never-launched", process.cwd(), 100, process.env, "test-pre-go-death");
       guardian.once("spawn", () => console.log(guardian.pid));
     `;
-    const parent = spawn(process.execPath, ["--input-type=module", "-e", program], { cwd: directory, stdio: ["ignore", "pipe", "inherit"] });
+    const parent = spawn(process.execPath, [...loader, "--input-type=module", "-e", program], { cwd: directory, stdio: ["ignore", "pipe", "inherit"] });
     const exit = waitForExit(parent, 20_000);
     const pid = await new Promise<number>((resolve, reject) => {
       parent.stdout.once("data", (bytes) => resolve(Number(String(bytes).trim())));
