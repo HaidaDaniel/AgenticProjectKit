@@ -40,11 +40,15 @@ that refresh. They compare ambiguous modifications against the original
 Git blob in bounded batches. The comparison adds reads on edited files
 without creating a temporary index.
 
-A mode change remains visible. A path with a clean filter or worktree
-bytes changed by line-ending conversion can conservatively remain in
-scope. The extra byte comparison uses Git's unfiltered object ID.
-The original index and settings remain part of snapshot validation. A split index can cause Git to
-touch the shared index during status, which can still invalidate a snapshot.
+Mode changes stay visible. Git handles line endings and working-tree
+encoding. A tracked symbolic link may be stored as a link or a file
+containing the target name. A path with a custom clean filter can
+conservatively stay in scope. The extra comparison avoids using a
+custom filter to dismiss an edit.
+
+The original index and settings remain part of snapshot validation.
+A split index can cause Git to touch the shared index during status,
+which can still invalidate a snapshot.
 
 ### Check setup before a long verification
 

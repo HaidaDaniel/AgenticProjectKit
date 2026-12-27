@@ -7644,6 +7644,67 @@ test("diagnostic worktree comparison distinguishes a restored link from a new ta
   });
 });
 
+test("diagnostic worktree reads a tracked link stored as a regular file with core.symlinks=false", async () => {
+  await withTempDirectory(async directory => {
+    const git = (...args: string[]) => execFileAsync("git", args, { cwd: directory });
+    await git("init", "-q");
+    await git("config", "core.symlinks", "false");
+    const file = join(directory, "pointer");
+    await writeFile(file, "target");
+    await git("add", "--", "pointer");
+    const blob = (await git("rev-parse", ":pointer")).stdout.trim();
+    await git("update-index", "--cacheinfo", "120000," + blob + ",pointer");
+    await git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "commit", "-qm", "link");
+    const read = () => withDiagnosticSnapshot(directory, ".tasks", snapshot => listGitChangedFiles(directory, snapshot));
+    const before = await readFile(join(directory, ".git/index"));
+    await utimes(file, 123456, 123456);
+    assert.deepEqual(await read(), []);
+    await writeFile(file, "changed");
+    assert.deepEqual(await read(), ["pointer"]);
+    assert.deepEqual(await readFile(join(directory, ".git/index")), before);
+  });
+});
+
+test("diagnostic worktree uses Git encoding rules even when edited bytes equal the old blob", async () => {
+  await withTempDirectory(async directory => {
+    const git = (...args: string[]) => execFileAsync("git", args, { cwd: directory });
+    await git("init", "-q");
+    const file = join(directory, "message");
+    await writeFile(join(directory, ".gitattributes"), "message working-tree-encoding=ISO-8859-1\n");
+    await writeFile(file, Buffer.from([0xe9]));
+    await git("add", "--", "message", ".gitattributes");
+    await git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "commit", "-qm", "encoded");
+    const read = () => withDiagnosticSnapshot(directory, ".tasks", snapshot => listGitChangedFiles(directory, snapshot));
+    const before = await readFile(join(directory, ".git/index"));
+    await writeFile(file, Buffer.from([0xc3, 0xa9]));
+    assert.deepEqual(await read(), ["message"]);
+    await writeFile(file, Buffer.from([0xe9]));
+    await utimes(file, 123456, 123456);
+    assert.deepEqual(await read(), []);
+    assert.deepEqual(await readFile(join(directory, ".git/index")), before);
+  });
+});
+
+test("diagnostic worktree ignores stat-only changes on unusual Git names without splitting records", {
+  skip: process.platform === "win32",
+}, async () => {
+  await withTempDirectory(async directory => {
+    const git = (...args: string[]) => execFileAsync("git", args, { cwd: directory });
+    const files = ["~name", "final space ", "new\nline", "--option"];
+    await git("init", "-q");
+    for (const file of files) await writeFile(join(directory, file), "same");
+    await git("add", "--", ...files);
+    await git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "commit", "-qm", "unusual names");
+    const read = () => withDiagnosticSnapshot(directory, ".tasks", snapshot => listGitChangedFiles(directory, snapshot));
+    const before = await readFile(join(directory, ".git/index"));
+    for (const file of files) await utimes(join(directory, file), 123456, 123456);
+    assert.deepEqual(await read(), []);
+    for (const file of files) await writeFile(join(directory, file), "changed");
+    assert.deepEqual(await read(), files.sort());
+    assert.deepEqual(await readFile(join(directory, ".git/index")), before);
+  });
+});
+
 test("verification plan refuses duplicate starts before reporting reuse, execution or settlement", async () => {
   for (const outcome of ["pass", "interrupted", "unsettled"]) {
     await withTempDirectory(async directory => {

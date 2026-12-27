@@ -4,13 +4,13 @@ import { withDiagnosticSnapshot, type TaskDiagnosticSnapshot } from "./diagnosti
 import { spawn, type ChildProcess } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { appendFile, chmod, link, lstat, mkdir, open, opendir, readFile, readlink, readdir, rename, rm, stat, unlink, writeFile } from "node:fs/promises";
+import { appendFile, chmod, link, lstat, mkdir, open, opendir, readFile, readlink, readdir, realpath, rename, rm, stat, unlink, writeFile } from "node:fs/promises";
 import { constants as osConstants } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { createInterface } from "node:readline";
 
 import { appendRunLog, listAgents, readAuthoritativeRunLog, requireAgent } from "../agents/index.js";
-import { resolveContainedAgenticPath, resolveContainedRepositoryPath, repositoryRelativeDirectoryIssue, repositoryRelativePathIssue } from "../config/paths.js";
+import { resolveContainedAgenticPath, resolveContainedRepositoryPath, repositoryRelativeDirectoryIssue } from "../config/paths.js";
 import { readAgenticConfigFile } from "../config/index.js";
 import {
   appendTaskEvidence,
@@ -2776,27 +2776,41 @@ export function verifyTaskFileScope(
 async function diagnosticDiffPaths(root: string, fields: string[]): Promise<string[]> {
   const changed: string[] = [];
   const compare = new Map<string, string>();
+  const base = await realpath(root);
   for (let i = 0; i < fields.length; i += 2) {
-    const header = /^:(\d{6}) (\d{6}) ([0-9a-f]{40}|[0-9a-f]{64}) ([0-9a-f]{40}|[0-9a-f]{64}) ([ACDMTUXB])$/.exec(fields[i]);
+    const header = /^:(\d{6}) (\d{6}) ([0-9a-f]{40}|[0-9a-f]{64}) ([0-9a-f]{40}|[0-9a-f]{64}) ([ADMTUXB])$/.exec(fields[i]);
     const path = fields[i + 1];
     if (!header || !path) throw new Error("Git returned an invalid worktree diff record.");
     const [, before, after, object, current, status] = header;
-    // Keep noncanonical names visible as a single path without opening them.
-    if (status !== "M" || before !== after || !/^0+$/.test(current) || repositoryRelativePathIssue(path, "file")) {
+    if (status !== "M" || before !== after || !/^0+$/.test(current) || before === "160000") {
       changed.push(path);
-    } else if (before === "120000") {
-      const target = await readlink(join(root, path), { encoding: "buffer" });
-      if (gitBlobObjectId(target, object) !== object) changed.push(path);
-    } else if (before === "100644" || before === "100755") {
-      await resolveContainedRepositoryPath(root, path, "file");
+      continue;
+    }
+    // Git names are NUL-delimited and can include whitespace and newlines.
+    // Validate the actual parent without treating the name as a config path.
+    const absolute = join(base, path);
+    if (isAbsolute(path) || path.includes("\\") || path.split("/").some(part => !part || part === "." || part === "..")
+        || await realpath(dirname(absolute)) !== dirname(absolute)) {
+      throw new Error("Unexpected Git worktree path.");
+    }
+    const info = await lstat(absolute);
+    if (before === "120000") {
+      // With core.symlinks=false Git stores the link text as a plain file.
+      if (info.isSymbolicLink()) {
+        const target = await readlink(absolute, { encoding: "buffer" });
+        if (gitBlobObjectId(target, object) !== object) changed.push(path);
+      } else if (!info.isFile() || (await gitOutput(root, ["hash-object", "--no-filters", "--", path])).trim() !== object) {
+        changed.push(path);
+      }
+    } else if (info.isFile() && (before === "100644" || before === "100755")) {
       compare.set(path, object);
     } else {
       changed.push(path);
     }
   }
   for (const batch of gitPathspecBatches([...compare.keys()])) {
-    // A conversion can make a byte comparison inconclusive. Keep paths
-    // with clean filters in scope and never run filters to dismiss an edit.
+    // Let Git handle built-in conversions, including working-tree-encoding.
+    // Keep paths with external clean filters in scope.
     const attrs = await gitPaths(root, ["check-attr", "-z", "filter", "--", ...batch]);
     if (attrs.length !== batch.length * 3) throw new Error("Incomplete Git filter inventory.");
     const regular = batch.filter((path, i) => {
@@ -2806,7 +2820,12 @@ async function diagnosticDiffPaths(root: string, fields: string[]): Promise<stri
       return false;
     });
     if (!regular.length) continue;
-    const hashes = (await gitOutput(root, ["hash-object", "--no-filters", "--", ...regular])).trimEnd().split(/\r?\n/);
+    // check-attr also prints these literal names for absent or unset
+    // attributes. Refuse ambiguous drivers instead of executing one.
+    const guards = ["unset", "unspecified"].flatMap(name => [
+      "-c", "filter." + name + ".clean=", "-c", "filter." + name + ".process=", "-c", "filter." + name + ".required=true",
+    ]);
+    const hashes = (await gitOutput(root, [...guards, "hash-object", "--", ...regular])).trimEnd().split(/\r?\n/);
     if (hashes.length !== regular.length) throw new Error("Incomplete Git worktree comparison.");
     for (const [i, path] of regular.entries()) {
       if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(hashes[i])) throw new Error("Invalid Git worktree object ID.");
