@@ -75,9 +75,36 @@ a single run ID, consistent with settlement and timeline reporting.
 and one held hosted-check simulation. The guard prevented five deliberate
 stale launches. It added time for these short checks and remains optional.
 
-0421 protects the Git index when a diagnostic diff encounters a restored
-tracked file. The paired measurements above predate this change. See
-[restoring tracked content](guides/verification-timeout-recovery.md#restoring-tracked-content).
+### Resume v0.6.8 at task 0421
+
+Paused in review on `preview/v0.6.8-work`. The reviewed integration
+branch ends at `e902fb0` through 0420. The
+[0421 contract](../.tasks/0421-prevent-read-only-task-diagnostics-from-refreshing-the-git-index.md)
+covers [restored files](guides/verification-timeout-recovery.md#restoring-tracked-content).
+Use the existing managed checkout `.apk-workspaces/preview-0416` from
+the primary APK checkout to retain the claim and local evidence.
+Runtime journals are local. A fresh clone does not carry that evidence.
+
+Implementation `6393b7e` addresses the review of `133a9c0` for encoded
+content, Git links stored as regular files, and unusual names. The focused
+regressions passed. Full verification `verify-1798380742910-egmjn3` was
+stopped at the operator's request after the journal recapture test failed
+at `src/cli/command.test.ts:2045` on `changes >= 3`. The cause is unresolved.
+The prior full pass belongs to an earlier revision.
+
+When work resumes, isolate that failure and then verify the current HEAD
+from the managed checkout. Keep local fixtures isolated from consumer
+repositories. No VM or power disruption is needed.
+
+```sh
+node --import tsx --test --test-name-pattern 'status and attention recapture one journal change' src/cli/command.test.ts
+node dist/cli/index.js task verify 0421 --owner codex-0421-20261227 --profile all --command-timeout-ms 1800000
+```
+
+Inspect `tmp/apk/0421/quality.log` after verification. Obtain a fresh
+independent review of the complete diff from `e902fb0` and current evidence
+before gate and completion. Keep 0421 off the integration branch until
+those checks pass.
 
 ## W3 planning
 

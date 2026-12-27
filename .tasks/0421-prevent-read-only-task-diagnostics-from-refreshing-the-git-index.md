@@ -1,6 +1,6 @@
 # Task 0421 - Prevent read-only task diagnostics from refreshing the Git index
 
-State: doing
+State: review
 Owner: codex-0421-20261227
 Mode: maintenance
 Lane: implementation
