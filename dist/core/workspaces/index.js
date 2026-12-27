@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { constants } from "node:fs";
 import { lstat, mkdir, open, opendir, readFile, readdir, readlink, realpath, rename, rm, stat, unlink, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { pendingCleanup, projectCapacity } from "./capacity.js";
 import { readAuthoritativeRunLog } from "../agents/index.js";
 import { readAgenticConfigFile } from "../config/index.js";
 import { resolveContainedAgenticPath, resolveContainedRepositoryPath } from "../config/paths.js";
@@ -2064,6 +2065,7 @@ export async function listCommonGitWorktreeInventory(rootDirectory, options = {}
     catch (error) {
         return {
             protocol: WORKTREE_INVENTORY_PROTOCOL,
+            capacity: projectCapacity(undefined, 0, 0, "unknown"),
             primary: { path: resolve(rootDirectory), commonDir: "unknown", repositoryId: "repository:unknown" },
             invokedFrom: resolve(rootDirectory),
             entries: [],
@@ -2249,8 +2251,14 @@ export async function listCommonGitWorktreeInventory(rootDirectory, options = {}
             break;
         }
     }
+    // Reuse the two native observations already made during inventory.
+    const consistent = !diagnostics.length && canonical?.commonDir === common.commonDir
+        && JSON.stringify(canonical.worktrees) === JSON.stringify(native)
+        && !entries.some(entry => entry.state === "ambiguous");
+    const capacity = projectCapacity(consistent ? native : undefined, records.length, entries.filter(entry => entry.ownership === "proved").length, await pendingCleanup(canonical?.commonDir));
     return {
         protocol: WORKTREE_INVENTORY_PROTOCOL,
+        capacity,
         primary: {
             path: mainPath,
             commonDir: common.commonDir,
@@ -2269,10 +2277,12 @@ export async function listCommonGitWorktreeInventory(rootDirectory, options = {}
 export function renderWorktreeInventory(inventory, json = false) {
     if (json)
         return `${JSON.stringify(inventory, null, 2)}\n`;
+    const c = inventory.capacity;
     const lines = [
         `Worktree inventory: ${inventory.entries.length}`,
         `Primary: ${inventory.primary.commonDir.slice(0, 16)} complete=${inventory.complete ? "yes" : "no"} empty=${inventory.empty ? "yes" : "no"}`,
     ];
+    lines.push(`Capacity: ${c.live ?? "?"}/${c.operatingLimit} live, remaining=${c.remaining ?? "?"}, recovery limit=${c.recoveryLimit} (${c.state})`, `Managed: ${c.managedRecords} records, ${c.provedManaged} proved registrations, pending cleanup=${c.pendingCleanup ?? "none"}`, `Next: ${c.next}`);
     for (const entry of inventory.entries) {
         lines.push(`- ${entry.worktreeId.slice(0, 20)} state=${entry.state} ownership=${entry.ownership} confidence=${entry.bindingConfidence} reason=${entry.reason}${entry.path ? ` path=${entry.path}` : ""}`);
     }

@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import assert from "node:assert/strict";
+import { projectCapacity } from "../core/workspaces/capacity.js";
 import test, { before, after } from "node:test";
 import ts from "typescript";
 
@@ -1453,6 +1454,47 @@ test("workspace CLI create returns a usable checkout path without a false failur
   });
 });
 
+test("workspace capacity counts live registrations, not stale records or recovery slots", () => {
+  for (const [live, state] of [
+    [27, "below-limit"], [28, "near-limit"], [31, "near-limit"], [32, "full"],
+    [33, "recovery-only"], [127, "recovery-only"], [128, "recovery-only"], [129, "over-recovery-limit"],
+  ] as const) {
+    const registrations = [...Array.from({ length: live }, () => ({})), { bare: true }, { prunable: "missing" }];
+    const result = projectCapacity(registrations, 5, 2, null);
+    assert.equal(result.live, live);
+    assert.equal(result.prunable, 1);
+    assert.equal(result.state, state);
+    assert.equal(result.remaining, Math.max(0, 32 - live));
+    assert.equal(result.managedRecords, 5);
+    assert.equal(result.provedManaged, 2);
+    assert.doesNotMatch(result.next, /--apply/);
+  }
+  for (const registrations of [undefined, [], [{ bare: true }]]) {
+    const result = projectCapacity(registrations, 0, 0, "unknown");
+    assert.equal(result.state, "unknown");
+    assert.equal(result.remaining, null);
+  }
+  const full = Array.from({ length: 32 }, () => ({}));
+  assert.match(projectCapacity(full, 1, 0, null).next, /No proved/);
+  assert.match(projectCapacity(full, 1, 1, "native-interrupted").next, /Other cleanups must wait/);
+  assert.match(projectCapacity(full, 1, 1, "native-running").next, /Wait for/);
+  assert.match(projectCapacity(full, 1, 1, "native-unverifiable").next, /Retain/);
+});
+
+test("workspace capacity retains an unreadable cleanup intent without echoing its contents", async () => {
+  await withTempDirectory(async (directory) => {
+    await initGitRepo(directory);
+    const path = join(directory, ".git/apk-lifecycle-removal.json");
+    await writeFile(path, "fixture-private-marker", { mode: 0o600 });
+    const result = await listCommonGitWorktreeInventory(directory);
+    assert.equal(result.capacity.live, 1);
+    assert.equal(result.capacity.pendingCleanup, "unreadable");
+    assert.match(result.capacity.next, /Retain/);
+    assert.doesNotMatch(JSON.stringify(result.capacity), /fixture-private-marker|--apply/);
+    assert.equal(await readFile(path, "utf8"), "fixture-private-marker");
+  });
+});
+
 test("workspace inventory shows the same common-store registrations from primary and linked cwd", async () => {
   await withTempDirectory(async (directory) => {
     await initGitRepo(directory);
@@ -1470,6 +1512,10 @@ test("workspace inventory shows the same common-store registrations from primary
     const fromLinked = await runCli(["workspaces", "inventory", "--json"], created.record.worktreePath);
     assert.equal(fromLinked.exitCode, 0, `${fromLinked.stdout}${fromLinked.stderr}`);
     const linked = JSON.parse(fromLinked.stdout) as { primary: { commonDir: string; path: string }; entries: Array<{ worktreeId: string }> };
+    const capacity = JSON.parse(fromPrimary.stdout).capacity;
+    assert.equal(capacity.remaining, 30);
+    assert.equal(capacity.provedManaged, 1);
+    assert.deepEqual(JSON.parse(fromLinked.stdout).capacity, capacity);
     assert.equal(linked.primary.commonDir, primary.primary.commonDir);
     assert.equal(linked.primary.path, primary.primary.path);
     assert.deepEqual(
@@ -1571,6 +1617,7 @@ test("workspace inventory reports an explicit degraded fallback for unsupported 
       });
       assert.equal(result.exitCode, 1);
       const payload = JSON.parse(result.stdout) as { nulPorcelain: boolean; complete: boolean; diagnostics: string[] };
+      assert.equal(JSON.parse(result.stdout).capacity.remaining, null);
       assert.equal(payload.nulPorcelain, false);
       assert.equal(payload.complete, false);
       assert.ok(payload.diagnostics.some((line) => /NUL-delimited|unsupported/i.test(line)));

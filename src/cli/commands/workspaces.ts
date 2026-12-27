@@ -34,6 +34,7 @@ const WORKSPACES_HELP_TEXT = [
   "--run proves the task/run binding against canonical session state before mutation and automatically captures that session's resource identity.",
   "--resource requires --run and must equal the canonical session resource exactly; omit it to inherit the canonical resource.",
   "Preserve previews or publishes an immutable lifecycle snapshot without authorizing cleanup.",
+  "Inventory reports live Git slots, capacity limits and pending cleanup. Counts alone never establish eligibility.",
   "Cleanup is dry-run and read-only by default; --apply removes only an exact APK-owned worktree after terminal task proof, retained candidate and integration into a named local target branch (default: the primary checkout's current branch).",
   "APK never deletes a repository root, foreign/user worktree, dirty worktree, unmarked path, branch ref or unrelated Git registration, and never runs a global prune.",
 ].join("\n");

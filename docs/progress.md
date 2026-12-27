@@ -1,5 +1,9 @@
 # Progress
 
+## Workspace capacity
+
+0411 adds live counts, limits, pending cleanup state and a read-only next step to `apk workspaces inventory`. The operating limit, recovery protocol and authorization checks are unchanged. See [workspace inventory](task-system.md).
+
 ## Workspace cleanup measurements
 
 0409 reproduced a blocked second cleanup in five disposable v0.6.6
