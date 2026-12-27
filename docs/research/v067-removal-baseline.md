@@ -23,6 +23,9 @@ It extracted the CLI, package manifest and lockfile from
 `51019449393cf337a1e673926853df79176ae186` (v0.6.6).
 Frozen installation resolved Handlebars 4.7.9. No network, model or live
 consumer is needed. Each subprocess has a 60-second timeout.
+Use the standard Linux pnpm store under `$XDG_DATA_HOME/pnpm/store`
+(default `~/.local/share/pnpm/store`). The probe uses a temporary home
+and explicit install directories. User package settings are excluded.
 
 Each trial creates a new repository and two managed workspaces with distinct
 tasks and branches. The owning checkout cancels its synthetic task, commits
@@ -73,6 +76,13 @@ attempt to cancel from the primary after ownership transfer failed before
 injection. A package-manager check also caught parent workspace discovery.
 The probe now cancels in the owning workspace and installs with
 `--ignore-workspace`. Neither setup attempt reached a measurement window.
+
+The tables precede two setup fixes from review. The probe now checks each
+scratch path component before creating children and isolates pnpm from
+user settings. Separate local controls rejected symlinks at both levels
+and completed one release-locked trial with a redirected user configuration
+without writing to the configured sibling. Setup is outside the timed CLI
+operations.
 
 These synthetic, sequential trials characterize one failure class. They do
 not measure field frequency, simultaneous writers, a passing task gate,

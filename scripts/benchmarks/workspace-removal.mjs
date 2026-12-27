@@ -2,9 +2,10 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
-  accessSync, chmodSync, constants, existsSync, mkdirSync, mkdtempSync, readFileSync,
+  accessSync, chmodSync, constants, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync,
   realpathSync, rmSync, writeFileSync,
 } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -14,9 +15,13 @@ const sample = process.argv[2] === "--sample";
 assert.ok(process.argv.length === (sample ? 3 : 2), "Usage: node scripts/benchmarks/workspace-removal.mjs [--sample]");
 assert.ok(process.platform === "linux" && process.getuid() !== 0, "Requires unprivileged Linux permission checks");
 
-const base = join(repo, "tmp/apk");
-mkdirSync(base, { recursive: true });
-assert.equal(realpathSync(base), base);
+let base = repo;
+for (const part of ["tmp", "apk"]) {
+  base = join(base, part);
+  if (!lstatSync(base, { throwIfNoEntry: false })) mkdirSync(base);
+  assert.ok(lstatSync(base).isDirectory(), "Scratch path must contain only real directories");
+  assert.equal(realpathSync(base), base);
+}
 const scratch = mkdtempSync(join(base, "removal-"));
 const env = {
   PATH: process.env.PATH, HOME: scratch, TMPDIR: scratch,
@@ -125,15 +130,21 @@ try {
     "dist", "package.json", "pnpm-lock.yaml"], { ...options, cwd: repo });
   execFileSync("tar", ["-xf", "-"], { ...options, cwd: scratch, input: archive });
   // Use the release lock and cached packages. Do not join the enclosing workspace.
+  const store = join(process.env.XDG_DATA_HOME || join(homedir(), ".local/share"), "pnpm/store");
+  const corepack = process.env.COREPACK_HOME || join(process.env.XDG_CACHE_HOME || join(homedir(), ".cache"), "node/corepack");
   const install = {
     ...options, cwd: scratch, encoding: "utf8",
-    env: { ...env, HOME: process.env.HOME, COREPACK_HOME: process.env.COREPACK_HOME,
-      XDG_CACHE_HOME: process.env.XDG_CACHE_HOME, XDG_DATA_HOME: process.env.XDG_DATA_HOME,
-      COREPACK_ENABLE_NETWORK: "0" },
+    env: {
+      ...env, COREPACK_HOME: corepack, COREPACK_ENABLE_NETWORK: "0",
+      npm_config_userconfig: join(scratch, "empty-user.npmrc"),
+      npm_config_globalconfig: join(scratch, "empty-global.npmrc"),
+    },
   };
   const pnpm = execFileSync("pnpm", ["--version"], install).trim();
   assert.equal(pnpm, "10.28.1", "Use the cached release package manager via Corepack");
-  execFileSync("pnpm", ["install", "--ignore-workspace", "--offline", "--ignore-scripts", "--prod", "--frozen-lockfile"], install);
+  execFileSync("pnpm", ["install", "--ignore-workspace", "--offline", "--ignore-scripts",
+    "--prod", "--frozen-lockfile", "--store-dir", store, "--modules-dir", "node_modules",
+    "--virtual-store-dir", "node_modules/.pnpm", "--package-import-method", "copy"], install);
   const handlebars = JSON.parse(readFileSync(join(scratch, "node_modules/handlebars/package.json"), "utf8")).version;
   assert.equal(handlebars, "4.7.9");
   const git = execFileSync("git", ["--version"], { ...options, encoding: "utf8" }).trim();
