@@ -68,7 +68,9 @@ export function projectTaskTimeline(input: TimelineInputs) {
     if (transition.outcome !== "ok" || transition.runId !== undefined) continue;
     const phase = transition.event === "review" && transition.state === "review" ? "entered-review"
       : transition.event === "cancel" && transition.state === "canceled" ? "canceled" : undefined;
-    if (phase) events.push({ source: "transition", phase, at: iso(transition.time), headSha: null });
+    // canonicalRunEvent substitutes the epoch for missing legacy timestamps.
+    const at = transition.time === "1970-01-01T00:00:00.000Z" ? null : iso(transition.time);
+    if (phase) events.push({ source: "transition", phase, at, headSha: null });
   }
   const intervals: [number, number][] = [];
   const outcomes = { pass: 0, fail: 0, interrupted: 0, unsettled: 0 };

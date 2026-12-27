@@ -6215,6 +6215,15 @@ test("task timeline distinguishes entering review and canceling from recording a
   assert.deepEqual(report.events.map(row => row.phase), ["entered-review", "review", "canceled"]);
 });
 
+test("task timeline treats the legacy transition time fallback as unknown only in the run log", () => {
+  const report = projectTaskTimeline({ ...emptyTimeline, transitions: [
+    { event: "cancel", state: "canceled", time: timelineAt(0), outcome: "ok" },
+  ], runs: [startTimelineRun("epoch", 0), finishTimelineRun("epoch", 1)] });
+  assert.equal(report.coverage.undatedEvents, 1);
+  assert.equal(report.events.find(e => e.phase === "canceled")?.at, null);
+  assert.equal(report.verification.observedWallMs, 1000);
+});
+
 test("task timeline caps the displayed events without truncating totals", () => {
   const timeline = projectTaskTimeline({ ...emptyTimeline,
     runs: Array.from({ length: 64 }, (_, i) => [startTimelineRun(String(i), i), finishTimelineRun(String(i), i + 1)]).flat(),

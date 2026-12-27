@@ -99,7 +99,9 @@ local run journal for the task, even when the visible events are truncated.
   by the journal reader, make the timeline unavailable. A recovery timestamp cannot establish a crash time.
   No measurable interval yields `null`. A measured zero stays zero.
 - `transition` shows entry into review and cancellation from the run log.
-  A later review verdict is a distinct evidence event.
+  A later review verdict is a distinct evidence event. The legacy run log
+  uses the Unix epoch as a fallback for a missing timestamp. Such transitions
+  count as undated, even if the log contains that exact time explicitly.
 - `baseline` and `evidence` use APK's merged lifecycle sources. Coverage
   indicates incomplete discovery. A recorded observation might be historical,
   diagnostic or superseded. Check IDs are displayed only when they match a
