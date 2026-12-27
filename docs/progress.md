@@ -71,6 +71,10 @@ The CLI fixture checks that reading a timeline leaves the journals intact.
 0418 makes planning and the optional guard refuse duplicate starts for
 a single run ID, consistent with settlement and timeline reporting.
 
+0420 compares [ten local workflow pairs](research/v068-local-workflows.md)
+and one held hosted-check simulation. The guard prevented five deliberate
+stale launches. It added time for these short checks and remains optional.
+
 ## W3 planning
 
 0399 records ADR-0149 and the [standalone release policy](releases/intermediate.md). 0400–0403 define future implementation and qualification. Publication still requires explicit approval per tag. See the [handoff](assurance-campaign.md).
