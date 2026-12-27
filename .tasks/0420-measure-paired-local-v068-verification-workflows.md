@@ -1,6 +1,6 @@
 # Task 0420 - Measure paired local v0.6.8 verification workflows
 
-State: doing
+State: done
 Owner: codex-0420-20261227
 Mode: maintenance
 Lane: implementation
