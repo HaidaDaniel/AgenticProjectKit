@@ -59,6 +59,12 @@ new plan and the reason for the change before retrying. Ordinary unguarded
 verification remains available, including settlement of interrupted attempts.
 Avoid moving the branch or editing configuration during either command.
 
+Two starts for the same run ID make the local history ambiguous, even with
+one successful terminal record. Both planning and guarded verification
+refuse this history. Preserve the journal for investigation. An ordinary
+unfinished attempt with a unique ID appears as `unsettled-verification`
+in the plan and follows the recovery procedure below.
+
 The ID is a change detector. It carries no approval, saves no result and
 provides no lock against later edits. The comparison does not inspect remote
 services, installed tools or every environment variable. Verification still

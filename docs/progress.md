@@ -67,6 +67,9 @@ It groups existing lifecycle events and measures verification time in
 the current checkout without counting overlapping intervals twice.
 The canonical CLI suite covers timing, output limits and journal immutability.
 
+0418 makes planning and the optional guard refuse duplicate starts for
+a single run ID, consistent with settlement and timeline reporting.
+
 ## W3 planning
 
 0399 records ADR-0149 and the [standalone release policy](releases/intermediate.md). 0400–0403 define future implementation and qualification. Publication still requires explicit approval per tag. See the [handoff](assurance-campaign.md).

@@ -7192,8 +7192,13 @@ export async function planTaskVerification(options) {
         // Never settle a previous attempt in a preview, even if it looks dead.
         await snapshot.watchInput(rootDirectory, join(rootDirectory, VERIFICATION_RUNS_PATH));
         const runs = await readVerificationRunRecords(rootDirectory, task.id);
+        // Settlement rejects duplicate starts even if a matching terminal exists.
+        const starts = runs.filter(r => r.event === "started").map(r => r.runId);
+        if (new Set(starts).size !== starts.length) {
+            throw new VerificationPlanError("Ambiguous verification starts. Check the local run journal.");
+        }
         const finished = new Set(runs.filter(r => r.event === "terminal").map(r => r.runId));
-        if (runs.some(r => r.event === "started" && !finished.has(r.runId)))
+        if (starts.some(id => !finished.has(id)))
             blockers.push("unsettled-verification");
         const { selectVerificationObservation } = await import("./gate.js");
         const { records, complete } = await readTaskEvidenceWithSources(rootDirectory, task.id, snapshot);

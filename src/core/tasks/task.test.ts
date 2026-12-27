@@ -7539,6 +7539,43 @@ test("guarded verification refuses drift before running checks or settling prior
   });
 });
 
+test("verification plan refuses duplicate starts before reporting reuse, execution or settlement", async () => {
+  for (const outcome of ["pass", "interrupted", "unsettled"]) {
+    await withTempDirectory(async directory => {
+      await setupClaimedVerificationTask(directory, [{
+        id: "unit", type: "automated", required: true, environment: "local", profile: "deterministic", command: "echo private-text",
+      }]);
+      const options = { rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a", resume: true };
+      let calls = 0;
+      const runCommand = async () => { calls++; return 0; };
+      await verifyTask({ ...options, runCommand });
+      const clean = await planTaskVerification(options);
+      assert.equal(clean.checks[0].action, "reuse");
+      const journal = join(directory, ".agentic", "verification-runs.jsonl");
+      const evidence = join(directory, ".agentic", "evidence.jsonl");
+      const records = (await readFile(journal, "utf8")).trim().split("\n");
+      assert.equal(records.length, 2);
+      const [start, terminal] = records;
+      const runId = "private-previous-attempt";
+      const previous = JSON.stringify({ ...JSON.parse(start), runId });
+      const interrupted = JSON.stringify({ ...JSON.parse(terminal), runId, outcome, settledByRunId: JSON.parse(start).runId });
+      const rows = outcome === "pass" ? [start, start, terminal]
+        : outcome === "interrupted" ? [previous, previous, start, interrupted, terminal]
+        : [start, terminal, previous, previous];
+      const ambiguous = rows.join("\n") + "\n";
+      await writeFile(journal, ambiguous);
+      const before = await readFile(evidence, "utf8");
+      const refusal = /^Error: Ambiguous verification starts\. Check the local run journal\.$/;
+      await assert.rejects(planTaskVerification(options), refusal);
+      await assert.rejects(planTaskVerification({ ...options, resume: false }), refusal);
+      await assert.rejects(verifyTask({ ...options, expectedPlanId: clean.planId, runCommand }), refusal);
+      assert.equal(calls, 1);
+      assert.equal(await readFile(journal, "utf8"), ambiguous);
+      assert.equal(await readFile(evidence, "utf8"), before);
+    });
+  }
+});
+
 test("verification plan shares resume freshness and leaves evidence and interrupted runs alone", async () => {
   await withTempDirectory(async (directory) => {
     await setupClaimedVerificationTask(directory, [
