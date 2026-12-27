@@ -1,7 +1,7 @@
 # Task 0417 - Show observed task phases and verification wall time locally
 
-State: todo
-Owner: none
+State: doing
+Owner: codex-0417-20261227
 Mode: maintenance
 Lane: implementation
 Scope: cli,analytics
@@ -67,9 +67,9 @@ Provide a bounded read-only timeline of actual verification attempts, task trans
 
 ## Verification
 
-- `{"id":"timeline","type":"automated","required":true,"profile":"deterministic","environment":"local","command":"node --import tsx --test --test-concurrency=1 --test-name-pattern 'task timeline|command-handler help' src/core/tasks/timeline.test.ts src/cli/cli.test.ts src/cli/command.test.ts"}`
-- `{"id":"static","type":"automated","required":true,"profile":"deterministic","environment":"local","command":"pnpm quality:static"}`
-- `{"id":"whitespace","type":"automated","required":true,"profile":"deterministic","environment":"local","command":"git diff --check 0c2b359 HEAD"}`
+- `{"id":"timeline","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"node --import tsx --test --test-concurrency=1 --test-name-pattern 'task timeline|command-handler help' src/core/tasks/timeline.test.ts src/cli/cli.test.ts src/cli/command.test.ts"}`
+- `{"id":"static","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"pnpm quality:static"}`
+- `{"id":"whitespace","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"git diff --check 0c2b359 HEAD"}`
 - `{"id":"build-current","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"rm -rf dist && pnpm build && dist_status=$(git status --porcelain --untracked-files=all --ignored=matching -- dist) && test -z \"$dist_status\""}`
 
 ## Documentation updates
