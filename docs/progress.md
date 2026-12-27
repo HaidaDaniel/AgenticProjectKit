@@ -28,6 +28,7 @@ The source runner omits inline source text and compiler coverage. Each task fixt
 0412 introduces [read-only verification planning](guides/verification-timeout-recovery.md)
 on the v0.6.8 preview. The registered owner can inspect check selection,
 scope holds and current resume evidence before starting a run.
+0413 adds matching usage to both help screens and the [CLI reference](cli-commands.md).
 
 ## W3 planning
 
