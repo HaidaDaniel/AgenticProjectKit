@@ -1,7 +1,7 @@
 # Task 0411 - Explain workspace capacity and pending cleanup in inventory
 
-State: todo
-Owner: none
+State: doing
+Owner: codex-0411-20261227
 Mode: maintenance
 Lane: implementation
 Scope: workspaces,cli
@@ -61,9 +61,9 @@ Deliver the read-only R01 and R03 diagnostic slice for the independent v0.6.7 pr
 
 ## Verification
 
-- `{"id":"inventory","type":"automated","required":true,"profile":"deterministic","environment":"local","command":"node --import tsx --test --test-name-pattern \"workspace inventory|workspace capacity\" src/cli/cli.test.ts"}`
-- `{"id":"static","type":"automated","required":true,"profile":"deterministic","environment":"local","command":"pnpm quality:static"}`
-- `{"id":"distribution","type":"automated","required":true,"profile":"deterministic","environment":"local","command":"pnpm build && test -z \"$(git status --porcelain --untracked-files=all -- dist)\" && node dist/cli/index.js workspaces inventory --json > /dev/null && git diff --check HEAD~1 HEAD"}`
+- `{"id":"inventory","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"node --import tsx --test --test-name-pattern \"workspace inventory|workspace capacity\" src/cli/cli.test.ts"}`
+- `{"id":"static","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"pnpm quality:static"}`
+- `{"id":"distribution","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"pnpm build && test -z \"$(git status --porcelain --untracked-files=all -- dist)\" && node dist/cli/index.js workspaces inventory --json > /dev/null && git diff --check HEAD~1 HEAD"}`
 - `{"id":"build-current","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"rm -rf dist && pnpm build && dist_status=$(git status --porcelain --untracked-files=all --ignored=matching -- dist) && test -z \"$dist_status\""}`
 
 ## Documentation updates
@@ -72,6 +72,5 @@ Deliver the read-only R01 and R03 diagnostic slice for the independent v0.6.7 pr
 - docs/progress.md
 
 ## Notes
-
 
 - No VM is needed. Hosted and standalone release qualification remain separate.
