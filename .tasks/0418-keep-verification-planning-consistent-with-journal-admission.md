@@ -1,7 +1,7 @@
 # Task 0418 - Keep verification planning consistent with journal admission
 
-State: todo
-Owner: none
+State: doing
+Owner: codex-0418-20261227
 Mode: maintenance
 Lane: implementation
 Scope: verification,cli
@@ -56,9 +56,9 @@ Ensure opt-in read-only verification planning cannot recommend reuse or executio
 
 ## Verification
 
-- `{"id":"plan","type":"automated","required":true,"profile":"deterministic","environment":"local","command":"node --import tsx --test --test-concurrency=1 --test-name-pattern 'verification plan|guarded verification|verification run settlement skips|CLI task timeline' src/core/tasks/task.test.ts src/cli/cli.test.ts"}`
-- `{"id":"static","type":"automated","required":true,"profile":"deterministic","environment":"local","command":"pnpm quality:static"}`
-- `{"id":"whitespace","type":"automated","required":true,"profile":"deterministic","environment":"local","command":"git diff --check 0c2b359 HEAD"}`
+- `{"id":"plan","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"node --import tsx --test --test-concurrency=1 --test-name-pattern 'verification plan|guarded verification|verification run settlement skips|CLI task timeline' src/core/tasks/task.test.ts src/cli/cli.test.ts"}`
+- `{"id":"static","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"pnpm quality:static"}`
+- `{"id":"whitespace","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"git diff --check 0c2b359 HEAD"}`
 - `{"id":"build-current","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"rm -rf dist && pnpm build && dist_status=$(git status --porcelain --untracked-files=all --ignored=matching -- dist) && test -z \"$dist_status\""}`
 
 ## Documentation updates
