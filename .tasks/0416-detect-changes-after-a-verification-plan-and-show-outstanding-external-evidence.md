@@ -1,7 +1,7 @@
 # Task 0416 - Detect changes after a verification plan and show outstanding external evidence
 
-State: todo
-Owner: none
+State: doing
+Owner: codex-0416-20261227
 Mode: maintenance
 Lane: implementation
 Scope: verification,cli
@@ -73,9 +73,9 @@ Help the v0.6.8 owner avoid wasted verification after a changed checkout, branch
 
 ## Verification
 
-- `{"id":"plan","type":"automated","required":true,"profile":"deterministic","environment":"local","command":"node --import tsx --test --test-concurrency=1 --test-name-pattern 'verification plan|guarded verification|resume reuses|CLI task verify|command-handler help' src/core/tasks/task.test.ts src/cli/cli.test.ts src/cli/command.test.ts"}`
-- `{"id":"static","type":"automated","required":true,"profile":"deterministic","environment":"local","command":"pnpm quality:static"}`
-- `{"id":"whitespace","type":"automated","required":true,"profile":"deterministic","environment":"local","command":"git diff --check 0c2b359 HEAD"}`
+- `{"id":"plan","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"node --import tsx --test --test-concurrency=1 --test-name-pattern 'verification plan|guarded verification|resume reuses|CLI task verify|command-handler help' src/core/tasks/task.test.ts src/cli/cli.test.ts src/cli/command.test.ts"}`
+- `{"id":"static","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"pnpm quality:static"}`
+- `{"id":"whitespace","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"git diff --check 0c2b359 HEAD"}`
 - `{"id":"build-current","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"rm -rf dist && pnpm build && dist_status=$(git status --porcelain --untracked-files=all --ignored=matching -- dist) && test -z \"$dist_status\""}`
 
 ## Documentation updates
