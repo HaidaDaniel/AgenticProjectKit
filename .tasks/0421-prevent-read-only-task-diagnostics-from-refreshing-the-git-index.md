@@ -1,7 +1,7 @@
 # Task 0421 - Prevent read-only task diagnostics from refreshing the Git index
 
-State: todo
-Owner: none
+State: doing
+Owner: codex-0421-20261227
 Mode: maintenance
 Lane: implementation
 Scope: verification,diagnostics
@@ -58,8 +58,8 @@ Let a read-only plan observe an otherwise clean file that was rewritten with ide
 
 ## Verification
 
-- `{"id":"quality","type":"automated","required":true,"profile":"deterministic","environment":"local","command":"mkdir -p tmp/apk/0421 && pnpm quality >tmp/apk/0421/quality.log 2>&1"}`
-- `{"id":"whitespace","type":"automated","required":true,"profile":"deterministic","environment":"local","command":"git diff --check 0c2b359 HEAD"}`
+- `{"id":"quality","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"mkdir -p tmp/apk/0421 && pnpm quality >tmp/apk/0421/quality.log 2>&1"}`
+- `{"id":"whitespace","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"git diff --check 0c2b359 HEAD"}`
 - `{"id":"build-current","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"rm -rf dist && pnpm build && dist_status=$(git status --porcelain --untracked-files=all --ignored=matching -- dist) && test -z \"$dist_status\""}`
 
 ## Documentation updates
