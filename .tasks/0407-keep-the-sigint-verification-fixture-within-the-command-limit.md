@@ -1,7 +1,7 @@
 # Task 0407 - Keep the SIGINT verification fixture within the command limit
 
-State: todo
-Owner: none
+State: doing
+Owner: codex-0407-20261227
 Mode: maintenance
 Lane: tooling
 Type: bugfix
