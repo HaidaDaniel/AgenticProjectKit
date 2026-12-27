@@ -1,6 +1,6 @@
 # Task 0409 - Measure cleanup blocking and independent publication on v0.6.6
 
-State: doing
+State: done
 Owner: codex-0409-20261227
 Mode: maintenance
 Lane: research
