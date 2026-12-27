@@ -16,6 +16,7 @@ import {
   renderTaskPathContractOverlap,
   taskPathPatternIssue,
   validateTaskDependencies,
+  verificationCommandIssue,
   type ProjectTask,
   type ProjectTaskFile,
 } from "../tasks/index.js";
@@ -469,6 +470,18 @@ export async function lintRepositoryContracts(rootDirectory: string): Promise<Ta
   }
 
   const documents = await readTaskDocuments(rootDirectory, taskDirectory, findings);
+  for (const { task, path } of documents.active) {
+    if (task.state === "done" || task.state === "canceled") continue;
+    const issue = verificationCommandIssue(task);
+    if (issue) addFinding(findings, {
+      level: "error",
+      code: "verification-command-invalid",
+      area: "verification",
+      message: issue,
+      path: normalizeRepoPath(relative(rootDirectory, path)),
+      taskId: task.id,
+    });
+  }
   const ids = duplicateIds(documents.documents);
   for (const id of ids) {
     addFinding(findings, {

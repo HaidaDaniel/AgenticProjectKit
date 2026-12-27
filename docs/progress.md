@@ -1,5 +1,22 @@
 # Progress
 
+## Verification command length
+
+Task 0406 applies the existing 240 UTF-16 code unit, single-line evidence
+limit to task creation, lint and verification before any check runs.
+An older CLI repeated both the offending command and a later check on
+`--resume`. Regression tests cover both input formats, pinned tasks, the
+240/241 boundary, the 293-unit incident and unchanged prior evidence.
+The [recovery guide](guides/verification-timeout-recovery.md#command-length-and-missing-evidence)
+explains how to inspect prior effects and correct a claimed task.
+The evidence format and consumer pins are unchanged.
+
+Task 0407 moves the SIGINT test program into the fixture repository.
+[Quality run 52094258702](https://github.com/HaidaDaniel/AgenticProjectKit/actions/runs/52094258702)
+reported a 248-unit inline command. The fixed command `node signal.cjs`
+keeps the temporary path out of the task and still exercises cancellation
+of a live descendant.
+
 ## Test tooling
 
 The source runner omits inline source text and compiler coverage. Each task fixture cleans up its linked checkouts. Only old compiler workspaces whose owner process is missing on the same host are eligible for automatic cleanup. Local quality:ci passed 1330 source tests with 91.45% line coverage.
