@@ -1,7 +1,7 @@
 # Task 0413 - Synchronize verification plan help and the generated CLI reference
 
-State: todo
-Owner: none
+State: doing
+Owner: codex-0413-20261227
 Mode: maintenance
 Lane: implementation
 Scope: docs,cli
@@ -56,9 +56,9 @@ Make the shipped help and canonical reference discoverable for the already imple
 
 ## Verification
 
-- `{"id":"help","type":"automated","required":true,"profile":"deterministic","environment":"local","command":"node --import tsx --test --test-name-pattern 'command-handler help options' src/cli/command.test.ts"}`
-- `{"id":"docs","type":"automated","required":true,"profile":"deterministic","environment":"local","command":"node scripts/check-docs-consistency.mjs"}`
-- `{"id":"whitespace","type":"automated","required":true,"profile":"deterministic","environment":"local","command":"git diff --check HEAD~1 HEAD"}`
+- `{"id":"help","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"node --import tsx --test --test-name-pattern 'command-handler help options' src/cli/command.test.ts"}`
+- `{"id":"docs","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"node scripts/check-docs-consistency.mjs"}`
+- `{"id":"whitespace","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"git diff --check HEAD~1 HEAD"}`
 - `{"id":"build-current","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"rm -rf dist && pnpm build && dist_status=$(git status --porcelain --untracked-files=all --ignored=matching -- dist) && test -z \"$dist_status\""}`
 
 ## Documentation updates
