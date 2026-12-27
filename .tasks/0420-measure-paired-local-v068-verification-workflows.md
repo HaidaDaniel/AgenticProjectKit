@@ -1,7 +1,7 @@
 # Task 0420 - Measure paired local v0.6.8 verification workflows
 
-State: todo
-Owner: none
+State: doing
+Owner: codex-0420-20261227
 Mode: maintenance
 Lane: implementation
 Scope: performance,tests
@@ -58,9 +58,9 @@ Compare the unguarded integration baseline to opt-in guarded verification in iso
 
 ## Verification
 
-- `{"id":"controls","type":"automated","required":true,"profile":"deterministic","environment":"local","command":"node --test scripts/benchmarks/verification-workflow.test.mjs"}`
-- `{"id":"docs","type":"automated","required":true,"profile":"deterministic","environment":"local","command":"node scripts/check-docs-consistency.mjs"}`
-- `{"id":"whitespace","type":"automated","required":true,"profile":"deterministic","environment":"local","command":"git diff --check 0c2b359 HEAD"}`
+- `{"id":"controls","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"node --test scripts/benchmarks/verification-workflow.test.mjs"}`
+- `{"id":"docs","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"node scripts/check-docs-consistency.mjs"}`
+- `{"id":"whitespace","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"git diff --check 0c2b359 HEAD"}`
 
 ## Documentation updates
 
