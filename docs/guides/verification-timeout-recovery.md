@@ -79,6 +79,34 @@ profile without a current pass. A check can appear in both. An empty list
 does not satisfy dependencies, review, scope or other gate requirements.
 Use `apk task gate 0042` to see those decisions.
 
+## Inspect a task timeline
+
+```sh
+apk task timeline 0042
+apk task timeline 0042 --json
+```
+
+The v0.6.8 preview reads task history without starting checks or settling
+abandoned attempts. The `apk-task-timeline-v1` response reports up to 60
+recent events and the number omitted. Totals use the complete readable
+local run journal for the task, even when the visible events are truncated.
+
+- `local-run` covers attempts recorded in the current checkout only.
+  Verification time is the union of known start-to-end intervals for pass
+  and fail records, including verification overhead. Simultaneous attempts
+  count once. Unsettled, interrupted, reversed and undated intervals have
+  unknown duration. A recovery timestamp cannot establish a crash time.
+  No measurable interval yields `null`. A measured zero stays zero.
+- `baseline` and `evidence` use APK's merged lifecycle sources. Coverage
+  indicates incomplete discovery. A recorded observation might be historical,
+  diagnostic or superseded. Check IDs are displayed only when they match a
+  compact ID on the task. Review, completion and human decisions are recorded
+  events. Use `apk task gate` for current eligibility.
+- Timestamps use recorded wall clocks. Clock skew can affect their order.
+  Gaps between events do not measure human work, waiting, model use or CI
+  runtime. A completion event does not establish integration into another
+  branch. Empty local history is common after changing checkouts.
+
 ## What changed
 
 `apk task verify` executes each declared check with a bounded command runner.

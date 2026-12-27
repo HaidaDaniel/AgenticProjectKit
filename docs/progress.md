@@ -62,6 +62,10 @@ starting checks. Plans show local tracking state, required observations
 outside the chosen profile and outstanding external proof. The guard
 contacts no remote and preserves the ordinary verification and gate rules.
 
+0417 adds a [task timeline](guides/verification-timeout-recovery.md#inspect-a-task-timeline).
+It groups existing lifecycle events and measures verification time in
+the current checkout without counting overlapping intervals twice.
+
 ## W3 planning
 
 0399 records ADR-0149 and the [standalone release policy](releases/intermediate.md). 0400–0403 define future implementation and qualification. Publication still requires explicit approval per tag. See the [handoff](assurance-campaign.md).

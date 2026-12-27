@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { join, relative, resolve } from "node:path";
+import { readTaskTimeline, renderTaskTimeline } from "../../core/tasks/timeline.js";
 import { readAgenticConfigFile } from "../../core/config/index.js";
 import { resolveContainedAgenticPath, resolveContainedRepositoryPath } from "../../core/config/paths.js";
 import { getTaskTemplate, resolveTaskTemplateType, TASK_TEMPLATE_TYPES, } from "../../core/templates/task-templates.js";
@@ -27,6 +28,7 @@ const TASK_HELP_TEXT = [
     "  apk task reconcile <task-id> --base <ref> --head <ref> --actor <human-id> --reason <text> [--operator-confirm] [--apply] [--json]",
     "  apk task recover <task-id> [--from-owner <agent-id>] [--to-owner <agent-id>] [--keep-run-id <run-id>] [--actor <human-id>] [--reason <text>] [--apply] [--json]",
     "  apk task provenance <task-id> [--json]",
+    "  apk task timeline <task-id> [--json]",
     "  apk task dogfood start <task-id> --owner <agent-id> --tool <tool> --scenario <text>",
     "  apk task dogfood result <task-id> --owner <agent-id> --session <session-id> --outcome <pass|fail>",
     "  apk task verify <task-id> --expect-plan <plan-id> --owner <agent-id> [--resume] [--profile <profile|all>]",
@@ -46,6 +48,7 @@ const TASK_HELP_TEXT = [
     "  decision Record an operator-asserted human decision for review-budget exhaustion.",
     "  reconcile Record a validated historical implementation range for already-integrated work.",
     "  recover Inspect or explicitly recover a stale claim, or classify duplicate completion records (--keep-run-id), with an operator audit record.",
+    "  timeline   Show recorded phases and local verification time.",
     "  provenance Show bounded task/run/evidence provenance.",
     "  dogfood Start a bounded agent usability session or record its result.",
     "  verify  Check files, resolve profiles, and record per-check evidence.",
@@ -661,6 +664,19 @@ async function runLockSubcommand(argv) {
     console.log(result.recovered
         ? `${kind}: recovered; ${renderLocalLockInspection(result.inspection)}`
         : `${kind}: unchanged; ${renderLocalLockInspection(result.inspection)}`);
+    return 0;
+}
+async function runTimelineSubcommand(argv) {
+    const usage = "Usage: apk task timeline <task-id> [--json]";
+    if (hasHelpFlag(argv)) {
+        console.log(usage + "\nRead observed milestones and local verification time. No checks or settlement.");
+        return 0;
+    }
+    const args = argv.filter(arg => arg !== "--json");
+    if (args.length !== 1 || argv.length > 2 || !/^\d{4}$/.test(args[0]))
+        throw new Error(usage);
+    const timeline = await readTaskTimeline(resolve(process.cwd()), args[0]);
+    console.log(argv.includes("--json") ? JSON.stringify(timeline, null, 2) : renderTaskTimeline(timeline));
     return 0;
 }
 async function runProvenanceSubcommand(argv) {
@@ -1448,6 +1464,8 @@ export async function runTaskCommand(argv) {
         if (subcommand === "dogfood") {
             return await runDogfoodSubcommand(subArgs);
         }
+        if (subcommand === "timeline")
+            return await runTimelineSubcommand(subArgs);
         if (subcommand === "provenance") {
             return await runProvenanceSubcommand(subArgs);
         }

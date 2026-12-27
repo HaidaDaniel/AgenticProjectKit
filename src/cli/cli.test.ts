@@ -6136,6 +6136,52 @@ test("CLI task evidence lists records for one task", async () => {
   });
 });
 
+test("CLI task timeline reads existing journals without execution, settlement or exposing private text", async () => {
+  await withTempDirectory(async directory => {
+    await initGitRepo(directory);
+    const cli = (...args: string[]) => runCli(args, directory);
+    const task = ".tasks/0001-example.md";
+    const create = await cli("task", "create", "--title", "Example", "--mode", "mvp", "--lane", "tests",
+      "--scope", "docs", "--risk", "low", "--allowed", "README.md", "--context", "README.md", "--verification", "echo PRIVATE_COMMAND");
+    assert.equal(create.exitCode, 0, create.stderr);
+    await execFileAsync("git", ["add", "--", task], { cwd: directory });
+    await execFileAsync("git", ["commit", "-qm", "task"], { cwd: directory });
+    const missing = await cli("task", "timeline", "0001", "--json");
+    assert.equal(missing.exitCode, 0, missing.stderr);
+    assert.equal(JSON.parse(missing.stdout).verification.observedWallMs, null);
+    const owner = "private-owner";
+    for (const args of [["agent", "register", "--id", owner, "--platform", "codex", "--model", "test"],
+      ["claim", "0001", "--owner", owner], ["task", "verify", "0001", "--owner", owner]]) {
+      const result = await cli(...args);
+      assert.equal(result.exitCode, 0, result.stdout + result.stderr);
+    }
+    const journal = ".agentic/verification-runs.jsonl";
+    const snapshot = () => Promise.all([task, journal, ".agentic/evidence.jsonl", ".agentic/task-baselines.jsonl"]
+      .map(path => readFile(join(directory, path), "utf8")));
+    const before = await snapshot();
+    const result = await cli("task", "timeline", "0001", "--json");
+    assert.equal(result.exitCode, 0, result.stderr);
+    const report = JSON.parse(result.stdout);
+    assert.equal(report.protocol, "apk-task-timeline-v1");
+    assert.equal(report.verification.attempts, 1);
+    assert.equal(report.verification.outcomes.pass, 1);
+    assert.equal(typeof report.verification.observedWallMs, "number");
+    const text = await cli("task", "timeline", "0001");
+    assert.equal(text.exitCode, 0, text.stderr);
+    assert.match(text.stdout, /automated-test/);
+    assert.doesNotMatch(text.stdout + result.stdout, /PRIVATE_COMMAND|private-owner|\.agentic|README.md/);
+    for (const flags of [["--json", "--json"], ["--apply"], ["0002"]]) {
+      assert.equal((await cli("task", "timeline", "0001", ...flags)).exitCode, 1);
+    }
+    assert.deepEqual(await snapshot(), before);
+    await writeFile(join(directory, journal), "PRIVATE_BROKEN_INPUT\n");
+    const broken = await cli("task", "timeline", "0001", "--json");
+    assert.equal(broken.exitCode, 1);
+    assert.doesNotMatch(broken.stdout + broken.stderr, /PRIVATE_BROKEN_INPUT/);
+    assert.equal(await readFile(join(directory, journal), "utf8"), "PRIVATE_BROKEN_INPUT\n");
+  });
+});
+
 test("CLI guarded verification compares the exact plan before starting a run", async () => {
   await withTempDirectory(async directory => {
     await initGitRepo(directory);
