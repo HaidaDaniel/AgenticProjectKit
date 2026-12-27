@@ -94,9 +94,12 @@ local run journal for the task, even when the visible events are truncated.
 - `local-run` covers attempts recorded in the current checkout only.
   Verification time is the union of known start-to-end intervals for pass
   and fail records, including verification overhead. Simultaneous attempts
-  count once. Unsettled, interrupted, reversed and undated intervals have
-  unknown duration. A recovery timestamp cannot establish a crash time.
+  count once. Unsettled, interrupted and undated intervals have unknown
+  duration. Malformed journals, including reversed intervals rejected
+  by the journal reader, make the timeline unavailable. A recovery timestamp cannot establish a crash time.
   No measurable interval yields `null`. A measured zero stays zero.
+- `transition` shows entry into review and cancellation from the run log.
+  A later review verdict is a distinct evidence event.
 - `baseline` and `evidence` use APK's merged lifecycle sources. Coverage
   indicates incomplete discovery. A recorded observation might be historical,
   diagnostic or superseded. Check IDs are displayed only when they match a

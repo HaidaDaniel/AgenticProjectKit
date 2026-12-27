@@ -6139,7 +6139,7 @@ test("CLI task evidence lists records for one task", async () => {
 
 type TimelineInputs = Parameters<typeof projectTaskTimeline>[0];
 const emptyTimeline: TimelineInputs = {
-  task: { id: "0001", state: "doing" }, checkIds: ["unit"], runs: [], baselines: [], evidence: [],
+  task: { id: "0001", state: "doing" }, checkIds: ["unit"], runs: [], baselines: [], evidence: [], transitions: [],
   evidenceComplete: true, baselinesComplete: true,
 };
 const timelineAt = (n: number) => new Date(n * 1000).toISOString();
@@ -6174,11 +6174,13 @@ test("task timeline never invents elapsed time from absent records, invalid time
   assert.equal(empty.verification.observedWallMs, null);
   assert.match(renderTaskTimeline(empty), /No recorded events/);
   const reversed = projectTaskTimeline({ ...emptyTimeline, runs: [
+    { ...startTimelineRun("invalid", 1), time: "2026-04-31T00:00:00Z" },
+    { ...finishTimelineRun("invalid", 2), endTime: "2026-05-01T00:00:01Z" },
     startTimelineRun("reversed", 10), finishTimelineRun("reversed", 9), { ...startTimelineRun("bad", 1), time: "invalid" }, finishTimelineRun("bad", 9),
   ] });
   assert.equal(reversed.verification.observedWallMs, null);
-  assert.equal(reversed.verification.unknownDurations, 2);
-  assert.equal(reversed.coverage.undatedEvents, 1);
+  assert.equal(reversed.verification.unknownDurations, 3);
+  assert.equal(reversed.coverage.undatedEvents, 2);
   assert.equal(projectTaskTimeline({ ...emptyTimeline, runs: [startTimelineRun("zero", 4), finishTimelineRun("zero", 4)] }).verification.observedWallMs, 0);
 });
 
@@ -6202,6 +6204,15 @@ test("task timeline preserves separate decisions and diagnostics without free te
   assert.match(renderTaskTimeline(timeline), /diagnostic/);
   assert.doesNotMatch(JSON.stringify(timeline) + renderTaskTimeline(timeline), /private-/);
   assert.equal(timeline.verification.attempts, 0);
+});
+
+test("task timeline distinguishes entering review and canceling from recording a verdict", () => {
+  const entry = { event: "review", state: "review", time: timelineAt(1), outcome: "ok" } as const;
+  const report = projectTaskTimeline({ ...emptyTimeline, transitions: [
+    entry, { ...entry, runId: "review-outcome" }, { ...entry, outcome: "error" },
+    { event: "cancel", state: "canceled", time: timelineAt(3), outcome: "ok" },
+  ], evidence: [{ subject: timelineSubject, type: "review", result: "changes_requested", time: timelineAt(2) }] });
+  assert.deepEqual(report.events.map(row => row.phase), ["entered-review", "review", "canceled"]);
 });
 
 test("task timeline caps the displayed events without truncating totals", () => {

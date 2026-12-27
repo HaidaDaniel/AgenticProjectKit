@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { readRunLog } from "../agents/index.js";
 import { withDiagnosticSnapshot } from "./diagnostics.js";
 import { readTaskEvidenceWithSources, TASK_HUMAN_DECISIONS } from "./evidence.js";
 import { findTaskFile, getTaskVerification, loadTaskFile, readMergedTaskBaselineHistory, } from "./index.js";
@@ -6,6 +7,12 @@ import { readVerificationRunRecords, VERIFICATION_RUNS_PATH } from "./verificati
 const MAX_ROWS = 60;
 function iso(value) {
     if (!value || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/.test(value))
+        return null;
+    // Date.parse normalizes impossible dates (e.g. April 31) and 24:00.
+    const day = value.slice(0, 10);
+    const midnight = Date.parse(day + "T00:00:00Z");
+    if (!Number.isFinite(midnight) || new Date(midnight).toISOString().slice(0, 10) !== day ||
+        Number(value.slice(11, 13)) > 23)
         return null;
     const time = Date.parse(value);
     return Number.isFinite(time) ? new Date(time).toISOString() : null;
@@ -29,6 +36,16 @@ export function projectTaskTimeline(input) {
     const events = input.baselines.map(row => ({
         source: "baseline", phase: row.phase ?? "claim", at: iso(row.time), headSha: revision(row.headSha),
     }));
+    for (const transition of input.transitions) {
+        // Recorded review verdicts and human decisions also use the review event
+        // but carry a run ID and already have their own evidence row.
+        if (transition.outcome !== "ok" || transition.runId !== undefined)
+            continue;
+        const phase = transition.event === "review" && transition.state === "review" ? "entered-review"
+            : transition.event === "cancel" && transition.state === "canceled" ? "canceled" : undefined;
+        if (phase)
+            events.push({ source: "transition", phase, at: iso(transition.time), headSha: null });
+    }
     const intervals = [];
     const outcomes = { pass: 0, fail: 0, interrupted: 0, unsettled: 0 };
     const terminals = new Map(input.runs.filter(r => r.event === "terminal").map(r => [r.runId, r]));
@@ -89,10 +106,11 @@ export async function readTaskTimeline(root, taskId) {
             throw new Error("Task ID mismatch.");
         await snapshot.watchInput(root, join(root, VERIFICATION_RUNS_PATH));
         const runs = await readVerificationRunRecords(root, task.id);
+        const transitions = (await readRunLog(root, snapshot)).filter(event => event.task === task.id);
         const baselines = await readMergedTaskBaselineHistory(root, task.id, snapshot);
         const evidence = await readTaskEvidenceWithSources(root, task.id, snapshot);
         return projectTaskTimeline({
-            task, runs, checkIds: getTaskVerification(task).map(check => check.id), baselines: baselines.records, evidence: evidence.records,
+            task, runs, transitions, checkIds: getTaskVerification(task).map(check => check.id), baselines: baselines.records, evidence: evidence.records,
             baselinesComplete: baselines.complete, evidenceComplete: evidence.complete,
         });
     }).catch(() => {
