@@ -1,7 +1,7 @@
 # Task 0412 - Preview task verification and current resume evidence without starting checks
 
-State: todo
-Owner: none
+State: doing
+Owner: codex-0412-20261227
 Mode: maintenance
 Lane: implementation
 Scope: verification,cli
@@ -63,9 +63,9 @@ Provide a read-only verification preflight for the v0.6.8 preview. Explain profi
 
 ## Verification
 
-- `{"id":"planning","type":"automated","required":true,"profile":"deterministic","environment":"local","command":"node --import tsx --test --test-concurrency=1 --test-name-pattern \"verification plan|resume reuses|resume does not reuse|resume is not used|ownerless resume|CLI task verify\" src/core/tasks/task.test.ts src/cli/cli.test.ts"}`
-- `{"id":"static","type":"automated","required":true,"profile":"deterministic","environment":"local","command":"pnpm quality:static"}`
-- `{"id":"whitespace","type":"automated","required":true,"profile":"deterministic","environment":"local","command":"git diff --check HEAD~1 HEAD"}`
+- `{"id":"planning","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"node --import tsx --test --test-concurrency=1 --test-name-pattern \"verification plan|resume reuses|resume does not reuse|resume is not used|ownerless resume|CLI task verify\" src/core/tasks/task.test.ts src/cli/cli.test.ts"}`
+- `{"id":"static","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"pnpm quality:static"}`
+- `{"id":"whitespace","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"git diff --check HEAD~1 HEAD"}`
 - `{"id":"build-current","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"rm -rf dist && pnpm build && dist_status=$(git status --porcelain --untracked-files=all --ignored=matching -- dist) && test -z \"$dist_status\""}`
 
 ## Documentation updates
