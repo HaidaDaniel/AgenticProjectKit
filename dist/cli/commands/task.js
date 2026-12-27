@@ -673,7 +673,7 @@ async function runTimelineSubcommand(argv) {
         return 0;
     }
     const args = argv.filter(arg => arg !== "--json");
-    if (args.length !== 1 || argv.length > 2 || !/^\d{4}$/.test(args[0]))
+    if (args.length !== 1 || argv.length > 2 || !/^\d{4,}$/.test(args[0]))
         throw new Error(usage);
     const timeline = await readTaskTimeline(resolve(process.cwd()), args[0]);
     console.log(argv.includes("--json") ? JSON.stringify(timeline, null, 2) : renderTaskTimeline(timeline));

@@ -73,10 +73,11 @@ export function projectTaskTimeline(input: TimelineInputs) {
   const intervals: [number, number][] = [];
   const outcomes = { pass: 0, fail: 0, interrupted: 0, unsettled: 0 };
   const terminals = new Map(input.runs.filter(r => r.event === "terminal").map(r => [r.runId, r]));
-  let attempts = 0;
+  const starts = new Set<string>();
   for (const start of input.runs) {
     if (start.event !== "started") continue;
-    attempts++;
+    if (starts.has(start.runId)) throw new Error("Ambiguous verification start.");
+    starts.add(start.runId);
     const terminal = terminals.get(start.runId);
     const result = terminal?.outcome ?? "unsettled";
     outcomes[result]++;
@@ -111,7 +112,7 @@ export function projectTaskTimeline(input: TimelineInputs) {
       undatedEvents: events.filter(event => !event.at).length,
     },
     verification: {
-      attempts, outcomes, knownDurations: intervals.length, unknownDurations: attempts - intervals.length,
+      attempts: starts.size, outcomes, knownDurations: intervals.length, unknownDurations: starts.size - intervals.length,
       observedWallMs: unionMs(intervals),
     },
     unmeasured: ["human-work", "operator-wait", "hosted-ci-duration", "integration"],
@@ -120,7 +121,7 @@ export function projectTaskTimeline(input: TimelineInputs) {
 }
 
 export async function readTaskTimeline(root: string, taskId: string) {
-  if (!/^\d{4}$/.test(taskId)) throw new Error("Expected a four-digit task ID.");
+  if (!/^\d{4,}$/.test(taskId)) throw new Error("Expected a task ID of at least four digits.");
   return withDiagnosticSnapshot(root, undefined, async snapshot => {
     const path = await findTaskFile(root, taskId, snapshot.taskDirectory, snapshot);
     const { task } = await loadTaskFile(path, snapshot);

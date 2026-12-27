@@ -6233,8 +6233,14 @@ test("CLI task timeline reads existing journals without execution, settlement or
     const create = await cli("task", "create", "--title", "Example", "--mode", "mvp", "--lane", "tests",
       "--scope", "docs", "--risk", "low", "--allowed", "README.md", "--context", "README.md", "--verification", "echo PRIVATE_COMMAND");
     assert.equal(create.exitCode, 0, create.stderr);
-    await execFileAsync("git", ["add", "--", task], { cwd: directory });
+    const wideTask = ".tasks/10000-example.md";
+    const markdown = await readFile(join(directory, task), "utf8");
+    await writeFile(join(directory, wideTask), markdown.replace("# Task 0001 -", "# Task 10000 -"));
+    await execFileAsync("git", ["add", "--", task, wideTask], { cwd: directory });
     await execFileAsync("git", ["commit", "-qm", "task"], { cwd: directory });
+    const wide = await cli("task", "timeline", "10000", "--json");
+    assert.equal(wide.exitCode, 0, wide.stderr);
+    assert.equal(JSON.parse(wide.stdout).taskId, "10000");
     const missing = await cli("task", "timeline", "0001", "--json");
     assert.equal(missing.exitCode, 0, missing.stderr);
     assert.equal(JSON.parse(missing.stdout).verification.observedWallMs, null);
@@ -6263,6 +6269,13 @@ test("CLI task timeline reads existing journals without execution, settlement or
       assert.equal((await cli("task", "timeline", "0001", ...flags)).exitCode, 1);
     }
     assert.deepEqual(await snapshot(), before);
+    const duplicate = before[1] + before[1].split("\n")[0] + "\n";
+    await writeFile(join(directory, journal), duplicate);
+    const ambiguous = await cli("task", "timeline", "0001");
+    assert.equal(ambiguous.exitCode, 1);
+    assert.match(ambiguous.stderr, /Task timeline unavailable/);
+    assert.doesNotMatch(ambiguous.stdout + ambiguous.stderr, /private-owner|passed/);
+    assert.equal(await readFile(join(directory, journal), "utf8"), duplicate);
     await writeFile(join(directory, journal), "PRIVATE_BROKEN_INPUT\n");
     const broken = await cli("task", "timeline", "0001", "--json");
     assert.equal(broken.exitCode, 1);
