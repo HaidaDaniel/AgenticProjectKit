@@ -1,7 +1,7 @@
 # Task 0408 - Isolate status and attention churn tests from parent Git metadata
 
-State: todo
-Owner: none
+State: doing
+Owner: codex-0408-20261227
 Mode: maintenance
 Lane: tooling
 Type: bugfix
