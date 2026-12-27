@@ -57,9 +57,26 @@ pnpm exec apkit task policy <task-id>
 pnpm exec apkit task recover <task-id>
 ```
 
+## Command length and missing evidence
+
+If an older APK reported `Evidence.command must be at most 240 characters`,
+inspect the effects of **all** checks before retrying. A command and the
+checks after it may have finished before evidence publication failed.
+`--resume` can repeat any work without a reusable current PASS. Preserve the
+journals and reconcile any side effects first.
+
+Task 0406 adds a check before starting a run. Use single-line commands
+of at most 240 UTF-16 code units. A refusal here leaves any prior run and
+evidence untouched. Shorten an unclaimed command or move the logic into a
+tracked script within scope. Run `apk lint` to check the corrected task.
+If a claim already exists, follow the operator-approved amendment procedure
+in step 3 below, then verify and review the new candidate. A later admitted
+run uses the normal interruption recovery rules. Never substitute a manual
+pass for a required local automated check.
+
 ## Verification run journal
 
-Every `apk task verify` run appends a `started` record to
+Every admitted `apk task verify` run appends a `started` record to
 `.agentic/verification-runs.jsonl` before any check executes and a `terminal`
 record (`pass`, `fail`, or `interrupted`) once the run resolves. The records
 carry the run ID, task, owner, resolving process PID with its start identity,

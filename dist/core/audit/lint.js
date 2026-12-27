@@ -7,7 +7,7 @@ import { selectTaskContext } from "../docs/context.js";
 import { classifyLegacyAgentExports } from "../exporters/index.js";
 import { syncAgentExports } from "../sync/index.js";
 import { inspectArchiveGitSafety } from "../tasks/archive-git-safety.js";
-import { packagedDistTaskContractBlockers, repositoryPackagedDistContract, resolveTaskPolicy, findTaskPathContractOverlaps, renderTaskPathContractOverlap, taskPathPatternIssue, validateTaskDependencies, } from "../tasks/index.js";
+import { packagedDistTaskContractBlockers, repositoryPackagedDistContract, resolveTaskPolicy, findTaskPathContractOverlaps, renderTaskPathContractOverlap, taskPathPatternIssue, validateTaskDependencies, verificationCommandIssue, } from "../tasks/index.js";
 function normalizeRepoPath(value) {
     return value.replace(/\\/g, "/").replace(/^\.\//, "");
 }
@@ -356,6 +356,20 @@ export async function lintRepositoryContracts(rootDirectory) {
         });
     }
     const documents = await readTaskDocuments(rootDirectory, taskDirectory, findings);
+    for (const { task, path } of documents.active) {
+        if (task.state === "done" || task.state === "canceled")
+            continue;
+        const issue = verificationCommandIssue(task);
+        if (issue)
+            addFinding(findings, {
+                level: "error",
+                code: "verification-command-invalid",
+                area: "verification",
+                message: issue,
+                path: normalizeRepoPath(relative(rootDirectory, path)),
+                taskId: task.id,
+            });
+    }
     const ids = duplicateIds(documents.documents);
     for (const id of ids) {
         addFinding(findings, {

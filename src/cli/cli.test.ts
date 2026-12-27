@@ -5858,6 +5858,58 @@ test("CLI task create writes a valid task file", async () => {
   });
 });
 
+test("CLI verification command limits prevent creation, execution and resume of unsafe checks", async () => {
+  await withTempDirectory(async (directory) => {
+    await mkdir(join(directory, ".agentic"));
+    await writeFile(join(directory, ".agentic/config.json"), "{}");
+    const create = ["task", "create", "--title", "Boundary", "--type", "docs", "--mode", "mvp", "--scope", "docs", "--risk", "low",
+      "--allowed", "README.md", "--context", "README.md"];
+    const sideEffect = "echo ran >> ran.log";
+    const check = (id: string, command: string) => ({
+      id, command, type: "automated", required: true, environment: "local", profile: "deterministic",
+    });
+    const valid = (sideEffect + " #").padEnd(238, "x") + "🚀";
+    const checks = [check("before", sideEffect), check("length", valid), check("after", sideEffect)];
+    const file = join(directory, ".tasks/0001-boundary.md");
+    for (const [flag, input, id, length] of [
+      ["--verification", "x".repeat(293), "check-1", 293],
+      ["--verification-json", JSON.stringify([check("unicode", valid + "x")]), "unicode", 241],
+      ["--verification-json", JSON.stringify([check("cr", "true\rfalse")]), "cr", 10],
+      ["--verification-json", JSON.stringify([check("lf", "true\nfalse")]), "lf", 10],
+    ] as const) {
+      const result = await runCli([...create, flag, input], directory);
+      assert.equal(result.exitCode, 1, result.stdout);
+      assert.match(result.stderr, new RegExp(`0001.*${id}.*${length} UTF-16.*single-line.*240.*script`));
+      await assert.rejects(stat(file), { code: "ENOENT" });
+    }
+    const created = await runCli([...create, "--verification-json", JSON.stringify(checks)], directory);
+    assert.equal(created.exitCode, 0, created.stderr);
+    const source = await readFile(file, "utf8");
+    assert.equal(parseTaskMarkdown(source).verification?.[1]?.command, valid);
+    const structured = source.replace(valid, valid + "x");
+    const legacy = source.replace(/## Verification\n[\s\S]*?## Documentation updates/,
+      `## Verification commands\n\n- ${sideEffect}\n- ${valid}x\n- ${sideEffect}\n\n## Documentation updates`);
+    for (const [text, id] of [[structured, "length"], [legacy, "check-2"]] as const) {
+      await writeFile(file, text);
+      const lint = await runCli(["lint", "--json"], directory);
+      assert.equal(lint.exitCode, 1);
+      const finding = JSON.parse(lint.stdout).findings.find((f: {code: string}) => f.code === "verification-command-invalid");
+      assert.equal(finding.taskId, "0001");
+      assert.match(finding.message, new RegExp(`${id}.*241 UTF-16`));
+      for (const flags of [[], ["--resume"]]) {
+        const verify = await runCli(["task", "verify", "0001", ...flags], directory);
+        assert.equal(verify.exitCode, 1);
+        assert.match(verify.stderr, new RegExp(`0001.*${id}.*241 UTF-16`));
+        assert.doesNotMatch(verify.stderr, /echo ran/);
+      }
+      assert.equal(await readFile(file, "utf8"), text);
+      for (const path of ["ran.log", ".agentic/evidence.jsonl", ".agentic/verification-runs.jsonl"]) {
+        await assert.rejects(stat(join(directory, path)), { code: "ENOENT" });
+      }
+    }
+  });
+});
+
 test("CLI task create writes structured verification from JSON", async () => {
   await withTempDirectory(async (directory) => {
     await mkdir(join(directory, ".agentic"), { recursive: true });
