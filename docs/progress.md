@@ -2,7 +2,7 @@
 
 ## Consolidation
 
-0425 prepares the [execution and dependency plan](delivery/consolidation-v068.md). A focused reproduction triggered two false absolute-path findings on a redacted fixture. Both paths through validation now distinguish fixture components from a separate real argument. Operation tests compare the exact loaded manifest version, including letter metadata. Publication remains on hold.
+0425 prepares the [execution and dependency plan](delivery/consolidation-v068.md). A focused reproduction triggered two false absolute-path findings on a redacted fixture. Both paths through validation now distinguish fixture components from a separate real argument. Review caught a token after an escaped newline. Validation now examines decoded keys and strings before escaping. Operation tests compare the exact loaded manifest version, including letter metadata. Publication remains on hold.
 
 ## Workspace capacity
 

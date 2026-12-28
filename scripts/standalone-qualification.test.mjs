@@ -567,6 +567,15 @@ test("redacted fixture paths do not hide a separate absolute argument or leaked 
       report.rows[1].evidence.detail = value;
       assert.ok(validateEvidenceReport(report).includes("evidence report contains an unredacted absolute path"));
     }
+    report.rows[1].evidence.detail = "safe";
+    for (const delimiter of ["\n", "\r\n", "\t"]) {
+      for (const leak of ["ghp_fakevalue", "Bearer fake.value"]) {
+        observation.stdoutSummary = "line" + delimiter + leak;
+        assert.ok(validateEvidenceReport(report).some(issue => issue.includes("sensitive value")));
+        observation.stdoutSummary = redactText(observation.stdoutSummary);
+        assert.deepEqual(validateEvidenceReport(report), []);
+      }
+    }
     for (const leak of ["ghp_fakevalue", "Bearer fake.value", "https://user:pass@example.org"]) {
       report.rows[1].evidence.detail = leak;
       assert.ok(validateEvidenceReport(report).some(issue => issue.includes("sensitive value")));

@@ -2521,16 +2521,25 @@ export function validateEvidenceReport(report) {
   if (!Array.isArray(report.limitations) || report.limitations.length === 0) {
     issues.push("limitations must be recorded");
   }
-  let serialized = "";
+  let absolute = false;
+  let sensitive = false;
+  function inspect(text) {
+    absolute ||= containsAbsolutePath(text);
+    sensitive ||= redactText(text) !== text;
+  }
   try {
-    serialized = JSON.stringify(report);
+    // Inspect keys and decoded strings before JSON escapes turn a newline
+    // followed by a token into a word starting with the letter n.
+    JSON.stringify(report, (key, value) => {
+      inspect(key);
+      if (typeof value === "string") inspect(value);
+      return value;
+    });
   } catch {
     issues.push("evidence report is not JSON serializable");
   }
-  if (containsAbsolutePath(serialized)) {
-    issues.push("evidence report contains an unredacted absolute path");
-  }
-  if (redactText(serialized) !== serialized) issues.push("evidence report contains an unredacted sensitive value");
+  if (absolute) issues.push("evidence report contains an unredacted absolute path");
+  if (sensitive) issues.push("evidence report contains an unredacted sensitive value");
   return issues;
 }
 
