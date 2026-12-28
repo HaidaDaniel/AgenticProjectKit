@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { promisify } from "node:util";
+import { fileURLToPath } from "node:url";
 
 import { listAgents, readRunLog, registerAgent } from "../agents/index.js";
 import { withLifecycleAdmission, withLifecyclePublication } from "../repository/lifecycle-publication.js";
@@ -20,10 +21,16 @@ import {
   appendTaskEvidence,
   assessTaskContractPin,
   captureTaskEvidenceSubject,
+  captureTaskScope,
+  renderTaskCompletionGate,
+  renderTaskVerifyResult,
+  renderTaskProvenance,
+  buildTaskProvenance,
   evaluateTaskCompletionGate,
   inspectTaskPredecessorDag,
   listGitChangedFiles,
   loadTaskFile,
+  normalizeVerificationCommands,
   readTaskBaseline,
   readTaskBaselineDiagnostics,
   readTaskBaselineLocations,
@@ -353,7 +360,11 @@ async function git(directory: string, ...args: string[]): Promise<string> {
   return (await execFileAsync("git", args, { cwd: directory, maxBuffer: 8 * 1024 * 1024 })).stdout.trim();
 }
 
-async function setupLineageRepository(directory: string): Promise<void> {
+async function setupLineageRepository(
+  directory: string,
+  reader = fixtureTask("0007", "Scoped Task"),
+  producer = fixtureTask("0008", "Bounded Task B"),
+): Promise<void> {
   await git(directory, "init", "--quiet");
   await git(directory, "config", "user.email", "fixture@example.test");
   await git(directory, "config", "user.name", "Fixture");
@@ -363,12 +374,12 @@ async function setupLineageRepository(directory: string): Promise<void> {
   await mkdir(join(directory, "docs", "task-b"), { recursive: true });
   await writeFile(join(directory, "secrets", "config.txt"), "clean\n", "utf8");
   await writeTaskFile(join(directory, ".tasks", "0007-scoped-task.md"), {
-    ...fixtureTask("0007", "Scoped Task"),
+    ...reader,
     forbiddenFiles: ["secrets/**"],
     verificationCommands: [],
   });
   await writeTaskFile(join(directory, ".tasks", "0008-bounded-task.md"), {
-    ...fixtureTask("0008", "Bounded Task B"),
+    ...producer,
     allowedFiles: ["docs/task-b/**"],
     verificationCommands: [],
   });
@@ -385,7 +396,7 @@ async function claimAndReleaseReader(directory: string): Promise<void> {
 
 async function completeTaskB(
   directory: string,
-  options: { files?: readonly string[]; beforeClaim?: () => Promise<void> } = {},
+  options: { files?: readonly string[]; commits?: number; beforeClaim?: () => Promise<void> } = {},
 ): Promise<{ candidateSha: string; bookkeepingSha: string; files: string[] }> {
   const files = [...(options.files ?? ["docs/task-b/change.md"])];
   await options.beforeClaim?.();
@@ -394,8 +405,12 @@ async function completeTaskB(
     await mkdir(join(directory, file.split("/").slice(0, -1).join("/")), { recursive: true });
     await writeFile(join(directory, file), `task B ${file}\n`, "utf8");
   }
-  await git(directory, "add", "--", ...files);
-  await git(directory, "commit", "--quiet", "-m", "task B candidate");
+  const commits = options.commits ?? 1;
+  for (let index = 0; index < commits; index++) {
+    const paths = index === commits - 1 ? files.slice(index) : [files[index]];
+    await git(directory, "add", "--", ...paths);
+    await git(directory, "commit", "--quiet", "-m", "task B candidate");
+  }
   const candidateSha = await git(directory, "rev-parse", "HEAD");
   const verification = await verifyTask({
     rootDirectory: directory,
@@ -483,28 +498,176 @@ test("merged lineage: a foreign commit of content that was dirty before that tas
   });
 });
 
-test("merged lineage: 18 proven commits overflow the 16-commit projection even below the path bound", async () => {
+// Include the terminal task card in both counts. The final source commit
+// can have many paths, so the summed entries and commit cutoffs are independent.
+async function interleaveForeignWork(directory: string, commits: number, entries: number, merge = false) {
+  const reader = fixtureTask("0007", "Scoped Task");
+  // Two checks exercise order-sensitive replay of the selected evidence set.
+  reader.verification = normalizeVerificationCommands(["true", "true"]);
+  const producer = fixtureTask("0008", "Bounded Task B");
+  producer.verification = normalizeVerificationCommands(["true", "true"]);
+  await setupLineageRepository(directory, reader, producer);
+  await claimAndReleaseReader(directory);
+  const branch = await git(directory, "branch", "--show-current");
+  if (merge) await git(directory, "checkout", "--quiet", "-b", "dependency");
+  const files = Array.from({ length: entries - 1 }, (_, i) => `docs/task-b/${String(i).padStart(3, "0")}.md`);
+  const work = await completeTaskB(directory, { commits: commits - 1, files });
+  if (merge) {
+    await git(directory, "checkout", "--quiet", branch);
+    await git(directory, "merge", "--quiet", "--no-ff", "dependency", "-m", "integrate dependency");
+  }
+  await reclaimReader(directory);
+  return work;
+}
+
+for (const [commits, entries] of [[16, 16], [17, 17], [18, 18], [18, 93], [2, 128], [2, 129]]) {
+  test(`R04 attribution retains ${commits} commits and ${entries} file entries through verification`, async () => {
+    await withTempDirectory(async (directory) => {
+      const foreign = await interleaveForeignWork(directory, commits, entries);
+      const checked = await verifyReaderFilesOnly(directory);
+      assert.equal(checked.passed, true, checked.diagnostics.join("; "));
+      const report = renderTaskVerifyResult(checked);
+      const clipped = commits > 16 || entries > 128;
+      assert.ok(report.includes(`/${commits} commits,`));
+      assert.ok(report.includes(`/${entries} file entries, truncated=${clipped}`));
+      assert.equal(report.includes(foreign.bookkeepingSha.slice(0, 12)), !clipped);
+      assert.deepEqual(checked.changedFiles, []);
+      assert.equal(checked.attribution?.excludedCommits.length, commits);
+      assert.equal(checked.attribution?.excludedCommits.at(-1)?.sha, foreign.bookkeepingSha);
+      assert.equal(checked.attribution?.excludedFiles.length, entries);
+    });
+  });
+}
+
+for (const [commits, entries] of [[2, 129], [18, 93]]) {
+  test(`R04 foreign attribution requires complete evidence for ${commits} commits and ${entries} entries`, async () => {
+    await withTempDirectory(async (directory) => {
+      const { files } = await interleaveForeignWork(directory, commits, entries);
+      const reader = { rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a" };
+      const producer = { ...reader, taskId: "0008", owner: "agent-b" };
+      const verified = await verifyTask({ ...reader, runCommand: async () => 0 });
+      assert.equal(verified.passed, true, verified.diagnostics.join("; "));
+      assert.equal((await evaluateTaskCompletionGate(reader)).passed, true);
+      assert.equal((await evaluateTaskCompletionGate(producer)).passed, true);
+      const journal = join(directory, TASK_EVIDENCE_PATH);
+      const rows = (await readFile(journal, "utf8")).trim().split("\n").map(line => JSON.parse(line));
+      const completion = rows.find(row => row.taskId === producer.taskId && row.type === "completion");
+      assert.equal(completion.exclusionDigest, undefined);
+      assert.equal(completion.evidenceRequiredAtDone, true);
+      const ids = completion.evidenceSet;
+      assert.equal(ids.length, 2);
+      const corruptions = [
+        { evidenceSet: ids.slice(0, 1) },
+        { evidenceSet: [] },
+        { evidenceSet: [...ids].reverse() },
+        { completionTimeSnapshot: undefined },
+      ];
+      for (const changes of corruptions) {
+        await writeFile(journal, rows.map(row => JSON.stringify(row === completion ? { ...row, ...changes } : row)).join("\n") + "\n");
+        assert.equal((await evaluateTaskCompletionGate(producer)).passed, false);
+        const denied = await evaluateTaskCompletionGate(reader);
+        assert.equal(denied.passed, false, JSON.stringify(changes));
+        assert.deepEqual(denied.attribution?.excludedFiles, []);
+        assert.ok(denied.changedFiles.includes(files.at(-1)!));
+      }
+      assert.equal((await verifyReaderFilesOnly(directory)).passed, false);
+    });
+  });
+}
+
+test("R04 attribution blocks hidden-tail overlap, changed witnesses and missing ownership", async () => {
   await withTempDirectory(async (directory) => {
-    await setupLineageRepository(directory);
-    await claimAndReleaseReader(directory);
-    const task = { rootDirectory: directory, taskDirectory: ".tasks", taskId: "0008", owner: "agent-b" };
-    await claimTask(task);
-    for (let index = 0; index < 17; index++) {
-      const path = `docs/task-b/${index}.md`;
-      await writeFile(join(directory, path), "change\n");
-      await git(directory, "add", "--", path);
-      await git(directory, "commit", "--quiet", "-m", "bounded chain");
-    }
-    assert.ok((await verifyTask({ ...task, runCommand: async () => 0 })).passed);
-    await doneTask(task);
-    await git(directory, "add", "--", ".tasks/0008-bounded-task.md");
-    await git(directory, "commit", "--quiet", "-m", "terminal bookkeeping");
-    await reclaimReader(directory);
+    const { files, candidateSha } = await interleaveForeignWork(directory, 18, 18);
     const baseline = await readTaskBaseline(directory, "0007");
-    assert.equal(baseline?.lineageStatus, "intervening");
-    assert.match(baseline?.lineageDiagnostic ?? "", /18 commits \/ 18 file entries.*16 commits \/ 128 files/);
-    assert.equal(baseline?.provenOtherTaskCommits?.length, 16);
-    assert.equal((await verifyReaderFilesOnly(directory)).passed, false);
+    assert.equal(baseline?.lineageStatus, "attributed");
+    assert.equal(baseline?.provenOtherTaskCommits?.[16].sha, candidateSha);
+    const path = files.at(-1)!;
+    const original = await readFile(join(directory, path));
+    await writeFile(join(directory, path), "reader changed hidden source");
+    const { task } = await loadTaskFile(join(directory, ".tasks/0007-scoped-task.md"));
+    const stale = await captureTaskScope({ rootDirectory: directory, task, baseline });
+    assert.equal(stale.comparisonKnown, false);
+    assert.ok(stale.changedFiles.includes(path));
+    const ambiguous = await verifyReaderFilesOnly(directory);
+    assert.equal(ambiguous.passed, false);
+    assert.ok(ambiguous.changedFiles.includes(path));
+    assert.ok(ambiguous.diagnostics.some(line => line.includes(path) && line.includes("working-tree")));
+    await writeFile(join(directory, path), original);
+    const journal = join(directory, TASK_EVIDENCE_PATH);
+    const rows = (await readFile(journal, "utf8")).trim().split("\n");
+    const remaining = rows.filter(line => JSON.parse(line).type !== "completion");
+    assert.equal(rows.length - remaining.length, 1);
+    await writeFile(journal, remaining.join("\n") + "\n");
+    const incomplete = await verifyReaderFilesOnly(directory);
+    assert.equal(incomplete.passed, false);
+    assert.ok(incomplete.changedFiles.includes(path));
+    assert.deepEqual(incomplete.attribution?.excludedFiles, []);
+  });
+});
+
+test("R04 attribution retains full merged proof in done and a fresh historical gate process", async () => {
+  await withTempDirectory(async (directory) => {
+    const foreign = await interleaveForeignWork(directory, 18, 134, true);
+    const task = { rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a" };
+    const owned = "src/core/tasks/reader.ts";
+    await mkdir(dirname(join(directory, owned)), { recursive: true });
+    await writeFile(join(directory, owned), "export {};\n");
+    await git(directory, "add", "--", owned);
+    await git(directory, "commit", "--quiet", "-m", "reader candidate");
+    const verified = await verifyTask({ ...task, runCommand: async () => 0 });
+    assert.equal(verified.passed, true, verified.diagnostics.join("; "));
+    assert.deepEqual(verified.changedFiles, [owned]);
+    const gate = await evaluateTaskCompletionGate(task);
+    assert.equal(gate.passed, true, renderTaskCompletionGate(gate));
+    const provenance = await buildTaskProvenance(directory, ".tasks", "0007");
+    for (const text of [renderTaskVerifyResult(verified), renderTaskCompletionGate(gate), renderTaskProvenance(provenance)]) {
+      assert.match(text, /16\/19 commits, 16\/268 file entries, truncated=true/);
+    }
+    assert.equal(gate.attribution?.mergeCommits?.[0].files.length, 134);
+    assert.deepEqual(provenance.scopeAttribution, gate.attribution);
+    assert.equal(gate.subject.candidateId, verified.subject.candidateId);
+    assert.equal(gate.subject.excludedCommitShas?.length, 18);
+    assert.equal(gate.subject.excludedFiles?.length, 134);
+    assert.ok(gate.subject.excludedCommitShas?.includes(foreign.candidateSha));
+    await doneTask(task);
+    await git(directory, "add", "--", ".tasks/0007-scoped-task.md");
+    await git(directory, "commit", "--quiet", "-m", "reader bookkeeping");
+    const source = import.meta.url.endsWith(".ts");
+    const cli = fileURLToPath(new URL(source ? "../../cli/index.ts" : "../../cli/index.js", import.meta.url));
+    const loader = source ? ["--import", import.meta.resolve("tsx")] : [];
+    const { stdout } = await execFileAsync(process.execPath, [...loader, cli, "task", "gate", "0007", "--json"], { cwd: directory });
+    const replay = JSON.parse(stdout);
+    assert.equal(replay.protocol, "apk-task-gate-v1");
+    assert.equal(replay.state, "done");
+    assert.equal(replay.passed, true);
+    assert.deepEqual(replay.changedFiles, [owned]);
+    assert.equal(replay.subject.candidateId, verified.subject.candidateId);
+    assert.deepEqual(replay.subject.excludedCommitShas, gate.subject.excludedCommitShas);
+    assert.deepEqual(replay.subject.excludedFiles, gate.subject.excludedFiles);
+    const journal = join(directory, TASK_EVIDENCE_PATH);
+    const rows = (await readFile(journal, "utf8")).trim().split("\n").map(line => JSON.parse(line));
+    const completion = rows.find(record => record.taskId === "0007" && record.type === "completion");
+    assert.match(completion.exclusionDigest, /^[a-f0-9]{64}$/);
+    for (const field of ["excludedFiles", "excludedCommitShas"]) {
+      const complete = completion.subject[field];
+      for (const corrupt of [complete.slice(0, -1), [...complete].reverse()]) {
+        completion.subject[field] = corrupt;
+        await writeFile(journal, rows.map(row => JSON.stringify(row)).join("\n") + "\n");
+        const refused = await evaluateTaskCompletionGate(task);
+        assert.equal(refused.passed, false, field);
+        assert.equal(refused.comparisonKnown, false, field);
+        assert.match(refused.blockers.join(" "), /Completion exclusion replay/);
+      }
+      completion.subject[field] = complete;
+    }
+    assert.equal(completion.evidenceSet.length, 2);
+    completion.evidenceSet.reverse();
+    await writeFile(journal, rows.map(row => JSON.stringify(row)).join("\n") + "\n");
+    assert.equal((await evaluateTaskCompletionGate(task)).passed, false, "reordered evidence");
+    completion.evidenceSet.reverse();
+    delete completion.exclusionDigest;
+    await writeFile(journal, rows.map(row => JSON.stringify(row)).join("\n") + "\n");
+    assert.equal((await evaluateTaskCompletionGate(task)).passed, false, "oversized proof cannot use legacy fallback");
   });
 });
 
@@ -565,20 +728,52 @@ for (const scenario of ["exact", "overlap", "changed", "unpinned", "shifted", "s
   });
 }
 
-test("merged lineage: proven foreign attribution beyond the output bound fails closed with bounded output", async () => {
+test("R04 attribution allows 512 excluded paths but refuses an unreplayable 513-path endpoint", async () => {
+  await withTempDirectory(async (directory) => {
+    await interleaveForeignWork(directory, 2, 512);
+    const baseline = await readTaskBaseline(directory, "0007");
+    assert.equal(baseline?.lineageStatus, "attributed", baseline?.lineageDiagnostic);
+    const owned = "src/core/tasks/reader.ts";
+    await mkdir(dirname(join(directory, owned)), { recursive: true });
+    await writeFile(join(directory, owned), "export {};\n");
+    await git(directory, "add", "--", owned);
+    await git(directory, "commit", "--quiet", "-m", "reader candidate");
+    const refused = await readTaskBaseline(directory, "0007");
+    assert.equal(refused?.lineageStatus, "unresolved");
+    assert.match(refused?.lineageDiagnostic ?? "", /completion replay paths.*512-file/);
+    assert.equal(refused?.provenOtherTaskCommits, undefined);
+  });
+});
+
+test("R04 exclusion journals support complete SHA and path lists up to their technical limits", async () => {
   await withTempDirectory(async (directory) => {
     await setupLineageRepository(directory);
-    await claimAndReleaseReader(directory);
-    const files = Array.from({ length: 129 }, (_, index) => `docs/task-b/bulk-${String(index).padStart(3, "0")}.md`);
-    await completeTaskB(directory, { files });
-    await reclaimReader(directory);
+    const shas = Array.from({ length: 128 }, (_, index) => index.toString(16).padStart(40, "0"));
+    const files = Array.from({ length: 512 }, (_, index) => `docs/${String(index).padStart(3, "0")}.md`);
+    const append = (excludedCommitShas: string[], excludedFiles: string[]) => appendTaskEvidence(directory, {
+      taskId: "0007", runId: "fixture", agent: "agent-a", type: "report", result: "pass", gateEligible: false,
+      subject: {
+        taskId: "0007", repository: "git", headSha: shas[0], baselineId: "fixture", candidateId: "fixture",
+        worktreeId: "fixture", excludedCommitShas, excludedFiles,
+      },
+    });
+    const stored = await append(shas, files);
+    await assert.rejects(append([...shas, "f".repeat(40)], files), /excludedCommitShas must contain at most 128/);
+    await assert.rejects(append(shas, [...files, "more"]), /excludedFiles must contain at most 512/);
+    assert.deepEqual(await readTaskEvidence(directory, "0007"), [stored]);
+  });
+});
 
+test("R04 attribution refuses 513 summed entries without exposing a partial exclusion set", async () => {
+  await withTempDirectory(async (directory) => {
+    await interleaveForeignWork(directory, 2, 513);
     const baseline = await readTaskBaseline(directory, "0007");
     assert.equal(baseline?.lineageStatus, "intervening");
-    assert.match(baseline?.lineageDiagnostic ?? "", /bounded output limit/);
-    const reportedFiles = (baseline?.provenOtherTaskCommits ?? []).reduce((count, proof) => count + proof.files.length, 0);
-    assert.ok(reportedFiles <= 128, `reported ${reportedFiles} attributed paths`);
-    assert.equal((await verifyReaderFilesOnly(directory)).passed, false);
+    assert.match(baseline?.lineageDiagnostic ?? "", /513 file entries.*proof limit/);
+    assert.equal(baseline?.provenOtherTaskCommits, undefined);
+    const verified = await verifyReaderFilesOnly(directory);
+    assert.deepEqual(verified.attribution?.excludedFiles, []);
+    assert.equal(verified.passed, false);
   });
 });
 
@@ -697,7 +892,7 @@ test("bounded DAG: an octopus merge after the claim fails lineage closed", async
   });
 });
 
-test("bounded DAG: a merged side branch beyond the commit bound fails lineage closed", async () => {
+test("R04 bounded DAG: a merged side branch beyond the commit bound fails lineage closed", async () => {
   await withTempDirectory(async (directory) => {
     await setupLineageRepository(directory);
     const root = await git(directory, "rev-parse", "HEAD");

@@ -1,3 +1,4 @@
+import { renderScopeAttribution } from "./attribution.js";
 import { withDiagnosticSnapshot, type TaskDiagnosticSnapshot } from "./diagnostics.js";
 // Type-only: erased at compile time, so this cannot create a runtime import
 // cycle with claim-recovery.ts (which imports this module statically).
@@ -34,6 +35,7 @@ import {
 } from "./index.js";
 import {
   compareTaskEvidenceFreshness,
+  validCompletionExclusions,
   readTaskEvidenceWithSources,
   type TaskCompletionTimeSnapshot,
   type TaskEvidenceCandidateSubject,
@@ -248,10 +250,11 @@ export async function captureTaskCompletionCandidate(options: {
     // replay must subtract exactly the files that proven other-task attribution
     // excluded before fingerprinting, or an interleaved completion cannot be
     // re-proven from the committed tree.
-    const excludedFiles = [...new Set((scope.attribution?.excludedFiles ?? []).map((path) => normalizeRepoPath(path)))]
+    const proven = snapshot.comparisonKnown ? scope.attribution : undefined;
+    const excludedFiles = [...new Set((proven?.excludedFiles ?? []).map((path) => normalizeRepoPath(path)))]
       .filter((path) => path.length > 0)
       .sort();
-    const excludedCommitShas = [...new Set((scope.attribution?.excludedCommits ?? []).map((commit) => commit.sha))]
+    const excludedCommitShas = [...new Set((proven?.excludedCommits ?? []).map((commit) => commit.sha))]
       .filter((sha) => sha.length > 0)
       .sort();
     const subjectWithExclusions = excludedFiles.length > 0 || excludedCommitShas.length > 0
@@ -353,6 +356,102 @@ function appendUnique(target: string[], value: string | undefined): void {
   if (value && !target.includes(value)) {
     target.push(value);
   }
+}
+
+function selectEvidenceCategories(
+  task: ProjectTask, policy: EffectiveTaskPolicy, records: readonly TaskEvidenceRecord[],
+  registeredAgents: ReadonlySet<string>, subject: TaskEvidenceCandidateSubject,
+  inEvidenceSet: (id: string) => boolean = () => true,
+) {
+  const requiredCategories = new Set(policy.requirements.evidenceCategories);
+  if (policy.requirements.evidenceRequired) {
+    for (const category of policy.declaredEvidenceCategories) {
+      requiredCategories.add(category);
+    }
+  }
+  const requiredArtifactReferences = new Set(
+    getTaskVerification(task)
+      .filter((check) => check.required && check.artifact)
+      .map((check) => check.artifact!),
+  );
+  return [...requiredCategories].map((category) => {
+    const categoryRecords = records.filter((record) => (
+      inEvidenceSet(record.id) &&
+      record.type !== "review" &&
+      record.type !== "completion" &&
+      isGateEligibleEvidence(record, registeredAgents) &&
+      record.result === "pass" &&
+      evidenceCategoryMatches(record, category, requiredArtifactReferences)
+    ));
+    const currentCategory = categoryRecords.find((record) => (
+      compareTaskEvidenceFreshness(record, subject).freshness === "current"
+    ));
+    return { category, categoryRecords, currentCategory };
+  });
+}
+
+function sameDependencies(declared: readonly string[], pinned: readonly string[]): boolean {
+  const declaredIds = new Set(declared);
+  return new Set(pinned).size === pinned.length && declaredIds.size === declared.length
+    && pinned.length === declared.length && pinned.every(id => declaredIds.has(id));
+}
+
+function sameEvidenceOrder(ids: readonly string[], selected: readonly string[]): boolean {
+  return ids.length === selected.length && ids.every((id, i) => id === selected[i]);
+}
+
+/**
+ * Replay a foreign task's selection from the already bounded journal. Checking
+ * only the listed rows would also accept an empty or partial list. Never fill
+ * gaps with later evidence or depend on today's agent registry.
+ */
+export function validForeignCompletionEvidence(
+  task: ProjectTask, completion: TaskEvidenceRecord, records: readonly TaskEvidenceRecord[],
+): boolean {
+  const snapshot = completion.completionTimeSnapshot;
+  if (!snapshot || task.id !== completion.taskId || task.id !== completion.subject.taskId
+    || completion.type !== "completion" || completion.result !== "pass"
+    || task.owner !== completion.agent || !validCompletionExclusions(completion)
+    || !sameDependencies(task.dependsOn, snapshot.dependencyIds)) return false;
+  const agents = new Set(snapshot.agentIds);
+  const ids = completion.evidenceSet ?? [];
+  const references = new Set(ids);
+  if (!isGateEligibleEvidence(completion, agents) || references.size !== ids.length
+    || (!ids.length && completion.evidenceRequiredAtDone !== false)) return false;
+  const rows = records.filter(row => references.has(row.id));
+  if (rows.length !== ids.length || new Set(rows.map(row => row.id)).size !== ids.length
+    || rows.some(row => row.type === "completion" || row.result !== "pass"
+      || !isGateEligibleEvidence(row, agents) || !sameEvidenceCandidate(row.subject, completion.subject))) return false;
+
+  const policy = resolveTaskPolicy(task);
+  if (policy.blockers.length) return false;
+  const expected: string[] = [];
+  const approval = records.filter(row => row.type === "human-decision" && row.decision === "accept-attribution"
+    && snapshot.decisionIds.includes(row.id) && row.actor !== row.agent && Array.isArray(row.acceptedCommits)
+    && isGateEligibleEvidence(row, agents) && sameEvidenceCandidate(row.subject, completion.subject))
+    .sort((a, b) => a.time.localeCompare(b.time) || a.id.localeCompare(b.id)).at(-1);
+  appendUnique(expected, approval?.id);
+  for (const check of getTaskVerification(task)) {
+    if (!check.required) continue;
+    const { selected } = selectVerificationObservation(task, check, rows, agents, completion.subject);
+    if (!selected.record) return false;
+    appendUnique(expected, selected.record.id);
+  }
+  for (const { currentCategory } of selectEvidenceCategories(task, policy, rows, agents, completion.subject)) {
+    if (!currentCategory) return false;
+    appendUnique(expected, currentCategory.id);
+  }
+  if (policy.requirements.independentReview) {
+    const reviews = rows.filter(row => row.type === "review");
+    if (!reviews.length || reviews.some(row => row.reviewer !== row.agent || row.reviewer === task.owner)) return false;
+    appendUnique(expected, reviews.at(-1)?.id);
+    if (policy.requirements.assurance === "diverse") {
+      const contributing = reviews.filter(row => row.resourceFamily);
+      if (new Set(contributing.map(row => row.resourceFamily)).size < 2) return false;
+      for (const row of contributing) appendUnique(expected, row.id);
+    }
+  }
+  return sameEvidenceOrder(ids, expected);
 }
 
 function reviewAssessment(
@@ -789,6 +888,9 @@ async function evaluateDoneTaskCompletionGate(
   }
 
   const historicalBlockers: string[] = [];
+  if (!validCompletionExclusions(completion)) {
+    historicalBlockers.push("Completion exclusion replay is incomplete, out of order or inconsistent with its recorded evidence.");
+  }
   const evidenceSet = completion.evidenceSet ?? [];
   if (new Set(evidenceSet).size !== evidenceSet.length) {
     historicalBlockers.push(`The completion record for task ${task.id} lists duplicate ids in its evidence set.`);
@@ -1079,13 +1181,7 @@ async function evaluateCompletionGateForCandidate(
     // it), but a dependency's current state belongs to that dependency's own
     // lifecycle and must not re-evaluate this completion.
     const declared = task.dependsOn;
-    const snapshotIds = new Set(snapshot.dependencyIds);
-    const declaredIds = new Set(declared);
-    const consistent = snapshotIds.size === snapshot.dependencyIds.length
-      && declaredIds.size === declared.length
-      && snapshotIds.size === declaredIds.size
-      && [...snapshotIds].every((id) => declaredIds.has(id));
-    if (!consistent) {
+    if (!sameDependencies(declared, snapshot.dependencyIds)) {
       blockers.push(
         `The completion-time snapshot for task ${task.id} lists dependencies [${snapshot.dependencyIds.join(",") || "none"}] that do not match the task's declared dependencies [${declared.join(",") || "none"}]; the snapshot is inconsistent and fails closed.`,
       );
@@ -1153,29 +1249,8 @@ async function evaluateCompletionGateForCandidate(
     }
   }
 
-  const requiredCategories = new Set(policy.requirements.evidenceCategories);
-  if (policy.requirements.evidenceRequired) {
-    for (const category of policy.declaredEvidenceCategories) {
-      requiredCategories.add(category);
-    }
-  }
-  const requiredArtifactReferences = new Set(
-    getTaskVerification(task)
-      .filter((check) => check.required && check.artifact)
-      .map((check) => check.artifact!),
-  );
-  for (const category of requiredCategories) {
-    const categoryRecords = records.filter((record) => (
-      inEvidenceSet(record.id) &&
-      record.type !== "review" &&
-      record.type !== "completion" &&
-      isGateEligibleEvidence(record, registeredAgents) &&
-      record.result === "pass" &&
-      evidenceCategoryMatches(record, category, requiredArtifactReferences)
-    ));
-    const currentCategory = categoryRecords.find((record) => (
-      compareTaskEvidenceFreshness(record, subject).freshness === "current"
-    ));
+  const requiredCategories = selectEvidenceCategories(task, policy, records, registeredAgents, subject, inEvidenceSet);
+  for (const { category, categoryRecords, currentCategory } of requiredCategories) {
     if (currentCategory) {
       appendUnique(evidenceIds, currentCategory.id);
       if (predatesReconciliation(currentCategory.time)) {
@@ -1444,8 +1519,12 @@ async function evaluateCompletionGateForCandidate(
     }
   }
 
+  if (historical.evidenceSet && !sameEvidenceOrder(historical.evidenceSet, evidenceIds)) {
+    blockers.push("The completion evidence set is incomplete, reordered or inconsistent with gate selection.");
+  }
+
   const evidenceRequiredAtDone = getTaskVerification(task).some((check) => check.required)
-    || requiredCategories.size > 0
+    || requiredCategories.length > 0
     || policy.requirements.independentReview;
 
   return {
@@ -1479,11 +1558,7 @@ export function renderTaskCompletionGate(result: TaskCompletionGateResult): stri
     `Gate: ${result.passed ? "pass" : "blocked"}`,
     `Subject: baseline=${result.subject.baselineId} candidate=${result.subject.candidateId} worktree=${result.subject.worktreeId}`,
     `Changed files: ${result.changedFiles.length}`,
-    ...(result.attribution ? [
-      `Scope attribution: baseline=${result.attribution.baselineId} lineage=${result.attribution.lineageStatus}`,
-      ...result.attribution.excludedCommits.map((commit) => `  - excluded commit ${commit.sha.slice(0, 12)} task=${commit.taskId} kind=${commit.kind} files=${commit.files.join(",") || "none"}`),
-      ...(result.attribution.mergeCommits ?? []).map((merge) => `  - merge ${merge.sha.slice(0, 12)} parents=${merge.parents.map((parent) => parent.slice(0, 12)).join(",")} inherited-from=${merge.inheritedFrom.map((parent) => parent.slice(0, 12)).join(",") || "none"} files=${merge.files.join(",") || "none"}`),
-    ] : []),
+    ...renderScopeAttribution(result.attribution),
     `Dependencies: ${result.dependencies.length > 0 ? result.dependencies.join(",") : "none"}`,
     `Policy blockers: ${result.policy.blockers.length}`,
     "Verification:",

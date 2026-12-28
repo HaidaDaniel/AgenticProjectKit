@@ -37,6 +37,8 @@ workspace previews can be combined without competing edits to Test tooling.
 
 ## Verification command length
 
+0427 separates attribution proof from the length of the report. On 996bd85 the live reader refused both 17 proven commits with 17 path entries and two commits with 129 entries. The [task system](task-system.md) describes bounded replay and rollback. In disposable projects, v0.6.6 and 773b69a both revalidated an 18-commit, 93-path completion and refused the 129-path journal without changing it. Independent review found that a shortened evidence list on the other task still allowed exclusions. Regression tests now require both tasks to refuse incomplete selections in the 2-commit, 129-entry and 18-commit, 93-entry cases. These fixtures leave 0221 and 0361 untouched.
+
 Task 0406 applies the existing 240 UTF-16 code unit, single-line evidence
 limit to task creation, lint and verification before any check runs.
 An older CLI repeated both the offending command and a later check on

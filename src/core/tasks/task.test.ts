@@ -112,6 +112,7 @@ import {
   TASK_BASELINES_PATH,
   inspectLocalLock,
   recoverLocalLock,
+  validForeignCompletionEvidence,
   validateTaskDependencies,
   verificationCommandIssue,
   planTaskVerification,
@@ -6795,6 +6796,7 @@ for (const [scenario, readerDepends, predecessorHead] of [
     assert.equal(scope.passed, false);
     assert.deepEqual(scope.attribution?.excludedCommits.map(({ sha, kind }) => ({ sha, kind })),
       readerDepends ? [{ sha: terminal, kind: "completion-bookkeeping" }] : []);
+    assert.deepEqual(scope.attribution?.excludedFiles, [], "diagnostic rows from failed lineage cannot authorize exclusions");
     assert.ok(scope.attribution?.attributedFiles.includes("docs/task-b/impl.md"));
     assert.ok(scope.diagnostics.some((diagnostic) => diagnostic.includes(implementation.slice(0, 12))), scope.diagnostics.join("; "));
   });
@@ -11676,6 +11678,30 @@ test("done task gate fails closed when the completion evidence set is emptied", 
   });
 });
 
+test("foreign attribution requires every selected review and the pinned agent registry", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupDoneTaskRepository(directory);
+    await completeCommittedDoneTask(directory);
+    const { task } = await loadTaskFile(join(directory, ".tasks", "0007-gated-done-task.md"));
+    const records = await readTaskEvidence(directory, task.id);
+    const completion = records.find(row => row.type === "completion")!;
+    const review = records.find(row => row.type === "review")!;
+    const check = records.find(row => row.checkId)!;
+    assert.ok(completion.evidenceSet);
+    assert.ok(completion.evidenceSet.includes(review.id));
+    assert.equal(validForeignCompletionEvidence(task, completion, records), true);
+    assert.equal(validForeignCompletionEvidence(task, {
+      ...completion, evidenceSet: completion.evidenceSet.filter(id => id !== review.id),
+    }, records), false);
+    assert.equal(validForeignCompletionEvidence(task, {
+      ...completion, completionTimeSnapshot: { ...completion.completionTimeSnapshot!, agentIds: [task.owner] },
+    }, records), false);
+    assert.equal(validForeignCompletionEvidence(task, completion,
+      records.map(row => row === check ? { ...row, gateEligible: false } : row)), false);
+    assert.equal(validForeignCompletionEvidence(task, completion, [...records, check]), false);
+  });
+});
+
 test("done task gate fails closed for a legacy completion with an empty evidence set", async () => {
   await withTempDirectory(async (directory) => {
     await setupDoneTaskRepository(directory);
@@ -11919,6 +11945,12 @@ test("done task gate re-proves a completion with interleaved proven other-task c
     });
     assert.equal(gate.passed, true, renderTaskCompletionGate(gate));
     assert.deepEqual(gate.changedFiles, ["src/impl.ts"]);
+    // Reproduce the pre-0427 journal shape with the original full lists.
+    await rewriteTaskEvidenceRecord(directory, "0007", "completion", record => {
+      delete record.exclusionDigest;
+    });
+    const legacy = await evaluateTaskCompletionGate({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007" });
+    assert.equal(legacy.passed, true, renderTaskCompletionGate(legacy));
   });
 });
 

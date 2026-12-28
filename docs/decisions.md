@@ -3036,3 +3036,11 @@ Keep ADR-0149's standalone boundary, two-way worker compatibility, offline and i
 ## ADR-0151 - Separate APK identity observations from admission
 
 Task 0426 adds an offline [installation identity report](guides/installation-identity.md). The project declaration and pnpm lock describe intended sources. Installed and executing payloads have separate fingerprints. The same banner and even the same manifest can accompany different distributions. APK exposes bounded local observations and leaves admission to a caller with a reviewed profile and independent evidence. Hashing runs only on explicit request. The ordinary workflow stays standalone.
+
+## ADR-0152 - Separate complete task attribution from its text display
+
+Status: implemented in task 0427
+
+Use the existing bounded DAG and merge proofs for both short and long reports. Continue through overlap and freshness checks on the entire interval. A failed proof cannot contribute exclusions. Only the text renderer shortens attribution rows. Keep complete gate and provenance JSON, candidate fingerprints and review requirements unchanged.
+
+The evidence reader accepts replay lists up to the technical bounds of 128 commits and 512 files. New completion records with exclusions add an ordered digest outside the subject to detect missing or reordered inputs before committed-tree replay. Preserve prior evidence in place. The [task system](task-system.md) describes the append-only trust boundary and the limits of older readers. Keep command-local Git batching and the existing journal and DAG budgets.
