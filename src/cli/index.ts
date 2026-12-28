@@ -18,6 +18,12 @@ async function main(): Promise<number> {
       return 1;
     }
   }
+  // The installation projection must not append a trace, even with a live
+  // performance session in the project being inspected.
+  if (argv[0] === "doctor" && argv.includes("--json")) {
+    const { runDoctorCommand } = await import("./commands/doctor.js");
+    return runDoctorCommand(argv.slice(1));
+  }
   // Version lookup must not load project commands or performance diagnostics.
   const { dispatchPublicCommand, renderCliHelp } = await import("./command-registry.js");
   const { runWithPerfInvocation, withPerfSpan } = await import("../core/perf/index.js");

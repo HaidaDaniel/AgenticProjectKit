@@ -1,5 +1,9 @@
 # Progress
 
+## Installation identity
+
+0426 adds the offline [installation report](guides/installation-identity.md). A sanitized reproduction exposed both a rejected pnpm manager preface and a false match with a conflicting tarball. The new reader binds one project document. Four isolated installs shared a version banner and produced four different distribution hashes.
+
 ## Consolidation
 
 0425 prepares the [execution and dependency plan](delivery/consolidation-v068.md). A focused reproduction triggered two false absolute-path findings on a redacted fixture. Both paths through validation now distinguish fixture components from a separate real argument. Review caught a token after an escaped newline. Validation now examines decoded keys and strings before escaping. Operation tests compare the exact loaded manifest version, including letter metadata. Publication remains on hold.

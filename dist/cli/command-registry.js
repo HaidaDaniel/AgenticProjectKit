@@ -120,7 +120,7 @@ export const PUBLIC_COMMANDS = [
         command: "doctor",
         summary: "Run read-only workflow health checks.",
         handler: simple(runDoctorCommand),
-        variants: [{ usage: "doctor", description: "inspect local APK workflow health without running adopted-repository commands." }],
+        variants: [{ usage: "doctor [--json]", description: "inspect local workflow health or use --json for a read-only installation identity report." }],
     },
     {
         command: "execution",

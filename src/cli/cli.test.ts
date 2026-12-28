@@ -2945,6 +2945,39 @@ test("CLI status reports broken task files as warnings", async () => {
   });
 });
 
+test("CLI doctor --json is an offline installation identity projection without perf or project effects", async () => {
+  await withTempDirectory(async directory => {
+    assert.equal((await runCli(["perf", "start", "--label", "private-session"], directory)).exitCode, 0);
+    assert.equal((await runCli(["perf", "status"], directory)).exitCode, 0);
+    const trace = join(directory, ".agentic/perf/trace.jsonl");
+    const before = await readFile(trace, "utf8");
+    await writeFile(join(directory, "package.json"), JSON.stringify({
+      devDependencies: { "agentic-project-kit": "https://secret-token@github.com/private/project#v0.5.1" },
+    }));
+    await mkdir(join(directory, "node_modules/.bin"), { recursive: true });
+    await mkdir(join(directory, "scripts"));
+    for (const file of ["node_modules/.bin/apk", "scripts/apk.sh"]) {
+      await writeFile(join(directory, file), "#!/bin/sh\ntouch SHOULD_NOT_EXIST\n", { mode: 0o755 });
+    }
+    const listing = (await readdir(directory, { recursive: true })).sort();
+    const result = await runCli(["doctor", "--json"], directory);
+    assert.equal(result.exitCode, 0);
+    assert.equal(result.stderr, "");
+    const report = JSON.parse(result.stdout);
+    assert.equal(report.protocol, "apk-installation-v1");
+    assert.equal(report.declared.status, "unfixed");
+    assert.equal(report.installed.status, "absent");
+    assert.equal(report.launcher.status, "observed");
+    assert.match(report.launcher.distSha256, /^[\da-f]{64}$/);
+    assert.equal(report.admission.status, "unknown");
+    assert.doesNotMatch(result.stdout, /secret-token|private|SHOULD_NOT_EXIST/);
+    assert.ok(!result.stdout.includes(directory) && !result.stdout.includes(freshCliPath));
+    assert.equal((await runCli(["doctor", "--json", "--json"], directory)).exitCode, 1);
+    assert.deepEqual((await readdir(directory, { recursive: true })).sort(), listing);
+    assert.equal(await readFile(trace, "utf8"), before);
+  });
+});
+
 test("CLI doctor help shows usage", async () => {
   const result = await runCli(["doctor", "--help"]);
 

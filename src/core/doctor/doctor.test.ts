@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import { cp, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -7,6 +8,7 @@ import test from "node:test";
 
 import { runDoctor } from "./index.js";
 import { APK_OPERATIONAL_IGNORE_ENTRIES, inspectApkGitignore } from "../init/index.js";
+import { inspectInstallationIdentity } from "./identity.js";
 import { inspectApkInstallation } from "./installation.js";
 import { detectCompatibility } from "../config/compatibility.js";
 
@@ -98,9 +100,190 @@ test("doctor retains missing script warnings for a standalone Node CLI", async (
 
 const apkPin = "github:HaidaDaniel/AgenticProjectKit#v0.5.1";
 const apkResolution = `https://codeload.github.com/HaidaDaniel/AgenticProjectKit/tar.gz/${"a".repeat(40)}`;
-function lockFixture(pin = apkPin, version = apkResolution): string {
-  return `lockfileVersion: '9.0'\nimporters:\n  .:\n    devDependencies:\n      agentic-project-kit:\n        specifier: ${pin}\n        version: ${version}\n`;
+const integrity = "sha512-" + Buffer.alloc(64, 3).toString("base64");
+const preface = `---
+lockfileVersion: '9.0'
+importers:
+  .:
+    configDependencies: {}
+    packageManagerDependencies:
+      pnpm:
+        specifier: 12.29.0
+        version: 12.29.0
+packages:
+  pnpm@12.29.0:
+    resolution: {integrity: ${integrity}}
+snapshots:
+  pnpm@12.29.0: {}
+---
+`;
+
+function lockFixture(pin = apkPin, locator = apkResolution, version = "0.5.1"): string {
+  return `lockfileVersion: '9.0'
+importers:
+  .:
+    devDependencies:
+      unrelated:
+        specifier: ^1.0.0
+        version: 1.1.1
+      agentic-project-kit:
+        specifier: ${pin}
+        version: ${locator}
+packages:
+  unrelated@1.1.1:
+    resolution: {integrity: ${integrity}}
+  agentic-project-kit@${locator}:
+    resolution: {gitHosted: true, integrity: ${integrity}, tarball: ${locator}}
+    version: ${version}
+    engines: {node: '>=22.22.1', pnpm: ^12.29.0}
+    hasBin: true
+snapshots:
+  unrelated@1.1.1: {}
+  agentic-project-kit@${locator}:
+    dependencies:
+      handlebars: 4.7.10
+`;
 }
+
+test("installation identity accepts a bounded v9 project alone or after pnpm's manager preface", async () => {
+  await fixture(async root => {
+    const commit = "a".repeat(40);
+    const pin = apkPin.replace("v0.5.1", commit);
+    await writeFile(join(root, "package.json"), JSON.stringify({ devDependencies: { "agentic-project-kit": pin } }));
+    const lock = lockFixture(pin);
+    for (const text of [lock, "---\n" + lock, preface + lock, (preface + lock).replaceAll("\n", "\r\n")]) {
+      await writeFile(join(root, "pnpm-lock.yaml"), text);
+      const report = await inspectInstallationIdentity(root);
+      assert.deepEqual(report.declared.source, { type: "github", commit });
+      assert.equal(report.locked.status, "matched");
+      assert.equal(report.locked.integrity, integrity);
+      assert.equal(report.locked.commit, commit);
+      assert.equal(report.installed.status, "absent");
+      assert.equal(report.result, "unknown");
+    }
+    await writeFile(join(root, "pnpm-lock.yaml"), lock.replaceAll(commit, "b".repeat(40)).replace("#" + "b".repeat(40), "#" + commit));
+    assert.equal((await inspectInstallationIdentity(root)).result, "mismatch");
+  });
+});
+
+test("installation identity never trusts ambiguous or incomplete YAML, split documents or duplicate declarations", async () => {
+  await fixture(async root => {
+    await pinnedFixture(root);
+    const lock = lockFixture();
+    const alt = apkResolution.replace("a".repeat(40), "f".repeat(40));
+    const sri = integrity.replace("AwM", "BQM");
+    for (const text of [
+      lock.split("packages:")[0], lock + "---\n" + lock, preface + preface + lock,
+      preface.replace("    configDependencies: {}", "    devDependencies: {}") + lock,
+      preface.replace("pnpm@12.29.0: {}", "pnpm@12.29.1: {}") + lock,
+      lock.replace("packages:", "---\nlockfileVersion: '9.0'\npackages:"),
+      lock.replace("  .:", "  .: {}\n  '.':"), lock.replace("  .:", "  .: &alias"),
+      lock.replace("  .:", "  .:\n    <<: *root"), lock.replace("  .:", "  ../pkg:"),
+      lock.replace("    devDependencies:", "    dependencies:\n      agentic-project-kit: {}\n    devDependencies:"),
+      lock.replace("        specifier:", "        specifier: ^1.0\n        'specifier':"),
+      lock.replace("        version: " + apkResolution, "        version: |\n          " + apkResolution),
+      lock.replace("gitHosted: true,", "gitHosted: true, integrity: " + sri + ","),
+      lock.replace("gitHosted: true,", "gitHosted: true, tarball: " + alt + ","),
+      lock.replace("gitHosted: true,", "gitHosted: true, broken: false,"),
+      lock.replace("gitHosted: true, integrity: " + integrity, "gitHosted: true, integrity: sha512-bad"),
+      lock.replace("tarball: " + apkResolution, "tarball: " + alt),
+      lock.replace("    version: 0.5.1", "    version: 0.5.1\n    integrity: " + sri),
+      lock.replace("    version: 0.5.1", "    version: 0.5.2"),
+      lock.replace("    version: 0.5.1", "    version: 0.5.1\n    version: 0.5.1"),
+      lock.replace("  .:", "  ./: {}\n  .:"),
+      lock.replace("    hasBin: true", "    hasBin: false"),
+      lock.replace("snapshots:", "  alias@" + apkResolution + ": {}\nsnapshots:"),
+      lock.replace("    dependencies:", "    integrity: " + sri + "\n    dependencies:"),
+      lock.replace("    dependencies:", "    version: 0.5.2\n    dependencies:"),
+      lock.replace("snapshots:", "  agentic-project-kit@" + alt + ": {}\nsnapshots:"),
+      lock.replace("snapshots:", "  'agentic-project-kit@" + apkResolution + "': {}\nsnapshots:"),
+      lock.replace("agentic-project-kit@" + apkResolution, "agentic-project-kit@" + alt),
+      lock.replace("snapshots:", "snapshots:\n  agentic-project-kit@" + alt + ": {}"),
+      lock + " ".repeat(1024 * 1024),
+    ]) {
+      await writeFile(join(root, "pnpm-lock.yaml"), text);
+      const report = await inspectInstallationIdentity(root);
+      assert.notEqual(report.locked.status, "matched", text.slice(0, 1700));
+      assert.equal(report.locked.commit, undefined);
+    }
+    await writeFile(join(root, "pnpm-lock.yaml"), lock);
+    for (const manifest of [
+      '{"devDependencies":{"agentic-project-kit":"x","agentic-project-\\u006bit":"' + apkPin + '"}}',
+      '{"devDependencies":{},"devDependencies":{"agentic-project-kit":"' + apkPin + '"}}',
+      JSON.stringify({ devDependencies: { "agentic-project-kit": apkPin }, peerDependencies: { "agentic-project-kit": apkPin } }),
+    ]) {
+      await writeFile(join(root, "package.json"), manifest);
+      assert.equal((await inspectInstallationIdentity(root)).declared.status, "unknown");
+    }
+  });
+});
+
+test("installation identity distinguishes an explicitly paired letter tag and registry metadata", async () => {
+  await fixture(async root => {
+    const pin = apkPin.replace("v0.5.1", "v0.6.6a");
+    const writePin = (value: string) => writeFile(join(root, "package.json"), JSON.stringify({ devDependencies: { "agentic-project-kit": value } }));
+    await writePin(pin);
+    await writeFile(join(root, "pnpm-lock.yaml"), lockFixture(pin, apkResolution, "0.6.6+a"));
+    const report = await inspectInstallationIdentity(root);
+    assert.deepEqual(report.declared.source, { type: "github", tag: "v0.6.6a", version: "0.6.6+a" });
+    assert.equal(report.locked.status, "matched");
+    await writeFile(join(root, "pnpm-lock.yaml"), lockFixture(pin, apkResolution, "0.6.6+b"));
+    assert.equal((await inspectInstallationIdentity(root)).locked.status, "mismatch");
+    await writePin("0.5.1");
+    const registry = lockFixture("0.5.1", "0.5.1").replace("gitHosted: true, ", "").replace(", tarball: 0.5.1", "");
+    await writeFile(join(root, "pnpm-lock.yaml"), registry);
+    assert.equal((await inspectInstallationIdentity(root)).locked.status, "matched");
+  });
+});
+
+test("installation identity compares installed and launched bytes without invoking either payload", async () => {
+  await fixture(async root => {
+    await pinnedFixture(root);
+    const directory = join(root, "node_modules/agentic-project-kit");
+    const main = "dist/cli/index.js";
+    const bin = { apk: main, apkit: main, "agentic-project-kit": main };
+    const raw = JSON.stringify({ name: "agentic-project-kit", version: "0.5.1", main, bin }) + "\n";
+    const script = "throw new Error('never execute');\n";
+    const gate = 'export const TASK_GATE_JSON_PROTOCOL = "apk-task-gate-v1";\n';
+    const launcher = join(directory, main);
+    await mkdir(join(directory, "dist/cli"), { recursive: true });
+    await mkdir(join(directory, "dist/core/tasks"), { recursive: true });
+    await writeFile(join(directory, "package.json"), raw);
+    await writeFile(launcher, script);
+    await writeFile(join(directory, "dist/core/tasks/gate.js"), gate);
+    const report = await inspectInstallationIdentity(root, launcher);
+    assert.equal(report.result, "observed");
+    assert.equal(report.admission.status, "unknown");
+    assert.equal(report.installed.status, "observed");
+    const sha = (value: string) => createHash("sha256").update(value).digest("hex");
+    assert.equal(report.installed.manifestSha256, sha(raw));
+    assert.equal(report.installed.distSha256, sha("cli/index.js\0" + sha(script) + "\ncore/tasks/gate.js\0" + sha(gate) + "\n"));
+    assert.deepEqual(report.installed.protocolMarkers, ["apk-task-gate-v1"]);
+    assert.ok(!JSON.stringify(report).includes(root));
+
+    const old = join(root, "old");
+    await cp(directory, old, { recursive: true });
+    const external = join(old, main);
+    assert.deepEqual((await inspectInstallationIdentity(root, external)).reasons, ["different-launcher-location"]);
+    await writeFile(launcher, "changed");
+    const changed = await inspectInstallationIdentity(root, external);
+    assert.equal(changed.result, "mismatch");
+    assert.ok(changed.reasons.includes("different-launcher-bytes"));
+    await writeFile(join(directory, "package.json"), raw.replace("0.5.1", "0.5.0"));
+    assert.ok((await inspectInstallationIdentity(root, launcher)).reasons.includes("installed-version-disagrees"));
+    await writeFile(join(directory, "package.json"), raw.replace('"apk":', '"other":'));
+    assert.equal((await inspectInstallationIdentity(root, launcher)).installed.status, "unknown");
+    await writeFile(join(directory, "package.json"), raw);
+    await symlink(launcher, join(directory, "dist/stale"));
+    assert.equal((await inspectInstallationIdentity(root, launcher)).installed.status, "unknown");
+    await rm(join(directory, "dist/stale"));
+    await writeFile(launcher, Buffer.alloc(4 * 1024 * 1024 + 1));
+    assert.equal((await inspectInstallationIdentity(root, launcher)).installed.status, "unknown");
+    await rm(directory, { recursive: true });
+    await symlink(old, directory);
+    assert.equal((await inspectInstallationIdentity(root, external)).installed.status, "unknown");
+  });
+});
 
 async function pinnedFixture(root: string): Promise<void> {
   await writeFile(join(root, "package.json"), JSON.stringify({ devDependencies: { "agentic-project-kit": apkPin } }));

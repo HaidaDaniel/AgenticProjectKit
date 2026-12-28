@@ -55,7 +55,7 @@ The command synopsis and option list below are rendered from `src/cli/command-re
 - `apkit claim <task-id> --owner <agent-id>` - claim a todo task and capture its task baseline; another doing/review task in the same checkout must be released first, or work must use the coordinator `workspaces prepare` path.
 - `apkit context <task-id> [--level 1|2|3] [--budget <units>] [--section <heading>]` - select task context; budget units approximate tokens, section emits exact heading excerpts, and required files are never dropped.
 - `apkit done <task-id> --owner <agent-id>` - evaluate the completion gate and record completion evidence; there is no force bypass.
-- `apkit doctor` - inspect local APK workflow health without running adopted-repository commands.
+- `apkit doctor [--json]` - inspect local workflow health or use --json for a read-only installation identity report.
 - `apkit execution explain <task-id> --role <planning|implementation|review|fix|documentation|triage|verification> [--profile <local|constrained|balanced|abundant>] [--resource <worker-id>] [--complexity <simple|medium|complex>] [--json]` - explain the effective route without starting a worker.
 - `apkit execution calibrate [--json]` - emit a bounded calibration package.
 - `apkit execution calibrate --recommendation <json> [--apply]` - validate an external recommendation and apply it only when requested.
@@ -141,6 +141,10 @@ The command synopsis and option list below are rendered from `src/cli/command-re
 When `workspaces create` succeeds for a task that already holds a shared reservation, the reservation is atomically handed to the new checkout so that checkout can claim and transition the task. The creator checkout is fenced out. See [task-system.md](task-system.md) and ADR-0115.
 
 Structured task verification may use `apkOperation` with `lint`, `doctor`, `sync-check`, or `status` for a local read-only APK self-check. This resolves the currently running repository APK implementation and records its package/version identity; use an ordinary explicit shell command for host-project tools or mutating APK commands such as `audit`.
+
+### Doctor installation identity
+
+Use `apkit doctor --json` from a trusted CLI for the offline [installation report](guides/installation-identity.md). It separates the repository declaration, lock metadata, installed files and running CLI. Exit 0 means APK produced a report. Admission remains a separate consumer decision. Omit `--json` to run the normal workflow health checks and receive their usual exit status.
 
 ### Doctor ignore-entry diagnostic
 

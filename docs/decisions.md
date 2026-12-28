@@ -3032,3 +3032,7 @@ Status: proposed for operator acceptance. ADR-0149 remains in effect.
 Prepare one numeric v0.6.8 candidate containing W1, W2, the v0.6.7 availability milestone, the v0.6.8 verification improvements and the reviewed [consolidation work](delivery/consolidation-v068.md). Retire the unpublished a–d schedule only on acceptance. Schedule later assurance features separately when their prerequisites hold. Retain explicit letter-pair reading and every historical record. This avoids asking consumers to infer capabilities from equal-precedence versions.
 
 Keep ADR-0149's standalone boundary, two-way worker compatibility, offline and installation matrix, exact hosted checkout, independent review, separate publication authorization and post-tag proof. Local preparation confers no approval. Keep v0.6.6 as the validated install and 0392 as a distinct qualified integration pin until their respective replacement gates pass. The linked plan defines both dependency paths.
+
+## ADR-0151 - Separate APK identity observations from admission
+
+Task 0426 adds an offline [installation identity report](guides/installation-identity.md). The project declaration and pnpm lock describe intended sources. Installed and executing payloads have separate fingerprints. The same banner and even the same manifest can accompany different distributions. APK exposes bounded local observations and leaves admission to a caller with a reviewed profile and independent evidence. Hashing runs only on explicit request. The ordinary workflow stays standalone.
