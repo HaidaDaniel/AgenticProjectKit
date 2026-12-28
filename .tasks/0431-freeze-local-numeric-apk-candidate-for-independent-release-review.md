@@ -7,7 +7,7 @@ Lane: consolidation
 Scope: packaging,qualification
 Risk: high
 Parallel: false
-Depends on: 0430
+Depends on: 0430, 0432
 Tags: integration,provenance
 
 ## Goal

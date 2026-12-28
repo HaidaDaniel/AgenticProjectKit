@@ -20,9 +20,9 @@ Tasks 0082-0088 are complete and included in the [v0.4.0 release](releases/v0.4.
 
 [0425–0431](delivery/consolidation-v068.md) prepare a local numeric v0.6.8 candidate. They include v0.6.7 availability and v0.6.8 verification work, installation identity, attribution, restart inspection and repository branch policy. Keep the 0415 pilot and physical power-loss recovery separate.
 
-## Intermediate track
+## Release sequence
 
-0399–0401 established the [standalone policy and tooling](releases/intermediate.md). ADR-0149 remains in effect while ADR-0150 is proposed. Hold 0402 and 0403 for reconciliation. Neither a local numeric candidate nor an unpublished letter build satisfies 0394. Keep 0394–0397 behind their explicit gates.
+0399–0401 established the [standalone policy and tooling](releases/intermediate.md). ADR-0150 retires the letter schedule, including 0402 and 0403. 0431 freezes the numeric candidate after 0430 and 0432. Remote R1 (0433), approved R2 and post-tag proof (0434), and stable guidance (0435) are separate. 0394 requires 0393, 0434 and actual W3 acceptance. Decide W4–W6 independently.
 
 ## Current state
 
@@ -100,4 +100,4 @@ The earlier gated-workflow and resource-aware dependency maps remain available i
 
 ## Orchestration assurance campaign
 
-[W1.2](assurance-campaign.md) fixes review admission on main. Future W2 exposes the current gate and qualifies a compatible pin. W3 exercises that pin downstream. W4 adds self-review and typed findings. W5 measures resource use. W6 evaluates risk in report-only mode. The existing publication, lifecycle storage and provenance projects retain separate scopes.
+[W1.2](assurance-campaign.md) tightened review admission. W2 provides the current gate and a qualified 0392 pin. W3 exercises that pin downstream. W4 adds self-review and typed findings. W5 measures resource use. W6 evaluates risk in report-only mode. The existing publication, lifecycle storage and provenance projects retain separate scopes.

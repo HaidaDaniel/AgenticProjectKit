@@ -1,5 +1,12 @@
 # Progress
 
+## Numeric release decision
+
+0432 records operator acceptance of ADR-0150. The two letter cards were
+canceled on the consolidation line. The blocked 0402 history remains on
+its original branch. 0394 now requires 0393, 0434 and external W3 acceptance.
+Remote qualification, publication, stable guidance and adoption are pending.
+
 ## Branch planning
 
 0428 adds the [local branch planner](guides/branch-policy.md), optional repository roles, a guarded workspace path and direct implementation checks. Focused tests exercise stale decisions, collisions, parallel work, interrupted preparation, old records and read-only previews with performance tracing active. Review exposed a direct claim regression for separate Git directories and a missing collision check during interrupted reservation. The corrected checks distinguish managed checkouts and preserve reserved branch prefixes before a worktree exists.
@@ -121,7 +128,7 @@ work. Consumer checks, power loss and publication remain separate.
 
 ## W3 planning
 
-0399 records ADR-0149 and the [standalone release policy](releases/intermediate.md). 0400–0403 define future implementation and qualification. Publication still requires explicit approval per tag. See the [handoff](assurance-campaign.md).
+0399 records ADR-0149 and the [standalone release policy](releases/intermediate.md). 0400 and 0401 implemented the tooling. The original 0402 and 0403 schedule is retired. Publication still requires explicit approval per tag. See the [handoff](assurance-campaign.md).
 
 0400 implements intermediate build checks in the documentation consistency tooling: explicit tag/build/note index rows for letters a through d, numeric stable sentinel separation, candidate/validated/failed state validation, and fixtures for invalid letters, mismatches, duplicates, missing notes, accidental stable promotion, earlier numeric candidates, next stable candidates, build-only ordering, and premature validation. Failed qualification recovery is documented; the package version and stable install guidance remain unchanged and no build is published.
 
