@@ -22,6 +22,15 @@ Agentic Project Kit uses a layered architecture:
 
 The optional [branch policy](guides/branch-policy.md) maps repository roles to named local refs. The core resolver shares a versioned preview between the CLI and optional consumers. It reads local Git and the existing common workspace and reservation stores. Mutation rechecks the selection under coordination locks. Persisted selections extend the existing records without a new database. The planner has no network, deployment or worker-launch dependency. See ADR-0153.
 
+### Consumer boundary
+
+The [migration contract](guides/consumer-migration.md) keeps build admission,
+enrollment, process tracking and remote settlement with the caller. APK
+owns the local selection, claim, worker package, verification and completion
+evidence. Neutral Git guidance is shared by the canonical export, init and
+adoption. The verification journal remains local in every checkout. See
+ADR-0154.
+
 ## Backlog layer
 
 `<taskDirectory>/backlog/<slug>.md` stores future-work cards as Git-tracked Markdown. An immutable opaque `Backlog-Id` identifies a card independently of its human-readable slug; promotion criteria carry stable local IDs. Backlog cards are deliberately outside `ProjectTask`, `TASK_STATES`, task inventories, dependency resolution, status, workers, review, evidence, and completion gates. The CLI only reads or writes bounded repository-local files; there is no second task database, service, daemon, or model runtime.

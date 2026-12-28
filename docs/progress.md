@@ -1,5 +1,14 @@
 # Progress
 
+## Branch guidance and adapter checks
+
+0430 shares [Git workflow](guides/branch-policy.md) guidance across agent
+exports, initialization and adoption. A fresh reader selected stage and
+identified the occupied task. The guide now distinguishes off-mode retries
+from active plans. Five [synthetic compatibility checks](guides/consumer-migration.md)
+exercise real CLI paths and modeled profile transitions. The existing
+supervised pin and consumer repositories remain unchanged.
+
 ## Numeric release decision
 
 0432 records operator acceptance of ADR-0150. The two letter cards were

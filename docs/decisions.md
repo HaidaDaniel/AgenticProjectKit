@@ -3052,3 +3052,18 @@ Status: implemented in task 0428
 A repository may opt into named roles and deterministic Git branches using [branch policy](guides/branch-policy.md). Keep legacy behavior in repositories without a policy. Use a local, versioned preview for agents and optional adapters. The same resolver checks new managed creation under workspace and common task locks and guards direct claim and mutable worker issuance under their existing locks. A bare version banner, branch name or tracking ref establishes no authority.
 
 Keep the initial choice on existing reservation, intent and workspace records. Preserve the prior reader path for legacy operations. Require branch ownership, candidate verification and separate integration and cleanup proofs as before. Coordination on integration is limited to named repository actions. Git publication, hosting control and deployment remain outside APK.
+
+## ADR-0154 - Keep consumer admission outside standalone branch resolution
+
+The neutral instruction export and the init and adoption starters share
+the same opt-in rules. Existing projects keep their conventions. The kit
+can explicitly pin stage and supply the task branch even without an
+enabled profile. The verification journal is operational state. Include it
+in new ignore rules and tracked-file diagnostics without deleting records.
+
+An adapter records a reviewed immutable build profile and the actual
+assignment before effects. Preserve the original profile, branch and run
+through recovery and settlement. The local report, branch plan and gate
+answer different questions. No APK command requires a coordinator.
+[Compatibility tests and rollout](guides/consumer-migration.md) use synthetic
+operations. A real enrollment or deployment requires separate evidence.

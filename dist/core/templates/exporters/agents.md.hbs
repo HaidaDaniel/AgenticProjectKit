@@ -14,6 +14,14 @@
 - {{this}}
 {{/each}}
 
+{{#if branchRules}}
+## Git workflow
+
+{{#each branchRules}}
+- {{this}}
+{{/each}}
+
+{{/if}}
 ## Task Workflow
 
 {{#each taskRules}}

@@ -19,3 +19,12 @@ Work one approved task at a time. Read its current contract, inspect baseline an
 W1 and W2 are integrated. The repository CLI is `node dist/cli/index.js`. 0399–0401 established standalone policy and tooling. Follow the [consolidation dependency map](delivery/consolidation-v068.md) for current work. 0402 and 0403 are retired on this line. Numeric 0431, 0433, 0434 and 0435 separate freeze, remote qualification, approved publication with post-tag proof and stable bookkeeping. No consumer or live session is required for local operation.
 
 Keep 0394 gated on 0393, 0434 and external W3 acceptance. W4–W6 each need a separate decision. Preserve the order 0394 → 0395 → 0396 → 0397. Publication, adapter enrollment and each deployment have separate authorization boundaries.
+
+## Adapter acceptance
+
+Start with the [immutable build and operation profile](guides/consumer-migration.md).
+Keep the 0392 pin for existing operations. Before qualifying another build,
+test the exact supervised, serial and restart paths in a disposable consumer.
+The kit's synthetic tests cover the CLI and model operation transitions.
+Only an authorized consumer exercise can demonstrate an actual adapter,
+enrollment, deployment and W3 acceptance. No real pilot results are inferred.

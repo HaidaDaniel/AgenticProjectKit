@@ -1,0 +1,145 @@
+# Admitting a new APK build
+
+APK works locally without an adapter, enrollment service, model runner or
+network connection. Use [branch planning](branch-policy.md) directly for
+standalone work. This guide describes what a consumer must prove before
+replacing an existing supervised operation profile. It does not enroll a
+project or authorize any rollout.
+
+## Establish identity before launch
+
+Keep the [0392 profile](../releases/orchestration-pin.md) at
+`773b69aee32ba1882299dcc8db797da3dbfa6eaa` available for operations
+admitted on it. Preserve its exact reviewed tarball and SRI, version
+`0.6.6`, manifest SHA-256 `822aa9a069dcb201c1bf40b8b3bc622cc9058ac9b3a18816e2597ce8d3ef76ad`
+and distribution SHA-256 `272902219a27f9018411fba415072896561332ef119b27ce9108d015399a13a0`.
+The validated standalone v0.6.6 tag lacks JSON gate support and cannot
+substitute for that operation profile.
+
+A new entry in a consumer's reviewed catalog needs all of these fields.
+
+* Record exact source, annotated tag object and peeled commit when tagged,
+  archive SHA-512 integrity, literal package version, manifest bytes and
+  distribution fingerprints. Reproduce the [hash procedure](installation-identity.md)
+  in a trusted process before invoking any project alias. Check the root
+  importer, locator, tarball, snapshot and package resolution together.
+  Confirm all aliases point to that payload. Run the trusted CLI's
+  `doctor --json` for additional observations. Unknown, mismatch or drift
+  stops admission. A matching banner, protocol string or exit 0 from
+  doctor alone never selects a build.
+* Bind the tested worker, gate, workspace and inventory protocols and the
+  naming strategy. For planned work also bind `apk-branch-plan-v1`,
+  policy version and policy ID. Reject unsupported mandatory semantics.
+  Keep the prior reader available for historical operations. Validate
+  the runtime engines, package manager, lock format and actual cold and
+  frozen installs. Use the release record for archive integrity, never
+  a locally generated tar digest.
+* Before effects save the selected immutable profile with the operation,
+  canonical project and origin, anchor and execution checkout, registration
+  counts, task, owner, branch, target, base SHA, approved plan ID and
+  expected directory. Append verified workspace, run, resource and receipt
+  identities as they become available. Keep private paths, approvals and
+  operation records in the consumer. Require matching identity on every
+  later action. Preserve the original fields for legacy records. An
+  unversioned operation needs unambiguous legacy proof or an inspection
+  hold. Never adopt a different profile on resume.
+
+## Orchestrator changes to review separately
+
+The following map comes from a read-only inspection of revision
+`98d173786bf8c056dd694dccbbd587453441a661`. Confirm it again in the
+authorized consumer checkout. These are adapter changes still to make.
+
+| Surface | Required transition |
+| --- | --- |
+| `internal/projectapk/assurance.go` and `internal/supervised/apk_linux.go` | Keep the exact 0392 source, SRI and fingerprint checks. Introduce a reviewed profile lookup and bind package and distribution bytes before a launch. Fail closed on missing or unrecognized input. |
+| `coordinator/desktop_clients_linux.go`, `coordinator/interactive_linux.go`, `engineering/check-inputs.mjs`, Makefile and integration fixtures | Review startup path and manifest probes, lock checks and executable aliases. Keep existing `opencode-next` and enrolled anchor assumptions confined to legacy projects. Replace four-digit-only validation consistently before sending wider IDs. Never truncate IDs or infer an enrolled branch from the default branch. |
+| `internal/supervised/apk_linux.go`, `state_linux.go` and `observe_linux.go` | Preserve `opencode/supervised-<id>` and `supervised-<id>` for recorded legacy work. For new projects resolve the configured integration role, proposed task branch, base and target locally. Check origin and actual remote head independently. Store the chosen directory separately from the branch. Recheck the assignment and activation, metadata and package hashes before dispatch. |
+| `recover_linux.go`, `recover_launch_linux.go` and `exit_linux.go` in the same package | Use the stored profile, branch and cwd during restart, fix and observation. A lost reply may follow a successful launch. Reconcile the exact pending activated run and saved receipts. Abort before effects only when absence of effects is proved. Never relaunch because a PID disappeared. Preserve the narrower legacy launch-recovery rules. |
+| `requests_linux.go` and `settle_linux.go` | Pause and stop are holds. Confirm cancellation separately. Reconcile terminal evidence before closing once. Retain the closed operation identity across restarts. Verify exit, gate, historical ownership, host ancestry, content and remote settlement separately. |
+
+### Assignment and settlement
+
+1. Require a complete, diagnostic-free `apk-worktree-inventory-v1` for the
+   exact primary path and head. Inspect `--paths` only on the private host.
+   Bind both total and registered counts. Discount only a well-formed
+   record-only missing entry. Count locked and stale registrations. Hold
+   unknown, conflicting or partial observations and pending recovery.
+   The existing adapter allows managed preparation below 32 registrations.
+   At 32 its serial path requires a distinct clean approved checkout, matching
+   anchor and fresh capacity. Above 32 hold. A failed prepare never grants
+   serial permission. Recheck both counts before the first effect.
+2. In managed mode require an unchanged plan, pass `--expect-plan` and
+   verify the `apk-workspace-state-v1` receipt and exactly one proved
+   binding against the recorded owner, task, branch, path, base and workspace.
+   Prepare already claims. In a permitted serial path validate the same
+   inputs before creating the exact branch at the pinned SHA, then claim
+   once. Store the activated `apk-worker-v1` package, metadata and
+   activation fingerprints. On an uncertain response inspect the existing
+   run, journal and receipts. Never guess a second run ID.
+3. Require an independently identified reviewer. Reject ambiguous pass
+   findings without consuming a verdict. Require the current handoff for
+   a fix, new committed candidate, re-verification and fresh review.
+   Decode the strict `apk-task-gate-v1` envelope and subject within the
+   adapter's 1 MiB bound. Reject unknown top-level fields, truncated data,
+   scope uncertainty, missing required evidence and stale subjects.
+   A refusal may be valid JSON with exit 1. Require exit 0, a passing gate
+   for the precise subject, explicit `nextRole: null` and current independent
+   review where required. Never infer completion from a null role.
+4. Observe owner completion and the historical gate for the original
+   reviewed commit. Bind the completed implementation and distinct review
+   activations and selected evidence. Verify that only the allowed task
+   lifecycle tail separates candidate and workspace tip. Require both
+   commits in the clean named host target. Check the integrated contents
+   against the approved changes. A merge may retain ancestry and discard
+   content. Require the coordinator's separate remote confirmation against
+   the live ref before settlement. A tracking ref is insufficient.
+   A local cleanup preview cannot grant deletion. Deployment requires a
+   separate environment, actual deployed hash, health check and rollback
+   record.
+
+## Qualify and roll out
+
+Run `node --test scripts/consumer-compatibility.test.mjs` in a trusted
+full-history kit checkout with built dist and installed dependencies.
+The fixture executes real 0392 and current CLI payloads in separate Git
+stores. It exercises managed and serial paths, profile and receipt drift,
+pause/resume, rejected owner review, ambiguous pass, fix handoff, stale
+and missing proof, historical completion, local integration and canceled
+close. A small fixture models admission, capacity and operation transitions.
+It does not run the Go adapter, simulate physical failure, contact a remote,
+or qualify a deployment. The [standalone matrix](../releases/intermediate.md)
+adds actual installed-alias, migration, offline and rollback tests.
+
+* First complete APK 0431, authorized 0433 and approved 0434. Require
+  0435 for the stable recommendation. Keep [W3 and later prerequisites](../delivery/consolidation-v068.md)
+  intact. Orchestrator 0264 (R3) requires its 0256 and a second reviewed
+  build under ADR-021. Its 0265 (R4) still names APK 0403 and v0.6.6a.
+  Obtain separate authority there to replace that prerequisite with
+  completed numeric R2 and the exact payload. Require R3 completion and
+  packaging checks. Keep 0253 → 0254 → 0275 on the existing pin independent.
+  Do not unblock 0252 by inference.
+* In a disposable consumer test the actual adapter and its historical
+  operations, including loss of the launch response and settlement retries.
+  Confirm one launch, one close, strict protocol decoding, old profile
+  retention and mismatched enrollment refusal. Require fresh build and
+  deployment evidence before authorizing one low-risk real pilot.
+* For each authorized repository inventory open work, ignored journals,
+  pending locks and recovery, enrollment, current pin, package manager,
+  approved branches and rollback artifact. Drain operations or finish on
+  their original profile. Check enrollment under the consumer's idle
+  journal guard (`WhileIdle`). A stopped but unsettled operation is busy.
+  Retain one compatible writer version across the entire Git common directory.
+* Update manifest and lock in the same reviewed change. Verify cold and
+  frozen installs, fingerprints, protocol refusals, inventory and historical
+  gates. Preview generated-file changes before sync and preserve customized
+  files. Start with explicit existing names and `warn`. Move to `enforce`
+  only after the authorized pilot and checks of direct and managed paths.
+  Record actual acceptance before advancing to the next repository.
+* On failure stop dispatch and rollout. Preserve both binaries and journals.
+  Test rollback in a disposable copy first. v0.6.6 and 0392 can refuse
+  persisted attribution above 128 path entries or 64 commits. Never truncate
+  proof or start a second writer to recover. Restore the last approved
+  compatible manifest, lock, profile and artifact only after proving the
+  old reader can consume the current records. Recheck health and enrollment
+  separately. Keep the project held if proof is unavailable.

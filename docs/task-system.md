@@ -4,6 +4,24 @@ The task system is the unit of execution for Agentic Project Kit.
 
 Tasks use compact metadata so agents can coordinate without spending much context.
 
+## Start here in the kit source repository
+
+Use `node dist/cli/index.js` as `apk` from a verified build. The local
+consolidation line uses `stage`, with `main` reserved for stable delivery.
+Check current refs and [the campaign](delivery/consolidation-v068.md)
+before selecting a base. During migration the kit config leaves enforcement
+off. Follow the [branch guide](guides/branch-policy.md) and explicitly
+supply the same task branch and full stage SHA to plan and prepare.
+Do not silently fall back to a different checkout's HEAD. For a project
+without the profile follow its own existing rules.
+
+Read a planning handoff by immutable Git commit and path. Keep its branch
+separate. Check the approved dependencies and actual card, register the
+owner, then choose one claim path. A successful managed preparation has
+already claimed the task. A second owner or a changed branch requires
+inspection. For a lost result start with [restart inspection](guides/restart-inspection.md).
+A new worker has no authority to certify a previous result.
+
 ## Compact task layout
 
 ```md

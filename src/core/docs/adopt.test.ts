@@ -76,6 +76,15 @@ test("adoptRepository scans repository shape and creates kit files", async () =>
     assert.ok(result.created.includes(".tasks/0001-document-adopted-repository.md"));
     assert.ok(result.created.includes("AGENTS.md"));
     const taskGuide = await readFile(join(directory, "docs/task-system.md"), "utf8");
+    const instructions = await readFile(join(directory, "AGENTS.md"), "utf8");
+    for (const content of [instructions, taskGuide]) {
+      assert.match(content, /workspaces plan --task/);
+      assert.match(content, /Never claim a prepared task again/);
+      assert.match(content, /docs\/handoff\/<topic>\.md/);
+    }
+    assert.match(taskGuide, /"branchPolicy": \{"mode":"warn"/);
+    assert.equal(JSON.parse(await readFile(join(directory, ".agentic/config.json"), "utf8")).branchPolicy, undefined);
+    assert.match(await readFile(join(directory, ".gitignore"), "utf8"), /^\.agentic\/verification-runs\.jsonl$/m);
     assert.match(taskGuide, /non-overlapping final verification set/);
     assert.match(taskGuide, /Documentation-only tasks/);
     assert.match(taskGuide, /stale, failed, missing, or insufficient/);

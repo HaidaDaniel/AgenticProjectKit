@@ -3,6 +3,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CURRENT_CONFIG_SCHEMA_VERSION, DEFAULT_CONFIG, serializeAgenticConfig, } from "../config/index.js";
 import { PathContainmentError, resolveContainedAgenticPath, resolveContainedWriteBatch, } from "../config/paths.js";
+import { BRANCH_WORKFLOW_RULES } from "../exporters/index.js";
 import { renderTemplateFile } from "../templates/index.js";
 import { execFile } from "node:child_process";
 const initTemplateDirectory = join(dirname(fileURLToPath(import.meta.url)), "..", "templates", "minimal-docs");
@@ -23,6 +24,7 @@ export const APK_OPERATIONAL_IGNORE_ENTRIES = [
     ".agentic/runs/*",
     "!.agentic/runs/.gitkeep",
     ".agentic/evidence.jsonl",
+    ".agentic/verification-runs.jsonl",
     ".agentic/task-baselines.jsonl",
     ".agentic/task-reconciliations.jsonl",
     ".agentic/task-recoveries.jsonl",
@@ -43,6 +45,7 @@ const TRACKED_OPERATIONAL_SPECS = [
     ".agentic/agents",
     ".agentic/runs",
     ".agentic/evidence.jsonl",
+    ".agentic/verification-runs.jsonl",
     ".agentic/task-baselines.jsonl",
     ".agentic/task-reconciliations.jsonl",
     ".agentic/task-recoveries.jsonl",
@@ -410,6 +413,10 @@ const STARTER_FILES = [
             "- Do not overwrite user work.",
             "- Update progress when task status changes.",
             "",
+            "## Git workflow",
+            "",
+            ...BRANCH_WORKFLOW_RULES.map((rule) => "- " + rule),
+            "",
         ].join("\n"),
     },
     {
@@ -449,6 +456,18 @@ const STARTER_FILES = [
         path: "docs/task-system.md",
         content: [
             "# Task System",
+            "",
+            "## Git workflow",
+            "",
+            ...BRANCH_WORKFLOW_RULES.map((rule) => "- " + rule),
+            "",
+            "Example opt-in field for `.agentic/config.json` with existing local refs. Commit through your approved workflow.",
+            "",
+            '`"branchPolicy": {"mode":"warn","stable":"main","integration":"stage"}`',
+            "",
+            "Use full history. Repeat explicit --intent or --target values when preparing. Without a policy, legacy preparation uses HEAD and apk/workspace/<workspace-id> unless overridden.",
+            "",
+            "## Task rules",
             "",
             "- One task file per unit of work.",
             "- Each task must list context files, allowed files, acceptance criteria, and verification commands.",

@@ -1,7 +1,7 @@
 # Task 0430 - Teach branch workflow and qualify synthetic adapter migration
 
-State: todo
-Owner: none
+State: doing
+Owner: apk-consolidation
 Mode: maintenance
 Lane: consolidation
 Scope: adoption,templates,compatibility

@@ -42,6 +42,17 @@ does not cover that threat model. Preview and show remain available on every sup
 
 APK prepares and records the workflow around coding agents; it does not launch or supervise their models, sessions, or processes. It has no hosted account or project database. The task system keeps unavailable or stale evidence visible instead of treating it as a pass.
 
+## Git workflow in the v0.6.8 candidate
+
+From a trusted development build, inspect `apk doctor --json` and
+`apk workspaces plan --task <id> --json`. The [branch guide](docs/guides/branch-policy.md)
+explains how to opt in, map existing branches to roles, prepare a claimed
+checkout and return reviewed work. Without a policy, existing projects
+retain their own conventions. The [installation report](docs/guides/installation-identity.md)
+distinguishes builds that share a version number. See [restart inspection](docs/guides/restart-inspection.md)
+and [consumer migration](docs/guides/consumer-migration.md) before changing
+an active installation. The stable quickstart above stays on v0.6.6.
+
 ## Maturity and compatibility
 
 The current validated installable release is [v0.6.6](docs/releases/v0.6.6.md). The package declares Node.js `>=22.22.1`; maintained validation uses Node.js `22.24.0` in CI and is also exercised on Node.js `24.24.0` and `26.15.0` (`.nvmrc`), with pnpm `12.29.0` pinned in `packageManager`, on an Ubuntu runner. Other Node.js or pnpm versions and end-to-end macOS or Windows installs are unverified. A first Git-tag install requires Git and network access; offline use requires the release and dependencies to be cached.
