@@ -1,3 +1,4 @@
+import { renderScopeAttribution } from "./attribution.js";
 import { withDiagnosticSnapshot, type TaskDiagnosticSnapshot } from "./diagnostics.js";
 // Type-only: erased at compile time, so this cannot create a runtime import
 // cycle with claim-recovery.ts (which imports this module statically).
@@ -34,6 +35,7 @@ import {
 } from "./index.js";
 import {
   compareTaskEvidenceFreshness,
+  validCompletionExclusions,
   readTaskEvidenceWithSources,
   type TaskCompletionTimeSnapshot,
   type TaskEvidenceCandidateSubject,
@@ -248,10 +250,11 @@ export async function captureTaskCompletionCandidate(options: {
     // replay must subtract exactly the files that proven other-task attribution
     // excluded before fingerprinting, or an interleaved completion cannot be
     // re-proven from the committed tree.
-    const excludedFiles = [...new Set((scope.attribution?.excludedFiles ?? []).map((path) => normalizeRepoPath(path)))]
+    const proven = snapshot.comparisonKnown ? scope.attribution : undefined;
+    const excludedFiles = [...new Set((proven?.excludedFiles ?? []).map((path) => normalizeRepoPath(path)))]
       .filter((path) => path.length > 0)
       .sort();
-    const excludedCommitShas = [...new Set((scope.attribution?.excludedCommits ?? []).map((commit) => commit.sha))]
+    const excludedCommitShas = [...new Set((proven?.excludedCommits ?? []).map((commit) => commit.sha))]
       .filter((sha) => sha.length > 0)
       .sort();
     const subjectWithExclusions = excludedFiles.length > 0 || excludedCommitShas.length > 0
@@ -789,6 +792,9 @@ async function evaluateDoneTaskCompletionGate(
   }
 
   const historicalBlockers: string[] = [];
+  if (!validCompletionExclusions(completion)) {
+    historicalBlockers.push("Completion exclusion replay is incomplete, out of order or inconsistent with its recorded evidence.");
+  }
   const evidenceSet = completion.evidenceSet ?? [];
   if (new Set(evidenceSet).size !== evidenceSet.length) {
     historicalBlockers.push(`The completion record for task ${task.id} lists duplicate ids in its evidence set.`);
@@ -1479,11 +1485,7 @@ export function renderTaskCompletionGate(result: TaskCompletionGateResult): stri
     `Gate: ${result.passed ? "pass" : "blocked"}`,
     `Subject: baseline=${result.subject.baselineId} candidate=${result.subject.candidateId} worktree=${result.subject.worktreeId}`,
     `Changed files: ${result.changedFiles.length}`,
-    ...(result.attribution ? [
-      `Scope attribution: baseline=${result.attribution.baselineId} lineage=${result.attribution.lineageStatus}`,
-      ...result.attribution.excludedCommits.map((commit) => `  - excluded commit ${commit.sha.slice(0, 12)} task=${commit.taskId} kind=${commit.kind} files=${commit.files.join(",") || "none"}`),
-      ...(result.attribution.mergeCommits ?? []).map((merge) => `  - merge ${merge.sha.slice(0, 12)} parents=${merge.parents.map((parent) => parent.slice(0, 12)).join(",")} inherited-from=${merge.inheritedFrom.map((parent) => parent.slice(0, 12)).join(",") || "none"} files=${merge.files.join(",") || "none"}`),
-    ] : []),
+    ...renderScopeAttribution(result.attribution),
     `Dependencies: ${result.dependencies.length > 0 ? result.dependencies.join(",") : "none"}`,
     `Policy blockers: ${result.policy.blockers.length}`,
     "Verification:",

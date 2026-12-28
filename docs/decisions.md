@@ -3032,3 +3032,11 @@ Status: proposed for operator acceptance. ADR-0149 remains in effect.
 Prepare one numeric v0.6.8 candidate containing W1, W2, the v0.6.7 availability milestone, the v0.6.8 verification improvements and the reviewed [consolidation work](delivery/consolidation-v068.md). Retire the unpublished a–d schedule only on acceptance. Schedule later assurance features separately when their prerequisites hold. Retain explicit letter-pair reading and every historical record. This avoids asking consumers to infer capabilities from equal-precedence versions.
 
 Keep ADR-0149's standalone boundary, two-way worker compatibility, offline and installation matrix, exact hosted checkout, independent review, separate publication authorization and post-tag proof. Local preparation confers no approval. Keep v0.6.6 as the validated install and 0392 as a distinct qualified integration pin until their respective replacement gates pass. The linked plan defines both dependency paths.
+
+## ADR-0152 - Separate complete task attribution from its text display
+
+Status: implemented in task 0427
+
+Use the existing bounded DAG and merge proofs for both short and long reports. Continue through overlap and freshness checks on the entire interval. A failed proof cannot contribute exclusions. Only the text renderer shortens attribution rows. Keep complete gate and provenance JSON, candidate fingerprints and review requirements unchanged.
+
+The evidence reader accepts replay lists up to the technical bounds of 128 commits and 512 files. New completion records with exclusions add an ordered digest outside the subject to detect missing or reordered inputs before committed-tree replay. Preserve prior evidence in place. The [task system](task-system.md) describes the append-only trust boundary and the limits of older readers. Keep command-local Git batching and the existing journal and DAG budgets.

@@ -1,3 +1,4 @@
+import { renderScopeAttribution } from "./attribution.js";
 import { historicalCompletionFormats } from "./completion-format.js";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -469,11 +470,7 @@ export function renderTaskProvenance(provenance) {
             ...provenance.epochs.map((epoch) => `  - ${epoch.epochId} baseline=${epoch.baselineId} current=${epoch.current ? "yes" : "no"} predecessor=${epoch.predecessorBaselineId ?? "legacy"} carried=${epoch.carriedForwardFiles.length}${epoch.reason ? ` reason=${epoch.reason}` : ""}`),
         ] : []),
         `Changed files: ${provenance.changedFiles.length > 0 ? provenance.changedFiles.join(", ") : "none"}`,
-        ...(provenance.scopeAttribution ? [
-            `Scope attribution: baseline=${provenance.scopeAttribution.baselineId} lineage=${provenance.scopeAttribution.lineageStatus}`,
-            ...provenance.scopeAttribution.excludedCommits.map((commit) => `  - excluded commit ${commit.sha.slice(0, 12)} task=${commit.taskId} kind=${commit.kind} files=${commit.files.join(",") || "none"}`),
-            ...(provenance.scopeAttribution.mergeCommits ?? []).map((merge) => `  - merge ${merge.sha.slice(0, 12)} parents=${merge.parents.map((parent) => parent.slice(0, 12)).join(",")} inherited-from=${merge.inheritedFrom.map((parent) => parent.slice(0, 12)).join(",") || "none"} files=${merge.files.join(",") || "none"}`),
-        ] : []),
+        ...renderScopeAttribution(provenance.scopeAttribution),
         "Participants:",
         ...(provenance.participants.length > 0
             ? provenance.participants.map((participant) => `  - ${participant.agent} (${participant.platform}/${participant.model}; runs=${participant.runIds.length}; evidence=${participant.evidenceIds.length})`)

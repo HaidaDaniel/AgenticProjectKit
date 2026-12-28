@@ -1,3 +1,4 @@
+import { MAX_TASK_ATTRIBUTION_COMMITS, MAX_TASK_ATTRIBUTION_FILES, renderScopeAttribution } from "./attribution.js";
 import { withLifecycleAdmission, withLifecycleCheckoutAdmission } from "../repository/lifecycle-publication.js";
 import type { HistoricalCompletionFormat } from "./completion-format.js";
 import { withDiagnosticSnapshot, type TaskDiagnosticSnapshot } from "./diagnostics.js";
@@ -14,6 +15,7 @@ import { resolveContainedAgenticPath, resolveContainedRepositoryPath, repository
 import { readAgenticConfigFile } from "../config/index.js";
 import {
   appendTaskEvidence,
+  validCompletionExclusions,
   compareTaskEvidenceFreshness,
   readTaskEvidence,
   readTaskEvidenceWithSources,
@@ -61,16 +63,12 @@ const TASK_GUARDIAN_UNRESOLVED = "APK_GUARDIAN_UNRESOLVED";
 const TASK_COMMAND_DETAIL_EXCERPT_BYTES = 512;
 export const TASK_VERIFICATION_REFERENCE_MAX_LENGTH = TASK_EVIDENCE_REFERENCE_MAX_LENGTH;
 export const TASK_VERIFICATION_SUMMARY_MAX_LENGTH = TASK_EVIDENCE_SUMMARY_MAX_LENGTH;
-const MAX_TASK_ATTRIBUTION_COMMITS = 128;
-const MAX_TASK_ATTRIBUTION_FILES = 512;
 const MAX_TASK_EPOCH_COMMITS = 4096;
 const MAX_MERGED_EPOCH_PROOFS = 16;
 const MAX_LEGACY_EPOCH_CLOCK_DRIFT_MS = 1000;
 export const MAX_TASK_CONTRACT_UNITS = 100_000;
 const MAX_LEGACY_EPOCH_IDENTITY_BYTES = 100_000;
 const MAX_LEGACY_EPOCH_HASH_ATTEMPTS = 10_000;
-const MAX_TASK_ATTRIBUTION_OUTPUT_COMMITS = 16;
-const MAX_TASK_ATTRIBUTION_OUTPUT_FILES = 128;
 const MAX_ARCHIVE_REFERENCE_FILES = 4096;
 const MAX_ARCHIVE_REFERENCE_FILE_BYTES = 1024 * 1024;
 const MAX_ARCHIVE_REFERENCE_TOTAL_BYTES = 16 * 1024 * 1024;
@@ -4004,18 +4002,6 @@ function lineageFailure(
   };
 }
 
-function boundCommitAttributions(proofs: readonly TaskCommitAttribution[]): TaskCommitAttribution[] {
-  const bounded: TaskCommitAttribution[] = [];
-  let remainingFiles = MAX_TASK_ATTRIBUTION_OUTPUT_FILES;
-  for (const proof of proofs.slice(0, MAX_TASK_ATTRIBUTION_OUTPUT_COMMITS)) {
-    if (remainingFiles <= 0) break;
-    const files = proof.files.slice(0, remainingFiles);
-    bounded.push({ ...proof, files });
-    remainingFiles -= files.length;
-  }
-  return bounded;
-}
-
 function parseTaskBaselineRecords(content: string): TaskClaimBaseline[] {
   const records: TaskClaimBaseline[] = [];
   for (const [index, line] of content.split("\n").entries()) {
@@ -5501,7 +5487,7 @@ async function resolveTaskCandidateCommit(
     ));
     if (completions.length !== 1) continue;
     const completion = completions[0];
-    if (task.owner !== completion.agent) continue;
+    if (task.owner !== completion.agent || !validCompletionExclusions(completion)) continue;
     if (requireCommittedCandidate && !(await completionMatchesGitTree(rootDirectory, task, authoritative, completion))) continue;
     const doneEvents = runEvents.filter((event) => (
       event.event === "done"
@@ -5626,6 +5612,20 @@ export interface CompletionGitTreeAssessment {
   changedFiles: string[];
 }
 
+async function completionReplayPaths(
+  rootDirectory: string,
+  baseline: string,
+  head: string,
+  carry: NonNullable<TaskClaimBaseline["carriedForwardFiles"]>,
+): Promise<string[]> {
+  const delta = await gitPathsBounded(rootDirectory, [
+    "diff", "--name-only", "--no-renames", "--no-ext-diff", "--ignore-submodules=none", "-z", baseline, head,
+  ], MAX_TASK_ATTRIBUTION_FILES);
+  const paths = [...new Set([...delta.map(normalizeGitPath), ...carry.map(({ path }) => path)])].sort();
+  if (paths.length > MAX_TASK_ATTRIBUTION_FILES) throw new Error("Completion replay exceeds the attribution file limit.");
+  return paths;
+}
+
 /**
  * Historic evidence must describe the committed tree, rather than a dirty
  * candidate at that HEAD. Returns undefined when the committed tree cannot be
@@ -5640,17 +5640,14 @@ export async function assessCompletionGitTree(
 ): Promise<CompletionGitTreeAssessment | undefined> {
   const head = evidence.subject.headSha;
   if (!head || !baseline.headSha) return undefined;
+  if (!validCompletionExclusions(evidence)) return { matches: false, changedFiles: [] };
   try {
     const carried = new Set(baseline.carriedForwardFiles?.map(({ path }) => path));
     // Replay the persisted live-capture exclusion set (0362): files excluded by
     // proven other-task attribution at capture time must be subtracted before
     // fingerprinting, or interleaved completions cannot be re-proven.
     const recordedExclusions = new Set(evidence.subject.excludedFiles ?? []);
-    const gitPathsAtCandidate = await gitPathsBounded(rootDirectory, [
-      "diff", "--name-only", "--no-renames", "--no-ext-diff", "--ignore-submodules=none", "-z", baseline.headSha, head,
-    ], MAX_TASK_ATTRIBUTION_FILES);
-    const paths = [...new Set([...gitPathsAtCandidate.map(normalizeGitPath), ...carried])].sort();
-    if (paths.length > MAX_TASK_ATTRIBUTION_FILES) return undefined;
+    const paths = await completionReplayPaths(rootDirectory, baseline.headSha, head, baseline.carriedForwardFiles ?? []);
     const fingerprints: Array<{ path: string; sha256: string }> = [];
     for (const path of paths) {
       if (recordedExclusions.has(path)) continue;
@@ -6548,7 +6545,7 @@ async function resolveTaskBaselineLineageOnce(
       ))
       .at(-1);
     if (!taskBaseline || !taskBaseline.headSha || taskBaseline.taskFile !== relativeTaskFile) continue;
-    if (task.owner !== completion.agent) continue;
+    if (task.owner !== completion.agent || !validCompletionExclusions(completion)) continue;
     if (historical && !(await completionMatchesGitTree(rootDirectory, task, taskBaseline, completion))) continue;
     const doneEvents = runEvents.filter((event) => (
       event.event === "done"
@@ -6749,6 +6746,29 @@ async function resolveTaskBaselineLineageOnce(
   }
 
   const proven = [...proofByCommit.values()].map((proof) => proof.attribution);
+  const provenPathCount = proven.reduce((count, proof) => count + proof.files.length, 0);
+  if (
+    proven.length > MAX_TASK_ATTRIBUTION_COMMITS
+    || provenPathCount > MAX_TASK_ATTRIBUTION_FILES
+  ) {
+    return lineageFailure(
+      `Proven task attribution (${proven.length} commits / ${provenPathCount} file entries) exceeds the bounded proof limit (${MAX_TASK_ATTRIBUTION_COMMITS} commits / ${MAX_TASK_ATTRIBUTION_FILES} files); scope fails closed.`,
+      "intervening",
+    );
+  }
+
+  // An otherwise valid foreign proof can leave too many paths for the
+  // historical tree reader once this task adds its own changes. Only pay for
+  // an endpoint diff if a cheap upper bound could exceed the replay budget.
+  const carry = authoritative.carriedForwardFiles ?? [];
+  if (!historical && proven.length && dagCommits.reduce((count, node) => count + node.files.length, carry.length) > MAX_TASK_ATTRIBUTION_FILES) {
+    try {
+      await completionReplayPaths(rootDirectory, authoritativeHeadSha, currentHead, carry);
+    } catch (error) {
+      return lineageFailure(`Cannot prove completion replay paths: ${error instanceof Error ? error.message : String(error)}`, "unresolved");
+    }
+  }
+
   for (const commit of dagCommits) {
     const ownership = await activeTaskCompatibleWith(commit, true);
     if (ownership.diagnostic) {
@@ -6765,20 +6785,6 @@ async function resolveTaskBaselineLineageOnce(
       proven,
     );
   }
-  const provenPathCount = proven.reduce((count, proof) => count + proof.files.length, 0);
-  const commitLimit = historical ? MAX_TASK_ATTRIBUTION_COMMITS : MAX_TASK_ATTRIBUTION_OUTPUT_COMMITS;
-  const pathLimit = historical ? MAX_TASK_ATTRIBUTION_FILES : MAX_TASK_ATTRIBUTION_OUTPUT_FILES;
-  if (
-    proven.length > commitLimit
-    || provenPathCount > pathLimit
-  ) {
-    return lineageFailure(
-      `Proven task attribution (${proven.length} commits / ${provenPathCount} file entries) exceeds the bounded output limit (${commitLimit} commits / ${pathLimit} files); scope fails closed.`,
-      "intervening",
-      boundCommitAttributions(proven),
-    );
-  }
-
   const acceptedMergeCommits = new Set<string>();
   const approvedMirrors = new Map<string, string>();
   const mergeAttributions: TaskMergeAttribution[] = [];
@@ -6856,11 +6862,11 @@ async function resolveTaskBaselineLineageOnce(
     }
     const mergeFileCount = mergeAttributions.reduce((count, attribution) => count + attribution.files.length, 0) + merge.files.length;
     if (
-      mergeAttributions.length + 1 > commitLimit
-      || mergeFileCount > pathLimit
+      mergeAttributions.length + 1 > MAX_TASK_ATTRIBUTION_COMMITS
+      || mergeFileCount > MAX_TASK_ATTRIBUTION_FILES
     ) {
       return lineageFailure(
-        `Merge attribution for ${shortenSha(merge.sha)} (parents ${merge.parents.map(shortenSha).join(", ")}) exceeds the bounded output limit (${commitLimit} merge commits / ${pathLimit} files); scope fails closed.`,
+        `Merge attribution for ${shortenSha(merge.sha)} (parents ${merge.parents.map(shortenSha).join(", ")}) exceeds the bounded proof limit (${MAX_TASK_ATTRIBUTION_COMMITS} merge commits / ${MAX_TASK_ATTRIBUTION_FILES} files); scope fails closed.`,
         "intervening",
         proven,
         mergeAttributions,
@@ -7455,7 +7461,7 @@ export async function captureTaskScope(options: {
       options.rootDirectory,
       options.task,
       rawChangedFiles,
-      options.baseline,
+      comparisonKnown ? options.baseline : { ...options.baseline, provenOtherTaskCommits: undefined, mergeCommits: undefined },
       options.diagnosticSnapshot,
     )
     : verifyTaskFileScope(
@@ -7507,9 +7513,12 @@ export async function verifyTaskFileScopeSinceBaseline(
   ])]
     .filter((file) => file.length > 0)
     .sort();
+  // Failed lineage can include observations from before a conflict. None of
+  // those observations can hide a path from scope or authorize an exclusion.
   const excludedCommits = baseline.provenOtherTaskCommits ?? [];
+  const proven = baseline.lineageStatus === "attributed" ? excludedCommits : [];
   const carriedForwardSet = new Set(carriedForwardPaths);
-  const allExcludedFileSet = new Set(excludedCommits.flatMap((commit) => commit.files.map(normalizeRepoPath)));
+  const allExcludedFileSet = new Set(proven.flatMap((commit) => commit.files.map(normalizeRepoPath)));
   const ambiguousCarriedFiles = allNormalizedChanged.filter((file) => (
     carriedForwardSet.has(file) && allExcludedFileSet.has(file)
   ));
@@ -9202,15 +9211,7 @@ export function renderTaskVerifyResult(result: TaskVerifyResult): string {
     `File scope: ${result.outOfScopeFiles.length === 0 && result.forbiddenTouchedFiles.length === 0 ? "pass" : "fail"}`,
   ];
 
-  if (result.attribution) {
-    lines.push(`Scope attribution: baseline=${result.attribution.baselineId} lineage=${result.attribution.lineageStatus}`);
-    for (const commit of result.attribution.excludedCommits) {
-      lines.push(`  - excluded commit ${shortenSha(commit.sha)} task=${commit.taskId} kind=${commit.kind} files=${commit.files.join(",") || "none"}`);
-    }
-    for (const merge of result.attribution.mergeCommits ?? []) {
-      lines.push(`  - merge ${shortenSha(merge.sha)} parents=${merge.parents.map(shortenSha).join(",")} inherited-from=${merge.inheritedFrom.map(shortenSha).join(",") || "none"} files=${merge.files.join(",") || "none"}`);
-    }
-  }
+  lines.push(...renderScopeAttribution(result.attribution));
 
   if (result.outOfScopeFiles.length > 0) {
     lines.push("Out of allowed files:");

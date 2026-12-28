@@ -1,7 +1,7 @@
 # Task 0427 - Preserve full attribution proofs beyond display limits
 
-State: todo
-Owner: none
+State: doing
+Owner: apk-attribution-427
 Mode: maintenance
 Lane: consolidation
 Scope: tasks,attribution

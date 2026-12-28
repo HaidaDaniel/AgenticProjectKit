@@ -6795,6 +6795,7 @@ for (const [scenario, readerDepends, predecessorHead] of [
     assert.equal(scope.passed, false);
     assert.deepEqual(scope.attribution?.excludedCommits.map(({ sha, kind }) => ({ sha, kind })),
       readerDepends ? [{ sha: terminal, kind: "completion-bookkeeping" }] : []);
+    assert.deepEqual(scope.attribution?.excludedFiles, [], "diagnostic rows from failed lineage cannot authorize exclusions");
     assert.ok(scope.attribution?.attributedFiles.includes("docs/task-b/impl.md"));
     assert.ok(scope.diagnostics.some((diagnostic) => diagnostic.includes(implementation.slice(0, 12))), scope.diagnostics.join("; "));
   });
@@ -11919,6 +11920,12 @@ test("done task gate re-proves a completion with interleaved proven other-task c
     });
     assert.equal(gate.passed, true, renderTaskCompletionGate(gate));
     assert.deepEqual(gate.changedFiles, ["src/impl.ts"]);
+    // Reproduce the pre-0427 journal shape with the original full lists.
+    await rewriteTaskEvidenceRecord(directory, "0007", "completion", record => {
+      delete record.exclusionDigest;
+    });
+    const legacy = await evaluateTaskCompletionGate({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007" });
+    assert.equal(legacy.passed, true, renderTaskCompletionGate(legacy));
   });
 });
 
