@@ -8,6 +8,9 @@ identified the occupied task. The guide now distinguishes off-mode retries
 from active plans. Five [synthetic compatibility checks](guides/consumer-migration.md)
 exercise real CLI paths and modeled profile transitions. The existing
 supervised pin and consumer repositories remain unchanged.
+Independent review exposed two missing counterexamples. Both CLI fixtures
+now require the reviewed subject and distinct current evidence in the live
+and historical gates. An unknown inventory state stops assignment.
 
 ## Numeric release decision
 

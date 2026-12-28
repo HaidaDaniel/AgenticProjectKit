@@ -116,7 +116,11 @@ function route(inventory, root, base, serialReady) {
   assert.equal(inventory.primary.path, root);
   assert.equal(inventory.primary.head, base);
   const registered = inventory.entries.filter(e => {
-    if (e.state !== "missing") return true;
+    if (e.state !== "missing") {
+      assert.ok(["primary", "managed", "detached", "locked", "unmanaged-internal", "unmanaged-external",
+        "legacy-side-checkout", "stale"].includes(e.state));
+      return true;
+    }
     assert.ok(!e.head && e.ownership === "unknown" && e.bindingConfidence === "observed"
       && e.workspaceId && e.worktreeId && /^\d{4}$/.test(e.taskId) && e.path.startsWith("/"));
     return false;
@@ -143,6 +147,7 @@ test("synthetic inventory distinguishes retained records, registered slots and s
   assert.throws(() => route({ ...inventory, complete: false }, root, head));
   assert.throws(() => route({ ...inventory, diagnostics: ["changed"] }, root, head));
   assert.throws(() => route({ ...inventory, entries: [primary, { ...missing, head }] }, root, head));
+  assert.throws(() => route({ ...inventory, entries: [primary, { state: "unrecognized" }] }, root, head));
   inventory.entries.push({ state: "detached" });
   assert.throws(() => route(inventory, root, head, false));
   assert.equal(route(inventory, root, head, true), "serial");
@@ -150,7 +155,7 @@ test("synthetic inventory distinguishes retained records, registered slots and s
   assert.throws(() => route(inventory, root, head, true));
 });
 
-function checkGate(g, candidate, state) {
+function checkGate(g, expected, state) {
   assert.ok(Buffer.byteLength(JSON.stringify(g)) <= 1024 * 1024);
   const keys = "protocol taskId state passed subject changedFiles outOfScopeFiles forbiddenTouchedFiles attribution policy dependencies verification review reviewVerdict evidenceIds blockers diagnostics comparisonKnown evidenceRequiredAtDone resourceUsageAtEval nextRole".split(" ");
   assert.ok(Object.keys(g).every(k => keys.includes(k)));
@@ -159,14 +164,33 @@ function checkGate(g, candidate, state) {
   assert.equal(g.subject.taskId, task);
   assert.equal(g.protocol, "apk-task-gate-v1");
   assert.equal(g.state, state);
-  assert.equal(g.subject.headSha, candidate);
+  for (const key of ["repository", "headSha", "candidateId", "baselineId", "worktreeId"]) {
+    assert.equal(g.subject[key], expected.subject[key]);
+  }
+  assert.equal(g.subject.repository, "git");
+  assert.match(g.subject.headSha, /^[0-9a-f]{40}$/);
+  assert.match(g.subject.candidateId, /^candidate:[0-9a-f]{64}$/);
+  assert.match(g.subject.baselineId, /^baseline:[0-9a-f]{64}$/);
+  assert.match(g.subject.worktreeId, /^worktree:[0-9a-f]{64}$/);
+  assert.equal(g.policy.taskId, task);
+  assert.equal(g.policy.requirements.automatedVerification, true);
+  assert.equal(g.policy.requirements.independentReview, true);
+  assert.deepEqual(g.policy.blockers, []);
   assert.equal(g.comparisonKnown, true);
   assert.equal(g.passed, true);
   assert.equal(g.nextRole, null);
   assert.equal(g.reviewVerdict, "pass");
   assert.equal(g.review.reviewer, reviewer);
+  assert.equal(g.review.freshness, "current");
+  assert.equal(g.review.outcome, "pass");
+  assert.equal(g.review.evidenceId, expected.review);
   for (const list of [g.blockers, g.outOfScopeFiles, g.forbiddenTouchedFiles]) assert.deepEqual(list, []);
-  assert.ok(g.verification.some(v => v.required));
+  const required = g.verification.filter(v => v.required);
+  assert.deepEqual(required.map(v => v.checkId), ["local"]);
+  const proof = [...required.map(v => v.evidenceId), g.review.evidenceId];
+  assert.equal(new Set(proof).size, proof.length);
+  assert.ok(Array.isArray(g.evidenceIds) && proof.every(id => typeof id === "string" && g.evidenceIds.includes(id)));
+  assert.equal(required[0].evidenceId, expected.check);
   assert.ok(g.verification.every(v => !v.required || (v.result === "pass" && v.freshness === "current")));
 }
 
@@ -259,11 +283,31 @@ for (const legacy of [true, false]) {
     const fresh = issue("review", reviewer);
     assert.notEqual(fresh.runId, review.runId);
     submit(fresh, reviewer, "completed", []);
-    const passed = gate(0);
-    checkGate(passed, candidate, "review");
-    for (const drift of [{ nextRole: undefined }, { nextRole: "review" }, { extra: true }, { comparisonKnown: false }]) {
-      assert.throws(() => checkGate({ ...passed, ...drift }, candidate, "review"));
+    const subject = fresh.workerPackage.provenance;
+    assert.equal(subject.headSha, candidate);
+    const proof = read(journal).trim().split("\n").map(line => JSON.parse(line)).filter(e =>
+      e.gateEligible && e.result === "pass" && e.subject.candidateId === subject.candidateId);
+    const expected = {
+      subject,
+      review: proof.find(e => e.type === "review" && e.agent === reviewer && e.runId === fresh.runId)?.id,
+      check: proof.find(e => e.checkId === "local" && e.agent === owner)?.id,
+    };
+    assert.ok(expected.review && expected.check);
+    function inspectGate(g, state) {
+      checkGate(g, expected, state);
+      const stale = { ...g.review, freshness: "stale" };
+      const shared = { ...g.review, evidenceId: expected.check };
+      const noId = { ...g.subject };
+      delete noId.candidateId;
+      for (const drift of [
+        { nextRole: undefined }, { nextRole: "review" }, { extra: true }, { comparisonKnown: false },
+        { subject: noId }, { subject: { ...g.subject, candidateId: review.workerPackage.provenance.candidateId } },
+        { review: stale }, { review: shared }, { evidenceIds: undefined }, { evidenceIds: [] },
+        { evidenceIds: [expected.review] }, { evidenceIds: [expected.check] },
+        { verification: [{ ...g.verification[0], freshness: "stale" }] },
+      ]) assert.throws(() => checkGate({ ...g, ...drift }, expected, state));
     }
+    inspectGate(gate(0), "review");
     cli(cwd, ["done", task, "--owner", owner]);
     const tip = commit(cwd, "Owner completion", card);
     assert.equal(git(cwd, "diff", "--name-only", candidate, tip), card);
@@ -272,7 +316,7 @@ for (const legacy of [true, false]) {
     assert.equal(git(root, "status", "--porcelain"), "");
     for (const sha of [candidate, tip]) git(root, "merge-base", "--is-ancestor", sha, target);
     assert.equal(git(root, "show", target + ":report.txt"), "change complete");
-    checkGate(json(root, ["task", "gate", task]), candidate, "done");
+    inspectGate(json(root, ["task", "gate", task]), "done");
     assert.equal(transition(op, assigned, "close").launches, 1);
     assert.throws(() => transition(op, assigned, "launch"));
   });
