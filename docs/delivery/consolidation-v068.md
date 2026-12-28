@@ -48,3 +48,40 @@ On 2026-12-28 the operator accepted the numeric schedule in [ADR-0150](../decisi
 * 0434 needs separate publication approval naming v0.6.8 and that full SHA. Prove remote annotation, peel, actual tag installs, migration and rollback. Require independent review and gate on the validation record. Only then may separately approved 0435 move the stable sentinel and default guidance. Main integration and deployments require their own authority.
 * 0394 now depends on 0393 and numeric R2 (0434) in place of 0403. External W3 acceptance remains mandatory. Orchestrator R3 depends on its 0256 and needs a reviewed catalog. Its R4 still references APK 0403 and the letter pair. Change that contract separately with authorization in that repository. Require completed R3, exact reviewed payload and packaging checks before adoption. Test disposable projects first and obtain separate authority for a single low-risk pilot. Autonomous review work on the existing pin remains separate.
 * Decide W4–W6 separately. W4 optional self-review earns no independent credit. Typed findings and repeat keys (0395) follow 0394. W5 infrastructure outcomes (0396) follow demonstrated review and fix. W6 report-only risk (0397) still requires two pilots and 30–50 consented observations. Defer packaging of those results to separately reviewed releases.
+
+## Local integration before the freeze
+
+Contracts were allocated in 24c7536, 048d2ee and cb660ca. Parallel
+installation and attribution work joined in 4c856c4. The merge retained
+both independently added decision records in numerical order. Branch
+planning and restart inspection joined in b6bf697 without a manual
+resolution. Both merges retained the original parents. Build parity,
+documentation consistency, APK lint and historical gate checks passed
+on the integration line.
+
+| Task | Owner | Reviewed candidate | Completion | Required checks | Independent review receipt |
+| --- | --- | --- | --- | --- | --- |
+| 0425 | apk-consolidation | 3b22953 | 996bd85 | 4/4 | evidence-1798475744449-0m5ti3 |
+| 0426 | apk-installation-426 | 252f5d4 | fced20b | 5/5 | evidence-1798476976362-0f7bx3 |
+| 0427 | apk-attribution-427 | a9fe394 | 15ef4a4 | 4/4 | evidence-1798477196643-fe9fk4 |
+| 0428 | apk-policy-428 | 3954434 | 6d4f836 | 5/5 | evidence-1798478599884-xiimuj |
+| 0429 | apk-consolidation | 701e5d1 | c6ecaa6 | 4/4 | evidence-1798477858816-4bamkf |
+| 0432 | apk-consolidation | 5573d4b | 055b9a3 | 3/3 | evidence-1798478947812-jblfhj |
+| 0430 | apk-consolidation | a87c99d | 4cb257b | 5/5 | evidence-1798479952950-c3arxz |
+| 0436 | apk-consolidation | f204df4 | 771c0d0 | 3/3 | evidence-1798480342806-uw0fas |
+
+These are local references to retained history. Recheck native evidence
+in the original common Git directory. A clone with only tracked files
+cannot reconstruct journal proof. A previous refusal or negative review
+remains part of the record.
+
+0431 starts at 771c0d0b493d51c82bf80eb5bae1e6cc8955a8d8. The [candidate
+note](../releases/v0.6.8.md) records scope and limitations. In the original
+0431 checkout use `git rev-parse --git-path apk-qualification` for the
+local report directory. Select the JSON named by the full reviewed
+candidate SHA from `apk task gate 0431 --json`. Compare it to the
+retained local release branch and the stored subject. Post-commit
+observations belong outside the frozen tree. Require successful
+`pnpm release:check`, clean dist and the installed local matrix, then
+independent review and owner completion. Require separate remote proof
+under 0433 before any publication request.

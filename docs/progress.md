@@ -1,5 +1,14 @@
 # Progress
 
+## Local v0.6.8 candidate
+
+0431 prepares the [numeric pre-tag note](releases/v0.6.8.md). The
+[campaign record](delivery/consolidation-v068.md) lists integrated
+candidates and separate completions. Read the verification receipts
+and gate at the retained candidate before deciding whether to proceed
+to remote R1. Publication, stable guidance, W3 acceptance and consumer
+rollout each remain separate.
+
 ## Post-tag source verification
 
 0436 reproduced a false clean report with a modified file and with a

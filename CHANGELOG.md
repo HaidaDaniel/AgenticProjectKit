@@ -12,6 +12,13 @@ version. During pre-tag work, the package may advance while this entry continues
 the previous validated release. See the [release index](docs/releases/index.md) for the
 canonical version marker and promotion chronology.
 
+## v0.6.8 candidate
+
+The [pre-tag note](docs/releases/v0.6.8.md) covers installation identity,
+pnpm resolution, attribution, branch planning, verification and restart
+inspection. Follow the [release gates](docs/delivery/consolidation-v068.md)
+before changing the stable recommendation.
+
 ## v0.6.6
 
 The [release note](docs/releases/v0.6.6.md) covers task history, interrupted verification,
@@ -21,8 +28,7 @@ for the exact commit and installation results.
 ## Unreleased work
 
 There is no `Unreleased` section. Proposed and active work belongs in task contracts and
-the [roadmap](docs/roadmap.md), not in shipped-release history. The next version is not
-declared until its release task validates the candidate and repository SemVer state.
+the [roadmap](docs/roadmap.md), not in shipped-release history. The current candidate is recorded separately above.
 
 For a new release, write `docs/releases/vX.Y.Z.md` before creating its tag and keep it to
 facts known at that point. Record actual-tag, cold-install, and downstream results in a

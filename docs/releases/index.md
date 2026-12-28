@@ -2,7 +2,11 @@
 
 <!-- APK_VALIDATED_RELEASE: v0.6.6 -->
 
-The current package/candidate version is `0.6.6`.
+The current package/candidate version is `0.6.8`.
+See the [v0.6.8 candidate note](v0.6.8.md) and the
+[numeric release sequence](../delivery/consolidation-v068.md).
+This local candidate has no published tag.
+
 The latest validated tagged release is [v0.6.6](v0.6.6.md). Its
 [post-tag validation record](../delivery/workflow-v0.6.6-post-release.md)
 covers the published Git tag, cold installation, upgrade and self-adoption.

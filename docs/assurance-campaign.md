@@ -28,3 +28,11 @@ test the exact supervised, serial and restart paths in a disposable consumer.
 The kit's synthetic tests cover the CLI and model operation transitions.
 Only an authorized consumer exercise can demonstrate an actual adapter,
 enrollment, deployment and W3 acceptance. No real pilot results are inferred.
+
+## Local freeze
+
+The [v0.6.8 candidate](releases/v0.6.8.md) retains the original 0431
+commit. Read its gate, local release checks and installed-artifact
+receipts before opening R1. Never use the completion tip as the remote
+candidate. A changed payload or failed check holds promotion. Preserve
+the reviewed 0392 profile and require independent consumer acceptance.

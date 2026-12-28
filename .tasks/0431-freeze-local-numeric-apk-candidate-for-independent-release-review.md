@@ -1,13 +1,13 @@
 # Task 0431 - Freeze local numeric APK candidate for independent release review
 
-State: todo
-Owner: none
+State: doing
+Owner: apk-consolidation
 Mode: maintenance
 Lane: consolidation
 Scope: packaging,qualification
 Risk: high
 Parallel: false
-Depends on: 0430, 0432, 0436
+Depends on: 0430,0432,0436
 Tags: integration,provenance
 
 ## Goal
