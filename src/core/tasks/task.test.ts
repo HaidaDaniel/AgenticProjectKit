@@ -7685,6 +7685,68 @@ test("diagnostic worktree uses Git encoding rules even when edited bytes equal t
   });
 });
 
+test("diagnostic worktree compares text=auto with the index and the requested baseline", async () => {
+  await withTempDirectory(async directory => {
+    const git = (...args: string[]) => execFileAsync("git", args, { cwd: directory });
+    await git("init", "-q");
+    await git("config", "core.autocrlf", "false");
+    await git("config", "user.name", "Fixture");
+    await git("config", "user.email", "fixture@example.test");
+    const file = join(directory, "legacy");
+    const attrs = join(directory, ".gitattributes");
+    await writeFile(attrs, "legacy -text\n");
+    await writeFile(file, "line\n");
+    await git("add", "--", ".gitattributes", "legacy");
+    await git("commit", "-qm", "LF baseline");
+    const headSha = (await git("rev-parse", "HEAD")).stdout.trim();
+    const baseline = { repository: "git", headSha } as TaskClaimBaseline;
+    await writeFile(file, "line\r\n");
+    await git("add", "--", "legacy");
+    await git("commit", "-qm", "CRLF content");
+    await writeFile(attrs, "legacy text=auto\n");
+    await git("add", "--", ".gitattributes");
+    await git("commit", "-qm", "enable auto conversion after the CRLF commit");
+    const index = join(directory, ".git/index");
+    const before = await readFile(index);
+    for (const [text, local, fromBaseline] of [
+      ["line\r\n", [], [".gitattributes", "legacy"]],
+      ["line\n", ["legacy"], [".gitattributes"]],
+      ["changed\r\n", ["legacy"], [".gitattributes", "legacy"]],
+    ] as const) {
+      await writeFile(file, text);
+      await utimes(file, 123456, 123456);
+      await withDiagnosticSnapshot(directory, ".tasks", async snapshot => {
+        assert.deepEqual(await listGitChangedFiles(directory, snapshot), local);
+        assert.deepEqual(await listTaskChangedFilesSinceBaseline(directory, baseline, snapshot), fromBaseline);
+      });
+      assert.deepEqual(await readFile(index), before);
+    }
+  });
+});
+
+test("diagnostic worktree accepts an empty filter value and preserves binary changes", async () => {
+  await withTempDirectory(async directory => {
+    const git = (...args: string[]) => execFileAsync("git", args, { cwd: directory });
+    await git("init", "-q");
+    await writeFile(join(directory, ".gitattributes"), "plain filter=\nbytes -diff\n");
+    const files = ["plain", "bytes"];
+    for (const name of files) await writeFile(join(directory, name), "same");
+    await git("add", "--", ".gitattributes", ...files);
+    await git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "commit", "-qm", "filters");
+    const before = await readFile(join(directory, ".git/index"));
+    const read = () => withDiagnosticSnapshot(directory, ".tasks", snapshot => listGitChangedFiles(directory, snapshot));
+    for (const name of files) await utimes(join(directory, name), 123456, 123456);
+    assert.deepEqual(await read(), []);
+    for (const name of files) await writeFile(join(directory, name), "edit");
+    assert.deepEqual(await read(), ["bytes", "plain"]);
+    await writeFile(join(directory, "plain"), "same");
+    await utimes(join(directory, "plain"), 123456, 123456);
+    await git("config", "filter..clean", "node -e \"process.stdin.on('data', d => process.stdout.write(d.toString().toUpperCase()))\"");
+    assert.deepEqual(await read(), ["bytes", "plain"]);
+    assert.deepEqual(await readFile(join(directory, ".git/index")), before);
+  });
+});
+
 test("diagnostic worktree ignores stat-only changes on unusual Git names without splitting records", {
   skip: process.platform === "win32",
 }, async () => {

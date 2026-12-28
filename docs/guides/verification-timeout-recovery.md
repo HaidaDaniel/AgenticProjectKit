@@ -36,9 +36,11 @@ Omit `--plan` and `--json` when you intend to execute checks.
 
 On Git 2.43, a worktree diff can rewrite the index after an edit is
 undone, even with optional locks disabled. Diagnostic diffs suppress
-that refresh. They compare ambiguous modifications against the original
-Git blob in bounded batches. The comparison adds reads on edited files
-without creating a temporary index.
+that refresh. For ambiguous modifications they ask Git to compare
+content against the requested baseline in bounded batches, preserving
+its handling of indexed CRLF files under `text=auto`. A binary result
+needs an extra comparison because Git can report binary statistics
+even for identical bytes. No temporary index is created.
 
 Mode changes stay visible. Git handles line endings and working-tree
 encoding. A tracked symbolic link may be stored as a link or a file

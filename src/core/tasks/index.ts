@@ -2773,9 +2773,9 @@ export function verifyTaskFileScope(
 // Git 2.43 can refresh the real index during diff despite GIT_OPTIONAL_LOCKS=0.
 // With auto-refresh off, raw M records can be stat-only. Only suppress one
 // after comparing the worktree object with Git's original blob.
-async function diagnosticDiffPaths(root: string, fields: string[]): Promise<string[]> {
+async function diagnosticDiffPaths(root: string, fields: string[], args: readonly string[]): Promise<string[]> {
   const changed: string[] = [];
-  const compare = new Map<string, string>();
+  const compare: string[] = [];
   const base = await realpath(root);
   for (let i = 0; i < fields.length; i += 2) {
     const header = /^:(\d{6}) (\d{6}) ([0-9a-f]{40}|[0-9a-f]{64}) ([0-9a-f]{40}|[0-9a-f]{64}) ([ADMTUXB])$/.exec(fields[i]);
@@ -2803,33 +2803,46 @@ async function diagnosticDiffPaths(root: string, fields: string[]): Promise<stri
         changed.push(path);
       }
     } else if (info.isFile() && (before === "100644" || before === "100755")) {
-      compare.set(path, object);
+      compare.push(path);
     } else {
       changed.push(path);
     }
   }
-  for (const batch of gitPathspecBatches([...compare.keys()])) {
-    // Let Git handle built-in conversions, including working-tree-encoding.
-    // Keep paths with external clean filters in scope.
-    const attrs = await gitPaths(root, ["check-attr", "-z", "filter", "--", ...batch]);
-    if (attrs.length !== batch.length * 3) throw new Error("Incomplete Git filter inventory.");
+  for (const batch of gitPathspecBatches(compare)) {
+    // check-attr returns triples, including valid empty attribute values.
+    const attrs = (await gitOutput(root, ["check-attr", "-z", "filter", "--", ...batch])).split("\0");
+    if (attrs.pop() !== "" || attrs.length !== batch.length * 3) throw new Error("Incomplete Git filter inventory.");
+    // An empty filter name can still have a registered clean command.
+    const emptyDriver = attrs.includes("") && (await gitOutput(root, ["config", "--null", "--name-only", "--list"]))
+      .split("\0").some(key => /^filter\.\.(clean|process|required)$/.test(key));
     const regular = batch.filter((path, i) => {
       if (attrs[3 * i] !== path || attrs[3 * i + 1] !== "filter") throw new Error("Invalid Git filter inventory.");
-      if (attrs[3 * i + 2] === "unspecified" || attrs[3 * i + 2] === "unset") return true;
+      const value = attrs[3 * i + 2];
+      if (value === "unspecified" || value === "unset" || (value === "" && !emptyDriver)) return true;
       changed.push(path);
       return false;
     });
     if (!regular.length) continue;
-    // check-attr also prints these literal names for absent or unset
-    // attributes. Refuse ambiguous drivers instead of executing one.
-    const guards = ["unset", "unspecified"].flatMap(name => [
-      "-c", "filter." + name + ".clean=", "-c", "filter." + name + ".process=", "-c", "filter." + name + ".required=true",
+    // These names can overlap with check-attr's literal output. A named
+    // external filter must not run to dismiss a worktree change.
+    const guards = ["unset", "unspecified", ""].flatMap(name => [
+      "-c", "filter." + name + ".clean=", "-c", "filter." + name + ".process=",
+      "-c", "filter." + name + ".required=" + (name !== ""),
     ]);
-    const hashes = (await gitOutput(root, [...guards, "hash-object", "--", ...regular])).trimEnd().split(/\r?\n/);
-    if (hashes.length !== regular.length) throw new Error("Incomplete Git worktree comparison.");
-    for (const [i, path] of regular.entries()) {
-      if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(hashes[i])) throw new Error("Invalid Git worktree object ID.");
-      if (hashes[i] !== compare.get(path)) changed.push(path);
+    // Unlike hash-object, diff consults the existing index when deciding
+    // whether text=auto should preserve an already committed CRLF blob.
+    const diff = (format: string, paths: string[]) => [
+      "-c", "diff.autoRefreshIndex=false", ...guards,
+      ...args.flatMap(arg => arg === "--name-only" ? [format, "--no-color", "--no-textconv"] : [arg]),
+      "--", ...paths.map(path => ":(literal)" + path),
+    ];
+    const expected = new Set(regular);
+    for (const record of await gitPaths(root, diff("--numstat", regular))) {
+      const entry = /^(?:(\d+)\t\d+|-\t-)\t([\s\S]+)$/.exec(record);
+      if (!entry || !expected.delete(entry[2])) throw new Error("Unexpected Git worktree comparison.");
+      // Git emits a binary numstat row even for identical bytes after a
+      // timestamp change. A binary patch summary is empty for that case.
+      if (entry[1] !== undefined || await gitOutput(root, diff("--patch", [entry[2]]))) changed.push(entry[2]);
     }
   }
   return changed;
@@ -2864,7 +2877,7 @@ async function gitPaths(rootDirectory: string, args: readonly string[], diagnost
     if (start !== output.length) {
       throw new Error("Git path output is not NUL-terminated; attribution fails closed.");
     }
-    return worktree ? diagnosticDiffPaths(rootDirectory, paths) : paths;
+    return worktree ? diagnosticDiffPaths(rootDirectory, paths, args) : paths;
   };
   return diagnosticSnapshot ? diagnosticSnapshot.memo(rootDirectory, `git-paths:${JSON.stringify(args)}`, load) : load();
 }
