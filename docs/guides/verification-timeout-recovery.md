@@ -44,9 +44,11 @@ even for identical bytes. No temporary index is created.
 
 Mode changes stay visible. Git handles line endings and working-tree
 encoding. A tracked symbolic link may be stored as a link or a file
-containing the target name. A path with a custom clean filter can
-conservatively stay in scope. The extra comparison avoids using a
-custom filter to dismiss an edit.
+containing the target name. When a filter driver is configured, the
+comparison checks the paths that have a filter attribute. A matching
+path can conservatively stay in scope. The extra comparison avoids using
+a custom filter to dismiss an edit. A missing attribute remains distinct
+from a filter literally named `unspecified`.
 
 The original index and settings remain part of snapshot validation.
 A split index can cause Git to touch the shared index during status,

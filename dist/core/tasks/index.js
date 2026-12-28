@@ -2010,35 +2010,41 @@ async function diagnosticDiffPaths(root, fields, args) {
             changed.push(path);
         }
     }
+    if (!compare.length)
+        return changed;
+    // Read names only, once. An attribute name by itself does not establish
+    // that Git has an external command to run.
+    const drivers = new Set();
+    const keys = await gitOutput(root, ["config", "--null", "--name-only", "--list"]);
+    for (const key of keys.split("\0")) {
+        const driver = /^filter\.([\s\S]*)\.(?:clean|process|required)$/.exec(key);
+        if (driver)
+            drivers.add(driver[1]);
+    }
     for (const batch of gitPathspecBatches(compare)) {
-        // check-attr returns triples, including valid empty attribute values.
-        const attrs = (await gitOutput(root, ["check-attr", "-z", "filter", "--", ...batch])).split("\0");
-        if (attrs.pop() !== "" || attrs.length !== batch.length * 3)
-            throw new Error("Incomplete Git filter inventory.");
-        // An empty filter name can still have a registered clean command.
-        const emptyDriver = attrs.includes("") && (await gitOutput(root, ["config", "--null", "--name-only", "--list"]))
-            .split("\0").some(key => /^filter\.\.(clean|process|required)$/.test(key));
-        const regular = batch.filter((path, i) => {
-            if (attrs[3 * i] !== path || attrs[3 * i + 1] !== "filter")
-                throw new Error("Invalid Git filter inventory.");
-            const value = attrs[3 * i + 2];
-            if (value === "unspecified" || value === "unset" || (value === "" && !emptyDriver))
-                return true;
-            changed.push(path);
-            return false;
-        });
+        const filtered = new Set();
+        if (drivers.size) {
+            // --all omits missing attributes. Asking for "filter" explicitly
+            // conflates a missing attribute with a literal filter=unspecified.
+            const attrs = (await gitOutput(root, ["check-attr", "-z", "--all", "--", ...batch])).split("\0");
+            if (attrs.pop() !== "" || attrs.length % 3)
+                throw new Error("Incomplete Git filter inventory.");
+            const paths = new Set(batch);
+            for (let i = 0; i < attrs.length; i += 3) {
+                if (!paths.has(attrs[i]) || !attrs[i + 1])
+                    throw new Error("Invalid Git filter inventory.");
+                if (attrs[i + 1] === "filter" && drivers.has(attrs[i + 2]))
+                    filtered.add(attrs[i]);
+            }
+        }
+        changed.push(...filtered);
+        const regular = batch.filter(path => !filtered.has(path));
         if (!regular.length)
             continue;
-        // These names can overlap with check-attr's literal output. A named
-        // external filter must not run to dismiss a worktree change.
-        const guards = ["unset", "unspecified", ""].flatMap(name => [
-            "-c", "filter." + name + ".clean=", "-c", "filter." + name + ".process=",
-            "-c", "filter." + name + ".required=" + (name !== ""),
-        ]);
         // Unlike hash-object, diff consults the existing index when deciding
         // whether text=auto should preserve an already committed CRLF blob.
         const diff = (format, paths) => [
-            "-c", "diff.autoRefreshIndex=false", ...guards,
+            "-c", "diff.autoRefreshIndex=false",
             ...args.flatMap(arg => arg === "--name-only" ? [format, "--no-color", "--no-textconv"] : [arg]),
             "--", ...paths.map(path => ":(literal)" + path),
         ];

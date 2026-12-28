@@ -7747,6 +7747,35 @@ test("diagnostic worktree accepts an empty filter value and preserves binary cha
   });
 });
 
+test("diagnostic worktree distinguishes literal Git filter names from missing filter attributes", async () => {
+  await withTempDirectory(async directory => {
+    const git = (...args: string[]) => execFileAsync("git", args, { cwd: directory });
+    await git("init", "-q");
+    const files = ["explicit", "literal", "natural", "other", "reset"];
+    await writeFile(join(directory, ".gitattributes"),
+      "explicit filter=unset\nliteral filter=unspecified\nother filter=unused\nreset !filter\n");
+    for (const path of files) await writeFile(join(directory, path), "same");
+    await git("add", "--", ".gitattributes", ...files);
+    await git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "commit", "-qm", "filter names");
+    const before = await readFile(join(directory, ".git/index"));
+    const read = () => withDiagnosticSnapshot(directory, ".tasks", snapshot => listGitChangedFiles(directory, snapshot));
+    for (const path of files) await utimes(join(directory, path), 123456, 123456);
+    assert.deepEqual(await read(), []);
+    for (const path of files) await writeFile(join(directory, path), "changed");
+    assert.deepEqual(await read(), files);
+    for (const path of files) {
+      await writeFile(join(directory, path), "same");
+      await utimes(join(directory, path), 123456, 123456);
+    }
+    for (const name of ["unset", "unspecified"]) {
+      await git("config", "filter." + name + ".clean", "node -e \"process.stdin.on('data', d => process.stdout.write(d.toString().toUpperCase()))\"");
+    }
+    // Ordinary unfiltered paths remain clean even with a driver named 'unspecified'.
+    assert.deepEqual(await read(), ["explicit", "literal"]);
+    assert.deepEqual(await readFile(join(directory, ".git/index")), before);
+  });
+});
+
 test("diagnostic worktree ignores stat-only changes on unusual Git names without splitting records", {
   skip: process.platform === "win32",
 }, async () => {
