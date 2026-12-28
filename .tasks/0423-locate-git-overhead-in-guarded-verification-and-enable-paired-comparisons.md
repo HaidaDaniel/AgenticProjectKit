@@ -1,7 +1,7 @@
 # Task 0423 - Locate Git overhead in guarded verification and enable paired comparisons
 
-State: todo
-Owner: none
+State: doing
+Owner: codex-0423-20261228
 Mode: maintenance
 Lane: implementation
 Scope: performance,tests
@@ -56,9 +56,9 @@ Identify the largest source of repeated work in the v0.6.8 local guarded path be
 
 ## Verification
 
-- `{"id":"controls","type":"automated","required":true,"profile":"deterministic","environment":"local","command":"node --test scripts/benchmarks/verification-workflow.test.mjs"}`
-- `{"id":"static","type":"automated","required":true,"profile":"deterministic","environment":"local","command":"pnpm quality:static"}`
-- `{"id":"whitespace","type":"automated","required":true,"profile":"deterministic","environment":"local","command":"git diff --check 5a5f50b HEAD"}`
+- `{"id":"controls","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"node --test scripts/benchmarks/verification-workflow.test.mjs"}`
+- `{"id":"static","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"pnpm quality:static"}`
+- `{"id":"whitespace","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"git diff --check 5a5f50b HEAD"}`
 
 ## Documentation updates
 
