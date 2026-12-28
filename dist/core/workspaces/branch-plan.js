@@ -5,7 +5,7 @@ import { parseAgenticConfig, parseAgenticConfigJson } from "../config/schema.js"
 import { BRANCH_COORDINATION, BRANCH_PREFIXES } from "../config/types.js";
 import { requireCompleteGitHistory } from "../repository/lifecycle-sources.js";
 import { findTaskFile, loadTaskFile, parseTaskMarkdown, readTaskBaselineHistory, taskContractHash } from "../tasks/index.js";
-import { findWorktreeEntry, git, hashText, readAllWorkspaceIntents, readAllWorkspaceRecords, resolveCanonicalWorkspaceContext, } from "./index.js";
+import { findWorktreeEntry, git, hashText, readAllWorkspaceIntents, readAllWorkspaceRecords, readWorkspaceMarker, resolveCanonicalWorkspaceContext, worktreeGitDirectory, } from "./index.js";
 import { branchReservationId, COMMON_RESERVATIONS_DIR, readTaskReservation, resolveReservationContext, } from "./reservations.js";
 export const BRANCH_PLAN_PROTOCOL = "apk-branch-plan-v1";
 const INTENTS = [...BRANCH_PREFIXES, ...BRANCH_COORDINATION, "idea"];
@@ -56,7 +56,7 @@ async function verifyRef(root, branch) {
         throw new Error("Invalid branch name.");
     await git(root, ["check-ref-format", "--branch", branch]).catch(() => { throw new Error("Invalid Git branch name."); });
 }
-async function checkCollision(canonical, heads, branch, entries, resume, currentBranch) {
+async function checkCollision(canonical, heads, branch, entries, resume, currentBranch, retry) {
     await verifyRef(canonical.primaryRoot, branch);
     const ownPath = resume?.worktreePath ?? (currentBranch === branch ? canonical.invokingTop : undefined);
     if (heads.some((other) => collisions(branch, other) && (!ownPath || branch !== other))
@@ -77,11 +77,28 @@ async function checkCollision(canonical, heads, branch, entries, resume, current
     if (names.length > 8192)
         throw new Error("Branch reservation inventory exceeds the safety bound.");
     for (const name of names) {
-        if (!name.startsWith("branch-") || !name.endsWith(".json"))
+        if (!name.endsWith(".json"))
             continue;
         const id = name.slice(0, -5);
         const reservation = await readTaskReservation(canonical.primaryRoot, id, context);
-        if (!reservation?.branch || branchReservationId(reservation.branch) !== id)
+        if (!reservation)
+            throw new Error("Reservation inventory changed. Preview again.");
+        if (!id.startsWith("branch-")) {
+            // A task reservation is the only durable choice between initial reservation
+            // and branch reservation. Other tasks must respect it even after a crash.
+            const selection = reservation.branchSelection;
+            if (selection === undefined)
+                continue;
+            if (!isBranchSelection(selection) || (reservation.branch && reservation.branch !== selection.branch)) {
+                throw new Error("Invalid task branch selection.");
+            }
+            if (collisions(branch, selection.branch)
+                && !(retry && id === retry.taskId && selection.planId === retry.planId && selection.branch === branch)) {
+                throw new Error(`Branch collision with task reservation for ${branch}.`);
+            }
+            continue;
+        }
+        if (!reservation.branch || branchReservationId(reservation.branch) !== id)
             throw new Error("Invalid branch reservation.");
         if (collisions(branch, reservation.branch)
             && !(resume && reservation.workspaceId === resume.id && reservation.branch === branch && reservation.owner === resume.owner)) {
@@ -247,7 +264,7 @@ export async function resolveBranchPlan(input, direct = false) {
             await requirePolicyAt(root, checkout.head, policyId, config.taskDirectory);
             await requireCleanIndex(root, CONFIG_PATH);
         }
-        await checkCollision(canonical, heads, branch, entries, previous);
+        await checkCollision(canonical, heads, branch, entries, previous, undefined, saved && taskId ? { taskId, planId: saved.planId } : undefined);
         if (direct && saved && previous?.worktreePath === canonical.invokingTop && task?.state === "todo") {
             await verifyPinnedTodo(root, task, config.taskDirectory, sha, saved);
         }
@@ -406,12 +423,18 @@ export async function directBranchAdmission(root, taskId) {
         const linked = await lstat(join(root, ".git")).then((info) => info.isFile(), () => false);
         if (!linked)
             return undefined;
+        const mismatch = "Managed workspace policy differs from the original selection.";
+        if ((await readTaskReservation(root, taskId))?.branchSelection)
+            throw new Error(mismatch);
+        // A .git file is also used by ordinary separate-git-dir repositories.
+        // Only a managed marker warrants requiring the canonical workspace layout.
+        const admin = await worktreeGitDirectory(root);
+        if (!admin || !await readWorkspaceMarker(admin))
+            return undefined;
         const canonical = await resolveCanonicalWorkspaceContext(root);
         const { records } = await readAllWorkspaceRecords(canonical.primaryRoot);
-        if (records.some((record) => record.worktreePath === canonical.invokingTop && record.branchSelection)
-            || (await readTaskReservation(root, taskId))?.branchSelection) {
-            throw new Error("Managed workspace policy differs from the original selection.");
-        }
+        if (records.some((record) => record.worktreePath === canonical.invokingTop && record.branchSelection))
+            throw new Error(mismatch);
         return undefined;
     }
     const plan = await resolveBranchPlan({ rootDirectory: root, taskId }, true);

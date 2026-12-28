@@ -2,7 +2,7 @@
 
 ## Branch planning
 
-0428 adds the [local branch planner](guides/branch-policy.md), optional repository roles, a guarded workspace path and direct implementation checks. Focused tests exercise stale decisions, collisions, parallel work, interrupted preparation, old records and read-only previews with performance tracing active.
+0428 adds the [local branch planner](guides/branch-policy.md), optional repository roles, a guarded workspace path and direct implementation checks. Focused tests exercise stale decisions, collisions, parallel work, interrupted preparation, old records and read-only previews with performance tracing active. Review exposed a direct claim regression for separate Git directories and a missing collision check during interrupted reservation. The corrected checks distinguish managed checkouts and preserve reserved branch prefixes before a worktree exists.
 
 ## Installation identity
 

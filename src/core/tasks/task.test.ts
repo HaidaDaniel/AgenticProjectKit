@@ -21442,3 +21442,43 @@ test("branch policy rejects staged-only changes and permits reclaim after a rele
     assert.equal((await readTaskBaselineHistory(checkoutPath, input.taskId)).length, 3);
   });
 });
+
+test("branch policy preserves no-policy direct claim in a separate Git directory", async () => {
+  await withTempDirectory(async (directory) => {
+    const rootDirectory = join(directory, "project");
+    await execFileAsync("git", ["init", "-q", "--separate-git-dir", join(directory, "admin"), rootDirectory]);
+    await initClaimRepo(rootDirectory);
+    await registerAgent(rootDirectory, { id: "owner-a", platform: "generic", model: "fixture" });
+    const input = { rootDirectory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" };
+    assert.equal((await claimTask(input)).state, "doing");
+    assert.equal((await releaseTask(input)).state, "todo");
+    await assert.rejects(prepareWorkspace(input), /Unsupported workspace layout/);
+  });
+});
+
+test("branch policy reserves a folded prefix in the initial task reservation before an intent exists", async () => {
+  const { resolveBranchPlan } = await import("../workspaces/branch-plan.js");
+  await withTempDirectory(async (directory) => {
+    const { input, git, taskPath } = await branchPolicyRepo(directory, "warn");
+    const otherPath = join(directory, ".tasks/0008-second.md");
+    const { task } = await loadTaskFile(taskPath);
+    await writeTaskFile(otherPath, { ...task, id: "0008" }, directory);
+    await git("add", otherPath);
+    await git("commit", "-qm", "Second contract");
+    const first = { ...input, branch: "Held/one" };
+    await assert.rejects(prepareWorkspace({ ...first, hooks: { afterReservation: () => { throw new Error("interrupted"); } } }), /interrupted/);
+    const prior = await readTaskReservation(directory, input.taskId);
+    assert.equal(prior?.branchSelection?.branch, first.branch);
+    assert.equal((await readAllWorkspaceRecords(directory)).records.length, 0);
+    for (const branch of ["held/one/sub", "HELD", "Held/ONE"]) {
+      const other = { ...input, taskId: "0008", branch };
+      await assert.rejects(resolveBranchPlan(other), /collision/);
+      await assert.rejects(prepareWorkspace(other), /collision/);
+      assert.equal(await readTaskReservation(directory, other.taskId), undefined);
+      assert.deepEqual(await readTaskReservation(directory, input.taskId), prior);
+    }
+    const result = await prepareWorkspace(input);
+    assert.equal(result.record.branch, first.branch);
+    assert.equal(result.record.branchSelection?.planId, prior?.branchSelection?.planId);
+  });
+});

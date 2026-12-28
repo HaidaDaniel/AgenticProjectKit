@@ -1,6 +1,6 @@
 # Task 0428 - Resolve repository branch plans and enforce mutation policy
 
-State: doing
+State: review
 Owner: apk-policy-428
 Mode: maintenance
 Lane: consolidation
