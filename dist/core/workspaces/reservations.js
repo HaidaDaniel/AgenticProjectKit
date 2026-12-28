@@ -181,6 +181,7 @@ export async function acquireTaskReservationDetailed(rootDirectory, taskId, owne
         checkoutId,
         commonId: context.commonId,
         ...(options.branch ? { branch: options.branch } : {}),
+        ...(options.branchSelection ? { branchSelection: options.branchSelection } : {}),
         ...(options.workspaceId ? { workspaceId: options.workspaceId } : {}),
         createdAt: new Date().toISOString(),
     };
@@ -241,11 +242,18 @@ export async function rebindTaskReservation(rootDirectory, taskId, owner, target
     const next = {
         protocol: TASK_RESERVATION_PROTOCOL,
         taskId: existing.taskId,
+        ...(existing.branchSelection ? { branchSelection: existing.branchSelection } : {}),
         owner: existing.owner,
         checkoutId,
         commonId: existing.commonId,
         createdAt: new Date().toISOString(),
     };
+    if (target.branchSelection !== undefined) {
+        if (target.branchSelection === null)
+            delete next.branchSelection;
+        else
+            next.branchSelection = target.branchSelection;
+    }
     if (target.branch !== undefined) {
         if (target.branch !== null)
             next.branch = target.branch;
@@ -262,6 +270,7 @@ export async function rebindTaskReservation(rootDirectory, taskId, owner, target
     }
     if (next.checkoutId === existing.checkoutId
         && next.branch === existing.branch
+        && next.branchSelection === existing.branchSelection
         && next.workspaceId === existing.workspaceId)
         return existing;
     const path = reservationPath(context, taskId);

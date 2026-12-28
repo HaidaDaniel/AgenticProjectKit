@@ -1,5 +1,9 @@
 # Progress
 
+## Branch planning
+
+0428 adds the [local branch planner](guides/branch-policy.md), optional repository roles, a guarded workspace path and direct implementation checks. Focused tests exercise stale decisions, collisions, parallel work, interrupted preparation, old records and read-only previews with performance tracing active.
+
 ## Installation identity
 
 0426 adds the offline [installation report](guides/installation-identity.md). A sanitized reproduction exposed both a rejected pnpm manager preface and a false match with a conflicting tarball. The new reader binds one project document. Four isolated installs shared a version banner and produced four different distribution hashes. Review identified false matches caused by non-ASCII whitespace, sequence markers and missing block values. Regression fixtures now cover these cases.

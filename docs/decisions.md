@@ -3044,3 +3044,11 @@ Status: implemented in task 0427
 Use the existing bounded DAG and merge proofs for both short and long reports. Continue through overlap and freshness checks on the entire interval. A failed proof cannot contribute exclusions. Only the text renderer shortens attribution rows. Keep complete gate and provenance JSON, candidate fingerprints and review requirements unchanged.
 
 The evidence reader accepts replay lists up to the technical bounds of 128 commits and 512 files. New completion records with exclusions add an ordered digest outside the subject to detect missing or reordered inputs before committed-tree replay. Preserve prior evidence in place. The [task system](task-system.md) describes the append-only trust boundary and the limits of older readers. Keep command-local Git batching and the existing journal and DAG budgets.
+
+## ADR-0153 - Resolve local branch plans before workspace mutation
+
+Status: implemented in task 0428
+
+A repository may opt into named roles and deterministic Git branches using [branch policy](guides/branch-policy.md). Keep legacy behavior in repositories without a policy. Use a local, versioned preview for agents and optional adapters. The same resolver checks new managed creation under workspace and common task locks and guards direct claim and mutable worker issuance under their existing locks. A bare version banner, branch name or tracking ref establishes no authority.
+
+Keep the initial choice on existing reservation, intent and workspace records. Preserve the prior reader path for legacy operations. Require branch ownership, candidate verification and separate integration and cleanup proofs as before. Coordination on integration is limited to named repository actions. Git publication, hosting control and deployment remain outside APK.

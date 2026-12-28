@@ -21168,3 +21168,277 @@ for (const scenario of ["direct", "release", "blocked-todo", "multiple", "recove
     });
   });
 }
+
+async function branchPolicyRepo(directory: string, mode = "enforce") {
+  const { taskPath } = await initClaimRepo(directory);
+  const git = (...args: string[]) => execFileAsync("git", args, { cwd: directory });
+  const config = join(directory, ".agentic", "config.json");
+  const policy = { mode, integration: "staging", stable: "trunk", prefixes: { task: "feature" } };
+  await registerAgent(directory, { id: "owner-a", platform: "generic", model: "fixture" });
+  await writeFile(config, JSON.stringify({ branchPolicy: policy }));
+  await git("add", "-f", ".agentic/config.json");
+  await git("commit", "-qm", "Policy");
+  await git("branch", "-m", "staging");
+  await git("branch", "trunk");
+  return { taskPath, config, policy, git, input: { rootDirectory: directory, taskId: "0007", owner: "owner-a" } };
+}
+
+test("branch plan resolves roles, placement, custom targets and detached HEAD without trusting tracking refs", async () => {
+  const { resolveBranchPlan } = await import("../workspaces/branch-plan.js");
+  await withTempDirectory(async (rootDirectory) => {
+    const { input, git, config, policy } = await branchPolicyRepo(rootDirectory);
+    const plan = await resolveBranchPlan(input);
+    assert.equal(plan.currentRef, "refs/heads/staging");
+    assert.equal(plan.currentRole, "integration");
+    assert.equal(plan.baseRef, "refs/heads/staging");
+    assert.equal(plan.target, "staging");
+    assert.equal(plan.branch, "feature/0007-recovery-fixture");
+    const hotfix = await resolveBranchPlan({ ...input, intent: "hotfix" });
+    assert.equal(hotfix.baseRef, "refs/heads/trunk");
+    assert.equal(hotfix.branch, "hotfix/0007-recovery-fixture");
+    for (const intent of ["planning", "research", "sprint"]) {
+      const result = await resolveBranchPlan({ rootDirectory, intent, topic: "Café notes" });
+      assert.equal(result.branch, intent + "/caf-notes");
+      assert.equal(result.target, "staging");
+      if (intent === "planning") assert.match(result.nextAction, /docs\/handoff\/caf-notes.md/);
+    }
+    assert.equal((await resolveBranchPlan({ rootDirectory, intent: "idea" })).branch, null);
+    assert.equal((await resolveBranchPlan({ rootDirectory, intent: "release", topic: "v1.2.3", baseline: plan.baselineHeadSha! })).branch, "release/v1.2.3");
+    await assert.rejects(resolveBranchPlan({ rootDirectory, intent: "release", topic: "v1.2.3" }), /candidate/);
+    for (const intent of ["contracts", "integration", "recovery"]) {
+      assert.deepEqual((await resolveBranchPlan({ rootDirectory, intent })).exceptions, [intent]);
+    }
+    await git("branch", "sprint/pair");
+    assert.equal((await resolveBranchPlan({ ...input, target: "sprint/pair" })).baseRef, "refs/heads/sprint/pair");
+    await assert.rejects(resolveBranchPlan({ ...input, target: "trunk" }), /target/);
+    await git("switch", "--detach", "-q");
+    assert.equal((await resolveBranchPlan(input)).currentRef, null);
+    await writeFile(config, JSON.stringify({ branchPolicy: { ...policy, integration: "missing", coordination: [] } }));
+    await git("update-ref", "refs/remotes/origin/missing", "HEAD");
+    await assert.rejects(resolveBranchPlan(input), /Missing or ambiguous/);
+    await assert.rejects(resolveBranchPlan({ rootDirectory, intent: "contracts" }), /disabled/);
+  });
+});
+
+test("branch policy rejects changed base, policy and uncommitted task under the coordination lock before reserving", async () => {
+  const { resolveBranchPlan } = await import("../workspaces/branch-plan.js");
+  for (const drift of ["policy", "base", "task", "missing"]) {
+    await withTempDirectory(async (directory) => {
+      const { config, policy, taskPath, git, input } = await branchPolicyRepo(directory);
+      const plan = await resolveBranchPlan(input);
+      await assert.rejects(prepareWorkspace({ ...input, expectPlan: plan.planId, coordination: {
+        afterAcquire: async () => {
+          if (drift === "policy") await writeFile(config, JSON.stringify({ branchPolicy: { ...policy, mode: "warn" } }));
+          if (drift === "base") await git("commit", "--allow-empty", "-qm", "Moved tip");
+          if (drift === "task") await writeFile(taskPath, (await readFile(taskPath, "utf8")).replace("Recovery fixture", "Changed"));
+          if (drift === "missing") await git("rm", "--cached", "--quiet", taskPath).then(() => git("commit", "-qm", "Untracked contract"));
+        },
+      } }), /Stale branch plan|same committed free todo|Commit task|committed policy/);
+      assert.equal(await readTaskReservation(directory, input.taskId), undefined);
+      assert.equal((await readAllWorkspaceRecords(directory)).records.length, 0);
+      assert.equal((await git("branch", "--list", "feature/*")).stdout, "");
+    });
+  }
+});
+
+test("branch policy pins interrupted selection across retries, title changes and tip advancement", { timeout: 60_000 }, async () => {
+  const { resolveBranchPlan } = await import("../workspaces/branch-plan.js");
+  for (const phase of ["afterReservation", "afterWorktree", "afterRebind", "afterRecord", "afterClaim"] as const) {
+    await withTempDirectory(async (directory) => {
+      const { taskPath, git, input } = await branchPolicyRepo(directory);
+      const plan = await resolveBranchPlan(input);
+      await assert.rejects(prepareWorkspace({ ...input, hooks: { [phase]: () => { throw new Error("interrupted"); } } }), /interrupted/);
+      await writeFile(taskPath, (await readFile(taskPath, "utf8")).replace("Recovery fixture", "Replacement title"));
+      await git("commit", "-qm", "Retitle", "--", taskPath);
+      const resume = await resolveBranchPlan(input);
+      assert.equal(resume.resume, true);
+      assert.equal(resume.planId, plan.planId);
+      await assert.rejects(prepareWorkspace({ ...input, branch: "other" }), /conflicts/);
+      const result = await prepareWorkspace({ ...input, expectPlan: plan.planId });
+      assert.equal(result.record.branch, plan.branch);
+      assert.equal(result.record.baselineHeadSha, plan.baselineHeadSha);
+      assert.equal(result.record.branchSelection?.target, "staging");
+      assert.equal((await readAllWorkspaceRecords(directory)).records.length, 1);
+      await assert.rejects(removeWorkspace({ rootDirectory: directory, id: result.record.id, target: "staging" }), /uncommitted|terminal/);
+    });
+  }
+});
+
+test("branch policy rejects folded, prefix, reserved and foreign intent collisions before task reservation", async () => {
+  for (const collision of ["FEATURE/0007-recovery-fixture", "feature", "feature/0007-recovery-fixture/x", "reserved", "intent"]) {
+    await withTempDirectory(async (directory) => {
+      const { git, input } = await branchPolicyRepo(directory);
+      const branch = "FEATURE/0007-recovery-fixture";
+      if (collision === "reserved") await acquireTaskReservation(directory, branchReservationId(branch), "other", { branch, workspaceId: "other" });
+      else if (collision === "intent") {
+        const path = join(directory, ".agentic/workspaces/intents");
+        await mkdir(path, { recursive: true });
+        await writeFile(join(path, "other.json"), JSON.stringify({ protocol: "apk-workspace-intent-v1", id: "other",
+          taskId: "1001", owner: "other", branch, baselineHeadSha: "a".repeat(40), worktreePath: "held", repositoryId: "other", worktreeId: "other" }));
+      } else await git("branch", collision);
+      await assert.rejects(prepareWorkspace(input), /collision/);
+      assert.equal(await readTaskReservation(directory, input.taskId), undefined);
+    });
+  }
+});
+
+test("branch policy keeps a legacy selection after opt-in and fails closed on conflicting recorded decisions", async () => {
+  const { resolveBranchPlan } = await import("../workspaces/branch-plan.js");
+  await withTempDirectory(async (directory) => {
+    const { config, input, git, policy } = await branchPolicyRepo(directory, "off");
+    const result = await prepareWorkspace({ ...input, branch: "legacy-name" });
+    await writeFile(config, JSON.stringify({ branchPolicy: { ...policy, mode: "enforce" } }));
+    await git("commit", "-qm", "Opt in", "--", config);
+    const plan = await resolveBranchPlan(input);
+    assert.equal(plan.branch, "legacy-name");
+    assert.equal(plan.policyId, "legacy");
+    assert.equal((await prepareWorkspace(input)).record.id, result.record.id);
+  });
+  await withTempDirectory(async (directory) => {
+    const { input } = await branchPolicyRepo(directory);
+    await assert.rejects(prepareWorkspace({ ...input, hooks: { afterRecord: () => { throw new Error("interrupted"); } } }), /interrupted/);
+    const [record] = (await readAllWorkspaceRecords(directory)).records;
+    assert.ok(record.branchSelection);
+    const path = workspaceRecordPath(directory, record.id);
+    await writeFile(path, JSON.stringify({ ...record, branchSelection: { ...record.branchSelection, planId: "0".repeat(64) } }));
+    await assert.rejects(prepareWorkspace(input), /selection differs/);
+  });
+});
+
+test("branch plan requires a committed policy and full history on local branches", async () => {
+  await withTempDirectory(async (directory) => {
+    const { config, input, git, policy } = await branchPolicyRepo(directory);
+    await writeFile(config, JSON.stringify({ branchPolicy: { ...policy, prefixes: { task: "other" } } }));
+    await assert.rejects(prepareWorkspace(input), /committed policy/);
+    await writeFile(config, JSON.stringify({ branchPolicy: policy }));
+    await git("switch", "-q", "-c", "old");
+    await git("branch", "-f", "staging", "HEAD^");
+    await assert.rejects(prepareWorkspace(input), /committed policy/);
+    await writeFile(join(directory, ".git/shallow"), (await git("rev-parse", "HEAD")).stdout);
+    await assert.rejects(prepareWorkspace(input), /shallow/);
+    assert.equal(await readTaskReservation(directory, input.taskId), undefined);
+  });
+});
+
+test("branch policy warns on direct work, blocks protected claims, mutable worker issuance and detached work", async () => {
+  const { startWork } = await import("../work/index.js");
+  await withTempDirectory(async (directory) => {
+    const { git, input, config, policy } = await branchPolicyRepo(directory);
+    const worker = { ...input, role: "implement" as const, target: "codex", level: 1 as const };
+    const claim = { ...input, taskDirectory: ".tasks" };
+    await writeFile(config, "{}");
+    await assert.rejects(claimTask(claim), /disabling branch admission/);
+    await writeFile(config, JSON.stringify({ branchPolicy: policy }));
+    await assert.rejects(claimTask(claim), /direct implementation/);
+    await assert.rejects(startWork(worker), /direct implementation/);
+    await git("switch", "-q", "trunk");
+    await assert.rejects(startWork(worker), /direct implementation/);
+    await git("switch", "-q", "--detach");
+    await assert.rejects(claimTask(claim), /detached/);
+    assert.equal(await readTaskReservation(directory, input.taskId), undefined);
+    await git("switch", "-q", "-c", "feature/0007-recovery-fixture");
+    await claimTask(claim);
+    await git("switch", "-q", "trunk");
+    await assert.rejects(startWork(worker), /direct implementation/);
+    await reviewTask(claim);
+    await assert.rejects(startWork({ ...worker, role: "fix" }), /direct implementation/);
+    await assert.rejects(stat(join(directory, ".agentic/sessions")), { code: "ENOENT" });
+    await releaseTask(claim);
+    await writeFile(config, JSON.stringify({ branchPolicy: { ...policy, mode: "warn" } }));
+    await git("commit", "-qm", "Warn", "--", config);
+    await git("switch", "-q", "staging");
+    await git("merge", "--ff-only", "trunk");
+    const warnings: string[] = [];
+    await claimTask({ ...claim, onBranchWarning: (warning) => warnings.push(warning) });
+    assert.match(warnings[0], /direct implementation/);
+    await assert.rejects(createWorkspace(input), /collision/);
+    await assert.rejects(createWorkspace({ ...input, branch: "Trunk" }), /protected role/);
+    const created = await createWorkspace({ ...input, branch: "alternative" });
+    assert.equal(created.record.branch, "alternative");
+  });
+});
+
+test("branch policy holds interrupted unclaimed checkouts with changed HEAD, policy or material task", { timeout: 60_000 }, async () => {
+  for (const phase of ["afterWorktree", "afterRecord"] as const) {
+    await withTempDirectory(async (directory) => {
+      const { input, taskPath } = await branchPolicyRepo(directory);
+      await assert.rejects(prepareWorkspace({ ...input, hooks: { [phase]: () => { throw new Error("interrupted"); } } }), /interrupted/);
+      const target = join(directory, ".apk-workspaces/prepare-0007");
+      const reservation = await readTaskReservation(directory, input.taskId);
+      const records = await readAllWorkspaceRecords(directory);
+      for (const [path, change] of [[join(target, ".tasks", basename(taskPath)), "task"], [join(target, ".agentic/config.json"), "policy"]]) {
+        const original = await readFile(path, "utf8");
+        await writeFile(path, change === "task" ? original.replace("Recovery fixture", "Changed") : "{}");
+        await assert.rejects(prepareWorkspace(input), /committed free todo|policy/);
+        assert.deepEqual(await readTaskReservation(directory, input.taskId), reservation);
+        assert.deepEqual(await readAllWorkspaceRecords(directory), records);
+        await writeFile(path, original);
+      }
+      await execFileAsync("git", ["commit", "--allow-empty", "-qm", "Unexpected advance"], { cwd: target });
+      await assert.rejects(prepareWorkspace(input), /HEAD/);
+      assert.deepEqual(await readTaskReservation(directory, input.taskId), reservation);
+      assert.deepEqual(await readAllWorkspaceRecords(directory), records);
+    });
+  }
+});
+
+test("branch policy refuses collisions on direct task branches except the invoking exact HEAD", async () => {
+  await withTempDirectory(async (directory) => {
+    const { input, git } = await branchPolicyRepo(directory);
+    const claim = { ...input, taskDirectory: ".tasks" };
+    await git("switch", "-q", "-c", "feature/0007-recovery-fixture");
+    const branch = "FEATURE/0007-recovery-fixture/conflict";
+    await acquireTaskReservation(directory, branchReservationId(branch), "other", { branch, workspaceId: "other" });
+    await assert.rejects(claimTask(claim), /collision/);
+    await forceReleaseTaskReservation(directory, branchReservationId(branch), "other");
+    if (process.platform === "linux") {
+      await git("branch", branch);
+      await assert.rejects(claimTask(claim), /collision/);
+    }
+    assert.equal(await readTaskReservation(directory, input.taskId), undefined);
+  });
+});
+
+test("branch policy refuses downgrading an active managed worker even after committing a different config", async () => {
+  const { startWork } = await import("../work/index.js");
+  await withTempDirectory(async (directory) => {
+    const { input, policy } = await branchPolicyRepo(directory);
+    const { checkoutPath } = await prepareWorkspace(input);
+    const git = (...args: string[]) => execFileAsync("git", args, { cwd: checkoutPath });
+    const worker = { ...input, rootDirectory: checkoutPath, role: "implement" as const, target: "codex", level: 1 as const };
+    await git("switch", "-q", "trunk");
+    await assert.rejects(startWork(worker), /branch or checkout/);
+    for (const mode of ["warn", "off"]) {
+      await writeFile(join(checkoutPath, ".agentic/config.json"), JSON.stringify({ branchPolicy: { ...policy, mode } }));
+      await assert.rejects(startWork(worker), /policy/);
+      await git("commit", "-qm", "Attempt to change policy", "--", ".agentic/config.json");
+      await assert.rejects(startWork(worker), /policy/);
+    }
+    await assert.rejects(stat(join(checkoutPath, ".agentic/sessions")), { code: "ENOENT" });
+  });
+});
+
+test("branch policy rejects staged-only changes and permits reclaim after a released owned commit", async () => {
+  for (const file of ["task", "config"]) {
+    await withTempDirectory(async (directory) => {
+      const { input, taskPath, git, config } = await branchPolicyRepo(directory);
+      const path = file === "task" ? taskPath : config;
+      const original = await readFile(path, "utf8");
+      await writeFile(path, original.replace("enforce", "warn").replace("Recovery fixture", "Different"));
+      await git("add", "-f", path);
+      await writeFile(path, original);
+      await assert.rejects(prepareWorkspace(input), /Staged/);
+      assert.equal(await readTaskReservation(directory, input.taskId), undefined);
+    });
+  }
+  await withTempDirectory(async (directory) => {
+    const { input } = await branchPolicyRepo(directory);
+    const { checkoutPath } = await prepareWorkspace(input);
+    const claim = { ...input, rootDirectory: checkoutPath, taskDirectory: ".tasks" };
+    await writeFile(join(checkoutPath, "src/seed.ts"), "export const seed = false;\n");
+    await execFileAsync("git", ["commit", "-qm", "Owned change", "--", "src/seed.ts"], { cwd: checkoutPath });
+    await releaseTask(claim);
+    assert.equal((await claimTask(claim)).state, "doing");
+    assert.equal((await readTaskBaselineHistory(checkoutPath, input.taskId)).length, 3);
+  });
+});

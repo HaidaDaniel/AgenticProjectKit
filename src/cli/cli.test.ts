@@ -7213,3 +7213,55 @@ test("force release refuses a concurrently changed branch/workspace reservation"
     assert.equal(remaining.workspaceId, "ws-1");
   });
 });
+
+test("CLI workspaces plan produces a pure, versioned preview and consumes the pinned decision once", { timeout: 60_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    const git = (...args: string[]) => execFileAsync("git", args, { cwd: directory });
+    const run = (...args: string[]) => runCli(["workspaces", ...args], directory);
+    await initGitRepo(directory);
+    await writeTaskFile(directory, "0001", "todo", "none");
+    await mkdir(join(directory, ".agentic"), { recursive: true });
+    const configPath = join(directory, ".agentic/config.json");
+    await writeFile(configPath, JSON.stringify({ branchPolicy: { mode: "enforce" } }));
+    await git("add", ".agentic/config.json", ".tasks/0001-task.md");
+    await git("commit", "-qm", "Contract");
+    await git("branch", "-m", "stage");
+    await git("remote", "add", "origin", "file:///never-fetch");
+    assert.equal((await runCli(["agent", "register", "--id", "owner", "--platform", "generic", "--model", "fixture"], directory)).exitCode, 0);
+    assert.equal((await runCli(["perf", "start", "--label", "read-only"], directory)).exitCode, 0);
+    assert.equal((await runCli(["perf", "status"], directory)).exitCode, 0);
+    const trace = join(directory, ".agentic/perf/trace.jsonl");
+    const observe = async () => ({
+      files: (await readdir(directory, { recursive: true })).sort(),
+      index: await readFile(join(directory, ".git/index")),
+      task: await readFile(join(directory, ".tasks/0001-task.md")),
+      perf: await readFile(trace, "utf8"),
+      refs: (await git("show-ref")).stdout,
+    });
+    const before = await observe();
+    const result = await run("plan", "--task", "0001", "--json");
+    assert.equal(result.exitCode, 0, result.stdout + result.stderr);
+    const plan = JSON.parse(result.stdout);
+    assert.equal(plan.protocol, "apk-branch-plan-v1");
+    assert.equal(plan.branch, "task/0001-task");
+    assert.equal(plan.target, "stage");
+    assert.match(plan.planId, /^[a-f0-9]{64}$/);
+    assert.equal((await run("plan", "--task", "0001", "--json")).stdout, result.stdout);
+    assert.match((await run("plan", "--task", "0001")).stdout, /Base: refs\/heads\/stage/);
+    assert.equal((await run("plan", "--task", "0001", "--task", "0002", "--json")).exitCode, 1);
+    assert.deepEqual(await observe(), before);
+    const request = ["prepare", "--owner", "owner", "--task", "0001", "--branch", plan.branch, "--baseline", plan.baselineHeadSha, "--json"];
+    assert.equal((await run(...request, "--expect-plan", "stale")).exitCode, 1);
+    assert.equal(await pathExistsForTest(join(directory, ".git/apk-reservations/0001.json")), false);
+    const prepared = await run(...request, "--expect-plan", plan.planId);
+    assert.equal(prepared.exitCode, 0, prepared.stderr);
+    const receipt = JSON.parse(prepared.stdout);
+    assert.equal(receipt.workspace.branch, plan.branch);
+    assert.equal(receipt.workspace.baselineHeadSha, plan.baselineHeadSha);
+    assert.equal(receipt.workspace.branchSelection.planId, plan.planId);
+    assert.equal(receipt.claimed, true);
+    assert.equal(receipt.workspace.worktreePath, receipt.checkoutPath);
+    const retry = JSON.parse((await run(...request, "--expect-plan", plan.planId)).stdout);
+    assert.equal(retry.checkoutPath, receipt.checkoutPath);
+  });
+});

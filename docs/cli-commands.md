@@ -123,8 +123,9 @@ The command synopsis and option list below are rendered from `src/cli/command-re
 - `apkit work result <task-id> --owner <agent-id> --run-id <run-id> --role <implement|review|fix|verify> --status <completed|failed|changes_requested> [--commit-id <sha>] [--diff-id <id>] [--evidence-json <json>] [--finding <text>] [--reason <text>] [--json]` - submit a result for the exact activated worker run; results do not replace canonical verification or review evidence. A completed review pass requires each optional finding and reason to be one line starting with `advisory: `; report defects as changes_requested with a reason.
 - `apkit work result <task-id> --owner <agent-id> --result-json <json> [--json]` - submit the complete JSON-compatible result instead of individual result fields; never combine it with conflicting or duplicate result options.
 - `apkit workers [--json]` - project declared availability/capacity and canonical issued sessions; does not claim live process state.
-- `apkit workspaces create --task <task-id> --owner <agent-id> [--resource <worker-id>] [--run <run-id>] [--branch <name>] [--name <dir>] [--baseline <ref>] [--json]` - create a worktree after validating task/run/resource binding and path ownership; returns the usable checkout path.
-- `apkit workspaces prepare --task <task-id> --owner <agent-id> [--branch <name>] [--name <dir>] [--baseline <ref>] [--json]` - one-step coordinator prepare: reserve, create the canonical worktree, claim and return the exact cwd.
+- `apkit workspaces plan [--task <task-id>] [--intent <intent>] [--topic <topic>] [--target <branch>] [--branch <name>] [--baseline <ref>] [--json]` - preview local branch intent, baseline and target without reserving or writing.
+- `apkit workspaces create --task <task-id> --owner <agent-id> [--resource <worker-id>] [--run <run-id>] [--branch <name>] [--name <dir>] [--baseline <ref>] [--intent task|hotfix] [--target <branch>] [--expect-plan <plan-id>] [--json]` - create a worktree after validating task/run/resource binding and path ownership; returns the usable checkout path.
+- `apkit workspaces prepare --task <task-id> --owner <agent-id> [--branch <name>] [--name <dir>] [--baseline <ref>] [--intent task|hotfix] [--target <branch>] [--expect-plan <plan-id>] [--json]` - one-step coordinator prepare: reserve, create the canonical worktree, claim and return the exact cwd.
 - `apkit workspaces list [--json]` - list bounded APK-managed workspace state.
 - `apkit workspaces status [--json]` - inspect one or all managed workspace states.
 - `apkit workspaces inventory [--json] [--paths]` - read-only view of native Git common-store worktree registrations and proved APK ownership.
@@ -133,6 +134,8 @@ The command synopsis and option list below are rendered from `src/cli/command-re
 <!-- END GENERATED CLI COMMAND REFERENCE -->
 
 `apk sync --write` regenerates the committed `AGENTS.md` from the neutral policy; `CLAUDE.md` and `GEMINI.md` remain thin imports. The generated workspace guidance states the canonical primary `.apk-workspaces/` base, the coordinator checkout cwd, cwd-local `tmp/apk/` scratch, explicit operator approval for sibling copies/independent clones/external paths, and that the policy is cooperative rather than OS-level isolation.
+
+`workspaces plan` returns a local [branch plan](guides/branch-policy.md) without claiming, fetching or writing. Use `--task <task-id> --json` for a task or `--intent planning --topic <topic>` for a handoff. Check the exit code and plan ID before passing `--expect-plan <plan-id>` to prepare or create.
 
 `workspaces prepare` is the coordinator path: it reserves an unclaimed todo task, creates the canonical managed worktree, claims and publishes the baseline in the target checkout, and returns the exact cwd. It refuses a committed mutable task in the pinned snapshot and retries record/claim interruptions idempotently.
 

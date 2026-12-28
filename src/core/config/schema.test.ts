@@ -968,3 +968,17 @@ test("task compatibility discloses unreadable, oversized, omitted and bounded is
     assert.match(unavailable.diagnostics.join(" "), /directory unavailable/);
   });
 });
+
+test("branchPolicy defaults, scoped coordination and unambiguous local roles", () => {
+  assert.equal(parseAgenticConfig({}).branchPolicy, undefined);
+  assert.equal(parseAgenticConfig({ branchPolicy: { mode: "off" } }).branchPolicy?.integration, "stage");
+  const policy = { mode: "warn", stable: "master", integration: "integration/dev", prefixes: { task: "feat" }, coordination: ["contracts"] };
+  const config = parseAgenticConfig({ branchPolicy: policy });
+  assert.equal(config.branchPolicy?.prefixes.task, "feat");
+  assert.deepEqual(parseAgenticConfigJson(serializeAgenticConfig(config)), config);
+  for (const invalid of [
+    null, {}, { mode: "force" }, { ...policy, override: true }, { ...policy, coordination: ["claim"] },
+    { ...policy, prefixes: { feature: "feat" } }, { ...policy, integration: "MASTER" },
+    ...["bad name", "HEAD", "refs/heads/stage", "feat/x", "integration", "../bad", "a.lock", "a//b", null].map((stable) => ({ ...policy, stable })),
+  ]) assert.throws(() => parseAgenticConfig({ branchPolicy: invalid }), /branchPolicy/);
+});

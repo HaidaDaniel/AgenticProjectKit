@@ -3,8 +3,12 @@ import { constants } from "node:fs";
 import { lstat, mkdir, open, opendir, readFile, readdir, readlink, realpath, rename, rm, stat, unlink, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 
+import {
+  isBranchSelection, planWorkspaceMutation, recheckBranchPlan, selectionFromPlan, verifyPinnedTodo,
+  type BranchSelection, type BranchOptions,
+} from "./branch-plan.js";
 import { pendingCleanup, projectCapacity } from "./capacity.js";
-import { readAuthoritativeRunLog } from "../agents/index.js";
+import { readAuthoritativeRunLog, requireAgent } from "../agents/index.js";
 import { readAgenticConfigFile } from "../config/index.js";
 import { resolveContainedAgenticPath, resolveContainedRepositoryPath } from "../config/paths.js";
 import { observedExecFile } from "../perf/index.js";
@@ -45,6 +49,7 @@ export const WORKSPACE_STATES = [
 export type WorkspaceState = (typeof WORKSPACE_STATES)[number];
 
 export interface WorkspaceRecord {
+  branchSelection?: BranchSelection;
   protocol: typeof WORKSPACE_PROTOCOL;
   id: string;
   taskId: string;
@@ -75,6 +80,7 @@ export interface WorkspaceMarkerFile {
 
 /** Durable, exclusive intent published before any Git worktree mutation. */
 export interface WorkspaceCreationIntent {
+  branchSelection?: BranchSelection;
   protocol: typeof WORKSPACE_INTENT_PROTOCOL;
   id: string;
   taskId: string;
@@ -122,7 +128,7 @@ export interface WorkspacePrepareHooks {
   afterClaim?: () => void | Promise<void>;
 }
 
-export interface CreateWorkspaceOptions {
+export interface CreateWorkspaceOptions extends BranchOptions {
   rootDirectory: string;
   taskId: string;
   owner: string;
@@ -139,7 +145,7 @@ export interface CreateWorkspaceOptions {
   prepareHooks?: WorkspacePrepareHooks;
 }
 
-export interface PrepareWorkspaceOptions {
+export interface PrepareWorkspaceOptions extends BranchOptions {
   rootDirectory: string;
   taskId: string;
   owner: string;
@@ -238,7 +244,7 @@ function requireSafeSegment(name: string): string {
   return name;
 }
 
-async function git(rootDirectory: string, args: readonly string[]): Promise<string> {
+export async function git(rootDirectory: string, args: readonly string[]): Promise<string> {
   rejectGitAuthorityOverrides();
   const result = await observedExecFile("git", lifecycleGitArgs(args), {
     cwd: rootDirectory,
@@ -399,6 +405,7 @@ export async function readWorkspaceRecord(rootDirectory: string, id: string): Pr
   const raw = parsed as Record<string, unknown>;
   if (
     raw.protocol !== WORKSPACE_PROTOCOL
+    || (raw.branchSelection !== undefined && !isBranchSelection(raw.branchSelection))
     || typeof raw.id !== "string"
     || typeof raw.taskId !== "string"
     || typeof raw.branch !== "string"
@@ -450,7 +457,8 @@ async function readWorkspaceIntent(rootDirectory: string, id: string): Promise<W
     const raw = parsed as Record<string, unknown>;
     if (
       raw.protocol !== WORKSPACE_INTENT_PROTOCOL
-      || typeof raw.id !== "string"
+      || (raw.branchSelection !== undefined && !isBranchSelection(raw.branchSelection))
+      || raw.id !== id
       || typeof raw.taskId !== "string"
       || typeof raw.owner !== "string"
       || typeof raw.branch !== "string"
@@ -1252,7 +1260,23 @@ export async function createWorkspace(options: CreateWorkspaceOptions): Promise<
     publishedError = message;
   };
   try {
-    return await withWorkspaceLock(options.rootDirectory, options.taskId, "workspace create", () => createWorkspaceLocked(options, captureIntent, captureError));
+    const before = await planWorkspaceMutation(options);
+    return await withWorkspaceLock(options.rootDirectory, options.taskId, "workspace create", async () => {
+      const run = async () => {
+        const current = await planWorkspaceMutation(options);
+        recheckBranchPlan(before, current, options);
+        if (!current) return createWorkspaceLocked(options, captureIntent, captureError);
+        if (current.resume) throw new WorkspaceSafetyError("Existing selection. Inspect the recorded workspace or resume prepare.");
+        const config = await readAgenticConfigFile(options.rootDirectory);
+        const blockers = await committedMutableTasks(options.rootDirectory, config.taskDirectory, options.taskId, current.baselineHeadSha!);
+        if (blockers.length) throw new WorkspaceSafetyError("The pinned snapshot contains another mutable task.");
+        return createWorkspaceLocked({
+          ...options, branch: current.branch ?? options.branch, baseline: current.baselineHeadSha!,
+          coordinationHeld: true, branchSelection: selectionFromPlan(current),
+        }, captureIntent, captureError);
+      };
+      return before ? withCommonTaskLock(options.rootDirectory, options.taskId, "workspace create", run) : run();
+    });
   } catch (error: unknown) {
     if (!publishedIntent) throw error;
     try {
@@ -1270,7 +1294,7 @@ export async function createWorkspace(options: CreateWorkspaceOptions): Promise<
 }
 
 async function createWorkspaceLocked(
-  options: CreateWorkspaceOptions,
+  options: CreateWorkspaceOptions & { branchSelection?: BranchSelection },
   onIntent?: (intent: WorkspaceCreationIntent) => void,
   onError?: (message: string) => void,
 ): Promise<CreateWorkspaceResult> {
@@ -1431,6 +1455,7 @@ async function createWorkspaceLocked(
 
     const intent: WorkspaceCreationIntent = {
       protocol: WORKSPACE_INTENT_PROTOCOL,
+      ...(options.branchSelection ? { branchSelection: options.branchSelection } : {}),
       id,
       taskId: task.id,
       owner: options.owner,
@@ -1501,6 +1526,11 @@ async function createWorkspaceLocked(
       throw new WorkspaceSafetyError("Cannot resolve the new worktree Git directory.");
     }
     const adminDir = await verifyWorktreeAdministration(repoRoot, worktreePath, worktreeRealAfter, gitDir, worktreeId);
+    if (options.branchSelection) {
+      const targetTask = await loadTaskFile(await findTaskFile(worktreeRealAfter, task.id, taskDirectory));
+      if (targetTask.task.id !== task.id) throw new WorkspaceSafetyError("Workspace task ID changed.");
+      await verifyPinnedTodo(worktreeRealAfter, targetTask.task, taskDirectory, baselineHeadSha, options.branchSelection);
+    }
     const handoff = async () => {
       const currentReservation = await readTaskReservation(options.rootDirectory, task.id);
       if (!currentReservation) return;
@@ -1513,6 +1543,7 @@ async function createWorkspaceLocked(
       await rebindTaskReservation(options.rootDirectory, task.id, options.owner, {
         checkoutPath: worktreeRealAfter,
         sourceCheckoutPath: options.rootDirectory,
+        branchSelection: options.branchSelection,
         branch,
         workspaceId: id,
       });
@@ -1537,6 +1568,7 @@ async function createWorkspaceLocked(
 
     const record: WorkspaceRecord = {
       protocol: WORKSPACE_PROTOCOL,
+      ...(options.branchSelection ? { branchSelection: options.branchSelection } : {}),
       id,
       taskId: task.id,
       owner: options.owner,
@@ -1571,6 +1603,7 @@ async function createWorkspaceLocked(
             checkoutPath: options.rootDirectory,
             sourceCheckoutPath: handoffPath,
             branch: previousReservation?.branch ?? null,
+            branchSelection: previousReservation?.branchSelection ?? null,
             workspaceId: previousReservation?.workspaceId ?? null,
           },
         );
@@ -1651,6 +1684,7 @@ async function finalizePreparedWorkspace(
   const candidateRevision = (await git(worktreeReal, ["rev-parse", "HEAD"])).trim();
   const record: WorkspaceRecord = {
     protocol: WORKSPACE_PROTOCOL,
+    ...(intent.branchSelection ? { branchSelection: intent.branchSelection } : {}),
     id: intent.id,
     taskId: intent.taskId,
     owner: intent.owner,
@@ -1713,6 +1747,7 @@ async function validateResumableTarget(
   taskDirectory: string,
   owner: string,
   expectedBaseline?: string,
+  selection?: BranchSelection,
 ): Promise<void> {
   let task;
   try {
@@ -1721,7 +1756,11 @@ async function validateResumableTarget(
   } catch {
     throw new WorkspaceSafetyError(`Task ${taskId} has a managed workspace but its task contract is unreadable; inspect it before prepare.`);
   }
-  if (task.state === "todo") return;
+  if (task.state === "todo") {
+    if (task.id !== taskId) throw new WorkspaceSafetyError("Workspace task ID changed.");
+    if (expectedBaseline && selection) await verifyPinnedTodo(rootDirectory, task, taskDirectory, expectedBaseline, selection);
+    return;
+  }
   if (task.state === "doing" && task.owner === owner) {
     const baseline = await readTaskBaseline(rootDirectory, taskId);
     if (!baseline) throw new WorkspaceSafetyError(`Task ${taskId} workspace is doing but has no claim baseline; inspect it before prepare.`);
@@ -1785,7 +1824,8 @@ export async function prepareWorkspace(options: PrepareWorkspaceOptions): Promis
       `Task ${task.id} is ${task.state}/${task.owner}; prepare requires an unclaimed todo task.`,
     );
   }
-  const baseline = options.baseline ?? "HEAD";
+  const before = await planWorkspaceMutation(options);
+  const baseline = before?.baselineHeadSha ?? options.baseline ?? "HEAD";
   let baselineSha: string;
   try {
     baselineSha = (await git(options.rootDirectory, ["rev-parse", "--verify", `${baseline}^{commit}`])).trim();
@@ -1821,6 +1861,10 @@ export async function prepareWorkspace(options: PrepareWorkspaceOptions): Promis
     options.taskId,
     "prepare",
     async () => {
+      const current = await planWorkspaceMutation(options);
+      recheckBranchPlan(before, current, options);
+      if (current) await requireAgent(options.rootDirectory, options.owner);
+      const branchSelection = selectionFromPlan(current);
       const lockedCanonical = await canonicalContext(options.rootDirectory);
       const canonicalBase = await resolveContainedWorkspaceBase(lockedCanonical.primaryRoot);
       const currentTask = (await loadTaskFile(await findTaskFile(options.rootDirectory, options.taskId, config.taskDirectory))).task;
@@ -1858,13 +1902,13 @@ export async function prepareWorkspace(options: PrepareWorkspaceOptions): Promis
           );
         }
         await validateManagedResumeRecord(existingRecord, lockedCanonical, canonicalBase);
-        await validateResumableTarget(existingRecord.worktreePath, task.id, config.taskDirectory, options.owner, existingRecord.baselineHeadSha);
+        await validateResumableTarget(existingRecord.worktreePath, task.id, config.taskDirectory, options.owner, existingRecord.baselineHeadSha, existingRecord.branchSelection);
       }
       if (pendingIntent) {
         await validatePendingIntent(pendingIntent, lockedCanonical, canonicalBase);
         const previewEntry = findWorktreeEntry(lockedCanonical.worktrees, pendingIntent.worktreePath);
         if (previewEntry && !previewEntry.prunable && !previewEntry.locked && (await pathExists(pendingIntent.worktreePath))) {
-          await validateResumableTarget(pendingIntent.worktreePath, task.id, config.taskDirectory, options.owner, pendingIntent.baselineHeadSha);
+          await validateResumableTarget(pendingIntent.worktreePath, task.id, config.taskDirectory, options.owner, pendingIntent.baselineHeadSha, pendingIntent.branchSelection);
         }
       }
       let reservation = await readTaskReservation(options.rootDirectory, task.id);
@@ -1886,7 +1930,7 @@ export async function prepareWorkspace(options: PrepareWorkspaceOptions): Promis
           );
         }
       } else {
-        await acquireTaskReservation(options.rootDirectory, task.id, options.owner);
+        await acquireTaskReservation(options.rootDirectory, task.id, options.owner, { branchSelection });
         reservation = await readTaskReservation(options.rootDirectory, task.id);
         await options.hooks?.afterReservation?.();
       }
@@ -1987,7 +2031,8 @@ export async function prepareWorkspace(options: PrepareWorkspaceOptions): Promis
         rootDirectory: options.rootDirectory,
         taskId: options.taskId,
         owner: options.owner,
-        ...(options.branch ? { branch: options.branch } : {}),
+        branch: current?.branch ?? options.branch,
+        branchSelection,
         name,
         baseline: baselineSha,
         allowTodoTask: true,

@@ -46,7 +46,19 @@ export interface ExecutionCalibration {
   budget?: ExecutionCalibrationBudget;
 }
 
+export const BRANCH_PREFIXES = ["task", "hotfix", "planning", "research", "sprint", "release"] as const;
+export const BRANCH_COORDINATION = ["contracts", "integration", "recovery"] as const;
+
+export interface BranchPolicy {
+  mode: "off" | "warn" | "enforce";
+  stable: string;
+  integration: string;
+  prefixes: Record<(typeof BRANCH_PREFIXES)[number], string>;
+  coordination: (typeof BRANCH_COORDINATION)[number][];
+}
+
 export interface AgenticConfig {
+  branchPolicy?: BranchPolicy;
   /** Explicitly present in newly generated configs; absent means legacy config. */
   schemaVersion?: number;
   projectName: string;

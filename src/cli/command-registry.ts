@@ -355,8 +355,9 @@ export const PUBLIC_COMMANDS: readonly PublicCommand[] = [
     summary: "Manage optional isolated Git worktrees.",
     handler: simple(runWorkspacesCommand),
     variants: [
-      { usage: "workspaces create --task <task-id> --owner <agent-id> [--resource <worker-id>] [--run <run-id>] [--branch <name>] [--name <dir>] [--baseline <ref>] [--json]", description: "create a worktree after validating task/run/resource binding and path ownership; returns the usable checkout path." },
-      { usage: "workspaces prepare --task <task-id> --owner <agent-id> [--branch <name>] [--name <dir>] [--baseline <ref>] [--json]", description: "one-step coordinator prepare: reserve, create the canonical worktree, claim and return the exact cwd." },
+      { usage: "workspaces plan [--task <task-id>] [--intent <intent>] [--topic <topic>] [--target <branch>] [--branch <name>] [--baseline <ref>] [--json]", description: "preview local branch intent, baseline and target without reserving or writing." },
+      { usage: "workspaces create --task <task-id> --owner <agent-id> [--resource <worker-id>] [--run <run-id>] [--branch <name>] [--name <dir>] [--baseline <ref>] [--intent task|hotfix] [--target <branch>] [--expect-plan <plan-id>] [--json]", description: "create a worktree after validating task/run/resource binding and path ownership; returns the usable checkout path." },
+      { usage: "workspaces prepare --task <task-id> --owner <agent-id> [--branch <name>] [--name <dir>] [--baseline <ref>] [--intent task|hotfix] [--target <branch>] [--expect-plan <plan-id>] [--json]", description: "one-step coordinator prepare: reserve, create the canonical worktree, claim and return the exact cwd." },
       { usage: "workspaces list [--json]", description: "list bounded APK-managed workspace state." },
       { usage: "workspaces status [--json]", description: "inspect one or all managed workspace states." },
       { usage: "workspaces inventory [--json] [--paths]", description: "read-only view of native Git common-store worktree registrations and proved APK ownership." },

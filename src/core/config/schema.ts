@@ -6,6 +6,9 @@ import { parseExecutionOverride, parseExecutionProfile, ExecutionValidationError
 import { QUALITY_CAPABILITY_IDS, type QualityCapabilityId, type QualityPolicy } from "../quality/index.js";
 import {
   AGENT_STYLES,
+  BRANCH_COORDINATION,
+  BRANCH_PREFIXES,
+  type BranchPolicy,
   DOCUMENTATION_PROFILES,
   OPERATING_MODES,
   RUNTIME_MANIFEST_ROLES,
@@ -154,6 +157,55 @@ function readSchemaVersion(value: unknown, issues: string[]): number | undefined
   }
 
   return value;
+}
+
+function readBranchPolicy(value: unknown, issues: string[]): BranchPolicy | undefined {
+  if (value === undefined) return undefined;
+  if (!isPlainRecord(value)) {
+    issues.push("branchPolicy must be an object.");
+    return undefined;
+  }
+  for (const key of Object.keys(value)) {
+    if (!["mode", "stable", "integration", "prefixes", "coordination"].includes(key)) {
+      issues.push(`Unknown branchPolicy field: ${key}.`);
+    }
+  }
+  const mode = value.mode;
+  if (mode !== "off" && mode !== "warn" && mode !== "enforce") {
+    issues.push("branchPolicy.mode must be off, warn or enforce.");
+    return undefined;
+  }
+  const names: string[] = [];
+  function name(raw: unknown, fallback: string): string {
+    const text = raw === undefined ? fallback : raw;
+    if (typeof text !== "string" || text.length > 100 || /^refs\//i.test(text)
+      || text.toLowerCase() === "head" || text.includes("..")
+      || text.split("/").some((part) => !/^[a-z0-9_][a-z0-9._-]*$/i.test(part) || /(?:\.|\.lock)$/i.test(part))) {
+      issues.push(`Invalid branchPolicy local branch or prefix for ${fallback}.`);
+      return fallback;
+    }
+    const folded = text.toLowerCase();
+    if (names.some((other) => other === folded || other.startsWith(folded + "/") || folded.startsWith(other + "/"))) {
+      issues.push(`Overlapping branchPolicy roles or prefixes: ${text}.`);
+    }
+    names.push(folded);
+    return text;
+  }
+  const stable = name(value.stable, "main");
+  const integration = name(value.integration, "stage");
+  const raw = isPlainRecord(value.prefixes) ? value.prefixes : {};
+  if ((value.prefixes !== undefined && raw !== value.prefixes)
+    || Object.keys(raw).some((key) => !BRANCH_PREFIXES.some((role) => role === key))) {
+    issues.push("Unknown or invalid branchPolicy.prefixes.");
+  }
+  const prefixes = Object.fromEntries(BRANCH_PREFIXES.map((role) => [role, name(raw[role], role)])) as BranchPolicy["prefixes"];
+  const coordination = value.coordination === undefined ? [...BRANCH_COORDINATION] : value.coordination;
+  if (!Array.isArray(coordination) || new Set(coordination).size !== coordination.length
+    || coordination.some((item) => !BRANCH_COORDINATION.includes(item))) {
+    issues.push("branchPolicy.coordination must list distinct contracts, integration or recovery actions.");
+    return undefined;
+  }
+  return { mode, stable, integration, prefixes, coordination: [...coordination].sort() };
 }
 
 function readQualityPolicy(value: unknown, issues: string[]): QualityPolicy | undefined {
@@ -354,6 +406,7 @@ export function parseAgenticConfig(raw: unknown): AgenticConfig {
     issues,
   );
 
+  const branchPolicy = readBranchPolicy(raw.branchPolicy, issues);
   const quality = readQualityPolicy(raw.quality, issues);
 
   let resources: AgenticConfig["resources"];
@@ -420,6 +473,7 @@ export function parseAgenticConfig(raw: unknown): AgenticConfig {
     ...(executionProfile === undefined ? {} : { executionProfile }),
     ...(executionOverrides === undefined ? {} : { executionOverrides }),
     ...(executionCalibration === undefined ? {} : { executionCalibration }),
+    ...(branchPolicy === undefined ? {} : { branchPolicy }),
     ...(quality === undefined ? {} : { quality }),
     ...(runtimeManifestRole === undefined ? {} : { runtimeManifestRole }),
     ...(contextExcludes === undefined ? {} : { contextExcludes }),

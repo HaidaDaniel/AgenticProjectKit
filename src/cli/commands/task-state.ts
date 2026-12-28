@@ -191,7 +191,7 @@ export async function runTaskStateCommand(
       reason: readFlagValue(argv, "--reason"),
     };
     const task = command === "claim"
-      ? await claimTask(options)
+      ? await claimTask({ ...options, onBranchWarning: (message) => console.error(message) })
       : command === "release"
         ? await releaseTask(options)
         : command === "block"

@@ -106,6 +106,7 @@ export async function runWorkCommand(argv) {
         }
         const roleValue = readFlagValue(argv, "--role");
         const result = await startWork({
+            onBranchWarning: (message) => console.error(message),
             rootDirectory: resolve(process.cwd()),
             taskId: positional[0],
             owner,

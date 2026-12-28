@@ -1335,3 +1335,36 @@ test("a deferred publication refuses a checkout recreated at its original path",
     });
   });
 });
+
+test("branch policy serializes parallel prepare and same-task races with distinct wide IDs", { timeout: 60_000 }, async () => {
+  const { prepareWorkspace, readAllWorkspaceRecords } = await import("../workspaces/index.js");
+  const { resolveBranchPlan } = await import("../workspaces/branch-plan.js");
+  await withTempDirectory(async (directory) => {
+    await setupRepository(directory);
+    const git = (...args: string[]) => execFileAsync("git", args, { cwd: directory });
+    await writeFile(join(directory, ".agentic/config.json"), JSON.stringify({ branchPolicy: { mode: "enforce" } }));
+    await writeTaskFile(join(directory, ".tasks/10007-other.md"), fixtureTask("10007", "Scoped Task"));
+    await git("add", ".agentic/config.json", ".tasks/10007-other.md");
+    await git("commit", "-qm", "Contracts");
+    await git("branch", "stage");
+    const first = { rootDirectory: directory, taskId: "0007", owner: "agent-a" };
+    const second = { ...first, taskId: "10007" };
+    const observed = await resolveBranchPlan(first);
+    const results = await Promise.allSettled([
+      prepareWorkspace({ ...first, expectPlan: observed.planId }),
+      prepareWorkspace(second),
+      prepareWorkspace({ ...first, owner: "other" }),
+    ]);
+    assert.deepEqual(results.map((result) => result.status), ["fulfilled", "fulfilled", "rejected"], JSON.stringify(results));
+    const { records } = await readAllWorkspaceRecords(directory);
+    assert.deepEqual(records.map((record) => record.branch).sort(), ["task/0007-scoped-task", "task/10007-scoped-task"]);
+    assert.equal(records.find((record) => record.taskId === "0007")?.branchSelection?.planId, observed.planId);
+    for (const record of records) {
+      const path = record.taskId === "0007" ? "0007-scoped-task.md" : "10007-other.md";
+      const { task } = await loadTaskFile(join(record.worktreePath, ".tasks", path));
+      assert.equal(task.state, "doing");
+      assert.equal(task.owner, "agent-a");
+      assert.equal(record.baselineHeadSha, observed.baselineHeadSha);
+    }
+  });
+});
