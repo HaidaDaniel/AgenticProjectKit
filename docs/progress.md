@@ -81,6 +81,11 @@ tests cover link targets stored as files, working-tree encoding, unusual
 filenames and genuine changes after planning. The paired measurements
 above predate this fix.
 
+0422 tests the retry deadline for `status --detail` and `attention --json`
+with a controlled clock and real journal changes. A slow read reproduced
+the earlier assertion failure. The new test checks one retry at 4,999 ms
+and none at 5,000 ms, independent of host load. The production limit is unchanged.
+
 ## W3 planning
 
 0399 records ADR-0149 and the [standalone release policy](releases/intermediate.md). 0400–0403 define future implementation and qualification. Publication still requires explicit approval per tag. See the [handoff](assurance-campaign.md).

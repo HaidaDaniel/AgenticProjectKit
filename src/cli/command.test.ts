@@ -2011,7 +2011,7 @@ test("status and attention refuse a project nested under a different Git root", 
   });
 });
 
-test("status and attention recapture one journal change and refuse persistent churn", async () => {
+test("status and attention recapture one journal change and refuse persistent churn", async (t) => {
   for (const args of [["status", "--detail"], ["attention", "--json"]]) {
     await withTempDirectory(async (parent) => {
       // Reproduce the stray Git marker seen under some temporary roots.
@@ -2026,12 +2026,21 @@ test("status and attention recapture one journal change and refuse persistent ch
       const journal = join(directory, ".agentic/evidence.jsonl");
       await writeFile(journal, "");
       const original = fsPromises.readFile;
+      // Charge only the injected journal change against the retry budget.
+      let nowMs = 0;
+      let changeCostMs = 4_999;
+      const clock = t.mock.method(performance, "now", () => nowMs);
+      let reads = 0;
       let changes = 0;
       let persistent = false;
       fsPromises.readFile = (async (...readArgs: Parameters<typeof original>) => {
         const content = await original(...readArgs);
-        if ((persistent || changes === 0) && String(readArgs[0]) === journal) {
-          await writeFile(journal, "\n".repeat(++changes));
+        if (String(readArgs[0]) === journal) {
+          reads++;
+          if (persistent || changes === 0) {
+            await writeFile(journal, "\n".repeat(++changes));
+            nowMs += changeCostMs;
+          }
         }
         return content;
       }) as typeof original;
@@ -2039,14 +2048,20 @@ test("status and attention recapture one journal change and refuse persistent ch
       try {
         const fresh = await runCommand(args, directory);
         assert.equal(fresh.exitCode, 0, fresh.stderr);
+        assert.equal(reads, 2);
         assert.equal(changes, 1);
         persistent = true;
-        const result = await runCommand(args, directory);
-        assert.ok(changes >= 3);
-        assert.equal(result.exitCode, 1);
-        assert.equal(result.stdout, "", "no partially consistent successful projection escapes");
-        assert.match(result.stderr, /Diagnostic snapshot unavailable: inputs changed during capture/);
+        for (const [elapsedMs, expectedReads] of [[4_999, 2], [5_000, 1]]) {
+          changeCostMs = elapsedMs;
+          reads = 0;
+          const result = await runCommand(args, directory);
+          assert.equal(reads, expectedReads, `${args[0]} journal reads at ${elapsedMs} ms`);
+          assert.equal(result.exitCode, 1);
+          assert.equal(result.stdout, "", "no partially consistent successful projection escapes");
+          assert.match(result.stderr, /Diagnostic snapshot unavailable: inputs changed during capture/);
+        }
       } finally {
+        clock.mock.restore();
         fsPromises.readFile = original; syncBuiltinESMExports();
       }
       const next = await runCommand(args, directory);
