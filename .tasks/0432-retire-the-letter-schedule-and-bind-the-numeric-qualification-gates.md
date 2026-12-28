@@ -1,6 +1,6 @@
 # Task 0432 - Retire the letter schedule and bind the numeric qualification gates
 
-State: doing
+State: done
 Owner: apk-consolidation
 Mode: maintenance
 Lane: consolidation
