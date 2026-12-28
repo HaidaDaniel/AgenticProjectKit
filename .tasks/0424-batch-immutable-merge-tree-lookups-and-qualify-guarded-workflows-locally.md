@@ -1,7 +1,7 @@
 # Task 0424 - Batch immutable merge tree lookups and qualify guarded workflows locally
 
-State: todo
-Owner: none
+State: doing
+Owner: codex-0424-20261228
 Mode: maintenance
 Lane: implementation
 Scope: performance,verification
@@ -64,10 +64,10 @@ Reduce the measured merge attribution cost by grouping literal Git tree lookups 
 
 ## Verification
 
-- `{"id":"results","type":"automated","required":true,"profile":"deterministic","environment":"local","command":"node --test --test-name-pattern 'recorded guarded comparison' scripts/benchmarks/verification-workflow.test.mjs"}`
-- `{"id":"quality","type":"automated","required":true,"profile":"deterministic","environment":"local","command":"mkdir -p tmp/apk/0424 && pnpm quality:ci >tmp/apk/0424/quality.log 2>&1"}`
-- `{"id":"build","type":"automated","required":true,"profile":"deterministic","environment":"local","command":"pnpm build && dist_status=$(git status --porcelain --untracked-files=all --ignored=matching -- dist) && test -z \"$dist_status\""}`
-- `{"id":"whitespace","type":"automated","required":true,"profile":"deterministic","environment":"local","command":"git diff --check 21e5b6e HEAD"}`
+- `{"id":"results","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"node --test --test-name-pattern 'recorded guarded comparison' scripts/benchmarks/verification-workflow.test.mjs"}`
+- `{"id":"quality","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"mkdir -p tmp/apk/0424 && pnpm quality:ci >tmp/apk/0424/quality.log 2>&1"}`
+- `{"id":"build","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"pnpm build && dist_status=$(git status --porcelain --untracked-files=all --ignored=matching -- dist) && test -z \"$dist_status\""}`
+- `{"id":"whitespace","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"git diff --check 21e5b6e HEAD"}`
 - `{"id":"build-current","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"rm -rf dist && pnpm build && dist_status=$(git status --porcelain --untracked-files=all --ignored=matching -- dist) && test -z \"$dist_status\""}`
 
 ## Documentation updates
