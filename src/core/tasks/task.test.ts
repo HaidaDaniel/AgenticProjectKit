@@ -112,6 +112,7 @@ import {
   TASK_BASELINES_PATH,
   inspectLocalLock,
   recoverLocalLock,
+  validForeignCompletionEvidence,
   validateTaskDependencies,
   verificationCommandIssue,
   planTaskVerification,
@@ -11674,6 +11675,30 @@ test("done task gate fails closed when the completion evidence set is emptied", 
     assert.equal(gate.passed, false);
     assert.ok(gate.blockers.some((blocker) => blocker.includes("tampered or inconsistent")));
     assert.ok(gate.blockers.some((blocker) => blocker.includes("missing verification evidence")));
+  });
+});
+
+test("foreign attribution requires every selected review and the pinned agent registry", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupDoneTaskRepository(directory);
+    await completeCommittedDoneTask(directory);
+    const { task } = await loadTaskFile(join(directory, ".tasks", "0007-gated-done-task.md"));
+    const records = await readTaskEvidence(directory, task.id);
+    const completion = records.find(row => row.type === "completion")!;
+    const review = records.find(row => row.type === "review")!;
+    const check = records.find(row => row.checkId)!;
+    assert.ok(completion.evidenceSet);
+    assert.ok(completion.evidenceSet.includes(review.id));
+    assert.equal(validForeignCompletionEvidence(task, completion, records), true);
+    assert.equal(validForeignCompletionEvidence(task, {
+      ...completion, evidenceSet: completion.evidenceSet.filter(id => id !== review.id),
+    }, records), false);
+    assert.equal(validForeignCompletionEvidence(task, {
+      ...completion, completionTimeSnapshot: { ...completion.completionTimeSnapshot!, agentIds: [task.owner] },
+    }, records), false);
+    assert.equal(validForeignCompletionEvidence(task, completion,
+      records.map(row => row === check ? { ...row, gateEligible: false } : row)), false);
+    assert.equal(validForeignCompletionEvidence(task, completion, [...records, check]), false);
   });
 });
 

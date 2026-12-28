@@ -13,6 +13,7 @@ import { resolveContainedAgenticPath, resolveContainedRepositoryPath, repository
 import { readAgenticConfigFile } from "../config/index.js";
 import { appendTaskEvidence, validCompletionExclusions, compareTaskEvidenceFreshness, readTaskEvidence, readTaskEvidenceWithSources, TASK_EVIDENCE_COMMAND_MAX_LENGTH, TASK_EVIDENCE_REFERENCE_MAX_LENGTH, TASK_EVIDENCE_SUMMARY_MAX_LENGTH, } from "./evidence.js";
 import { TASK_APK_OPERATIONS, runTaskApkOperation, } from "./apk-verification.js";
+import { validForeignCompletionEvidence } from "./gate.js";
 import { taskEvidenceCategoryBlockers, taskEvidenceCategoryRemediation } from "./policy.js";
 import { LifecycleInputChanged, assertLifecycleCheckoutRoot, assertLifecycleSourceInventory, lifecycleGitArgs, lifecycleGitEnvironment, listLifecycleSources, readLifecycleTextFiles, rejectGitAuthorityOverrides, requireCompleteGitHistory, requireLifecycleCheckoutRoot, } from "../repository/lifecycle-sources.js";
 import { PROCESS_START, withLocalMutationLock } from "./lock.js";
@@ -4466,7 +4467,7 @@ async function resolveTaskCandidateCommit(rootDirectory, taskFiles, baselineReco
         if (completions.length !== 1)
             continue;
         const completion = completions[0];
-        if (task.owner !== completion.agent || !validCompletionExclusions(completion))
+        if (!validForeignCompletionEvidence(task, completion, taskEvidence))
             continue;
         if (requireCommittedCandidate && !(await completionMatchesGitTree(rootDirectory, task, authoritative, completion)))
             continue;
@@ -4477,18 +4478,6 @@ async function resolveTaskCandidateCommit(rootDirectory, taskFiles, baselineReco
             && event.runId === completion.runId
             && event.agent === completion.agent));
         if (doneEvents.length !== 1)
-            continue;
-        const evidenceSet = completion.evidenceSet ?? [];
-        if (new Set(evidenceSet).size !== evidenceSet.length)
-            continue;
-        const evidenceSetValid = evidenceSet.every((id) => {
-            const matchesById = taskEvidence.filter((record) => record.id === id);
-            return matchesById.length === 1
-                && matchesById[0].result === "pass"
-                && matchesById[0].type !== "completion"
-                && sameEvidenceCandidate(matchesById[0].subject, completion.subject);
-        });
-        if (!evidenceSetValid)
             continue;
         try {
             const baselineContract = parseTaskMarkdown(await gitOutput(rootDirectory, ["show", `${parentSha}:${relativeTaskFile}`]));
@@ -4700,15 +4689,11 @@ async function competingCompletedTaskClaim(rootDirectory, taskId, sourceNodes, s
         if (doneEvents.length !== 1)
             continue;
         const taskEvidence = evidence.filter(({ taskId: id }) => id === completion.taskId);
-        const evidenceSet = completion.evidenceSet ?? [];
-        if (new Set(evidenceSet).size !== evidenceSet.length || !evidenceSet.every((id) => {
-            const matches = taskEvidence.filter((record) => record.id === id);
-            return matches.length === 1
-                && matches[0].type !== "completion"
-                && matches[0].result === "pass"
-                && sameEvidenceCandidate(matches[0].subject, completion.subject);
-        }))
-            continue;
+        // The baseline contract omits lifecycle ownership. The matching baseline
+        // and done event above bind the owner used for local automated checks.
+        if (!validForeignCompletionEvidence({ ...candidateTask, owner: completion.agent }, completion, taskEvidence)) {
+            return `Completed task ${completion.taskId} has inconsistent evidence on shared source history; ownership is ambiguous.`;
+        }
         if (!(await taskChainContractStable(rootDirectory, baseline.taskFile, baseline.headSha, range.commits, candidateTask))) {
             return `Completed task ${completion.taskId} has an unstable contract on shared source history; ownership is ambiguous.`;
         }
@@ -5451,7 +5436,7 @@ async function resolveTaskBaselineLineageOnce(rootDirectory, authoritative, task
             .at(-1);
         if (!taskBaseline || !taskBaseline.headSha || taskBaseline.taskFile !== relativeTaskFile)
             continue;
-        if (task.owner !== completion.agent || !validCompletionExclusions(completion))
+        if (!validForeignCompletionEvidence(task, completion, taskEvidence))
             continue;
         if (historical && !(await completionMatchesGitTree(rootDirectory, task, taskBaseline, completion)))
             continue;
@@ -5462,17 +5447,6 @@ async function resolveTaskBaselineLineageOnce(rootDirectory, authoritative, task
             && event.runId === completion.runId
             && event.agent === completion.agent));
         if (doneEvents.length !== 1)
-            continue;
-        const evidenceSet = completion.evidenceSet ?? [];
-        if (new Set(evidenceSet).size !== evidenceSet.length)
-            continue;
-        if (!evidenceSet.every((id) => {
-            const matchesById = taskEvidence.filter((record) => record.id === id);
-            return matchesById.length === 1
-                && matchesById[0].result === "pass"
-                && matchesById[0].type !== "completion"
-                && sameEvidenceCandidate(matchesById[0].subject, completion.subject);
-        }))
             continue;
         const chainHead = completion.subject.headSha;
         const completionProof = hashCandidatePart({ completion, done: doneEvents[0] });

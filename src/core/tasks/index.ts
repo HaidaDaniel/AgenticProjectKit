@@ -33,6 +33,7 @@ import {
   type TaskApkOperation,
   type TaskApkOperationRunner,
 } from "./apk-verification.js";
+import { validForeignCompletionEvidence } from "./gate.js";
 import { taskEvidenceCategoryBlockers, taskEvidenceCategoryRemediation } from "./policy.js";
 import {
   LifecycleInputChanged, assertLifecycleCheckoutRoot, assertLifecycleSourceInventory, lifecycleGitArgs, lifecycleGitEnvironment,
@@ -5487,7 +5488,7 @@ async function resolveTaskCandidateCommit(
     ));
     if (completions.length !== 1) continue;
     const completion = completions[0];
-    if (task.owner !== completion.agent || !validCompletionExclusions(completion)) continue;
+    if (!validForeignCompletionEvidence(task, completion, taskEvidence)) continue;
     if (requireCommittedCandidate && !(await completionMatchesGitTree(rootDirectory, task, authoritative, completion))) continue;
     const doneEvents = runEvents.filter((event) => (
       event.event === "done"
@@ -5498,17 +5499,6 @@ async function resolveTaskCandidateCommit(
       && event.agent === completion.agent
     ));
     if (doneEvents.length !== 1) continue;
-
-    const evidenceSet = completion.evidenceSet ?? [];
-    if (new Set(evidenceSet).size !== evidenceSet.length) continue;
-    const evidenceSetValid = evidenceSet.every((id) => {
-      const matchesById = taskEvidence.filter((record) => record.id === id);
-      return matchesById.length === 1
-        && matchesById[0].result === "pass"
-        && matchesById[0].type !== "completion"
-        && sameEvidenceCandidate(matchesById[0].subject, completion.subject);
-    });
-    if (!evidenceSetValid) continue;
 
     try {
       const baselineContract = parseTaskMarkdown(
@@ -5750,14 +5740,11 @@ async function competingCompletedTaskClaim(
     ));
     if (doneEvents.length !== 1) continue;
     const taskEvidence = evidence.filter(({ taskId: id }) => id === completion.taskId);
-    const evidenceSet = completion.evidenceSet ?? [];
-    if (new Set(evidenceSet).size !== evidenceSet.length || !evidenceSet.every((id) => {
-      const matches = taskEvidence.filter((record) => record.id === id);
-      return matches.length === 1
-        && matches[0]!.type !== "completion"
-        && matches[0]!.result === "pass"
-        && sameEvidenceCandidate(matches[0]!.subject, completion.subject);
-    })) continue;
+    // The baseline contract omits lifecycle ownership. The matching baseline
+    // and done event above bind the owner used for local automated checks.
+    if (!validForeignCompletionEvidence({ ...candidateTask, owner: completion.agent }, completion, taskEvidence)) {
+      return `Completed task ${completion.taskId} has inconsistent evidence on shared source history; ownership is ambiguous.`;
+    }
     if (!(await taskChainContractStable(rootDirectory, baseline.taskFile, baseline.headSha!, range.commits, candidateTask))) {
       return `Completed task ${completion.taskId} has an unstable contract on shared source history; ownership is ambiguous.`;
     }
@@ -6545,7 +6532,7 @@ async function resolveTaskBaselineLineageOnce(
       ))
       .at(-1);
     if (!taskBaseline || !taskBaseline.headSha || taskBaseline.taskFile !== relativeTaskFile) continue;
-    if (task.owner !== completion.agent || !validCompletionExclusions(completion)) continue;
+    if (!validForeignCompletionEvidence(task, completion, taskEvidence)) continue;
     if (historical && !(await completionMatchesGitTree(rootDirectory, task, taskBaseline, completion))) continue;
     const doneEvents = runEvents.filter((event) => (
       event.event === "done"
@@ -6556,15 +6543,6 @@ async function resolveTaskBaselineLineageOnce(
       && event.agent === completion.agent
     ));
     if (doneEvents.length !== 1) continue;
-    const evidenceSet = completion.evidenceSet ?? [];
-    if (new Set(evidenceSet).size !== evidenceSet.length) continue;
-    if (!evidenceSet.every((id) => {
-      const matchesById = taskEvidence.filter((record) => record.id === id);
-      return matchesById.length === 1
-        && matchesById[0].result === "pass"
-        && matchesById[0].type !== "completion"
-        && sameEvidenceCandidate(matchesById[0].subject, completion.subject);
-    })) continue;
 
     const chainHead = completion.subject.headSha;
     const completionProof = hashCandidatePart({ completion, done: doneEvents[0] });

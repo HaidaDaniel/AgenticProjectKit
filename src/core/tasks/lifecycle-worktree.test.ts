@@ -360,7 +360,11 @@ async function git(directory: string, ...args: string[]): Promise<string> {
   return (await execFileAsync("git", args, { cwd: directory, maxBuffer: 8 * 1024 * 1024 })).stdout.trim();
 }
 
-async function setupLineageRepository(directory: string, reader = fixtureTask("0007", "Scoped Task")): Promise<void> {
+async function setupLineageRepository(
+  directory: string,
+  reader = fixtureTask("0007", "Scoped Task"),
+  producer = fixtureTask("0008", "Bounded Task B"),
+): Promise<void> {
   await git(directory, "init", "--quiet");
   await git(directory, "config", "user.email", "fixture@example.test");
   await git(directory, "config", "user.name", "Fixture");
@@ -375,7 +379,7 @@ async function setupLineageRepository(directory: string, reader = fixtureTask("0
     verificationCommands: [],
   });
   await writeTaskFile(join(directory, ".tasks", "0008-bounded-task.md"), {
-    ...fixtureTask("0008", "Bounded Task B"),
+    ...producer,
     allowedFiles: ["docs/task-b/**"],
     verificationCommands: [],
   });
@@ -500,7 +504,9 @@ async function interleaveForeignWork(directory: string, commits: number, entries
   const reader = fixtureTask("0007", "Scoped Task");
   // Two checks exercise order-sensitive replay of the selected evidence set.
   reader.verification = normalizeVerificationCommands(["true", "true"]);
-  await setupLineageRepository(directory, reader);
+  const producer = fixtureTask("0008", "Bounded Task B");
+  producer.verification = normalizeVerificationCommands(["true", "true"]);
+  await setupLineageRepository(directory, reader, producer);
   await claimAndReleaseReader(directory);
   const branch = await git(directory, "branch", "--show-current");
   if (merge) await git(directory, "checkout", "--quiet", "-b", "dependency");
@@ -529,6 +535,42 @@ for (const [commits, entries] of [[16, 16], [17, 17], [18, 18], [18, 93], [2, 12
       assert.equal(checked.attribution?.excludedCommits.length, commits);
       assert.equal(checked.attribution?.excludedCommits.at(-1)?.sha, foreign.bookkeepingSha);
       assert.equal(checked.attribution?.excludedFiles.length, entries);
+    });
+  });
+}
+
+for (const [commits, entries] of [[2, 129], [18, 93]]) {
+  test(`R04 foreign attribution requires complete evidence for ${commits} commits and ${entries} entries`, async () => {
+    await withTempDirectory(async (directory) => {
+      const { files } = await interleaveForeignWork(directory, commits, entries);
+      const reader = { rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a" };
+      const producer = { ...reader, taskId: "0008", owner: "agent-b" };
+      const verified = await verifyTask({ ...reader, runCommand: async () => 0 });
+      assert.equal(verified.passed, true, verified.diagnostics.join("; "));
+      assert.equal((await evaluateTaskCompletionGate(reader)).passed, true);
+      assert.equal((await evaluateTaskCompletionGate(producer)).passed, true);
+      const journal = join(directory, TASK_EVIDENCE_PATH);
+      const rows = (await readFile(journal, "utf8")).trim().split("\n").map(line => JSON.parse(line));
+      const completion = rows.find(row => row.taskId === producer.taskId && row.type === "completion");
+      assert.equal(completion.exclusionDigest, undefined);
+      assert.equal(completion.evidenceRequiredAtDone, true);
+      const ids = completion.evidenceSet;
+      assert.equal(ids.length, 2);
+      const corruptions = [
+        { evidenceSet: ids.slice(0, 1) },
+        { evidenceSet: [] },
+        { evidenceSet: [...ids].reverse() },
+        { completionTimeSnapshot: undefined },
+      ];
+      for (const changes of corruptions) {
+        await writeFile(journal, rows.map(row => JSON.stringify(row === completion ? { ...row, ...changes } : row)).join("\n") + "\n");
+        assert.equal((await evaluateTaskCompletionGate(producer)).passed, false);
+        const denied = await evaluateTaskCompletionGate(reader);
+        assert.equal(denied.passed, false, JSON.stringify(changes));
+        assert.deepEqual(denied.attribution?.excludedFiles, []);
+        assert.ok(denied.changedFiles.includes(files.at(-1)!));
+      }
+      assert.equal((await verifyReaderFilesOnly(directory)).passed, false);
     });
   });
 }
