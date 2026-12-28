@@ -1,6 +1,6 @@
 # Task 0424 - Batch immutable merge tree lookups and qualify guarded workflows locally
 
-State: doing
+State: done
 Owner: codex-0424-20261228
 Mode: maintenance
 Lane: implementation
