@@ -1,6 +1,6 @@
 # Task 0438 - Resolve installed qualification dependencies within the pnpm consumer
 
-State: doing
+State: done
 Owner: apk-tooling-438
 Mode: maintenance
 Lane: consolidation
