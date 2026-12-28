@@ -781,56 +781,77 @@ async function materializeLocalRef(context, repoDir, ref, destination, row) {
   return { dir: destination, commit: resolved.commit, annotatedTag: resolved.annotatedTag, tagObject: resolved.tagObject, manifest };
 }
 
-async function collectProductionDependencies(packageDir, dependencyRoot) {
+// A pnpm consumer links its package into a virtual store. Walk Node's search
+// paths from each physical parent, stopping before the consumer's ancestors.
+// Look up metadata directly even for packages that do not export package.json.
+async function installedManifestPath(from, name, modules) {
+  const paths = createRequire(join(from, "package.json")).resolve.paths(name) ?? [];
+  for (const base of paths) {
+    if (base !== modules && !base.startsWith(modules + sep)) break;
+    let manifest;
+    try {
+      manifest = await realpath(join(base, name, "package.json"));
+    } catch (error) {
+      if (error.code === "ENOENT") continue;
+      throw error;
+    }
+    ensure(manifest.startsWith(modules + sep), `Installed production dependency ${name} resolves outside the consumer.`);
+    return manifest;
+  }
+  throw new Error(`Cannot resolve installed production dependency ${name} inside the consumer.`);
+}
+
+async function localManifestPath(name, bases) {
+  for (const base of bases.filter(Boolean)) {
+    try {
+      const requireFrom = createRequire(join(base, "package.json"));
+      return await realpath(requireFrom.resolve(`${name}/package.json`));
+    } catch {
+      try {
+        return await realpath(join(base, "node_modules", name, "package.json"));
+      } catch {
+        // Try the next local packing root.
+      }
+    }
+  }
+  throw new Error(`Local replay cannot resolve production dependency ${name}; install production dependencies in --package-dir or provide --dependency-root.`);
+}
+
+async function collectProductionDependencies(packageDir, dependencyRoot, installedModules) {
   const manifest = await readJson(join(packageDir, "package.json"));
   const names = Object.keys({ ...(manifest.dependencies ?? {}), ...(manifest.optionalDependencies ?? {}) });
   const resolved = new Map();
   const queue = names.map((name) => ({ name, from: dependencyRoot }));
-  const seen = new Set();
   while (queue.length > 0) {
     const { name, from } = queue.shift();
-    if (seen.has(name)) continue;
-    seen.add(name);
-    let resolvedPath;
-    const bases = [from, dependencyRoot, packageDir].filter(Boolean);
-    for (const base of bases) {
-      try {
-        const requireFrom = createRequire(join(base, "package.json"));
-        resolvedPath = await realpath(requireFrom.resolve(`${name}/package.json`));
-        break;
-      } catch {
-        try {
-          const candidate = join(base, "node_modules", name, "package.json");
-          resolvedPath = await realpath(candidate);
-          break;
-        } catch {
-          // Try the next base.
-        }
-      }
-    }
-    if (!resolvedPath) {
-      throw new Error(`Local replay cannot resolve production dependency ${name}; install production dependencies in --package-dir or provide --dependency-root.`);
-    }
+    if (!installedModules && resolved.has(name)) continue;
+    const resolvedPath = installedModules
+      ? await installedManifestPath(from, name, installedModules)
+      : await localManifestPath(name, [from, dependencyRoot, packageDir]);
     const depDir = dirname(resolvedPath);
     const existing = resolved.get(name);
     if (existing && existing !== depDir) {
-      throw new Error(`Local replay found conflicting copies of production dependency ${name}; pin one version or use an explicit tarball.`);
+      throw new Error(`Found conflicting copies of production dependency ${name}.`);
     }
     if (existing) continue;
     const depManifest = await readJson(resolvedPath);
     resolved.set(name, depDir);
     for (const child of Object.keys({ ...(depManifest.dependencies ?? {}), ...(depManifest.optionalDependencies ?? {}) })) {
-      if (!seen.has(child)) queue.push({ name: child, from: depDir });
+      queue.push({ name: child, from: depDir });
     }
   }
   return { manifest, dependencies: resolved };
 }
 
-async function collectInstalledProductionVersions(packageDir, dependencyRoot) {
-  const { manifest, dependencies } = await collectProductionDependencies(packageDir, dependencyRoot);
+export async function collectInstalledProductionVersions(consumerDir) {
+  const modules = join(await realpath(consumerDir), "node_modules");
+  const packageDir = await realpath(join(modules, "agentic-project-kit"));
+  ensure(packageDir.startsWith(modules + sep), "Installed package resolves outside the consumer.");
+  const { manifest, dependencies } = await collectProductionDependencies(packageDir, packageDir, modules);
   const versions = {};
   for (const [name, depDir] of [...dependencies.entries()].sort(([left], [right]) => left.localeCompare(right))) {
     const depManifest = await readJson(join(depDir, "package.json"));
+    ensure(typeof depManifest.version === "string" && depManifest.version.length > 0, `Production dependency ${name} has no installed version.`);
     versions[name] = depManifest.version;
   }
   const directNames = Object.keys({ ...(manifest.dependencies ?? {}), ...(manifest.optionalDependencies ?? {}) }).sort();
@@ -1193,7 +1214,7 @@ async function installQualifiedPackage(context, row, options) {
   const installScripts = Object.keys(installedManifest.scripts ?? {}).filter((key) => /^(?:pre|post)?install$|^prepare$/.test(key));
   ensure(installScripts.length === 0, `Installed package declares install lifecycle scripts: ${installScripts.join(", ")}`);
   const engineCheck = await validateEngines(installedManifest, context.toolchain);
-  const installedDependencyVersions = await collectInstalledProductionVersions(installedDir, installedDir);
+  const installedDependencyVersions = await collectInstalledProductionVersions(consumerDir);
   const dist = await compareDistTrees(join(prepared.expectedPackageDir, "dist"), join(installedDir, "dist"));
   const aliasEvidence = {};
   for (const alias of ["apk", "apkit", "agentic-project-kit"]) {

@@ -2,6 +2,12 @@
 
 ## Qualification tooling after the freeze
 
+0438 reproduces a missing dependency and host shadowing in the remote
+pnpm harness. The [separate qualification tool](releases/intermediate.md#remote-pnpm-installs-after-the-0431-freeze)
+checks installed dependencies from their physical parents within each
+consumer. Discard the diagnostic run as release evidence. Require fresh
+0433 observations at the unchanged release commit.
+
 0431 completed with a passing historical gate. Use the
 [local freeze receipt](delivery/consolidation-v068.md#local-freeze-receipt)
 for the selected commit, evidence and pending remote checks.

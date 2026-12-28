@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { access, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { constants as fsConstants } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -13,6 +13,7 @@ import {
   assertPreTagCheckout,
   prepareCurrentSource,
   classifyCheckoutStatus,
+  collectInstalledProductionVersions,
   compareDistTrees,
   detectNetworkIsolation,
   expectedVersionFromTag,
@@ -170,6 +171,42 @@ test("lock parsers bind locked direct dependencies and remote commit provenance"
   assert.equal(verified.expectedCommitBound, commit);
   await assert.rejects(() => validateLockfile(remoteLock, { kind: "remote", expectedCommit: "c".repeat(40) }, `github:HaidaDaniel/AgenticProjectKit#${commit}`, "/unused"), /exact expected commit/);
   await assert.rejects(() => validateLockfile(remoteLock, prepared, "github:HaidaDaniel/AgenticProjectKit#v0.7.0a", "/unused"), /exact specifier/);
+});
+
+test("installed qualification resolves real pnpm parents and excludes host dependencies", async () => {
+  await withTempDirectory(async (directory) => {
+    const modules = join(directory, "consumer", "node_modules");
+    const store = join(modules, ".pnpm");
+    const installed = join(modules, "agentic-project-kit");
+    const writePackage = async (dir, name, version, dependencies = {}) => {
+      await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, "package.json"), JSON.stringify({ name, version, dependencies }));
+    };
+    const apk = join(store, "apk", "node_modules", "agentic-project-kit");
+    const direct = join(store, "direct", "node_modules", "direct");
+    const child = join(store, "child", "node_modules", "child");
+    await writePackage(apk, "agentic-project-kit", "0.6.8", { direct: "*" });
+    await writePackage(direct, "direct", "1.0.0", { child: "*" });
+    await writePackage(child, "child", "2.0.0");
+    await symlink(apk, installed, "dir");
+    await symlink(direct, join(store, "apk", "node_modules", "direct"), "dir");
+    const childLink = join(store, "direct", "node_modules", "child");
+    await symlink(child, childLink, "dir");
+    const host = join(directory, "node_modules");
+    await writePackage(join(host, "direct"), "direct", "9.9.9");
+    await writePackage(join(host, "child"), "child", "9.9.9");
+    const inspect = () => collectInstalledProductionVersions(join(directory, "consumer"));
+    assert.deepEqual(await inspect(), {
+      direct: { direct: "1.0.0" },
+      all: { direct: "1.0.0", child: "2.0.0" },
+    });
+    await rm(childLink);
+    await assert.rejects(inspect, /production dependency child/);
+    await symlink(join(host, "child"), childLink, "dir");
+    await assert.rejects(inspect, /production dependency child/);
+    await rm(join(store, "apk", "node_modules", "direct"));
+    await assert.rejects(inspect, /production dependency direct/);
+  });
 });
 
 test("local package packing rejects an installed dependency that differs from its lockfile", async () => {

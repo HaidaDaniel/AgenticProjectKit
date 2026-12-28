@@ -117,6 +117,32 @@ usage. A result-only example cannot establish worker issuance.
 Confirm actual worker compatibility separately through both replay
 directions.
 
+### Remote pnpm installs after the 0431 freeze
+
+The frozen script starts dependency lookup at the logical pnpm link.
+With an isolated install it can miss `handlebars` or observe a host copy.
+Reject those reports even if every row passed. Keep the original files.
+The 0438 tool follows the physical installed package and its dependencies
+within the disposable consumer. It rejects dependencies outside the
+consumer and conflicting resolutions for the same name.
+
+For 0433 and 0434 use the reviewed 0438 script with the same arguments
+as above. Run from the clean, full-history **candidate** checkout. Set
+`tool` to the absolute path of the separate, clean, reviewed tools
+checkout. Check its commit and script blob against the review and record
+both alongside the report. For example, for pre-tag qualification run
+
+```sh
+git -C "$tool" rev-parse HEAD HEAD:scripts/standalone-qualification.mjs
+node "$tool/scripts/standalone-qualification.mjs" --mode pre-tag-sha --ref "$candidate" --package-dir . --prior-ref v0.6.6 --output "$report"
+```
+
+Use a new external report location and fresh stores. For post-tag proof
+use `--mode post-tag-ref --ref v0.6.8` after the separate authorization,
+publication and object checks. Never copy the tool into the candidate or
+substitute its checkout for the candidate. Keep the installed CLI, lock,
+distribution and hosted checkout checks bound to the original release.
+
 ## Publication procedure
 
 Use the exact frozen 0431 commit throughout. In post-tag-ref mode the
