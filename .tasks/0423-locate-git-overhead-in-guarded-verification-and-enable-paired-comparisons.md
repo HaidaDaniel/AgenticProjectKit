@@ -1,6 +1,6 @@
 # Task 0423 - Locate Git overhead in guarded verification and enable paired comparisons
 
-State: doing
+State: done
 Owner: codex-0423-20261228
 Mode: maintenance
 Lane: implementation
