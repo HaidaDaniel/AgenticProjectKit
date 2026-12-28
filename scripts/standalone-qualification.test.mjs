@@ -16,6 +16,7 @@ import {
   compareDistTrees,
   detectNetworkIsolation,
   expectedVersionFromTag,
+  hasWorkUsage,
   packLocalPackage,
   parseGateJsonProbe,
   parseLockedDirectDependencies,
@@ -38,6 +39,19 @@ async function withTempDirectory(run) {
     await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 20 });
   }
 }
+
+test("prior work help recognizes inline and multiline issuance usage only", () => {
+  const usage = "apk work <task-id> --owner <agent-id> --target <agent>";
+  assert.equal(hasWorkUsage("Usage: " + usage), true);
+  for (const newline of ["\n", "\r\n"]) {
+    assert.equal(hasWorkUsage(["Agentic Project Kit", "", "Usage:", "  " + usage, ""].join(newline)), true);
+  }
+  for (const text of [
+    "", "Usage:", usage, "Not usage: " + usage, "Usage: apk workspace",
+    "Usage:\n  apk work result <task-id>", "Usage: apk work <task-id>more",
+    "Usage: apk status\nExample:\n  " + usage, "Usage:\n\n  " + usage,
+  ]) assert.equal(hasWorkUsage(text), false, text);
+});
 
 test("qualification argument parsing requires explicit modes and safe refs", () => {
   const local = parseQualificationArgs(["--mode", "local", "--package-dir", ".", "--prior-ref", "v0.6.6"]);
@@ -552,6 +566,10 @@ test("harness end-to-end passes the complete local matrix on the current package
     assert.equal(upgrade.rollbackRead.identitiesReadable, true);
     assert.equal(upgrade.rollbackRead.disposableCopyUnchanged, true);
     assert.equal(byKey["contracts"].evidence.oldTagLimits.priorVersion, "0.6.6");
+    assert.equal(byKey["contracts"].evidence.oldTagLimits.helpReadable, true);
+    const priorHelp = byKey["contracts"].observations.find(({ id }) => id === "contracts-prior-work-help");
+    assert.equal(priorHelp.exitCode, 0);
+    assert.match(priorHelp.stdoutSummary, /Usage:\r?\n +apk work <task-id>/);
     assert.equal(byKey["contracts"].evidence.gateJson.protocol, "apk-task-gate-v1");
     assert.equal(byKey["independent-review"].evidence.gate.nextRole, null);
     assert.equal(byKey["local-operation"].evidence.networkIsolation.enforced, true);

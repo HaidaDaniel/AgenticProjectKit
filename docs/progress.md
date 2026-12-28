@@ -1,5 +1,13 @@
 # Progress
 
+## Qualification tooling after the freeze
+
+0431 completed with a passing historical gate. Use the
+[local freeze receipt](delivery/consolidation-v068.md#local-freeze-receipt)
+for the selected commit, evidence and pending remote checks.
+0437 corrects the stage harness observation of v0.6.6 work help.
+The original report and the frozen package stay unchanged.
+
 ## Local v0.6.8 candidate
 
 0431 prepares the [numeric pre-tag note](releases/v0.6.8.md). The

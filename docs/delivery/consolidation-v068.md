@@ -99,3 +99,39 @@ the earlier behavior as history. A second failure while planning with
 an unsettled run did not recur in one source and three compiled focused
 runs. Its cause remains undetermined. Require both checks again at the
 new SHA and inspect the full result before independent review.
+
+## Local freeze receipt
+
+The retained local branch `release/v0.6.8` points to
+`8bd938b57f8d7bed5888a3f21a178d9b1735ee40`. The 0431 owner
+`apk-consolidation` completed at `c265db346846b5699e4cde13e0ea53ff88d3ed36`.
+Only the task state changed after the reviewed commit. Use the retained
+branch for R1. Do not substitute the completion or later stage commits.
+
+* Verification `verify-1798482809532-j0jd0x` ran both required checks
+  on Linux with Node.js 22.24.0, pnpm 12.29.0 and Git 2.43.0.
+  `pnpm release:check` passed 50 documentation and 1,393 source tests.
+  Coverage reached 91.70% for lines and statements, 98.15% for functions
+  and 83.97% for branches. Build and generated files matched. The audit
+  noted a missing `.env.example` at INFO level. Quality policy passed.
+* Local standalone qualification passed six rows. All 215 observed
+  exits matched expectations, including 13 expected refusals. All three
+  aliases reported 0.6.8 and all 130 distribution files matched.
+  The report SHA-256 is
+  `845866acabd2bc6ca585b31eb72719ec5a45756fc84daea9a131f8954caf3ad3`.
+  Prior stable upgrade and rollback ran on disposable copies. There was
+  no preceding intermediate build. Linux network denial was enforced
+  for local operation.
+* The native gate selected `evidence-1798483724085-4zh1g4` for quality,
+  `evidence-1798483724095-icovzc` for standalone and independent review
+  `evidence-1798483832075-wb3d6z` by `apk-review-431`. The historical
+  gate passed again on stage with the same subject. No remote run,
+  approval to publish, stable promotion or consumer migration is implied.
+
+The frozen harness records `oldTagLimits.helpReadable: false` because
+its help pattern expects inline usage. The `contracts-prior-work-help`
+observation shows exit 0 and a valid invocation on the next line.
+0437 corrects this diagnostic on stage after the freeze. Preserve the
+original report and inspect the actual exit and text on every run
+using the frozen tool. Keep remote qualification bound to the retained
+commit. The tool correction supplies no new release evidence.

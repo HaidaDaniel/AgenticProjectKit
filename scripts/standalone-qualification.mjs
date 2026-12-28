@@ -147,6 +147,12 @@ export function classifyCheckoutStatus(statusText, allowedUntracked = []) {
   };
 }
 
+// Work help prints its invocation inline or on the next line. Require the
+// worker form, since a result-only usage line does not describe issuance.
+export function hasWorkUsage(stdout) {
+  return /^Usage:(?:[ \t]+|[ \t]*\r?\n[ \t]*)apk work <task-id>(?=[ \t]|$)/im.test(stdout);
+}
+
 export function parseGateJsonProbe(result) {
   const exitCode = result?.exitCode;
   const stdout = String(result?.stdout ?? "").trim();
@@ -2166,7 +2172,7 @@ async function runContractsRow(context, priorConsumer) {
       gateJsonExitCode: oldGateJsonExitCode,
       gateJsonRefusalRecorded: !oldSupportsGateJson,
       textGateReadable: true,
-      helpReadable: /Usage: apk work/i.test(oldWorkHelp.stdout),
+      helpReadable: hasWorkUsage(oldWorkHelp.stdout),
     },
   };
 }

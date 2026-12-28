@@ -106,6 +106,17 @@ Every command records a redacted command/cwd, expected and observed exit, durati
 
 Actual toolchain limits: the harness is qualified on Linux with Node.js satisfying the package engine (`>=22.22.1`; evidence records the observed Node, pnpm and Git), pnpm `12.29.0` invoked as the pinned toolchain, Git, `tar` for local ref snapshots, and a C compiler (`cc` or `gcc`) to build the temporary `LD_PRELOAD` socket shim that denies `AF_INET`/`AF_INET6` connections during local-operation commands while preserving `fsync`. Offline npm configuration and a dead proxy provide additional guidance, not the primary boundary. macOS, Windows, musl/static binaries and environments without a C compiler are not blanket-supported by this harness; without the shim it fails closed unless the operator explicitly records the non-authoritative `--allow-network-fallback` limitation. A materialized prior/preceding local snapshot whose exact locked production dependencies are not already present needs registry access for its frozen production install; supply preinstalled snapshot directories for fully offline replay. The harness self-tests cover mode-sensitive upgrade environment selection, lockfile and remote provenance validation, JSON-capable prior gate probes, pre-tag checkout drift, stale `dist`, network-isolation fallback and evidence redaction.
 
+### Prior work help
+
+Inspect `contracts-prior-work-help` in the contracts row for a successful
+exit and the `apk work <task-id>` invocation under `Usage:`. In the
+[frozen 0431 tool](../delivery/consolidation-v068.md#local-freeze-receipt)
+the summary flag misses v0.6.6's multiline format. Keep that report
+unchanged. The stage tool after 0437 recognizes inline and multiline
+usage. A result-only example cannot establish worker issuance.
+Confirm actual worker compatibility separately through both replay
+directions.
+
 ## Publication procedure
 
 Use the exact frozen 0431 commit throughout. In post-tag-ref mode the
