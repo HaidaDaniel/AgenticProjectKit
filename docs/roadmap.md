@@ -16,9 +16,13 @@ Tasks 0057-0081 are complete. Task 0075 validated frozen v0.3.1 candidate `5f65f
 
 Tasks 0082-0088 are complete and included in the [v0.4.0 release](releases/v0.4.0.md). The accepted design and current behavior are documented in [execution profiles](execution-profiles.md). Task 0092's canonical instruction-export consolidation is also complete ([contract](../.tasks/archive/0092-consolidate-agent-instruction-exports-around-canonical-agentsmd.md)).
 
+## Consolidation candidate
+
+[0425–0431](delivery/consolidation-v068.md) prepare a local numeric v0.6.8 candidate. They include v0.6.7 availability and v0.6.8 verification work, installation identity, attribution, restart inspection and repository branch policy. Keep the 0415 pilot and physical power-loss recovery separate.
+
 ## Intermediate track
 
-W3.0 prepares standalone qualification and tooling in 0399–0401. R1 and R2 separate the candidate (0402) from publication and post-tag proof (0403). W4–W6 remain planned in 0394–0397. See the [intermediate track](releases/intermediate.md). These Git builds leave the stable v0.6.7 and later roadmap intact.
+0399–0401 established the [standalone policy and tooling](releases/intermediate.md). ADR-0149 remains in effect while ADR-0150 is proposed. Hold 0402 and 0403 for reconciliation. Neither a local numeric candidate nor an unpublished letter build satisfies 0394. Keep 0394–0397 behind their explicit gates.
 
 ## Current state
 
@@ -28,7 +32,7 @@ Tasks 0216 (bounded Go startup prototype), 0218 (historical provenance recovery 
 
 ## Public Readiness (current work)
 
-Public readiness is the one current planned milestone. Tasks 0145-0148 are already shipped as the v0.4.7 correctness foundation. Product-truth tasks 0151-0157 are complete. Corrective Task 0178 separates a pre-tag package candidate from the last validated release; Task 0179 closes the hosted-CI completion-gate gap. Task 0173 runs only after those corrections and its existing prerequisites pass.
+The public-readiness milestone below is historical. Its contracts through 0173 are complete. The active campaign is [consolidation](#consolidation-candidate).
 
 ## Future work backlog
 

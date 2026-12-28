@@ -24,9 +24,7 @@ The public CLI and lifecycle are documented in the [architecture](architecture.m
 
 ## Next milestone
 
-Public readiness is the current milestone, tracked in the [roadmap](roadmap.md#public-readiness-current-work). Tasks 0151-0172 cover product truth, documentation, CLI consistency, contribution readiness, and examples. Corrective Tasks 0178 and 0179 must pass before Task 0173 performs final validation against the exact release candidate and its other prerequisites. These are planned work items, not claims that every listed improvement is already shipped.
-
-Tasks 0149 and 0150 remain deferred identity work and are not prerequisites for this milestone. Task 0170 remains blocked pending an operator-confirmed private security-reporting route. Corrective Tasks 0178 and 0179 precede Task 0173; the roadmap is the source for current task ordering and status.
+The [consolidation campaign](roadmap.md#consolidation-candidate) prepares one numeric candidate for independent release review. The public-readiness tasks through 0173 are complete. Tasks 0149 and 0150 remain deferred identity work.
 
 ## Historical scope
 

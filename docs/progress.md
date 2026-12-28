@@ -1,5 +1,9 @@
 # Progress
 
+## Consolidation
+
+0425 prepares the [execution and dependency plan](delivery/consolidation-v068.md). A focused reproduction triggered two false absolute-path findings on a redacted fixture. Both paths through validation now distinguish fixture components from a separate real argument. Operation tests compare the exact loaded manifest version, including letter metadata. Publication remains on hold.
+
 ## Workspace capacity
 
 0411 adds live counts, limits, pending cleanup state and a read-only next step to `apk workspaces inventory`. The operating limit, recovery protocol and authorization checks are unchanged. See [workspace inventory](task-system.md).

@@ -1,0 +1,44 @@
+# Consolidation execution plan
+
+Planning source [bf18a9e](https://github.com/HaidaDaniel/AgenticProjectKit/blob/bf18a9ef4f138ab7b429e76b88b27d639c2eff08/docs/handoff/apk-consolidation.md). This record assigns work to the integration tree. The planning tree stays separate.
+
+## Reconciliation on 2026-12-28
+
+Remote heads and local history agree. Local stage starts at de1c6cc239af8adb6b4e5e0f527ab945325b5954 (integration/v0.6.8 = preview/v0.6.8-work, clean build on Node 26.15.0, pnpm 12.29.0). main e6cac35 is 77 commits behind, preview/v0.6.7 aa5edaf and preview/v0.6.8 556a101 are ancestors. Keep 0406–0409, 0411–0414 and 0416–0424. No stage existed. No replay. v0.6.6 object 36660a8 still peels to 5101944. 773b69a remains the qualified supervised pin under 0393. Keep main and deployed versions unchanged.
+
+preview/v0.6.6a a0e1620 has 13 unique commits but the same dist as main. Reuse only 0405's exact version test. 0402 is todo here, blocked there and in the common claim history. Do not reclaim or transfer proof. 0403 depends on it. Preserve a0e1620. Keep manual 0415 at f5cbdec, the 0410 rehearsal at bdec5c4 and dots/audit b6649b0 (the separate local research checkout trails it) outside the release. Preserve a9e0c7e. 0222 covers declared candidate vs revision only, 0224 already bounds canonical epoch replay. No recovery of 0221/0361.
+
+Initial local inspection found 18 Git worktrees, five preserved lifecycle sources and 13 managed branch reservations. No doing/review cards in integration, active writer, held locks, pending workspace intents, incomplete verification journal runs or pending campaign amendment observed. Leave the unrelated 0001 reservation, primary untracked adoption, review and journal files, other journals, dirty and unintegrated workspaces intact. Check the live source ceiling of 32 before preparing more work. Use one writer build per common directory at a time and maintain v1 compatibility. Keep progress edits in separate sections. All implementation runs use registered identities and committed scoped cards. Only independent writers may overlap in managed checkouts. Serialize coordination and verify integrations after original commits are retained. Keep all worktrees.
+
+## Waves and exits
+
+1. Foundation. Commit scoped contracts on stage. Draft the numeric successor to ADR-0149, release dependencies and continuing standalone requirements. Amend scheduling only with authority. Fix full-version regression and redacted qualification paths with a failing counterexample first. Check 0406 preflight and existing release checks. Preserve both tag formats. Require negative tests for real absolute arguments and sensitive values.
+2. Independent diagnostics and attribution after foundation. Reproduce the pnpm two-document failure and fingerprint four isolated builds including a blocked JSON gate. Bind declarations, locks and artifacts conservatively, expose read-only observations. Separately reproduce R04, keep full bounded proof through completion and replay, truncate views only, test hidden overlap, caps, historical and old-reader behavior. No broad agent rollout until R04 is reviewed.
+3. Repository branch policy after diagnostics and R04. Resolve intent, persisted bindings, collision and baseline checks with an optional profile and read-only preview. Recheck under mutation locks for prepare/create/claim/worker, test races, interruption and compatibility. Preserve authorized legacy operations. No automatic destructive recovery. Separately prove repeated post-restart inspection leaves uncertain cleanup fenced and compare guarded linear and merge verification with unchanged proof outcomes.
+4. Adoption after policy. Synchronize neutral agent exports and starter guides, init/adopt, CLI, configuration, and prove an unfamiliar agent can find the right path. Exercise synthetic consumer profile and lifecycle migration, preserve strict v1 gate and worker contracts, enrollment, fingerprints, settlement and rollback. No consumer writes. Keep 0394 gated on 0393, reviewed publication and actual W3 acceptance, then 0395 → 0396 → 0397 subject to external pilots.
+5. Freeze a numeric 0.6.8 pre-tag package and note after integration. Separate local readiness from hosted and post-tag proof. Exact SHA, pnpm release:check with full coverage and clean dist, local standalone matrix with receipts for installed aliases, offline operation, migration and rollback, independent full review, native task gate and owner completion for each finished scope. Retain candidate and lifecycle as separate commits. A failure holds release. Hosted same-repository PR with selected branch and checked-out candidate SHA, remote pre-tag installation and explicit operator decisions stay mandatory ahead of publication. No push, tag, promotion, enrollment or rollout here. Post-tag remote object, peel and fresh installs precede any validated marker change. Preserve 0402/0403 while ADR replacement is pending. A decision keeping the original track requires separate qualification.
+
+Independent plan review requires retaining the literal 0393 + 0403 dependency of 0394 until an approved replacement, W3 external acceptance and 30–50 consented observations across two pilots for 0397. Preserve R3 adapter and R4 packaging gates. Ignore only the kit-local verification journal by explicit task. Retain a named candidate ref before lifecycle advances. Preserve release receipts outside ignored scratch and the frozen tree. The local freeze does not qualify publication.
+
+## Contracts on stage
+
+| Wave | Contract | Dependencies | Exit |
+| --- | --- | --- | --- |
+| 1 | 0425 | 0401, 0406 | Redaction controls, version identity and explicit decision boundary |
+| 2 | 0426 | 0425 | Installed build and pnpm evidence |
+| 2 | 0427 | 0425 | R04 proof through historical gate |
+| 3 | 0428 | 0426, 0427 | Shared branch resolution and enforcement |
+| 3 | 0429 | 0426, 0427 | Repeated restart inspection and paired measurements |
+| 4 | 0430 | 0428, 0429 | Agent guidance and synthetic consumer compatibility |
+| 5 | 0431 | 0430 | Local candidate and exact-SHA evidence only |
+
+Use the versioned gate and actual card for current state. Retain earlier failed attempts. For changes requested, issue the fix package, commit, verify and obtain a fresh review. A merge resolving parallel changes must keep the original candidates, record how overlap was resolved and pass integration checks. Common coordination covers one compatible writer version at a time. Do not start a newer writer while a previous invocation is active.
+
+## Release decision and dependencies
+
+The operator requested local preparation of v0.6.8. [ADR-0150](../decisions.md#adr-0150---consolidate-the-unpublished-release-sequence) is proposed. No acceptance, publication or rollout is inferred. Keep the full [standalone matrix](../releases/intermediate.md), including the prior stable rollback copy. Freeze an exact candidate ref. A later lifecycle commit is never the tag target.
+
+* If accepted, keep the old blocked history and authorize a new numeric R1 remote qualification contract dependent on 0431. Require successful exact PR head and checkout evidence, clean remote installation by SHA, toolchain receipts, independent release review and owner gate. Bind a distinct R2 publication contract to that R1 and separate authority naming the tag and SHA. Verify remote annotation, peel, actual tag installs, migration, rollback and gate on the validation record. Promote the stable sentinel only after these pass. Any change to package content requires a new freeze.
+* Repoint 0394 only by approved contract change from 0403 to the completed numeric R2. Keep 0393 and external W3 acceptance. R3 in the coordinator depends on its 0256 and needs a reviewed catalog. Its R4 currently requires APK 0403 and the letter pair. Require a corresponding explicit change there, completed R3, exact reviewed payload and packaging checks before adoption. Test disposable projects first and obtain separate authority for a single low-risk pilot. Keep autonomous review work on the existing pin separately scheduled.
+* If the original track stands, resolve the 0402 journal and blocked scope explicitly, then qualify its distinct letter candidate and keep 0403 under separate publication authority. No proof from this line transfers.
+* W4 optional self-review earns no independent credit. Typed findings and repeat keys (0395) follow 0394. W5 infrastructure outcomes (0396) follow demonstrated review and fix. W6 report-only risk (0397) still requires two pilots and 30–50 consented observations. Defer packaging of those results to separately reviewed releases.

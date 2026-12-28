@@ -548,3 +548,28 @@ test("fail-closed qualification reports command failures without claiming pass",
     assert.ok(Array.isArray(report.limitations));
   });
 });
+
+test("redacted fixture paths do not hide a separate absolute argument or leaked report field", async () => {
+  await withTempDirectory(async (directory) => {
+    const report = validReport();
+    const observation = report.rows[0].observations[0];
+    const command = redactText("node " + directory + "/tmp/apk/tool", [directory]);
+    assert.equal(command, "node <fixture>/tmp/apk/tool");
+    observation.command = command;
+    report.rows[1].evidence.detail = "<path-1>/project/tmp/apk/tool";
+    assert.deepEqual(validateEvidenceReport(report), []);
+    for (const value of [directory, "/home/operator/key", "C:\\Users\\operator\\file", "--arg=/tmp/private"]) {
+      observation.command = command + " " + value;
+      const issues = validateEvidenceReport(report);
+      assert.ok(issues.some(issue => issue.includes("observation 0 contains an unredacted absolute path")));
+      assert.ok(issues.includes("evidence report contains an unredacted absolute path"));
+      observation.command = command;
+      report.rows[1].evidence.detail = value;
+      assert.ok(validateEvidenceReport(report).includes("evidence report contains an unredacted absolute path"));
+    }
+    for (const leak of ["ghp_fakevalue", "Bearer fake.value", "https://user:pass@example.org"]) {
+      report.rows[1].evidence.detail = leak;
+      assert.ok(validateEvidenceReport(report).some(issue => issue.includes("sensitive value")));
+    }
+  });
+});

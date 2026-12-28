@@ -4,6 +4,8 @@ Accepted policy under ADR-0149. This is a release requirement for every stable a
 
 ## Release identity
 
+The following pairs record the original schedule. Hold execution pending the [numeric successor decision](../delivery/consolidation-v068.md). All standalone requirements below apply to numeric candidates, including the exact checked-out SHA, separate publication authority and post-tag evidence.
+
 | Git tag | Literal package version | Planned scope |
 | --- | --- | --- |
 | `v0.6.6a` | `0.6.6+a` | W1 review admission and W2 current handoff and JSON gate |

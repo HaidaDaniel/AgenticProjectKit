@@ -1,7 +1,7 @@
 # Task 0425 - Reconcile numeric release contracts and correct qualification redaction
 
-State: todo
-Owner: none
+State: doing
+Owner: apk-consolidation
 Mode: maintenance
 Lane: consolidation
 Scope: qualification,release-planning

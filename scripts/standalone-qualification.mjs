@@ -2460,6 +2460,13 @@ async function runUpgradeRow(context) {
   };
 }
 
+// A redacted root owns only its slash-separated path components. Never
+// exempt a whole command or JSON field containing a placeholder.
+function containsAbsolutePath(text) {
+  const remaining = text.replace(/<(?:fixture|path-[1-9]\d*)>(?:\/[A-Za-z0-9_.@+-]+)+/g, "");
+  return /\/(?:tmp|home)\/|\\Users\\/i.test(remaining);
+}
+
 export function validateEvidenceReport(report) {
   const issues = [];
   if (!isRecord(report)) return ["evidence report must be an object"];
@@ -2493,7 +2500,7 @@ export function validateEvidenceReport(report) {
       if (!/^[a-f0-9]{64}$/.test(observation?.stdoutSha256 ?? "") || !/^[a-f0-9]{64}$/.test(observation?.stderrSha256 ?? "")) {
         issues.push(`${row.key} observation ${index} is missing output hashes`);
       }
-      if (typeof observation?.command === "string" && /\/tmp\/|\\Users\\|\/home\/[^<\s]/.test(observation.command)) {
+      if (typeof observation?.command === "string" && containsAbsolutePath(observation.command)) {
         issues.push(`${row.key} observation ${index} contains an unredacted absolute path`);
       }
     }
@@ -2520,9 +2527,10 @@ export function validateEvidenceReport(report) {
   } catch {
     issues.push("evidence report is not JSON serializable");
   }
-  if (/\/(?:tmp|home)\/|\\Users\\/.test(serialized)) {
+  if (containsAbsolutePath(serialized)) {
     issues.push("evidence report contains an unredacted absolute path");
   }
+  if (redactText(serialized) !== serialized) issues.push("evidence report contains an unredacted sensitive value");
   return issues;
 }
 

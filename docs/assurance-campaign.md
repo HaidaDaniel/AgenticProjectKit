@@ -16,6 +16,6 @@ At Orchestrator candidate 6b1eb28, evidence-1797940113942-15v977 passed with a l
 
 Work one approved task at a time. Read its current contract, inspect baseline and dependencies, register the actual agent, claim or prepare once, then issue the v1 package. Commit the candidate before canonical verification. Have a distinct registered reviewer inspect the complete candidate and current evidence. Return changes to the owner through fix, verify the new candidate and obtain fresh review. Only the passing native gate permits owner completion. Commit lifecycle changes separately.
 
-W1 and W2 are integrated through d6393db. Start W3 implementation at 0400 after 0399 is integrated. Use the repository CLI `node dist/cli/index.js` in the kit source checkout. Follow 0400 → 0401 → 0402. Stop before 0403 for separate tag authority. See [release policy](releases/intermediate.md) and the [joint W3 handoff](https://github.com/HaidaDaniel/orchestrator/blob/main/docs/campaign.md). No runtime dependency on the consumer is required.
+W1 and W2 are integrated. The repository CLI is `node dist/cli/index.js`. 0399–0401 established standalone policy and tooling. Follow the [consolidation dependency map](delivery/consolidation-v068.md) for current work. Hold 0402 and 0403. No consumer or live session is required for local operation.
 
-Leave 0394–0397 queued until their respective campaign gates. The first pilot gates W4 scheduling only. The kit must work in isolation.
+Keep 0394 gated on 0393, 0403 and external W3 acceptance pending an explicit successor decision. Preserve the order 0394 → 0395 → 0396 → 0397. Publication, adapter enrollment and each deployment have separate authorization boundaries.

@@ -3024,3 +3024,11 @@ APK must support a complete local workflow without Orchestrator, Herdr, RigOps o
 Adopt the [standalone matrix and release policy](releases/intermediate.md) for every release. Intermediate Git tags a through d carry explicit SemVer build metadata, separate validation records and individual operator approval before publication. Preserve the stable roadmap. Trust requires qualified revision and artifacts. Consumers select required capabilities per operation.
 
 Keep apk-worker-v1 with the documented review admission tightening. Check both directions for optional extensions. Version mandatory semantics separately and hold any conversion that loses a blocker. Retain historical evidence. Future risk reports remain advisory.
+
+## ADR-0150 - Consolidate the unpublished release sequence
+
+Status: proposed for operator acceptance. ADR-0149 remains in effect.
+
+Prepare one numeric v0.6.8 candidate containing W1, W2, the v0.6.7 availability milestone, the v0.6.8 verification improvements and the reviewed [consolidation work](delivery/consolidation-v068.md). Retire the unpublished a–d schedule only on acceptance. Schedule later assurance features separately when their prerequisites hold. Retain explicit letter-pair reading and every historical record. This avoids asking consumers to infer capabilities from equal-precedence versions.
+
+Keep ADR-0149's standalone boundary, two-way worker compatibility, offline and installation matrix, exact hosted checkout, independent review, separate publication authorization and post-tag proof. Local preparation confers no approval. Keep v0.6.6 as the validated install and 0392 as a distinct qualified integration pin until their respective replacement gates pass. The linked plan defines both dependency paths.
