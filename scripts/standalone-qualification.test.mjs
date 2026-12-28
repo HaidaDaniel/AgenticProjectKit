@@ -567,6 +567,7 @@ test("redacted fixture paths do not hide a separate absolute argument or leaked 
       report.rows[1].evidence.detail = value;
       assert.ok(validateEvidenceReport(report).includes("evidence report contains an unredacted absolute path"));
     }
+    observation.stdoutSummary = "  - canonical-instructions: 1791 units / 3 file(s)… [truncated]";
     observation.command = command + " https://example.org/pkg/tool";
     report.rows[1].evidence.detail = "<fixture>/tmp/apk/tool";
     assert.deepEqual(validateEvidenceReport(report), []);
