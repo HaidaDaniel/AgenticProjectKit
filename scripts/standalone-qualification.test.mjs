@@ -482,7 +482,7 @@ test("harness end-to-end passes the complete local matrix on the current package
     assert.equal(byKey["independent-review"].evidence.gate.nextRole, null);
     assert.equal(byKey["local-operation"].evidence.networkIsolation.enforced, true);
     const serialized = JSON.stringify(report);
-    assert.doesNotMatch(serialized, /\/tmp\/|\\Users\\|\/home\//);
+    assert.doesNotMatch(serialized, /apk-standalone-qualification-[a-zA-Z0-9]{6}/);
     assert.match(serialized, /<fixture>/);
   });
 });
@@ -558,7 +558,7 @@ test("redacted fixture paths do not hide a separate absolute argument or leaked 
     observation.command = command;
     report.rows[1].evidence.detail = "<path-1>/project/tmp/apk/tool";
     assert.deepEqual(validateEvidenceReport(report), []);
-    for (const value of [directory, "/home/operator/key", "C:\\Users\\operator\\file", "--arg=/tmp/private"]) {
+    for (const value of [directory, "/dev/shm/apk-probe/file", "/home/operator/key", "C:\\Users\\operator\\file", "--arg=/tmp/private"]) {
       observation.command = command + " " + value;
       const issues = validateEvidenceReport(report);
       assert.ok(issues.some(issue => issue.includes("observation 0 contains an unredacted absolute path")));

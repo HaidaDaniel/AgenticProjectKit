@@ -2464,7 +2464,9 @@ async function runUpgradeRow(context) {
 // exempt a whole command or JSON field containing a placeholder.
 function containsAbsolutePath(text) {
   const remaining = text.replace(/<(?:fixture|path-[1-9]\d*)>(?:\/[A-Za-z0-9_.@+-]+)+/g, "");
-  return /\/(?:tmp|home)\/|\\Users\\/i.test(remaining);
+  return /\/(?:tmp|home)\/|\\Users\\/i.test(remaining)
+    || /(?:^|[\s'"=])(?:\/[^/\s'"<>]+\/|[A-Za-z]:[\\/])/.test(remaining)
+    || (tmpdir().length > 1 && remaining.includes(tmpdir() + "/"));
 }
 
 export function validateEvidenceReport(report) {
