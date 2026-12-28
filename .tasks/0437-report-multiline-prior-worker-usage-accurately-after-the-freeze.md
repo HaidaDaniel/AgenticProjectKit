@@ -1,6 +1,6 @@
 # Task 0437 - Report multiline prior worker usage accurately after the freeze
 
-State: doing
+State: done
 Owner: apk-consolidation
 Mode: maintenance
 Lane: consolidation
