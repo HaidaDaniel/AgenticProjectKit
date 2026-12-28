@@ -1,6 +1,6 @@
 # Task 0422 - Make journal recapture tests independent of host load
 
-State: doing
+State: done
 Owner: codex-0422-20261228
 Mode: maintenance
 Lane: implementation
