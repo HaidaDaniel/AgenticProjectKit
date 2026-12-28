@@ -1,7 +1,7 @@
 # Task 0422 - Make journal recapture tests independent of host load
 
-State: todo
-Owner: none
+State: doing
+Owner: codex-0422-20261228
 Mode: maintenance
 Lane: implementation
 Scope: tests
@@ -54,9 +54,9 @@ Keep the status and attention journal tests deterministic on slow machines while
 
 ## Verification
 
-- `{"id":"recapture","type":"automated","required":true,"profile":"deterministic","environment":"local","command":"node --import tsx --test --test-concurrency=1 --test-name-pattern 'status and attention recapture|status recapture discards|status and attention report incomplete' src/cli/command.test.ts src/core/tasks/task.test.ts"}`
-- `{"id":"static","type":"automated","required":true,"profile":"deterministic","environment":"local","command":"pnpm quality:static"}`
-- `{"id":"whitespace","type":"automated","required":true,"profile":"deterministic","environment":"local","command":"git diff --check aeb607f HEAD"}`
+- `{"id":"recapture","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"node --import tsx --test --test-concurrency=1 --test-name-pattern 'status and attention recapture|status recapture discards|status and attention report incomplete' src/cli/command.test.ts src/core/tasks/task.test.ts"}`
+- `{"id":"static","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"pnpm quality:static"}`
+- `{"id":"whitespace","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"git diff --check aeb607f HEAD"}`
 
 ## Documentation updates
 
