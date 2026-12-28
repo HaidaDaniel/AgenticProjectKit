@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { commits, distribution, measure, summarize } from "./verification-workflow.mjs";
+import { commits, distribution, gitMetrics, measure, reference, summarize } from "./verification-workflow.mjs";
 
 function verifyPair(pair, task, scenario) {
   for (const arm of Object.keys(commits)) {
     const run = pair[arm].runs.find(r => r.id === task);
     const held = scenario === "held";
-    const staleLaunch = arm === "baseline" && scenario === "stale";
+    const staleLaunch = arm === "baseline" && scenario === "stale" && run.mergeFiles === undefined;
     assert.equal(run.scenario, scenario);
     assert.equal(run.unit, "current-pass");
     assert.equal(run.hosted, held ? "missing" : null);
@@ -62,4 +62,29 @@ test("offline CLI smoke prevents one stale launch and holds a missing hosted res
   const { batches } = await measure(false);
   verifyPair(batches[0], 1, "stale");
   verifyPair(batches[1], 2, "held");
+});
+
+test("Git wall time counts nested and overlapping children only once", () => {
+  assert.deepEqual(gitMetrics([["resolve", 3, 5], ["tree", 1, 6], ["tree", 4, 9], ["other", 11, 12]]),
+    { gitMs: 9, tree: 2, treeMs: 8, resolve: 1, resolveMs: 2, other: 1, otherMs: 1 });
+  assert.throws(() => gitMetrics([["tree", 2, 1]]));
+  assert.throws(() => gitMetrics([["private", 2, 3]]));
+});
+
+test("guarded pairs validate prior merge attribution, refusal, reuse and held external proof", async () => {
+  await assert.rejects(measure(false, "main"));
+  const report = await measure(false, reference);
+  assert.deepEqual(report.commits, { baseline: reference, guarded: reference });
+  verifyPair(report.batches[0], 1, "stale");
+  verifyPair(report.batches[1], 2, "held");
+  for (const [i, pair] of report.batches.entries()) {
+    for (const arm of pair.order) {
+      const run = pair[arm].runs[0];
+      assert.equal(run.mergeFiles, i === 0 ? 24 : 0);
+      const { git, tree, resolve, other, treeMs, gitMs } = run.counts;
+      assert.equal(git, tree + resolve + other);
+      assert.equal(tree > 0, i === 0);
+      assert.ok(gitMs >= treeMs && treeMs >= 0);
+    }
+  }
 });

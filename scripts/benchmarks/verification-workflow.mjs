@@ -32,10 +32,13 @@ function scratchDirectory() {
   return mkdtempSync(join(base, "verification-"));
 }
 
-function archivedCli(cwd, arm, options) {
+function archivedCli(cwd, arm, options, revisions) {
   const path = join(cwd, arm);
   mkdirSync(path);
-  const archive = execFileSync("git", ["--no-replace-objects", "archive", "--format=tar", commits[arm],
+  const type = execFileSync("git", ["--no-replace-objects", "cat-file", "-t", revisions[arm]],
+    { ...options, cwd: repo }).toString().trim();
+  assert.equal(type, "commit");
+  const archive = execFileSync("git", ["--no-replace-objects", "archive", "--format=tar", revisions[arm],
     "dist", "package.json"], { ...options, cwd: repo });
   execFileSync("tar", ["-xf", "-"], { ...options, cwd: path, input: archive });
   return join(path, "dist/cli/index.js");
@@ -44,6 +47,30 @@ function archivedCli(cwd, arm, options) {
 const elapsed = start => Math.round(performance.now() - start);
 const round = n => Math.round(n * 100) / 100;
 const read = file => readFileSync(file, "utf8");
+// A parent can have multiple Git children alive at once. Close order is
+// independent of start order. Do not add the category totals to the union.
+export function gitMetrics(intervals) {
+  const sorted = intervals.toSorted((a, b) => a[1] - b[1]);
+  function union(rows) {
+    let end = 0;
+    let ms = 0;
+    for (const [, start, stop] of rows) {
+      assert.ok(Number.isFinite(start) && start >= 0 && Number.isFinite(stop) && stop >= start);
+      ms += Math.max(0, stop - Math.max(end, start));
+      end = Math.max(stop, end);
+    }
+    return Math.round(ms);
+  }
+  const stats = { gitMs: union(sorted) };
+  for (const kind of ["tree", "resolve", "other"]) {
+    const rows = sorted.filter(row => row[0] === kind);
+    stats[kind] = rows.length;
+    stats[kind + "Ms"] = union(rows);
+  }
+  assert.equal(stats.tree + stats.resolve + stats.other, intervals.length);
+  return stats;
+}
+
 function records(file) {
   if (!lstatSync(file, { throwIfNoEntry: false })) return [];
   return read(file).trim().split("\n").map(line => JSON.parse(line));
@@ -57,7 +84,7 @@ async function batch(jobs) {
   return results.map(r => r.value);
 }
 
-async function prepare({ scratch, options, cli, arm, id, scenario }) {
+async function prepare({ scratch, options, cli, arm, id, scenario, mergeFiles }) {
   const cwd = join(scratch, arm + "-" + id);
   mkdirSync(cwd);
   mkdirSync(join(cwd, ".measurement"));
@@ -65,10 +92,10 @@ async function prepare({ scratch, options, cli, arm, id, scenario }) {
   const get = name => records(join(cwd, name));
   const config = { ...options, cwd, encoding: "utf8" };
   const git = async (...args) => (await exec("git", args, config)).stdout.trim();
-  const guarded = arm === "guarded";
+  const guarded = mergeFiles !== undefined || arm === "guarded";
   const held = scenario === "held";
   const owner = ["--owner", "actor-" + id];
-  const counts = { git: 0, fsPromises: 0, parses: 0, hashCalls: 0 };
+  const counts = { git: 0, fsPromises: 0, parses: 0, hashCalls: 0, ...gitMetrics([]) };
   let measuring = false;
   async function apk(args, expected = 0) {
     const command = [...(measuring ? ["--import", observer] : []), cli, ...args];
@@ -84,6 +111,8 @@ async function prepare({ scratch, options, cli, arm, id, scenario }) {
       const lines = result.stderr.match(/^APK_COUNTS (.+)$/gm);
       assert.equal(lines?.length, 1, "Missing observer output");
       const observed = JSON.parse(lines[0].slice("APK_COUNTS ".length));
+      assert.equal(observed.git, observed.intervals.length);
+      Object.assign(observed, gitMetrics(observed.intervals));
       for (const key of Object.keys(counts)) {
         if (observed[key] == null) counts[key] = null;
         else if (counts[key] !== null) counts[key] += observed[key];
@@ -104,17 +133,48 @@ async function prepare({ scratch, options, cli, arm, id, scenario }) {
     profile: "trusted", command: "node check.cjs" });
   await apk(["task", "create", "--title", "Example", "--mode", "mvp", "--lane", "tests", "--scope", "tests",
     "--context", "rows.json", "--risk", "low", "--allowed", "rows.json", "--verification-json", JSON.stringify(checks)]);
-  await git("add", "--", ".gitignore", "rows.json", "check.cjs", card);
+  const sideCard = ".tasks/0002-guide.md";
+  const files = Array.from({ length: mergeFiles ?? 0 }, (_, i) => "guide/page-" + i + ".md");
+  if (mergeFiles) {
+    await apk(["task", "create", "--title", "Guide", "--mode", "mvp", "--lane", "tests", "--scope", "tests",
+      "--context", "rows.json", "--risk", "low", "--allowed", "guide/**", "--verification", "node --version"]);
+  }
+  await git("add", "--", ".gitignore", "rows.json", "check.cjs", card, ...(mergeFiles ? [sideCard] : []));
   await git("commit", "-qm", "baseline");
   await git("switch", "-qc", "local-change");
   await apk(["agent", "register", "--id", owner[1], "--platform", "generic", "--model", "fixture"]);
+  // A prior, independently completed docs task on an incoming branch.
+  // Its claim and completion are real, outside the timed reclaim window.
+  if (mergeFiles) {
+    await apk(["claim", "0001", ...owner]);
+    await apk(["release", "0001", ...owner]);
+    await git("switch", "-qc", "documentation");
+    await apk(["claim", "0002", ...owner]);
+    mkdirSync(join(cwd, "guide"));
+    for (const file of files) write(file, "# " + file + "\n");
+    await git("add", "--", sideCard, ...files);
+    await git("commit", "-qm", "guide");
+    await apk(["task", "verify", "0002", ...owner]);
+    await apk(["done", "0002", ...owner]);
+    await git("add", "--", sideCard);
+    await git("commit", "-qm", "guide completion");
+    await git("switch", "-q", "local-change");
+    await git("merge", "--no-ff", "-qm", "include guide", "documentation");
+  }
   const data = Array.from({ length: id * 500 }, (_, i) => ({ id: i, value: 2 * i }));
   const rows = JSON.stringify(data);
   data[0].value = -1;
   const stale = JSON.stringify(data);
   const args = ["task", "verify", "0001", ...owner, "--resume", "--profile", "deterministic"];
   const markers = () => get(".measurement/checks");
-  const journal = () => get(".agentic/verification-runs.jsonl");
+  const prior = get(".agentic/verification-runs.jsonl");
+  assert.equal(prior.length, mergeFiles ? 2 : 0);
+  assert.ok(prior.every(record => record.taskId === "0002"));
+  const journal = () => {
+    const current = get(".agentic/verification-runs.jsonl");
+    assert.deepEqual(current.slice(0, prior.length), prior);
+    return current.slice(prior.length);
+  };
   const ms = {};
   const commandMs = [];
   async function phase(name, action) {
@@ -165,7 +225,14 @@ async function prepare({ scratch, options, cli, arm, id, scenario }) {
       await phase("refresh", () => git("update-index", "--refresh"));
       p = await plan("replan", "run");
     }
-    await verify("verify", p, held ? 1 : 0);
+    const verified = await verify("verify", p, held ? 1 : 0);
+    if (mergeFiles) {
+      assert.match(verified.stdout, /Changed files: 1\nFile scope: pass\nScope attribution: .* lineage=attributed/);
+      const merge = verified.stdout.match(/^  - merge [0-9a-f]+ parents=[0-9a-f]+,([0-9a-f]+) inherited-from=\1 files=(.+)$/m);
+      assert.deepEqual(merge?.[2].split(","), [sideCard, ...files].sort());
+      assert.match(verified.stdout, /task=0002 kind=task-candidate/);
+      assert.match(verified.stdout, /task=0002 kind=completion-bookkeeping/);
+    }
     const successful = markers();
     assert.deepEqual(successful.map(c => c.pass), scenario === "stale" && !guarded ? [false, true] : [true]);
     const resume = await plan("resumePlan", "reuse");
@@ -206,27 +273,33 @@ async function prepare({ scratch, options, cli, arm, id, scenario }) {
     assert.equal(journal().length, (successful.length + 1) * 2);
     const outcomes = journal().filter(r => r.outcome).map(r => r.outcome);
     assert.deepEqual(outcomes, held ? ["fail", "fail"] : successful.length === 2 ? ["fail", "pass", "pass"] : ["pass", "pass"]);
-    return { id, scenario, ms, counts, idleCounts, outcomes, gate: gate.passed ? "integrated" : "held",
+    return { id, scenario, mergeFiles, ms, counts, idleCounts, outcomes, gate: gate.passed ? "integrated" : "held",
       unit: "current-pass", hosted: held ? "missing" : null, commandMs,
       checkBodyMs: successful.map(c => round(c.ms)), launches: successful.length };
   };
 }
 
-export async function measure(sample) {
+export const reference = "5a5f50b46e94db6aa5f38dbb05233699d187fe14";
+const widths = [0, 24, 8, 32, 0, 48, 1, 12, 24, 40, 0];
+
+export async function measure(sample, candidate) {
+  if (candidate !== undefined) assert.match(candidate, /^[a-f0-9]{40}$/);
+  const revisions = candidate ? { baseline: reference, guarded: candidate } : commits;
   const scratch = scratchDirectory();
   try {
     const env = { PATH: process.env.PATH, LC_ALL: "C", HOME: scratch, TMPDIR: scratch,
       GIT_CONFIG_SYSTEM: join(scratch, "system-config"), GIT_NO_LAZY_FETCH: "1", GIT_OPTIONAL_LOCKS: "0" };
     const options = { env, timeout: 60_000, maxBuffer: 16 * 1024 * 1024 };
     const git = execFileSync("git", ["--version"], options).toString().trim();
-    const clis = Object.fromEntries(Object.keys(commits).map(arm => [arm, archivedCli(scratch, arm, options)]));
+    const clis = Object.fromEntries(Object.keys(revisions).map(arm => [arm, archivedCli(scratch, arm, options, revisions)]));
     const batches = [];
     let next = 1;
     for (const size of sample ? [1, 1, 2, 2, 4, 1] : [1, 1]) {
       const held = next === (sample ? 11 : 2);
       const tasks = Array.from({ length: size }, () => {
         const id = next++;
-        return { id, scenario: held ? "held" : id % 2 ? "stale" : "unchanged" };
+        const width = sample ? widths[id - 1] : held ? 0 : 24;
+        return { id, mergeFiles: candidate ? width : undefined, scenario: held ? "held" : id % 2 ? "stale" : "unchanged" };
       });
       const order = batches.length % 2 ? ["guarded", "baseline"] : ["baseline", "guarded"];
       const row = { size, order };
@@ -238,7 +311,7 @@ export async function measure(sample) {
       }
       batches.push(row);
     }
-    return { commits, node: process.version, git, batches,
+    return { commits: revisions, node: process.version, git, batches,
       unmeasured: ["operator", "hosted-time", "models", "cache-state", "blocked-wait"] };
   } finally {
     rmSync(scratch, { recursive: true, force: true });
@@ -279,6 +352,7 @@ export function summarize(report) {
     const before = batch.baseline.runs[i];
     assert.equal(run.id, before.id);
     assert.equal(run.scenario, before.scenario);
+    assert.equal(run.mergeFiles, before.mergeFiles);
     return { scenario: run.scenario, delta: run.ms.wall - before.ms.wall };
   }));
   summary.pairedMs = Object.fromEntries(["all", "unchanged", "stale"].map(scenario =>
@@ -287,9 +361,12 @@ export function summarize(report) {
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
-  assert.ok(process.argv.length === 3 && ["--sample", "--smoke"].includes(process.argv[2]));
-  const sample = process.argv[2] === "--sample";
-  const report = await measure(sample);
+  const mode = process.argv[2];
+  const compare = mode === "--compare" || mode === "--probe";
+  assert.ok(compare ? process.argv.length === 4 :
+    process.argv.length === 3 && ["--sample", "--smoke"].includes(mode));
+  const sample = mode === "--sample" || mode === "--compare";
+  const report = await measure(sample, compare ? process.argv[3] : undefined);
   if (sample) report.summary = summarize(report);
   console.log(JSON.stringify(report, null, 2));
 }

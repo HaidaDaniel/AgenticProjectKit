@@ -86,6 +86,10 @@ with a controlled clock and real journal changes. A slow read reproduced
 the earlier assertion failure. The new test checks one retry at 4,999 ms
 and none at 5,000 ms, independent of host load. The production limit is unchanged.
 
+0423 [measured Git cost](research/v068-verification-cost.md) after a
+24-file merge. Two guarded runs each launched 2,222 ls-tree processes.
+The benchmark can now compare two guarded builds on matched histories.
+
 ## W3 planning
 
 0399 records ADR-0149 and the [standalone release policy](releases/intermediate.md). 0400–0403 define future implementation and qualification. Publication still requires explicit approval per tag. See the [handoff](assurance-campaign.md).
