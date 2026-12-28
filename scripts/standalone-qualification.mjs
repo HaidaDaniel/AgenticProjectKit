@@ -2465,7 +2465,7 @@ async function runUpgradeRow(context) {
 function containsAbsolutePath(text) {
   const remaining = text.replace(/<(?:fixture|path-[1-9]\d*)>(?:\/[A-Za-z0-9_.@+-]+)+/g, "");
   return /\/(?:tmp|home)\/|\\Users\\/i.test(remaining)
-    || /(?:^|[\s'"=])(?:\/[^/\s'"<>]+\/|[A-Za-z]:[\\/])/.test(remaining)
+    || /(?:^|[\s'"=])(?:\/(?!\/)|[A-Za-z]:[\\/]|\\\\[^\\\s]+\\)/.test(remaining)
     || (tmpdir().length > 1 && remaining.includes(tmpdir() + "/"));
 }
 

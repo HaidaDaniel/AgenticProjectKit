@@ -558,7 +558,7 @@ test("redacted fixture paths do not hide a separate absolute argument or leaked 
     observation.command = command;
     report.rows[1].evidence.detail = "<path-1>/project/tmp/apk/tool";
     assert.deepEqual(validateEvidenceReport(report), []);
-    for (const value of [directory, "/dev/shm/apk-probe/file", "/home/operator/key", "C:\\Users\\operator\\file", "--arg=/tmp/private"]) {
+    for (const value of [directory, tmpdir(), "/tmp", "/home", "/etc", "/dev/shm/apk-probe/file", "/home/operator/key", "C:\\Users\\operator\\file", "--arg=/tmp/private"]) {
       observation.command = command + " " + value;
       const issues = validateEvidenceReport(report);
       assert.ok(issues.some(issue => issue.includes("observation 0 contains an unredacted absolute path")));
@@ -567,7 +567,9 @@ test("redacted fixture paths do not hide a separate absolute argument or leaked 
       report.rows[1].evidence.detail = value;
       assert.ok(validateEvidenceReport(report).includes("evidence report contains an unredacted absolute path"));
     }
-    report.rows[1].evidence.detail = "safe";
+    observation.command = command + " https://example.org/pkg/tool";
+    report.rows[1].evidence.detail = "<fixture>/tmp/apk/tool";
+    assert.deepEqual(validateEvidenceReport(report), []);
     for (const delimiter of ["\n", "\r\n", "\t"]) {
       for (const leak of ["ghp_fakevalue", "Bearer fake.value"]) {
         observation.stdoutSummary = "line" + delimiter + leak;
