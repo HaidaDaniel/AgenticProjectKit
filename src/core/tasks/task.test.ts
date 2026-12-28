@@ -10,7 +10,7 @@ import fsPromises, { appendFile, chmod, mkdir, mkdtemp, readFile, readdir, renam
 import { syncBuiltinESMExports } from "node:module";
 import { assertLifecycleSourceInventory, listLifecycleSources, readLifecycleDirectoryFiles, readLifecycleTextFiles } from "../repository/lifecycle-sources.js";
 import { captureLifecycleSource, PRESERVED_LIFECYCLE_DIRECTORY, publishLifecycleSnapshot, serializePreservedLifecycle } from "../repository/lifecycle-preservation.js";
-import { publishLifecycleRemovalIntent, readLifecycleRemovalIntent } from "../repository/lifecycle-removal.js";
+import { LIFECYCLE_REMOVAL_INTENT, publishLifecycleRemovalIntent, readLifecycleRemovalIntent } from "../repository/lifecycle-removal.js";
 import { withLifecyclePublication } from "../repository/lifecycle-publication.js";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative } from "node:path";
@@ -17394,6 +17394,69 @@ test("C1 an unverifiable native removal stays fenced without technical quiescenc
     await assert.rejects(removeWorkspace({ rootDirectory: directory, id: created.record.id, apply: true, rollback: true }), /unsettled/);
     assert.deepEqual(await readLifecycleRemovalIntent(common), unverifiable);
     assert.equal((await readAllWorkspaceRecords(directory)).records.length, 1);
+  });
+});
+
+test("post-restart inspection retains an interrupted checkout and its proof across a boot mismatch", {
+  timeout: 60_000, skip: process.platform !== "linux" || process.getuid?.() === 0,
+}, async () => {
+  await withTempDirectory(async (directory) => {
+    const { created } = await setupCanonicalCleanupFixture(directory);
+    const { branch, id, worktreePath } = created.record;
+    // Give preservation an actual local journal before inducing a Git error.
+    await registerAgent(worktreePath, { id: "restart-witness", platform: "generic", model: "fixture" });
+    const locked = await trackedDirectory(worktreePath);
+    await chmod(locked, 0o555);
+    try {
+      await assert.rejects(removeWorkspace({ rootDirectory: directory, id, apply: true }), /native worktree removal returned an error/);
+    } finally {
+      await chmod(locked, 0o755);
+    }
+    const common = await gitCommonDirectory(directory);
+    const intent = await readLifecycleRemovalIntent(common);
+    assert.ok(intent?.nativeAttempt && intent.registration && intent.receipt);
+    assert.equal(intent.phase, "preserved");
+    // Only change the synthetic attempt's boot witness. A missing PID after
+    // this point cannot prove quiescence in the original boot.
+    const identity = intent.nativeAttempt.identity;
+    const boot = "00000000-0000-0000-0000-000000000000";
+    assert.notEqual(identity.boot, boot);
+    await publishLifecycleRemovalIntent(common, {
+      ...intent, nativeAttempt: { ...intent.nativeAttempt, identity: { ...identity, boot } },
+    });
+
+    const capture = async () => {
+      const info = await stat(worktreePath, { bigint: true });
+      return {
+        generation: [info.dev, info.ino, info.birthtimeNs],
+        residue: await readFile(join(locked, "seed.ts")),
+        records: await readAllWorkspaceRecords(directory),
+        reservation: await readTaskReservation(directory, branchReservationId(branch)),
+        intent: await readFile(join(common, LIFECYCLE_REMOVAL_INTENT)),
+        receipt: await readFile(join(common, PRESERVED_LIFECYCLE_DIRECTORY, intent.receipt + ".json")),
+        registrations: (await execFileAsync("git", ["worktree", "list", "--porcelain", "-z"], { cwd: directory })).stdout,
+        tip: (await execFileAsync("git", ["rev-parse", "--verify", "refs/heads/" + branch], { cwd: directory })).stdout.trim(),
+      };
+    };
+    const before = await capture();
+    assert.equal(before.tip, intent.head);
+    assert.equal(before.reservation?.workspaceId, id);
+    assert.equal(before.records.records[0]?.id, id);
+    assert.match(before.receipt.toString(), /restart-witness/);
+    const entry = join(process.cwd(), "dist/cli/index.js");
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const { stdout } = await execFileAsync(process.execPath, [entry, "workspaces", "inventory", "--json"], { cwd: directory });
+      const { capacity } = JSON.parse(stdout);
+      assert.equal(capacity.pendingCleanup, "native-unverifiable");
+      assert.match(capacity.next, /retain the pending intent and receipt/i);
+      const status = await summarizeStatus(directory);
+      assert.equal(status.pendingRemoval?.state, "native-unverifiable");
+      assert.match(status.pendingRemoval?.detail ?? "", /boot or PID namespace/);
+      assert.match(status.pendingRemoval?.next ?? "", /no supported destructive recovery/);
+      assert.deepEqual(await capture(), before);
+    }
+    await assert.rejects(removeWorkspace({ rootDirectory: directory, id, apply: true }), /unsettled/);
+    assert.deepEqual(await capture(), before);
   });
 });
 
