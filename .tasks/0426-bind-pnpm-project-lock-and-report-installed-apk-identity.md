@@ -1,6 +1,6 @@
 # Task 0426 - Bind pnpm project lock and report installed APK identity
 
-State: doing
+State: review
 Owner: apk-installation-426
 Mode: maintenance
 Lane: consolidation

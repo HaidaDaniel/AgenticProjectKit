@@ -2,7 +2,7 @@
 
 ## Installation identity
 
-0426 adds the offline [installation report](guides/installation-identity.md). A sanitized reproduction exposed both a rejected pnpm manager preface and a false match with a conflicting tarball. The new reader binds one project document. Four isolated installs shared a version banner and produced four different distribution hashes.
+0426 adds the offline [installation report](guides/installation-identity.md). A sanitized reproduction exposed both a rejected pnpm manager preface and a false match with a conflicting tarball. The new reader binds one project document. Four isolated installs shared a version banner and produced four different distribution hashes. Review identified false matches caused by non-ASCII whitespace, sequence markers and missing block values. Regression fixtures now cover these cases.
 
 ## Consolidation
 

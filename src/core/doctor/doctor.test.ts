@@ -151,7 +151,8 @@ test("installation identity accepts a bounded v9 project alone or after pnpm's m
     const pin = apkPin.replace("v0.5.1", commit);
     await writeFile(join(root, "package.json"), JSON.stringify({ devDependencies: { "agentic-project-kit": pin } }));
     const lock = lockFixture(pin);
-    for (const text of [lock, "---\n" + lock, preface + lock, (preface + lock).replaceAll("\n", "\r\n")]) {
+    const emptySnapshot = lock.replace(":\n    dependencies:\n      handlebars: 4.7.10", ": {}");
+    for (const text of [lock, emptySnapshot, "---\n" + lock, preface + lock, (preface + lock).replaceAll("\n", "\r\n")]) {
       await writeFile(join(root, "pnpm-lock.yaml"), text);
       const report = await inspectInstallationIdentity(root);
       assert.deepEqual(report.declared.source, { type: "github", commit });
@@ -173,6 +174,27 @@ test("installation identity never trusts ambiguous or incomplete YAML, split doc
     const alt = apkResolution.replace("a".repeat(40), "f".repeat(40));
     const sri = integrity.replace("AwM", "BQM");
     for (const text of [
+      // JavaScript trim() treats U+00A0 and other non-YAML spaces as whitespace.
+      lock.replace("agentic-project-kit:", "agentic-project-kit\u00a0:"),
+      lock.replace("specifier: " + apkPin, "specifier: " + apkPin + "\u00a0"),
+      lock.replace("tarball: ", "tarball: \u00a0"),
+      lock.replace("tarball: ", "tarball: \u2007"),
+      lock.replace("  .:", " \u000b.:"),
+      lock.replace("  .:", " \ufeff.:"),
+      lock.replace("      agentic-project-kit:", "      - dummy: value\n      agentic-project-kit:"),
+      lock.replace("      agentic-project-kit:", "      -: value\n      agentic-project-kit:"),
+      lock.replace("      agentic-project-kit:", "      dummy: - value\n      agentic-project-kit:"),
+      lock.replace("    dependencies:\n      handlebars: 4.7.10", ""),
+      lock.replace("      handlebars: 4.7.10", "      # empty block"),
+      lock.replace("      handlebars: 4.7.10", "      handlebars: null"),
+      lock.replace("      handlebars: 4.7.10", "      handlebars: {}"),
+      lock.replace("      handlebars: 4.7.10", "      handlebars: ~"),
+      lock.replace("      handlebars: 4.7.10", "      handlebars: [list]"),
+      preface.replace("    resolution: {integrity: " + integrity + "}", "    resolution: {}") + lock,
+      lock.replace("  unrelated@1.1.1: {}", "  unrelated@1.1.1:"),
+      lock.replace("    engines: {node: '>=22.22.1', pnpm: ^12.29.0}", "    engines: ~"),
+      lock.replace("    engines: {node: '>=22.22.1', pnpm: ^12.29.0}", "    engines: invalid"),
+      preface.replace("  pnpm@12.29.0: {}", "  pnpm@12.29.0:") + lock,
       lock.split("packages:")[0], lock + "---\n" + lock, preface + preface + lock,
       preface.replace("    configDependencies: {}", "    devDependencies: {}") + lock,
       preface.replace("pnpm@12.29.0: {}", "pnpm@12.29.1: {}") + lock,

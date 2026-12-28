@@ -18,7 +18,8 @@ function field(tree: Mapping, key: string): string {
 
 function scalar(raw: string): string {
   if (/^("[^"\\]*"|'[^']*')$/.test(raw)) return raw.slice(1, -1);
-  if (!raw || /^[!&*|>#%?@'"`]/.test(raw) || /[{}[\]'"\\]|:\s|\s#/.test(raw) || raw === "<<") {
+  if (!raw || /^(?:-|:|---|\.\.\.)(?: |$)/.test(raw) || /^(?:~|null)$/i.test(raw) ||
+      /^[!&*|>#%?@'"`]/.test(raw) || /[{}[\]'"\\]|:\s|\s#/.test(raw) || raw === "<<") {
     throw new Error("unsupported scalar");
   }
   return raw;
@@ -45,12 +46,18 @@ function flow(raw: string): Mapping {
 function documents(text: string): Mapping[] {
   text = text.replace(/\r\n/g, "\n");
   const lines = text.split("\n");
-  if (lines.length > 32768 || /[\t\r\0]/.test(text)) throw new Error("unsupported document");
+  // Check before any trimming. Only ASCII space may separate fields. Other
+  // whitespace may be part of the key or scalar in YAML and must not disappear.
+  if (lines.length > 32768 || /[^ -~\n]/.test(text)) throw new Error("unsupported document");
   const result: Mapping[] = [];
   const stack: Mapping[] = [];
+  let requiredIndent = 0;
   for (const line of lines) {
     if (line.length > 8192) throw new Error("oversize line");
     if (!line.trim() || line.trimStart().startsWith("#")) continue;
+    const indent = line.length - line.trimStart().length;
+    if (requiredIndent && indent !== requiredIndent) throw new Error("missing block value");
+    requiredIndent = 0;
     if (!stack.length || line === "---") {
       if (result.length >= 2) throw new Error("extra document");
       stack.length = 0;
@@ -58,7 +65,6 @@ function documents(text: string): Mapping[] {
       result.push(stack[0]);
       if (line === "---") continue;
     }
-    const indent = line.length - line.trimStart().length;
     const depth = indent / 2;
     if (indent % 2 || depth >= stack.length || depth > 16) throw new Error("unsupported indentation");
     stack.length = depth + 1;
@@ -68,18 +74,22 @@ function documents(text: string): Mapping[] {
     const key = scalar(content.slice(0, split).trimEnd());
     const raw = content.slice(split + 1).trim();
     if (!raw) {
+      // A bare key is null unless a child follows. Only an explicit {}
+      // can denote an empty mapping in this subset.
+      requiredIndent = indent + 2;
       const children: Mapping = new Map();
       insert(stack[depth], key, children);
       stack.push(children);
     } else if (raw.startsWith("{")) {
       insert(stack[depth], key, flow(raw));
-    } else if (/^\[[\w., /-]*\]$/.test(raw)) {
+    } else if (["cpu", "os", "libc"].includes(key) && /^\[[\w.-]+(?:, [\w.-]+)*\]$/.test(raw)) {
       // Platform lists cannot supply identity facts.
       insert(stack[depth], key, raw);
     } else {
       insert(stack[depth], key, scalar(raw));
     }
   }
+  if (requiredIndent) throw new Error("missing block value");
   return result;
 }
 
@@ -97,6 +107,7 @@ function managerPreface(tree: Mapping): boolean {
     if (key !== "packages" && key !== "snapshots") return false;
     const packages = mapping(tree, key);
     const pkg = "pnpm@" + version;
+    if (key === "packages" && !canonicalIntegrity(field(mapping(mapping(packages, pkg), "resolution"), "integrity"))) return false;
     if (!packages.has(pkg) || [...packages].some(([name, value]) => !(value instanceof Map) ||
       (name !== pkg && !(name.startsWith("@pnpm/exe.") && name.endsWith("@" + version))))) return false;
   }
@@ -110,6 +121,15 @@ export function exactSource(pin: string) {
   const ref = github?.[2] ?? pin;
   if (/^[a-f0-9]{40}$/.test(ref)) return { repo: github?.[1], commit: ref };
   return { repo: github?.[1], version: ref.replace(/^v/, "").replace(/([a-d])$/, "+$1"), tag: github?.[2] };
+}
+
+function canonicalIntegrity(value: string): boolean {
+  return /^sha512-[A-Za-z0-9+/]{86}==$/.test(value) &&
+    Buffer.from(value.slice(7), "base64").toString("base64") === value.slice(7);
+}
+
+function scalarFields(value: string | Mapping): boolean {
+  return value instanceof Map && [...value.values()].every(item => typeof item === "string" && item.length > 0);
 }
 
 export interface LockObservation {
@@ -170,9 +190,10 @@ export function inspectLock(text: string, pin: string, section: string): LockObs
       if (matches[0] !== key) return mismatch("package-locator-disagrees");
       const record = mapping(entries, key);
       if (group === "snapshots" && [...record].some(([name, value]) => !["dependencies", "optionalDependencies"].includes(name) ||
-        !(value instanceof Map))) return unknown("unsupported-snapshot");
+        !scalarFields(value))) return unknown("unsupported-snapshot");
     }
     const pkg = mapping(mapping(project, "packages"), key);
+    if (pkg.has("engines") && !scalarFields(mapping(pkg, "engines"))) return unknown("unsupported-engines");
     const resolution = mapping(pkg, "resolution");
     if ([...resolution.keys()].some(name => !["gitHosted", "integrity", "tarball"].includes(name)) ||
         (resolution.has("gitHosted") && (!commit || field(resolution, "gitHosted") !== "true")) ||
@@ -185,8 +206,7 @@ export function inspectLock(text: string, pin: string, section: string): LockObs
     if (!/^\d+\.\d+\.\d+(?:\+[a-d])?$/.test(version) || version.length > 128) return unknown("unsupported-version");
     if (source.version && version !== source.version) return mismatch("version-disagrees");
     const integrity = field(resolution, "integrity");
-    if (!/^sha512-[A-Za-z0-9+/]{86}==$/.test(integrity) ||
-        Buffer.from(integrity.slice(7), "base64").toString("base64") !== integrity.slice(7)) return unknown("unsupported-integrity");
+    if (!canonicalIntegrity(integrity)) return unknown("unsupported-integrity");
     return { status: "matched", reason: "consistent-project-metadata", commit, version, integrity };
   } catch {
     return unknown("incomplete-or-unsupported-lock");
