@@ -4836,6 +4836,64 @@ test("a clean merge of independently proven task history is attributed without b
   });
 });
 
+test("merge tree batches preserve literal paths, file-to-directory changes and fail closed on a broken listing", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupReclaimRepo(directory);
+    const git = (...args: string[]) => execFileAsync("git", args, { cwd: directory });
+    const shape = "docs/task-b/shape";
+    await writeFile(join(directory, shape), "original");
+    await git("add", "--", shape);
+    await git("commit", "-qm", "file before directory");
+    const main = (await git("branch", "--show-current")).stdout.trim();
+    const claim = { rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a" };
+    await claimTask(claim);
+    await releaseTask(claim);
+    await git("switch", "-qc", "incoming");
+    // Cross the command length budget without hitting the attribution limit.
+    const names = ["shape/child", "a*b", "a[b]", "a\tb", "空 白", "ab",
+      ...Array.from({ length: 60 }, (_, i) => `${i}-${"x".repeat(120)}`)];
+    const paths = names.map(name => "docs/task-b/" + name);
+    const side = await completeTaskBChain(directory, {
+      commitCount: 1, includeTaskFileInFirstCommit: true,
+      async beforeCommit() {
+        await unlink(join(directory, shape));
+        await mkdir(join(directory, shape));
+        for (const path of paths) await writeFile(join(directory, path), path);
+        await git("add", "--", "docs/task-b");
+      },
+    });
+    await git("switch", "-q", main);
+    await git("merge", "--no-ff", "-qm", "verified changes", "incoming");
+    await claimTask(claim);
+    const baseline = await readTaskBaseline(directory, "0007");
+    assert.equal(baseline?.lineageStatus, "attributed", baseline?.lineageDiagnostic);
+    assert.deepEqual(baseline?.mergeCommits?.[0].inheritedFrom, [side.bookkeepingSha]);
+    assert.deepEqual(baseline?.mergeCommits?.[0].files,
+      [...paths, shape, ...side.files, ".tasks/0008-bounded-task.md"].sort());
+
+    const bin = join(directory, ".git/bin");
+    await mkdir(bin);
+    const wrapper = join(bin, "git");
+    const originalPath = process.env.PATH;
+    try {
+      process.env.PATH = `${bin}:${originalPath}`;
+      for (const fault of ["printf 'truncated'", "exit 1"]) {
+        await writeFile(wrapper, `#!/bin/sh
+case "$*" in
+  *" ls-tree -z "*" :(literal)"*" :(literal)"*) ${fault}; exit 0 ;;
+esac
+PATH="\${PATH#*:}" exec git "$@"
+`, { mode: 0o755 });
+        const broken = await readTaskBaseline(directory, "0007");
+        assert.equal(broken?.lineageStatus, "intervening");
+        assert.match(broken?.lineageDiagnostic ?? "", /unresolved merge-resolution paths/);
+      }
+    } finally {
+      process.env.PATH = originalPath;
+    }
+  });
+});
+
 for (const scenario of ["attributes an independently completed task", "rejects reverted unproven work", "rejects discarding proven dependency content"]) test(`second-parent scope ${scenario}`, async () => {
   await withTempDirectory(async (directory) => {
     await setupReclaimRepo(directory);

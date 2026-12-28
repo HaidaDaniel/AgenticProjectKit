@@ -3791,6 +3791,54 @@ export async function startTaskVerificationEpoch(options) {
     });
     return next;
 }
+// Never ask ls-tree for a directory and one of its descendants together.
+// Git may then expand the directory and omit its own tree entry. A merge
+// that changes a file into a directory needs both fingerprints.
+function mergeTreeBatches(paths) {
+    const levels = new Map();
+    for (const path of paths) {
+        const depth = path.split("/").length;
+        const level = levels.get(depth) ?? [];
+        level.push(path);
+        levels.set(depth, level);
+    }
+    try {
+        return [...levels.values()].flatMap(gitPathspecBatches);
+    }
+    catch {
+        // Preserve the individual lookup for paths longer than the batch budget.
+        return paths.map(path => [path]);
+    }
+}
+async function mergeTreeEntries(rootDirectory, revision, batches) {
+    const entries = new Map();
+    for (const batch of batches) {
+        try {
+            const pending = new Set(batch);
+            const records = await gitPaths(rootDirectory, [
+                "ls-tree", "-z", revision, "--", ...batch.map(path => `:(literal)${path}`),
+            ]);
+            for (const record of records) {
+                const tab = record.indexOf("\t");
+                const header = record.slice(0, tab);
+                const path = record.slice(tab + 1);
+                if (tab < 0 || !pending.delete(path)
+                    || !/^(?:(?:100644|100755|120000) blob|040000 tree|160000 commit) (?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(header)) {
+                    throw new Error("Invalid Git tree entry.");
+                }
+                entries.set(path, `entry:${header}`);
+            }
+            for (const path of pending)
+                entries.set(path, "missing");
+        }
+        catch {
+            // A failed or malformed listing cannot prove that any path is absent.
+            for (const path of batch)
+                entries.set(path, "unreadable");
+        }
+    }
+    return entries;
+}
 async function readGitCommitNode(rootDirectory, sha, parents) {
     if (parents.length > 2) {
         throw new Error(`Octopus merge ${shortenSha(sha)} has ${parents.length} parents; bounded DAG attribution supports at most two.`);
@@ -3844,11 +3892,12 @@ async function readGitCommitNode(rootDirectory, sha, parents) {
     if (mergePaths.length > MAX_TASK_ATTRIBUTION_FILES) {
         throw new Error(`Merge commit ${shortenSha(sha)} exceeds the ${MAX_TASK_ATTRIBUTION_FILES}-file attribution limit.`);
     }
+    const batches = mergeTreeBatches(mergePaths);
+    const resultEntries = await mergeTreeEntries(rootDirectory, sha, batches);
+    const baseEntries = await mergeTreeEntries(rootDirectory, mergeBaseSha, batches);
+    const parentEntries = await Promise.all(parents.map(parent => mergeTreeEntries(rootDirectory, parent, batches)));
     for (const path of mergePaths) {
-        const resultFingerprint = await gitTreeEntryFingerprint(rootDirectory, sha, path);
-        const baseFingerprint = await gitTreeEntryFingerprint(rootDirectory, mergeBaseSha, path);
-        const parentFingerprints = await Promise.all(parents.map((parent) => gitTreeEntryFingerprint(rootDirectory, parent, path)));
-        const attribution = resolveMergePathAttribution(resultFingerprint, baseFingerprint, parentFingerprints, parents);
+        const attribution = resolveMergePathAttribution(resultEntries.get(path) ?? "unreadable", baseEntries.get(path) ?? "unreadable", parentEntries.map(entries => entries.get(path) ?? "unreadable"), parents);
         if (attribution.mergeResolution) {
             mergeResolutionFiles.push(path);
             continue;
