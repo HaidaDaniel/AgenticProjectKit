@@ -1,7 +1,7 @@
 # Task 0429 - Verify restart inspection and guarded workflow parity
 
-State: todo
-Owner: none
+State: doing
+Owner: apk-consolidation
 Mode: maintenance
 Lane: consolidation
 Scope: workspaces,recovery,verification

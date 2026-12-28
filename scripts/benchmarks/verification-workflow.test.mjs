@@ -89,11 +89,11 @@ test("guarded pairs validate prior merge attribution, refusal, reuse and held ex
   }
 });
 
-test("recorded guarded comparison pairs the same histories, checks and proof outcomes", () => {
-  const text = readFileSync(new URL("../../docs/research/v068-merge-comparison.json", import.meta.url), "utf8");
+function verifyGuardedReport(file, expected) {
+  const text = readFileSync(new URL("../../docs/research/" + file, import.meta.url), "utf8");
   assert.doesNotMatch(text, /\/home\/|\/tmp\/|[A-Za-z]:\\\\|@|example\.invalid|\.agentic\//);
   const report = JSON.parse(text);
-  assert.deepEqual(report.commits, { baseline: reference, guarded: "d15fb5b0f5f629984adcdc50dcb4bd7402046ac7" });
+  assert.deepEqual(report.commits, expected);
   assert.deepEqual(report.batches.map(row => row.size), [1, 1, 2, 2, 4, 1]);
   const widths = [0, 24, 8, 32, 0, 48, 1, 12, 24, 40, 0];
   const savings = [];
@@ -126,6 +126,30 @@ test("recorded guarded comparison pairs the same histories, checks and proof out
   }
   assert.deepEqual(report.summary, summarize(report));
   // Recompute the published values from saved observations, never gate on live timing.
-  assert.deepEqual([distribution(savings).median, distribution(plans.baseline).p95, distribution(plans.guarded).p95],
-    [31.63, 2947, 1144]);
+  return { report, timings: [distribution(savings).median, distribution(plans.baseline).p95, distribution(plans.guarded).p95] };
+}
+
+test("recorded guarded comparison pairs the same histories, checks and proof outcomes", () => {
+  const { timings } = verifyGuardedReport("v068-merge-comparison.json", {
+    baseline: reference, guarded: "d15fb5b0f5f629984adcdc50dcb4bd7402046ac7",
+  });
+  assert.deepEqual(timings, [31.63, 2947, 1144]);
+});
+
+test("recorded consolidation keeps guarded proof and Git batching in both arms", () => {
+  const { report, timings } = verifyGuardedReport("v068-consolidation.json", {
+    baseline: "de1c6cc239af8adb6b4e5e0f527ab945325b5954", guarded: "4c856c40ce81ef669d5da6fd5cf821997b959174",
+  });
+  assert.deepEqual(timings, [-10.2, 750, 1027]);
+  const { baseline, guarded } = report.summary;
+  assert.deepEqual([baseline.phases.idle.p95, guarded.phases.idle.p95], [679, 762]);
+  for (const batch of report.batches) {
+    for (const [j, before] of batch.baseline.runs.entries()) {
+      const after = batch.guarded.runs[j];
+      for (const key of ["git", "tree", "resolve", "other"]) {
+        assert.equal(before.counts[key], after.counts[key]);
+        assert.equal(before.idleCounts[key], after.idleCounts[key]);
+      }
+    }
+  }
 });

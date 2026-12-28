@@ -22,6 +22,14 @@ timings, dependency controls and limits of these trials. They
 cover a permission error with a known stopped process. Recovery after
 power loss remains untested.
 
+## Restart inspection and verification costs
+
+0429 exercises a simulated boot change after a failed native removal. Two
+fresh readers retained the reservation, receipt, intent and checkout.
+Follow the [inspection guide](guides/restart-inspection.md) before resuming.
+Ten guarded pairs through 0427 preserved proof and Git counts. Elapsed
+times missed the local targets in the [measurements](research/v068-consolidation.md).
+
 ## Workspace diagnostic tests
 
 0408 isolates the R07 journal test in a temporary Git repository with a
