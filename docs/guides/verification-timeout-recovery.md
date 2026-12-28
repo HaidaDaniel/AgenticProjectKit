@@ -54,6 +54,21 @@ The original index and settings remain part of snapshot validation.
 A split index can cause Git to touch the shared index during status,
 which can still invalidate a snapshot.
 
+### Resuming after a merge
+
+If another task finished on a branch while yours was released, inspect
+the plan after reclaiming your task. APK must still prove which files
+came from the completed task. For a two-parent merge it now reads groups
+of paths from each of the four Git trees involved in the comparison.
+Each proof reads its own entries. There is no cache to refresh.
+
+A missing path in a successful listing can represent a deletion. A failed
+listing cannot establish that a path is absent. If the plan reports an
+unresolved merge, check the parents, base, completed task evidence and any
+manual resolution before launching a long verification. The
+[local comparison](../research/v068-verification-cost.md) covers clean
+merges with proven incoming work.
+
 ### Check setup before a long verification
 
 Set up the branch and its upstream before planning. Keep Git configuration

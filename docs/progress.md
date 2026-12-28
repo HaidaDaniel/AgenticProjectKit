@@ -90,6 +90,13 @@ and none at 5,000 ms, independent of host load. The production limit is unchange
 24-file merge. Two guarded runs each launched 2,222 ls-tree processes.
 The benchmark can now compare two guarded builds on matched histories.
 
+0424 batches Git tree lookups within each merge proof. The
+[guarded comparison](research/v068-verification-cost.md#results-for-the-batched-reader)
+measured 31.63% median paired time savings on ten local scenarios,
+eight with merges. Idle p95 increased 9.27%. Both builds kept the
+missing hosted result blocked. The local candidate includes the v0.6.7
+work. Consumer checks, power loss and publication remain separate.
+
 ## W3 planning
 
 0399 records ADR-0149 and the [standalone release policy](releases/intermediate.md). 0400–0403 define future implementation and qualification. Publication still requires explicit approval per tag. See the [handoff](assurance-campaign.md).

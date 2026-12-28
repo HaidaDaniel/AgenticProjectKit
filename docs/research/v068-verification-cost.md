@@ -72,3 +72,52 @@ higher idle p95, with identical proof outcomes. Report misses. With
 ten samples the nearest-rank p95 is the maximum. These are local
 observations, outside the CI pass criteria. No hosted latency, user time,
 consumer activity, cache state or production workload mix was measured.
+
+## Results for the batched reader
+
+The [recorded observations](v068-merge-comparison.json) support keeping
+the bounded merge optimization in the local v0.6.8 candidate. The
+comparison uses `5a5f50b` and `d15fb5b` with Node 26.15.0 and Git 2.43.0.
+Both builds used the same installed dependencies and the same guard.
+Each of the ten pairs integrated, with exactly one successful check per
+arm and no extra launch on resume. Each arm rejected five stale requests
+before starting checks. The eleventh pair retained the missing hosted
+result and stayed out of the timing summary.
+
+| Prespecified measure | Observed | Local target |
+|---|---:|---:|
+| Median percentage saved per pair | 31.63% | at least 10% |
+| First plan p95, eight merge cases | 2,947 to 1,144 ms (61.18% lower) | at least 20% lower |
+| Idle status p95, ten cases | 982 to 1,073 ms (9.27% higher) | at most 10% higher |
+
+Compute percentage savings for each pair as 100 times the difference
+between baseline and candidate wall times divided by that baseline.
+The median absolute time saved per pair was 4,483 ms. The median number
+of ls-tree calls in the eight merge cases fell from 2,020 to 90.
+Across all ten pairs, the change in Git starts was exactly the change
+in ls-tree starts. Seven pairs improved. The two linear cases took
+230 and 234 ms longer, and the one-file merge took 10 ms longer.
+
+The idle result is close to the proposed limit. Idle median also rose
+from 663.5 to 734.5 ms. Both versions launched 57 Git children and
+zero ls-tree children in every idle observation. The measurements cannot
+separate load or batch effects from other latency changes. Real workload
+frequency, user wait and hosted execution remain open. These figures
+support a local decision for this merge path only. Keep the preflight
+guard optional and make no general speedup or publication claim.
+
+The merge reader groups literal pathspecs by depth, then applies the
+existing argument budget. Separate depths protect directory entries
+during file-to-directory changes. Nothing survives the proof. Local
+controls matched 169 individual tree queries per object format (SHA-1
+and SHA-256), including missing paths, directories, symlinks, wildcard
+characters and newlines. The source regression uses a real merged task,
+crosses the argument budget and checks rejection of truncated or failed
+listings.
+
+To repeat the comparison and check the saved summary, run
+
+```sh
+node scripts/benchmarks/verification-workflow.mjs --compare d15fb5b0f5f629984adcdc50dcb4bd7402046ac7
+node --test --test-name-pattern 'recorded guarded comparison' scripts/benchmarks/verification-workflow.test.mjs
+```

@@ -88,3 +88,44 @@ test("guarded pairs validate prior merge attribution, refusal, reuse and held ex
     }
   }
 });
+
+test("recorded guarded comparison pairs the same histories, checks and proof outcomes", () => {
+  const text = readFileSync(new URL("../../docs/research/v068-merge-comparison.json", import.meta.url), "utf8");
+  assert.doesNotMatch(text, /\/home\/|\/tmp\/|[A-Za-z]:\\\\|@|example\.invalid|\.agentic\//);
+  const report = JSON.parse(text);
+  assert.deepEqual(report.commits, { baseline: reference, guarded: "d15fb5b0f5f629984adcdc50dcb4bd7402046ac7" });
+  assert.deepEqual(report.batches.map(row => row.size), [1, 1, 2, 2, 4, 1]);
+  const widths = [0, 24, 8, 32, 0, 48, 1, 12, 24, 40, 0];
+  const savings = [];
+  const plans = { baseline: [], guarded: [] };
+  let id = 1;
+  for (const [i, batch] of report.batches.entries()) {
+    assert.deepEqual(batch.order, i % 2 ? ["guarded", "baseline"] : ["baseline", "guarded"]);
+    for (const arm of batch.order) {
+      assert.equal(batch[arm].runs.length, batch.size);
+      assert.ok(batch[arm].batchMs >= Math.max(...batch[arm].runs.map(run => run.ms.wall)));
+    }
+    for (let j = 0; j < batch.size; j++, id++) {
+      verifyPair(batch, id, id === 11 ? "held" : id % 2 ? "stale" : "unchanged");
+      for (const arm of batch.order) {
+        const run = batch[arm].runs[j];
+        assert.equal(run.id, id);
+        assert.equal(run.mergeFiles, widths[id - 1]);
+        for (const c of [run.counts, run.idleCounts]) {
+          assert.ok(Object.values(c).every(n => Number.isInteger(n) && n >= 0));
+          assert.equal(c.git, c.tree + c.resolve + c.other);
+          assert.ok(c.gitMs >= Math.max(c.treeMs, c.resolveMs, c.otherMs));
+        }
+        if (run.mergeFiles) plans[arm].push(run.ms.plan);
+      }
+      const before = batch.baseline.runs[j];
+      const after = batch.guarded.runs[j];
+      if (before.scenario !== "held") savings.push(100 * (before.ms.wall - after.ms.wall) / before.ms.wall);
+      assert.equal(before.counts.git - after.counts.git, before.counts.tree - after.counts.tree);
+    }
+  }
+  assert.deepEqual(report.summary, summarize(report));
+  // Recompute the published values from saved observations, never gate on live timing.
+  assert.deepEqual([distribution(savings).median, distribution(plans.baseline).p95, distribution(plans.guarded).p95],
+    [31.63, 2947, 1144]);
+});
