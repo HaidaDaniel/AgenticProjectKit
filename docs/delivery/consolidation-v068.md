@@ -31,7 +31,8 @@ Independent plan review required retaining the 0393 + 0403 dependency of 0394 un
 | 3 | 0429 | 0426, 0427 | Repeated restart inspection and paired measurements |
 | 4 | 0430 | 0428, 0429 | Agent guidance and synthetic consumer compatibility |
 | 4 | 0432 | 0428, 0429 | Accepted schedule and numeric qualification contracts |
-| 5 | 0431 | 0430, 0432 | Local candidate and exact-SHA evidence only |
+| 4 | 0436 | 0430, 0432 | Bind the post-tag report to the actual clean checkout |
+| 5 | 0431 | 0430, 0432, 0436 | Local candidate and exact-SHA evidence only |
 | Future R1 | 0433 | 0431 | Authorized remote pre-tag and exact PR head qualification |
 | Future R2 | 0434 | 0433 | Separately approved publication and remote tag proof |
 | Future stable | 0435 | 0434 | Separately approved stable bookkeeping |

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { access, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { constants as fsConstants } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -11,6 +11,7 @@ import {
   QUALIFICATION_PROTOCOL,
   REQUIRED_ROWS,
   assertPreTagCheckout,
+  prepareCurrentSource,
   classifyCheckoutStatus,
   compareDistTrees,
   detectNetworkIsolation,
@@ -210,6 +211,68 @@ test("pre-tag checkout inspection requires exact HEAD and rejects undeclared unt
     await writeFile(join(directory, "file.txt"), "modified\n");
     await assert.rejects(() => assertPreTagCheckout(context, directory, head), /must be clean.*tracked/);
   });
+});
+
+test("post-tag source requires a clean checkout at the annotated tag's exact commit", async t => {
+  const scratch = join(root, "tmp/apk");
+  await mkdir(scratch, { recursive: true });
+  assert.equal(await realpath(scratch), scratch);
+  const directory = await mkdtemp(join(scratch, "tag-checkout-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const env = { PATH: process.env.PATH, HOME: directory, GIT_CONFIG_NOSYSTEM: "1" };
+  const git = (...args) => execFileSync("git", args, { cwd: directory, env, encoding: "utf8" }).trim();
+  git("init", "--quiet");
+  assert.equal(git("rev-parse", "--show-toplevel"), directory);
+  assert.equal(git("remote"), "");
+  git("config", "user.email", "fixture@example.test");
+  git("config", "user.name", "Fixture");
+  const file = join(directory, "README.md");
+  const manifest = { name: "agentic-project-kit", repository: "https://github.com/example/fixture.git" };
+  const context = {
+    gitBin: "git", gitEnv: env, baseEnv: env, redactor: value => value, currentRow: { observations: [] },
+    options: { mode: "post-tag-ref", packageDir: directory, ref: "v0.0.1", allowUntracked: [] },
+  };
+  const prepare = () => prepareCurrentSource(context);
+  for (const [ref, version] of [["v0.0.1", "0.0.1"], ["v0.6.6a", "0.6.6+a"]]) {
+    context.options.ref = ref;
+    await writeFile(file, "release\n");
+    await writeFile(join(directory, "package.json"), JSON.stringify({ ...manifest, version }));
+    git("add", "README.md", "package.json");
+    git("commit", "-qm", "Fixture candidate");
+    const head = git("rev-parse", "HEAD");
+    git("tag", "-a", ref, "-m", "Disposable fixture");
+    const object = git("rev-parse", "refs/tags/" + ref);
+    const ready = await prepare();
+    assert.equal(ready.expectedVersion, version);
+    assert.equal(ready.expectedCommit, head);
+    assert.equal(ready.tagObject, object);
+    assert.equal(ready.sourceRevision.headSha, head);
+    assert.equal(ready.sourceRevision.annotatedTagObject, object);
+    assert.equal(ready.sourceRevision.clean, true);
+    assert.equal(ready.sourceRevision.statusSha256, classifyCheckoutStatus("").statusSha256);
+    assert.deepEqual(ready.sourceRevision.allowedUntracked, []);
+    assert.ok(context.currentRow.observations.some(row => row.id === "post-tag-head" && row.stdoutSummary === head));
+    assert.ok(context.currentRow.observations.some(row => row.id === "post-tag-status" && row.exitCode === 0));
+    await writeFile(file, "dirty\n");
+    await assert.rejects(prepare, /must be clean.*tracked/);
+    git("add", "README.md");
+    await assert.rejects(prepare, /must be clean.*tracked/);
+    await writeFile(file, "release\n");
+    git("add", "README.md");
+    const note = join(directory, "stray.txt");
+    await writeFile(note, "untracked\n");
+    await assert.rejects(prepare, /must be clean.*untracked stray\.txt/);
+    context.options.allowUntracked = ["stray.txt"];
+    await assert.rejects(prepare, /must be clean.*untracked stray\.txt/);
+    context.options.allowUntracked = [];
+    await rm(note);
+    git("commit", "--allow-empty", "-qm", "Unrelated lifecycle with identical package");
+    assert.equal(git("rev-parse", "HEAD^{tree}"), git("rev-parse", head + "^{tree}"));
+    await assert.rejects(prepare, /exact candidate checkout/);
+  }
+  git("tag", "v0.0.2");
+  context.options.ref = "v0.0.2";
+  await assert.rejects(prepare, /annotated tag/);
 });
 
 test("network isolation detection falls back cleanly when no compiler is available", async () => {

@@ -108,9 +108,12 @@ Actual toolchain limits: the harness is qualified on Linux with Node.js satisfyi
 
 ## Publication procedure
 
-Treat any remaining v0.6.6a examples in command help as historical syntax.
-For the numeric schedule use the exact frozen 0431 commit, including in
-post-tag-ref mode. That mode derives the revision from the local tag.
+Use the exact frozen 0431 commit throughout. In post-tag-ref mode the
+harness reads the local annotated object from refs/tags, peels that object,
+requires matching HEAD and a clean checkout, and confirms both refs again.
+The post-tag checkout cannot exempt untracked files. The report records
+the local head and status hash. This is a local observation during source
+preparation. Exclude concurrent writers and confirm the remote separately.
 Independently compare `git rev-parse HEAD` to the recorded full candidate
 SHA and require empty `git status --porcelain --untracked-files=all` and
 `git status --porcelain --untracked-files=all --ignored=matching -- dist`

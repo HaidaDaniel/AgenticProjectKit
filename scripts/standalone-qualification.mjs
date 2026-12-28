@@ -666,21 +666,28 @@ async function assertGitDistClean(context, packageDir) {
   return { checked: true, clean: true };
 }
 
-export async function assertPreTagCheckout(context, packageDir, commitSha) {
+export function assertPreTagCheckout(context, packageDir, commitSha) {
+  return assertReleaseCheckout(context, packageDir, commitSha, "pre-tag-sha");
+}
+
+async function assertReleaseCheckout(context, packageDir, commitSha, mode) {
+  const preTag = mode === "pre-tag-sha";
+  const prefix = preTag ? "pre-tag" : "post-tag";
   const inside = await runCommand({
     command: context.gitBin,
     args: ["rev-parse", "--is-inside-work-tree"],
     cwd: packageDir,
     env: context.gitEnv,
   });
-  ensure(inside.exitCode === 0 && inside.stdout.trim() === "true", "--mode pre-tag-sha requires --package-dir inside a Git checkout at the exact candidate SHA.");
-  const head = await gitOutput(context, ["rev-parse", "HEAD"], { cwd: packageDir, env: context.gitEnv, row: context.currentRow, stepId: "pre-tag-head" });
-  ensure(head === commitSha, `--mode pre-tag-sha requires the exact candidate checkout: HEAD is ${head}, requested ${commitSha}.`);
-  const status = await executeStep(context, context.currentRow, "pre-tag-status", context.gitBin, [
+  ensure(inside.exitCode === 0 && inside.stdout.trim() === "true", `--mode ${mode} requires --package-dir inside a Git checkout at the exact candidate SHA.`);
+  const head = await gitOutput(context, ["rev-parse", "HEAD"], { cwd: packageDir, env: context.gitEnv, row: context.currentRow, stepId: prefix + "-head" });
+  ensure(head === commitSha, `--mode ${mode} requires the exact candidate checkout: HEAD is ${head}, requested ${commitSha}.`);
+  const status = await executeStep(context, context.currentRow, prefix + "-status", context.gitBin, [
     "status", "--porcelain", "--untracked-files=all",
   ], { cwd: packageDir, env: context.gitEnv, outputLimit: 1200 });
-  const classification = classifyCheckoutStatus(status.stdout, context.options.allowUntracked ?? []);
-  ensure(classification.clean, `Pre-tag checkout must be clean at ${commitSha}; found ${classification.violations.slice(0, 8).join(", ")}${classification.violations.length > 8 ? ` (+${classification.violations.length - 8} more)` : ""}. Declare only unrelated pre-existing untracked files with --allow-untracked.`);
+  const classification = classifyCheckoutStatus(status.stdout, preTag ? context.options.allowUntracked ?? [] : []);
+  const advice = preTag ? " Declare only unrelated pre-existing untracked files with --allow-untracked." : "";
+  ensure(classification.clean, `${preTag ? "Pre-tag" : "Post-tag"} checkout must be clean at ${commitSha}; found ${classification.violations.slice(0, 8).join(", ")}${classification.violations.length > 8 ? ` (+${classification.violations.length - 8} more)` : ""}.${advice}`);
   return {
     repository: "git",
     headSha: head,
@@ -1316,7 +1323,7 @@ async function installSnapshotProductionDependencies(context, snapshotDir, row, 
   return "frozen-production-install-of-snapshot-lockfile";
 }
 
-async function prepareCurrentSource(context) {
+export async function prepareCurrentSource(context) {
   const { options } = context;
   const packageDir = options.packageDir;
   if (options.mode === "pre-tag-sha") {
@@ -1353,15 +1360,21 @@ async function prepareCurrentSource(context) {
   }
   const repoSlug = packageRepoSlug(manifest);
   ensure(repoSlug, "Package manifest repository URL is not a GitHub repository.");
-  const tagObjectType = await runCommand({
-    command: context.gitBin,
-    args: ["cat-file", "-t", `refs/tags/${options.ref}`],
-    cwd: packageDir,
-    env: context.gitEnv,
+  // Resolve the annotated object once. Peel that object, never an ambiguous short ref.
+  const tagRef = "refs/tags/" + options.ref;
+  const observe = (args, stepId) => gitOutput(context, args, {
+    cwd: packageDir, env: context.gitEnv, row: context.currentRow, stepId,
   });
-  ensure(tagObjectType.exitCode === 0 && tagObjectType.stdout.trim() === "tag", `Post-tag ref ${options.ref} must exist locally as an annotated tag.`);
-  const resolved = await resolveLocalRef(context, packageDir, options.ref, context.currentRow);
-  ensure(resolved.annotatedTag, `Post-tag ref ${options.ref} is not an annotated tag.`);
+  const tagObject = await observe(["rev-parse", "--verify", tagRef], "post-tag-object");
+  ensure(/^[a-f0-9]{40}$/.test(tagObject)
+    && await observe(["cat-file", "-t", tagObject], "post-tag-type") === "tag",
+    `Post-tag ref ${options.ref} must exist locally as an annotated tag.`);
+  const commit = await observe(["rev-parse", "--verify", tagObject + "^{commit}"], "post-tag-commit");
+  ensure(/^[a-f0-9]{40}$/.test(commit), "Annotated tag did not resolve to one full commit SHA.");
+  const checkout = await assertReleaseCheckout(context, packageDir, commit, "post-tag-ref");
+  ensure(await observe(["rev-parse", "--verify", tagRef], "post-tag-object-confirm") === tagObject
+    && await observe(["rev-parse", "--verify", "HEAD"], "post-tag-head-confirm") === commit,
+    "Tag or checkout changed during post-tag inspection.");
   const tagVersion = expectedVersionFromTag(options.ref);
   ensure(manifest.version === tagVersion, `Expected package snapshot version ${manifest.version} does not match tag ${options.ref} (${tagVersion}).`);
   return {
@@ -1370,15 +1383,9 @@ async function prepareCurrentSource(context) {
     specifier: `github:${repoSlug}#${options.ref}`,
     expectedPackageDir: packageDir,
     expectedVersion: tagVersion,
-    expectedCommit: resolved.commit,
-    tagObject: resolved.tagObject,
-    sourceRevision: {
-      repository: "git",
-      ref: options.ref,
-      headSha: resolved.commit,
-      annotatedTagObject: resolved.tagObject,
-      clean: true,
-    },
+    expectedCommit: commit,
+    tagObject,
+    sourceRevision: { ...checkout, ref: options.ref, annotatedTagObject: tagObject },
     fixtureOrigins: "published-annotated-tag",
   };
 }
@@ -2768,7 +2775,7 @@ function usageText() {
     "Modes:",
     "  local          Offline replay from a local package snapshot (bundles production dependencies into a local tarball).",
     "  pre-tag-sha    Exact full-SHA GitHub install from a clean candidate checkout at that SHA.",
-    "  post-tag-ref   Exact annotated tag GitHub install with local tag-object/peeled-SHA verification.",
+    "  post-tag-ref   Exact annotated tag GitHub install at its clean local peeled commit. Verify the remote object separately.",
     "",
     "Options:",
     "  --package-dir <dir>            Expected package snapshot and checkout (default: current directory).",
@@ -2785,7 +2792,7 @@ function usageText() {
     "Examples:",
     "  node scripts/standalone-qualification.mjs --mode local --package-dir . --prior-ref v0.6.6 --output tmp/apk/standalone-local.json",
     "  node scripts/standalone-qualification.mjs --mode pre-tag-sha --ref <full-candidate-sha> --package-dir . --prior-ref v0.6.6 --output tmp/apk/standalone-pretag.json",
-    "  node scripts/standalone-qualification.mjs --mode post-tag-ref --ref v0.6.6a --package-dir . --prior-ref v0.6.6 --output tmp/apk/standalone-posttag.json",
+    "  node scripts/standalone-qualification.mjs --mode post-tag-ref --ref v0.6.8 --package-dir . --prior-ref v0.6.6 --output tmp/apk/standalone-posttag.json",
     "",
     "Run this harness alongside `pnpm release:check`; neither replaces the other.",
     "The harness writes no tags, pushes no refs, and edits no consumer repository.",

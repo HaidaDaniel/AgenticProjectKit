@@ -1,7 +1,7 @@
 # Task 0436 - Bind post-tag observations to the clean candidate checkout
 
-State: todo
-Owner: none
+State: doing
+Owner: apk-consolidation
 Mode: maintenance
 Lane: consolidation
 Scope: qualification,evidence,documentation

@@ -1,5 +1,13 @@
 # Progress
 
+## Post-tag source verification
+
+0436 reproduced a false clean report with a modified file and with a
+different commit that contained the exact same tree. A disposable local
+fixture now requires the actual tag object, peeled commit, matching HEAD
+and clean status for both numeric and letter forms. Remote qualification
+and origin confirmation remain separate.
+
 ## Branch guidance and adapter checks
 
 0430 shares [Git workflow](guides/branch-policy.md) guidance across agent

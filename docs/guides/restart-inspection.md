@@ -69,8 +69,10 @@ Check a pending creation against the original intent before any retry.
 
 After authorized integration verify that a clean named target contains
 both the reviewed candidate and the completion tip, and check the actual
-merged content. From the primary checkout use `apk workspaces cleanup <id>`
-only as a preview. Removal and branch retirement require separate
+merged content. From the primary checkout use `apk workspaces cleanup <id> --target <local-branch>`
+only as a preview. Supply the verified integration target explicitly. The
+primary checkout can be on a different branch, such as main when this
+campaign integrates to stage. Removal and branch retirement require separate
 authorization and fresh checks. This inspection gives neither.
 
 ## Test boundary
