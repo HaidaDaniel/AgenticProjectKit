@@ -25,9 +25,13 @@ Prepare the single 0.6.8 local pre-tag candidate, retaining all remote qualifica
 - .github/workflows/quality.yml
 - scripts/standalone-qualification.mjs
 - package.json
+- src/cli/cli.test.ts
+- docs/guides/dag-integration-recovery.md
 
 ## Files allowed to edit
 
+- src/cli/cli.test.ts
+- docs/guides/dag-integration-recovery.md
 - docs/releases/index.md
 - docs/releases/v0.6.8.md
 - package.json
@@ -50,6 +54,7 @@ Prepare the single 0.6.8 local pre-tag candidate, retaining all remote qualifica
 
 ## Acceptance criteria
 
+- Require the merged-epoch CLI regression to show both dependency cards on failed lineage, preserve the diagnostic observation and prove no exclusions in gate JSON. Update the recovery guide for ADR-0152. Preserve production behavior and all existing release checks.
 - Independent local review checks the combined history. Do not claim release qualification. Require authorized remote pre-tag-sha, exact hosted head, release review and explicit publication authorization later. No tags, deployment or marker change.
 - Commit a scoped candidate. Obtain fresh independent review of the complete diff, current verification and negative controls. Require native gate before owner done and a separate lifecycle commit.
 
@@ -60,6 +65,7 @@ Prepare the single 0.6.8 local pre-tag candidate, retaining all remote qualifica
 
 ## Documentation updates
 
+- docs/guides/dag-integration-recovery.md
 - docs/releases/index.md
 - docs/releases/v0.6.8.md
 - docs/roadmap.md

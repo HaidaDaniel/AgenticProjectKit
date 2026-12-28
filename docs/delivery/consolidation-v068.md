@@ -85,3 +85,17 @@ observations belong outside the frozen tree. Require successful
 `pnpm release:check`, clean dist and the installed local matrix, then
 independent review and owner completion. Require separate remote proof
 under 0433 before any publication request.
+
+### Rejected first freeze
+
+Do not promote 55d7bd57d8e254ac9868030e8cd2982570eb3f0c. In 0431
+the first local standalone matrix passed, but the release check failed
+two source tests. The merged-epoch CLI test reproduced independently.
+Its old expectation hid a dependency card despite an unproven merge.
+The updated fixture follows ADR-0152 and requires both violations,
+an observed completion and no exclusions in the gate subject.
+[Recovery guidance](../guides/dag-integration-recovery.md) preserves
+the earlier behavior as history. A second failure while planning with
+an unsettled run did not recur in one source and three compiled focused
+runs. Its cause remains undetermined. Require both checks again at the
+new SHA and inspect the full result before independent review.

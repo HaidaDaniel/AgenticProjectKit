@@ -5736,13 +5736,26 @@ for (const [scenario, title] of [
 
     const scope = await cli(["task", "verify", "0003", "--owner", "fixture-integration", "--check-files-only"]);
     assert.equal(scope.exitCode, 1);
-    assert.match(scope.stdout, /Out of allowed files:\s*\n\s*- \.tasks\/0001-task\.md/);
-    assert.match(scope.stdout, /task=0002 kind=completion-bookkeeping files=\.tasks\/0002-task\.md/);
+    // ADR-0152 keeps observations for diagnosis. An unproven side branch
+    // prevents even an observed terminal commit from excluding its card.
+    const observation = /observed commit [a-f0-9]{12} task=0002 kind=completion-bookkeeping files=\.tasks\/0002-task\.md/;
+    assert.match(scope.stdout, /Out of allowed files:\s*\n\s*- \.tasks\/0001-task\.md\s*\n\s*- \.tasks\/0002-task\.md/);
+    assert.match(scope.stdout, observation);
     assert.match(scope.stdout, /includes unproven branch commit .*\(src\/sibling\.txt\)/);
     const gate = await cli(["task", "gate", "0003"]);
     assert.equal(gate.exitCode, 1);
+    assert.match(gate.stdout, observation);
     assert.match(gate.stdout, /Scope violation: \.tasks\/0001-task\.md/);
-    assert.doesNotMatch(gate.stdout, /Scope violation: \.tasks\/0002-task\.md/);
+    assert.match(gate.stdout, /Scope violation: \.tasks\/0002-task\.md/);
+    const gateJson = await cli(["task", "gate", "0003", "--json"]);
+    assert.equal(gateJson.exitCode, 1);
+    const refused = JSON.parse(gateJson.stdout) as TaskCompletionGateResult;
+    assert.equal(refused.passed, false);
+    assert.equal(refused.comparisonKnown, false);
+    assert.deepEqual(refused.outOfScopeFiles, [".tasks/0001-task.md", ".tasks/0002-task.md"]);
+    assert.deepEqual(refused.attribution?.excludedFiles, []);
+    assert.equal(refused.subject.excludedFiles, undefined);
+    assert.equal(refused.subject.excludedCommitShas, undefined);
 
     // The actor and digest are synthetic fixture inputs, never real approval.
     const integrationTaskPath = join(directory, ".tasks/0003-task.md");

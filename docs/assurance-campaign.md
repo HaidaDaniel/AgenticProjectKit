@@ -31,8 +31,8 @@ enrollment, deployment and W3 acceptance. No real pilot results are inferred.
 
 ## Local freeze
 
-The [v0.6.8 candidate](releases/v0.6.8.md) retains the original 0431
-commit. Read its gate, local release checks and installed-artifact
+The [v0.6.8 candidate](releases/v0.6.8.md) retains the reviewed 0431
+commit selected by the passing gate. Read its gate, local release checks and installed-artifact
 receipts before opening R1. Never use the completion tip as the remote
 candidate. A changed payload or failed check holds promotion. Preserve
 the reviewed 0392 profile and require independent consumer acceptance.

@@ -9,6 +9,12 @@ and gate at the retained candidate before deciding whether to proceed
 to remote R1. Publication, stable guidance, W3 acceptance and consumer
 rollout each remain separate.
 
+The first freeze failed its full suite. The 0431 amendment aligns the
+merged-epoch fixture and guide with ADR-0152. The CLI must disclose both
+scope violations and leave failed proof out of the candidate subject.
+The package payload is unchanged by this correction. Recheck the full
+suite and installed matrix on the replacement commit.
+
 ## Post-tag source verification
 
 0436 reproduced a false clean report with a modified file and with a
