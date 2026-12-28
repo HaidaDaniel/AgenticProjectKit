@@ -1323,8 +1323,12 @@ async function installSnapshotProductionDependencies(context, snapshotDir, row, 
   return "frozen-production-install-of-snapshot-lockfile";
 }
 
-export async function prepareCurrentSource(context) {
-  const { options } = context;
+export async function prepareCurrentSource(input) {
+  const { options } = input;
+  // Observe the actual tag and commit objects, including during Git status.
+  const context = options.mode === "post-tag-ref"
+    ? { ...input, gitEnv: { ...input.gitEnv, GIT_NO_REPLACE_OBJECTS: "1" } }
+    : input;
   const packageDir = options.packageDir;
   if (options.mode === "pre-tag-sha") {
     const preTagCheckout = await assertPreTagCheckout(context, packageDir, options.ref);
@@ -1365,14 +1369,14 @@ export async function prepareCurrentSource(context) {
   const observe = (args, stepId) => gitOutput(context, args, {
     cwd: packageDir, env: context.gitEnv, row: context.currentRow, stepId,
   });
-  const tagObject = await observe(["rev-parse", "--verify", tagRef], "post-tag-object");
+  const tagObject = await observe(["show-ref", "--verify", "--hash", tagRef], "post-tag-object");
   ensure(/^[a-f0-9]{40}$/.test(tagObject)
     && await observe(["cat-file", "-t", tagObject], "post-tag-type") === "tag",
     `Post-tag ref ${options.ref} must exist locally as an annotated tag.`);
   const commit = await observe(["rev-parse", "--verify", tagObject + "^{commit}"], "post-tag-commit");
   ensure(/^[a-f0-9]{40}$/.test(commit), "Annotated tag did not resolve to one full commit SHA.");
   const checkout = await assertReleaseCheckout(context, packageDir, commit, "post-tag-ref");
-  ensure(await observe(["rev-parse", "--verify", tagRef], "post-tag-object-confirm") === tagObject
+  ensure(await observe(["show-ref", "--verify", "--hash", tagRef], "post-tag-object-confirm") === tagObject
     && await observe(["rev-parse", "--verify", "HEAD"], "post-tag-head-confirm") === commit,
     "Tag or checkout changed during post-tag inspection.");
   const tagVersion = expectedVersionFromTag(options.ref);

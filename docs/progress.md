@@ -5,7 +5,10 @@
 0436 reproduced a false clean report with a modified file and with a
 different commit that contained the exact same tree. A disposable local
 fixture now requires the actual tag object, peeled commit, matching HEAD
-and clean status for both numeric and letter forms. Remote qualification
+and clean status for both numeric and letter forms. Independent probes
+caught a nested tag name and a local replacement object that previously
+passed. Exact ref lookup and replacement-free inspection reject both.
+Remote qualification
 and origin confirmation remain separate.
 
 ## Branch guidance and adapter checks

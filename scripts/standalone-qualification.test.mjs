@@ -240,6 +240,11 @@ test("post-tag source requires a clean checkout at the annotated tag's exact com
     git("add", "README.md", "package.json");
     git("commit", "-qm", "Fixture candidate");
     const head = git("rev-parse", "HEAD");
+    if (ref === "v0.0.1") {
+      // Git revision shorthand can expand a missing tag to this different name.
+      git("tag", "-a", "refs/tags/" + ref, "-m", "Nested name");
+      await assert.rejects(prepare, /show-ref/);
+    }
     git("tag", "-a", ref, "-m", "Disposable fixture");
     const object = git("rev-parse", "refs/tags/" + ref);
     const ready = await prepare();
@@ -269,6 +274,12 @@ test("post-tag source requires a clean checkout at the annotated tag's exact com
     git("commit", "--allow-empty", "-qm", "Unrelated lifecycle with identical package");
     assert.equal(git("rev-parse", "HEAD^{tree}"), git("rev-parse", head + "^{tree}"));
     await assert.rejects(prepare, /exact candidate checkout/);
+    if (ref === "v0.6.6a") {
+      git("tag", "-a", "replacement", "-m", "Later commit");
+      git("replace", object, git("rev-parse", "refs/tags/replacement"));
+      assert.equal(git("rev-parse", object + "^{commit}"), git("rev-parse", "HEAD"));
+      await assert.rejects(prepare, /exact candidate checkout/);
+    }
   }
   git("tag", "v0.0.2");
   context.options.ref = "v0.0.2";

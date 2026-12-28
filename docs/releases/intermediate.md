@@ -109,7 +109,8 @@ Actual toolchain limits: the harness is qualified on Linux with Node.js satisfyi
 ## Publication procedure
 
 Use the exact frozen 0431 commit throughout. In post-tag-ref mode the
-harness reads the local annotated object from refs/tags, peels that object,
+harness disables Git object replacements, reads the exact local annotated
+ref with `git show-ref --verify --hash`, peels that object,
 requires matching HEAD and a clean checkout, and confirms both refs again.
 The post-tag checkout cannot exempt untracked files. The report records
 the local head and status hash. This is a local observation during source
