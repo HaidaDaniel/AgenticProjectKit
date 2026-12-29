@@ -2,7 +2,9 @@
 
 <!-- APK_VALIDATED_RELEASE: v0.6.8 -->
 
-The current package/candidate version is `0.6.8`.
+The current package/candidate version is `0.6.9`.
+The [patch candidate](v0.6.9.md) covers workspace lockfile diagnosis.
+
 The latest validated tagged release is [v0.6.8](v0.6.8.md).
 The annotated tag `d5d3596d28500dd07ad89a6e1d88510513ad6abf` peels to
 `8bd938b57f8d7bed5888a3f21a178d9b1735ee40`. The release note describes

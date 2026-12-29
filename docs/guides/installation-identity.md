@@ -23,6 +23,19 @@ Start with `result`. For `mismatch`, inspect `reasons` for a different launcher 
 
 The manifest digest is SHA-256 over raw installed `package.json` bytes. For each regular file below `dist`, record its slash-separated relative path, one NUL byte, its lowercase hex SHA-256 and one LF byte. Sort by relative path in byte order. SHA-256 over the concatenated records gives `distSha256`. The reader supports portable ASCII path components made of letters, digits, dots, underscores, hyphens and `@`. It refuses links and partial trees. Bounds are 64 KiB per manifest or instruction file, 1 MiB per lock, 2,048 tree entries, 16 nested directories, 4 MiB per file and 16 MiB total per distribution.
 
+## When a Git install returns unknown
+
+1. Inspect the APK package resolution in the project lock. In isolated
+   upgrades to v0.6.8 with the same dependency declaration, pnpm 10.30.3
+   recorded a Git tarball without its SHA-512 integrity. pnpm 12.29.0
+   recorded both and the installed CLI reported `observed`. Use the
+   [project upgrade procedure](../getting-started.md#upgrading-an-existing-installation).
+   Let pnpm generate integrity and compare it to the reviewed archive.
+   Never hand-edit the checksum.
+2. If the integrity is present, check for the workspace lists below.
+   The v0.6.8 reader can refuse these even with a complete resolution.
+   Keep all entries. Unsupported documents remain `unknown`.
+
 ## Supported workspace metadata
 
 The reader accepts a conventional pnpm v9 mapping subset with printable

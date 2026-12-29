@@ -10,6 +10,11 @@ source, and separate validation record without copying their details here.
 The [release index](docs/releases/index.md) tracks the validated tag separately
 from the package version during preparation of the next candidate.
 
+## v0.6.9 candidate
+
+The [patch note](docs/releases/v0.6.9.md) explains the workspace reader
+fix and how to check archive integrity after upgrading pnpm.
+
 ## v0.6.8
 
 The [release note](docs/releases/v0.6.8.md) covers installation identity,

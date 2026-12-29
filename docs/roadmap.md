@@ -35,6 +35,22 @@ ADR-0150 retired the letter schedule, including 0402 and 0403. After 0430,
 0433 recorded remote R1 qualification and 0434 published and validated the
 tag under R2. 0435 updates the stable guidance separately.
 
+### Patch and collaboration planning
+
+[Task 0440](../.tasks/0440-freeze-the-numeric-v069-patch-for-pnpm-workspace-diagnosis.md)
+reserves [v0.6.9](releases/v0.6.9.md) for the 0439 workspace lockfile fix
+and the pnpm 12.31.0 toolchain. Keep the exact candidate through hosted
+qualification, independent release review and any approved tag. Verify
+the published tag before a separate change to stable guidance.
+
+Three ideas originally targeted the v0.6.9 planning window. Carry them
+forward to the next collaboration planning session without assigning a
+release number. Start with [shared backlog and research discovery](../.tasks/backlog/git-shared-knowledge.md).
+Assess an [advisory development snapshot](../.tasks/backlog/git-development-snapshot.md)
+after discovery. Include the interface for [external contributions](../.tasks/backlog/external-agent-contributions.md)
+in the design review. Keep the experimental pilot separate. Each card
+retains its original rationale, status and promotion criteria.
+
 ## Current state
 
 AgenticProjectKit remains the product identity. Tasks 0149 and 0150 remain

@@ -4,7 +4,7 @@ The standalone requirements of ADR-0149 continue under [ADR-0150](../decisions.m
 
 ## Release identity
 
-The [active plan](../delivery/consolidation-v068.md) targets one numeric v0.6.8. The following retired pairs document historical intent and supported parsing only. They authorize no work. All standalone requirements below apply to numeric candidates, including the exact checked-out SHA, separate publication authority and post-tag evidence.
+The [consolidation plan](../delivery/consolidation-v068.md) delivered numeric v0.6.8. The following retired pairs document historical intent and supported parsing only. They authorize no work. All standalone requirements below apply to numeric candidates, including the exact checked-out SHA, separate publication authority and post-tag evidence.
 
 | Git tag | Literal package version | Former scope |
 | --- | --- | --- |
@@ -13,7 +13,7 @@ The [active plan](../delivery/consolidation-v068.md) targets one numeric v0.6.8.
 | `v0.6.6c` | `0.6.6+c` | W5 resource observations and failure classification |
 | `v0.6.6d` | `0.6.6+d` | W6 report-only risk |
 
-The numeric plan includes the v0.6.7 milestone. Keep the validated stable marker and default installation at v0.6.6 pending successful v0.6.8 post-tag proof and 0435. Track intermediate candidates and validated builds in the [index](index.md#intermediate-git-builds). Use explicit pairs and exact Git refs. Build metadata has equal SemVer precedence. Never use ranges, sorting, package version alone or patch/minor/major bump helpers to choose these builds. Keep published tags immutable. A replacement needs a new agreed identity and approval.
+The numeric plan includes the v0.6.7 milestone. 0435 moved the stable marker and default installation to v0.6.8. Keep both there while preparing the [numeric patch](v0.6.9.md). Track intermediate candidates and validated builds in the [index](index.md#intermediate-git-builds). Use explicit pairs and exact Git refs. Build metadata has equal SemVer precedence. Never use ranges, sorting, package version alone or patch/minor/major bump helpers to choose these builds. Keep published tags immutable. A replacement needs a new agreed identity and approval.
 
 ## Candidate and validation records
 
@@ -81,7 +81,9 @@ Use [W2 qualification](orchestration-pin.md) and [prior publication evidence](..
 | `pre-tag-sha` | `github:...#<sha>` using the full 40-character candidate SHA | Candidate qualification before tag creation, run from the clean checkout at that exact SHA with matching committed `dist/`. |
 | `post-tag-ref` | `github:...#<tag>` using an explicit release tag | Post-publication qualification against the actual annotated tag; the local tag object and peeled commit must agree with the installed lock resolution. |
 
-Documented invocations (use `--output tmp/apk/<file>.json` for scratch evidence or a durable external evidence location for release records):
+For the 0440 patch, explicitly set the prior stable ref to `v0.6.8` in all three modes. Use the exact 0440 candidate SHA before publication and `--ref v0.6.9` only after approval and publication. Use pnpm `12.31.0` and preserve each report outside the frozen tree.
+
+Historical v0.6.8 invocations (use `--output tmp/apk/<file>.json` for scratch evidence or a durable external evidence location for release records):
 
 ```sh
 node scripts/standalone-qualification.mjs --mode local --package-dir . --prior-ref v0.6.6 --output tmp/apk/standalone-local.json
@@ -145,7 +147,7 @@ distribution and hosted checkout checks bound to the original release.
 
 ## Publication procedure
 
-Use the exact frozen 0431 commit throughout. In post-tag-ref mode the
+Use the exact frozen commit throughout (0431 for v0.6.8, 0440 for the patch). In post-tag-ref mode the
 harness disables Git object replacements, reads the exact local annotated
 ref with `git show-ref --verify --hash`, peels that object,
 requires matching HEAD and a clean checkout, and confirms both refs again.
@@ -157,10 +159,8 @@ SHA and require empty `git status --porcelain --untracked-files=all` and
 `git status --porcelain --untracked-files=all --ignored=matching -- dist`
 before every qualification. Reject a different checkout even when its
 package bytes match. For R2 compare the local annotated object and commit
-to both records from `git ls-remote origin refs/tags/v0.6.8 'refs/tags/v0.6.8^{}'`.
-Keep private approvals outside the public repository. In 0435 record the
-new authority reference and tested target in native evidence, preserving
-the immutable 0434 report.
+to both records from `git ls-remote origin "refs/tags/$tag" "refs/tags/$tag^{}"` for the approved tag.
+Keep private approvals outside the public repository. Record the authority reference and tested target in native evidence. Preserve the original post-tag reports.
 
 
 1. Freeze the candidate and release note. Preserve release:check, coverage, build parity, drift checks and the hosted exact-candidate job. Confirm its checked-out SHA on the designated same-repository PR. A skipped job or merge-only result is insufficient. Requalify after any candidate change.

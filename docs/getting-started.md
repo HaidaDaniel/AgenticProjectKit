@@ -49,6 +49,19 @@ follow the [migration guide](guides/consumer-migration.md) before invoking
 project aliases. Replacing the [0392 pin](releases/orchestration-pin.md)
 requires separate approval.
 
+Check `node --version` and `pnpm --version` **inside the project**.
+A `packageManager` pin can override a newer global pnpm. The kit declares
+pnpm `^12.29.0`. For the patch toolchain, use `"packageManager": "pnpm@12.31.0"`
+in the root manifest and align CI after checking the host's requirements.
+Review any changes to workspace settings, overrides and permitted builds.
+Run the exact install command above on a branch with the chosen manager,
+inspect the generated lock diff and repeat with `pnpm install --frozen-lockfile`.
+
+Run `pnpm exec apkit doctor --json`. If `locked.status` is `unknown`,
+check the [two common causes](guides/installation-identity.md#when-a-git-install-returns-unknown).
+Keep the original lock and pause rollout if the reviewed archive and
+installed files cannot be confirmed.
+
 Test rollback on a disposable copy first. Restore the previous manifest
 and lock together, reinstall with `--frozen-lockfile` and check existing
 records read-only. The [v0.6.6](releases/v0.6.6.md) rollback test covered

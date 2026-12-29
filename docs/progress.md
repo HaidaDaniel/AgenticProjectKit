@@ -1,5 +1,13 @@
 # Progress
 
+## Preparing the v0.6.9 patch
+
+0440 pairs the 0439 reader fix with pnpm 12.31.0 in the source checkout,
+CI and public example. The project dependency document of the regenerated
+lock is byte-identical to its predecessor. See the [patch scope](releases/v0.6.9.md)
+and [collaboration plan](roadmap.md#patch-and-collaboration-planning).
+The validated tag and the supervised pin remain separate.
+
 ## Development after v0.6.8
 
 0439 reproduces a workspace lock refusal in the published reader.

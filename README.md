@@ -6,7 +6,9 @@ APK gives maintainers a repeatable way to describe work, limit the files a task 
 
 ## Quickstart
 
-Install the validated release tag in the repository where you want to use APK:
+Check `pnpm --version` in the target repository. The source checkout pins
+pnpm `12.31.0`. For an older project, read the [upgrade procedure](docs/getting-started.md#upgrading-an-existing-installation)
+before changing its pin. Install the validated release tag in the target repository:
 
 ```bash
 pnpm add -D agentic-project-kit@git+https://github.com/HaidaDaniel/AgenticProjectKit.git#v0.6.8

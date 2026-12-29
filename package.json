@@ -1,6 +1,6 @@
 {
   "name": "agentic-project-kit",
-  "version": "0.6.8",
+  "version": "0.6.9",
   "description": "Repository-first workflow CLI for AI-assisted software development.",
   "private": false,
   "license": "MIT",
@@ -8,7 +8,7 @@
     "node": ">=22.22.1",
     "pnpm": "^12.29.0"
   },
-  "packageManager": "pnpm@12.29.0",
+  "packageManager": "pnpm@12.31.0",
   "type": "module",
   "main": "dist/cli/index.js",
   "bin": {
