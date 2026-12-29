@@ -1,7 +1,7 @@
 # Task 0441 - Qualify the frozen v0.6.9 patch on the hosted candidate head
 
-State: todo
-Owner: none
+State: doing
+Owner: apk-consolidation
 Mode: maintenance
 Lane: maintenance
 Scope: release,qualification
@@ -75,3 +75,4 @@ Require operator authority for the candidate push and draft PR before claim. Ver
 ## Notes
 
 - Keep private approvals outside the public tree. Record only actual authority references and results. Run task verify --profile all --command-timeout-ms 1800000 after committing. After the final verification run, use task verify --record for each actual external observation with a bounded reference tied to the committed subject. Retain failures. Reverify after any changes. No enrollment, deployment or consumer update.
+- block: PR 14 run 52528353668 skipped exact job 162515094727. Set APK_RELEASE_CANDIDATE_BRANCH=release/v0.6.9 and verify exact d269bd0. Resume work-1798549857487-3x045t here, finish expert review, commit and verify.

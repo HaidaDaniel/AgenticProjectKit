@@ -2,6 +2,17 @@
 
 ## Preparing the v0.6.9 patch
 
+0440 completed local qualification at
+`d269bd06b674861f04fa33e8ba886b03fee93159`. Its owner committed the
+task state separately at `f13a85c`. In 0441 the
+[installation by SHA and workspace controls](delivery/v069-remote-qualification.md)
+passed. The first hosted run skipped the exact checkout job. After
+the operator updated the branch selector, the targeted retry passed
+all 13 steps on the frozen commit. The independent release expert
+accepted the combined evidence. Task 0442 requires the 0441 gate
+and a separate operator decision on the tag. Keep the validated
+installation guidance on v0.6.8 through post-tag qualification.
+
 0440 pairs the 0439 reader fix with pnpm 12.31.0 in the source checkout,
 CI and public example. The project dependency document of the regenerated
 lock is byte-identical to its predecessor. See the [patch scope](releases/v0.6.9.md)
