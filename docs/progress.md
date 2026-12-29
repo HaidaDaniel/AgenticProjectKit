@@ -1,5 +1,15 @@
 # Progress
 
+## Published v0.6.8 tag
+
+0434 published the annotated tag v0.6.8 on the exact 0431 commit
+`8bd938b57f8d7bed5888a3f21a178d9b1735ee40`. The [post-tag record](delivery/workflow-v0.6.8-post-release.md)
+covers the GitHub object and peel, fresh tag installs, offline frozen
+controls, migration and rollback. All 220 expected exits matched.
+Check the independent review and native gate for 0434 before 0435.
+The release index and default installation still reflect v0.6.6.
+Stable promotion, main integration and downstream adoption stay separate.
+
 ## Remote v0.6.8 qualification
 
 0433 records the [exact hosted checkout](https://github.com/HaidaDaniel/AgenticProjectKit/actions/runs/52472593161/job/162327591806)

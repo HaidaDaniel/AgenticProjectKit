@@ -1,7 +1,7 @@
 # Task 0434 - W3 R2 publish only authorized v0.6.8 and prove its remote tag
 
-State: todo
-Owner: none
+State: doing
+Owner: apk-consolidation
 Mode: maintenance
 Lane: consolidation
 Scope: release,publication
