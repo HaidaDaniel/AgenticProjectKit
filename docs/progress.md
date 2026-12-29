@@ -2,6 +2,12 @@
 
 ## Preparing the v0.6.9 patch
 
+0442 published [v0.6.9](delivery/workflow-v0.6.9-post-release.md) on
+the qualified 0440 commit with separate operator approval. The tag
+install, workspace diagnostics, frozen offline reinstall and rollback
+passed. Keep v0.6.8 as the validated installation until the 0442 review
+and gate pass and the operator approves promotion in 0443.
+
 0440 completed local qualification at
 `d269bd06b674861f04fa33e8ba886b03fee93159`. Its owner committed the
 task state separately at `f13a85c`. In 0441 the

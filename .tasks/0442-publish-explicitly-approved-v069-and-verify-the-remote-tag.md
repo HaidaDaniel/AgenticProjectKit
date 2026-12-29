@@ -1,7 +1,7 @@
 # Task 0442 - Publish explicitly approved v0.6.9 and verify the remote tag
 
-State: todo
-Owner: none
+State: doing
+Owner: apk-consolidation
 Mode: maintenance
 Lane: maintenance
 Scope: release,publication
