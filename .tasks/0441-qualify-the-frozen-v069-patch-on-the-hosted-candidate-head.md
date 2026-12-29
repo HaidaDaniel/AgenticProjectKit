@@ -1,6 +1,6 @@
 # Task 0441 - Qualify the frozen v0.6.9 patch on the hosted candidate head
 
-State: doing
+State: done
 Owner: apk-consolidation
 Mode: maintenance
 Lane: maintenance
