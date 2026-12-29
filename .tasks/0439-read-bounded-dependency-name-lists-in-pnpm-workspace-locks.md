@@ -1,6 +1,6 @@
 # Task 0439 - Read bounded dependency name lists in pnpm workspace locks
 
-State: doing
+State: done
 Owner: apk-consolidation
 Mode: maintenance
 Lane: maintenance
