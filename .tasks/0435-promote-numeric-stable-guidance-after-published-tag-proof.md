@@ -1,6 +1,6 @@
 # Task 0435 - Promote numeric stable guidance after published tag proof
 
-State: doing
+State: done
 Owner: apk-consolidation
 Mode: maintenance
 Lane: consolidation
