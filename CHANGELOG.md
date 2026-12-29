@@ -6,14 +6,17 @@ source, and separate validation record without copying their details here.
 
 ## Current validated release
 
-[v0.6.8](docs/releases/v0.6.8.md) is the latest validated installable release.
+[v0.6.9](docs/releases/v0.6.9.md) is the latest validated installable release.
 The [release index](docs/releases/index.md) tracks the validated tag separately
 from the package version during preparation of the next candidate.
 
-## v0.6.9 candidate
+## v0.6.9
 
 The [patch note](docs/releases/v0.6.9.md) explains the workspace reader
-fix and how to check archive integrity after upgrading pnpm.
+fix and how to check archive integrity after upgrading pnpm. The
+[post-tag checks](docs/delivery/workflow-v0.6.9-post-release.md)
+cover the public install command, frozen offline reinstall, workspace
+diagnostics and read-only rollback to v0.6.8.
 
 ## v0.6.8
 

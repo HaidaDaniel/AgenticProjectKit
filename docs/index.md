@@ -39,7 +39,7 @@ Use this index to find the canonical guide for starting, understanding, adopting
 
 - [Changelog](../CHANGELOG.md) — find the latest validated release and release-note entrypoints.
 - [Release Index](releases/index.md) — browse versioned notes, tags, and separate validation records.
-- [Latest Release: v0.6.8](releases/v0.6.8.md) — review the current installable release and its [post-tag validation record](delivery/workflow-v0.6.8-post-release.md).
+- [Latest Release: v0.6.9](releases/v0.6.9.md) — review the current installable release and its [post-tag validation record](delivery/workflow-v0.6.9-post-release.md).
 - [Roadmap](roadmap.md) — distinguish shipped work, current public readiness, blocked items, and deferred plans.
 - [Historical Progress](history/progress-history.md) — locate older progress records.
 - [Delivery Milestones](delivery/milestones.md) — browse historical milestone plans and release evidence.

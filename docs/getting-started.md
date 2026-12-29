@@ -5,10 +5,10 @@ This guide takes a repository from an exact APK install to one completed sample 
 ## Prerequisites and support boundary
 
 A first install needs Git and network access. The package declares Node.js `>=22.22.1`.
-The [published tag checks](delivery/workflow-v0.6.8-post-release.md#installed-package)
-used Linux x64, Node.js `22.24.0` and pnpm `12.29.0`. See the
+The [published tag checks](delivery/workflow-v0.6.9-post-release.md#installed-package)
+used Linux x64, Node.js `22.24.0` and pnpm `12.31.0`. See the
 [maturity and compatibility policy](product/maturity-and-compatibility.md)
-for other toolchains and platform limits. For an [offline reinstall](delivery/workflow-v0.6.8-post-release.md#offline-installation-in-empty-consumers),
+for other toolchains and platform limits. For an [offline reinstall](delivery/workflow-v0.6.9-post-release.md#offline-installation-in-empty-consumers),
 preserve both the pnpm store and the metadata cache.
 
 ## 1. Install the exact release in the target repository
@@ -16,12 +16,12 @@ preserve both the pnpm store and the metadata cache.
 From the repository root, install the validated release tag as a development dependency:
 
 ```bash
-pnpm add -D agentic-project-kit@git+https://github.com/HaidaDaniel/AgenticProjectKit.git#v0.6.8
+pnpm add -D agentic-project-kit@git+https://github.com/HaidaDaniel/AgenticProjectKit.git#v0.6.9
 ```
 
 Inspect `package.json` and `pnpm-lock.yaml` before committing. pnpm can save
-`github:HaidaDaniel/AgenticProjectKit#v0.6.8`. Check that the lock resolves
-this tag to `8bd938b57f8d7bed5888a3f21a178d9b1735ee40`. If pnpm created
+`github:HaidaDaniel/AgenticProjectKit#v0.6.9`. Check that the lock resolves
+this tag to `d269bd06b674861f04fa33e8ba886b03fee93159`. If pnpm created
 a tooling-only manifest, set `"private": true` when it must stay unpublished.
 Ignore `node_modules/` in Git.
 
@@ -34,9 +34,12 @@ pnpm exec apkit doctor --json
 pnpm exec apkit --help
 ```
 
-Expect `agentic-project-kit 0.6.8`. Check that `locked.status` is `matched`
-and `locked.commit` is the SHA above. Compare the installed manifest and
-distribution hashes with the published tag checks. An [installation report](guides/installation-identity.md)
+Expect `agentic-project-kit 0.6.9` and `result=observed`. Check that
+`locked.status` is `matched` and `locked.commit` is the SHA above.
+Compare the installed manifest and
+distribution hashes with the [published values](delivery/workflow-v0.6.9-post-release.md#installed-package).
+The launcher and installed package should report the same digests.
+An [installation report](guides/installation-identity.md)
 describes local observations. It grants no permission to enroll a repository
 or change an existing pin. Avoid `#main` for reproducible installs.
 
@@ -51,7 +54,7 @@ requires separate approval.
 
 Check `node --version` and `pnpm --version` **inside the project**.
 A `packageManager` pin can override a newer global pnpm. The kit declares
-pnpm `^12.29.0`. For the patch toolchain, use `"packageManager": "pnpm@12.31.0"`
+pnpm `^12.29.0`. For the verified toolchain, use `"packageManager": "pnpm@12.31.0"`
 in the root manifest and align CI after checking the host's requirements.
 Review any changes to workspace settings, overrides and permitted builds.
 On a clean branch with no installed modules, use the install command above.
@@ -70,7 +73,12 @@ installed files cannot be confirmed.
 
 Test rollback on a disposable copy first. Restore the previous manifest
 and lock together, reinstall with `--frozen-lockfile` and check existing
-records read-only. The [v0.6.6](releases/v0.6.6.md) rollback test covered
+records read-only. The [v0.6.9 rollback check](delivery/workflow-v0.6.9-post-release.md#post-tag-matrix)
+confirmed that v0.6.8 could read the new task and gate on a copy.
+Its `doctor` can still return `unknown` for workspace lists. Preserve
+the lock and check the archive and installed files independently.
+
+The [v0.6.6](releases/v0.6.6.md) rollback test covered
 a bounded example. Older readers may reject attribution beyond 64 commits
 or 128 paths. Stop on refusal and preserve the records for investigation.
 

@@ -1,12 +1,20 @@
 # Progress
 
-## Preparing the v0.6.9 patch
+## Stable installation guidance
 
-0442 published [v0.6.9](delivery/workflow-v0.6.9-post-release.md) on
-the qualified 0440 commit with separate operator approval. The tag
-install, workspace diagnostics, frozen offline reinstall and rollback
-passed. Keep v0.6.8 as the validated installation until the 0442 review
-and gate pass and the operator approves promotion in 0443.
+The latest validated, installable release is [v0.6.9](releases/v0.6.9.md).
+0443 updates the [release index](releases/index.md) and [installation guide](getting-started.md)
+with separate operator approval. The tag and original release note stay
+unchanged. Integration into main, consumer upgrades and any change to
+the [supervised pin](releases/orchestration-pin.md) are separate decisions.
+
+## Published v0.6.9 tag
+
+0442 published the annotated tag `7e21115352a6c6300d96af5a92d64963bcf86f76`
+on the qualified 0440 commit. The [post-tag record](delivery/workflow-v0.6.9-post-release.md)
+covers all 222 expected results, workspace diagnostics, offline reinstall
+and read-only rollback to v0.6.8. The independent review and gate passed
+for `47889e1` before completion `2656b3d`.
 
 0440 completed local qualification at
 `d269bd06b674861f04fa33e8ba886b03fee93159`. Its owner committed the
@@ -15,9 +23,9 @@ task state separately at `f13a85c`. In 0441 the
 passed. The first hosted run skipped the exact checkout job. After
 the operator updated the branch selector, the targeted retry passed
 all 13 steps on the frozen commit. The independent release expert
-accepted the combined evidence. Task 0442 requires the 0441 gate
-and a separate operator decision on the tag. Keep the validated
-installation guidance on v0.6.8 through post-tag qualification.
+accepted the combined evidence. The 0441 gate and separate operator
+decision preceded publication. The validated installation remained
+on v0.6.8 through post-tag qualification.
 
 0440 pairs the 0439 reader fix with pnpm 12.31.0 in the source checkout,
 CI and public example. The project dependency document of the regenerated
@@ -33,9 +41,9 @@ still exercises a tag without workspace configuration.
 
 ## Development after v0.6.8
 
-0439 reproduces a workspace lock refusal in the published reader.
+0439 reproduced a workspace lock refusal in the v0.6.8 reader.
 The same synthetic lock matched without lists. Either bundled package
-names or transitive peers alone produced `unknown`. The [development
+names or transitive peers alone produced `unknown`. The [v0.6.9
 reader](guides/installation-identity.md#supported-workspace-metadata)
 now matches both forms and the combined fixture.
 
@@ -44,19 +52,17 @@ lists resolved the exact published commit and archive integrity. The
 rebuilt external CLI still reported a different launcher location and
 bytes. Adding an alias to each list separately produced 29 refusals.
 Removing integrity yielded `unknown` and changing the tarball yielded
-`mismatch`. The release tag, installed consumer and admission decision
-remain unchanged.
+`mismatch`. That comparison left the release tag, installed consumer and
+admission decision unchanged.
 
-## Stable installation guidance
+## Historical v0.6.8 installation guidance
 
-The latest validated, installable release is [v0.6.8](releases/v0.6.8.md).
-0435 updates the [release index](releases/index.md) and [installation guide](getting-started.md)
+0435 updated the [release index](releases/index.md) and [installation guide](getting-started.md)
 after independent review and gate for the 0434 [post-tag record](delivery/workflow-v0.6.8-post-release.md)
 at `f85cd3d` and separate completion `ee22278`. The quickstart in an empty
 consumer resolved the published commit. The frozen reinstall preserved
 the lockfile and `doctor --json` matched the post-tag observation.
-Keep v0.6.6 for rollback. Main integration, downstream upgrades and changes
-to the [supervised pin](releases/orchestration-pin.md) require separate decisions.
+The previous rollback target at that point was v0.6.6.
 
 ## Published v0.6.8 tag
 

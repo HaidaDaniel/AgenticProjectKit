@@ -49,8 +49,9 @@ letter tags a through d map to build metadata, for example `v0.6.6a` to
 `0.6.6+a`. Use `{}` for an empty snapshot.
 
 The published v0.6.8 CLI returns `unknown` for YAML block lists.
-The development reader after task 0439 also understands two lists on
-other packages in the project document.
+[v0.6.9](../delivery/workflow-v0.6.9-post-release.md#workspace-diagnosis)
+accepts two lists on other packages in the project document. The
+published installation used Node.js 22.24.0 and pnpm 12.31.0.
 
 - `packages.<package>.bundledDependencies` lists bundled packages.
 - `snapshots.<package>.transitivePeerDependencies` lists indirect peers.

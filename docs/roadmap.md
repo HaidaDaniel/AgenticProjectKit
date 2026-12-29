@@ -6,10 +6,10 @@ This page separates released capabilities from work on `main` and future plans. 
 
 ### Latest validated installable release
 
-[v0.6.8](releases/v0.6.8.md) is the latest validated installable release.
-The [remote qualification](delivery/v068-remote-qualification.md) identifies the
-exact hosted checkout. The [post-tag record](delivery/workflow-v0.6.8-post-release.md)
-covers the published tag, cold and frozen installs, upgrade and rollback.
+[v0.6.9](releases/v0.6.9.md) is the latest validated installable release.
+The [remote qualification](delivery/v069-remote-qualification.md) identifies the
+exact hosted checkout. The [post-tag record](delivery/workflow-v0.6.9-post-release.md)
+covers installation, workspace diagnostics and rollback to v0.6.8.
 
 ### Gated workflow foundation
 
@@ -33,15 +33,16 @@ The 0415 pilot and full recovery after physical power loss remain separate.
 ADR-0150 retired the letter schedule, including 0402 and 0403. After 0430,
 0432 and the 0436 checkout correction, 0431 froze the numeric candidate.
 0433 recorded remote R1 qualification and 0434 published and validated the
-tag under R2. 0435 updates the stable guidance separately.
+tag under R2. 0435 updated the stable guidance separately.
 
 ### Patch and collaboration planning
 
-[Task 0440](../.tasks/0440-freeze-the-numeric-v069-patch-for-pnpm-workspace-diagnosis.md)
-reserves [v0.6.9](releases/v0.6.9.md) for the 0439 workspace lockfile fix
-and the pnpm 12.31.0 toolchain. Keep the exact candidate through hosted
-qualification, independent release review and any approved tag. Verify
-the published tag before a separate change to stable guidance.
+0439 fixed detection of APK in workspace lockfiles with bundled
+dependencies or transitive peers. [Task 0440](../.tasks/0440-freeze-the-numeric-v069-patch-for-pnpm-workspace-diagnosis.md)
+froze that patch with pnpm 12.31.0. After 0441 verified the exact
+checkout and installation by SHA, 0442 published and tested v0.6.9.
+0443 updates the installation guidance separately. Changes to the
+[supervised pin](releases/orchestration-pin.md) still require their own review.
 
 Three ideas originally targeted the v0.6.9 planning window. Carry them
 forward to the next collaboration planning session without assigning a
