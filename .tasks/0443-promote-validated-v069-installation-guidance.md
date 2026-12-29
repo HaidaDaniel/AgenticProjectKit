@@ -1,6 +1,6 @@
 # Task 0443 - Promote validated v0.6.9 installation guidance
 
-State: doing
+State: done
 Owner: apk-consolidation
 Mode: maintenance
 Lane: maintenance
