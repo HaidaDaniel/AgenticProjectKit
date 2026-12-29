@@ -9,7 +9,7 @@ APK gives maintainers a repeatable way to describe work, limit the files a task 
 Install the validated release tag in the repository where you want to use APK:
 
 ```bash
-pnpm add -D agentic-project-kit@git+https://github.com/HaidaDaniel/AgenticProjectKit.git#v0.6.6
+pnpm add -D agentic-project-kit@git+https://github.com/HaidaDaniel/AgenticProjectKit.git#v0.6.8
 pnpm exec apkit --help
 ```
 
@@ -42,20 +42,28 @@ does not cover that threat model. Preview and show remain available on every sup
 
 APK prepares and records the workflow around coding agents; it does not launch or supervise their models, sessions, or processes. It has no hosted account or project database. The task system keeps unavailable or stale evidence visible instead of treating it as a pass.
 
-## Git workflow in the v0.6.8 candidate
+## Git workflow
 
-From a trusted development build, inspect `apk doctor --json` and
-`apk workspaces plan --task <id> --json`. The [branch guide](docs/guides/branch-policy.md)
-explains how to opt in, map existing branches to roles, prepare a claimed
-checkout and return reviewed work. Without a policy, existing projects
-retain their own conventions. The [installation report](docs/guides/installation-identity.md)
-distinguishes builds that share a version number. See [restart inspection](docs/guides/restart-inspection.md)
-and [consumer migration](docs/guides/consumer-migration.md) before changing
-an active installation. The stable quickstart above stays on v0.6.6.
+Run `pnpm exec apkit doctor --json` to check the [installed package](docs/guides/installation-identity.md).
+For an existing task, inspect `pnpm exec apkit workspaces plan --task <id> --json`
+before creating a branch. The [branch guide](docs/guides/branch-policy.md)
+explains how to map existing branches in `warn` mode, check the baseline
+and integration target, and prepare a checkout using the returned plan ID.
+For automation, require a successful plan and a `planId` of 64 lowercase
+hexadecimal characters before passing it to `--expect-plan`. Without a
+policy, projects keep their existing conventions. APK works independently
+of Orchestrator.
 
 ## Maturity and compatibility
 
-The current validated installable release is [v0.6.6](docs/releases/v0.6.6.md). The package declares Node.js `>=22.22.1`; maintained validation uses Node.js `22.24.0` in CI and is also exercised on Node.js `24.24.0` and `26.15.0` (`.nvmrc`), with pnpm `12.29.0` pinned in `packageManager`, on an Ubuntu runner. Other Node.js or pnpm versions and end-to-end macOS or Windows installs are unverified. A first Git-tag install requires Git and network access; offline use requires the release and dependencies to be cached.
+The current validated installable release is [v0.6.8](docs/releases/v0.6.8.md).
+The release note preserves the pre-publication snapshot. Use the
+[release index](docs/releases/index.md) for current status.
+The package declares Node.js `>=22.22.1`. The [published tag installation](docs/delivery/workflow-v0.6.8-post-release.md#installed-package)
+was verified on Linux x64 with Node.js `22.24.0` and pnpm `12.29.0`.
+End-to-end macOS and Windows installs remain unverified. A first install
+needs Git and network access. For an [offline rebuild](docs/delivery/workflow-v0.6.8-post-release.md#offline-installation-in-empty-consumers),
+retain both the pnpm store and its metadata cache.
 
 See the [maturity and compatibility policy](docs/product/maturity-and-compatibility.md) for the evidence and support limits.
 
@@ -78,5 +86,10 @@ See the [maturity and compatibility policy](docs/product/maturity-and-compatibil
 ## Install APK in another repository
 
 APK is distributed as a repository-local development dependency pinned to a validated Git tag. `pnpm exec apkit` selects that repository's installed executable; the `apk` and `agentic-project-kit` names remain compatibility aliases. This tooling dependency does not make the application itself a Node.js project.
+
+Before upgrading, read [restart inspection](docs/guides/restart-inspection.md)
+and [consumer migration](docs/guides/consumer-migration.md). Keep one APK writer
+version across linked checkouts and test [rollback](docs/getting-started.md#upgrading-an-existing-installation)
+on a disposable copy. The [supervised pin](docs/releases/orchestration-pin.md) stays separate.
 
 For upgrades, use a validated release tag and review both `package.json` and `pnpm-lock.yaml`. Do not use `#main` for a reproducible project pin. See the [install and recovery instructions](docs/getting-started.md) and [distribution research](docs/research/non-node-apk-installation-and-distribution.md).

@@ -1,14 +1,23 @@
 # Progress
 
+## Stable installation guidance
+
+The latest validated, installable release is [v0.6.8](releases/v0.6.8.md).
+0435 updates the [release index](releases/index.md) and [installation guide](getting-started.md)
+after independent review and gate for the 0434 [post-tag record](delivery/workflow-v0.6.8-post-release.md)
+at `f85cd3d` and separate completion `ee22278`. The quickstart in an empty
+consumer resolved the published commit. The frozen reinstall preserved
+the lockfile and `doctor --json` matched the post-tag observation.
+Keep v0.6.6 for rollback. Main integration, downstream upgrades and changes
+to the [supervised pin](releases/orchestration-pin.md) require separate decisions.
+
 ## Published v0.6.8 tag
 
 0434 published the annotated tag v0.6.8 on the exact 0431 commit
 `8bd938b57f8d7bed5888a3f21a178d9b1735ee40`. The [post-tag record](delivery/workflow-v0.6.8-post-release.md)
 covers the GitHub object and peel, fresh tag installs, offline frozen
 controls, migration and rollback. All 220 expected exits matched.
-Check the independent review and native gate for 0434 before 0435.
-The release index and default installation still reflect v0.6.6.
-Stable promotion, main integration and downstream adoption stay separate.
+At publication the stable marker remained on v0.6.6 pending 0435.
 
 ## Remote v0.6.8 qualification
 
@@ -17,38 +26,33 @@ at `8bd938b57f8d7bed5888a3f21a178d9b1735ee40`. The job passed all
 1,443 tests. The [remote qualification record](delivery/v068-remote-qualification.md)
 preserves the rejected attempts, separate 0438 tooling, fresh pre-tag
 SHA matrix, independent archive controls and expert assessment.
-Check the native 0433 gate and owner completion before considering R2.
-Keep the release ref frozen. Publication, stable promotion and downstream
-adoption each require their own decision.
+The 0433 review and gate passed before publication. The release ref stays frozen.
 
 ## Qualification tooling after the freeze
 
 0438 reproduces a missing dependency and host shadowing in the remote
 pnpm harness. The [separate qualification tool](releases/intermediate.md#remote-pnpm-installs-after-the-0431-freeze)
 checks installed dependencies from their physical parents within each
-consumer. Discard the diagnostic run as release evidence. Require fresh
-0433 observations at the unchanged release commit.
+consumer. 0433 used fresh observations at the unchanged release commit
+and excluded the diagnostic run.
 
-0431 completed with a passing historical gate. Use the
+0431 completed with a passing historical gate. The
 [local freeze receipt](delivery/consolidation-v068.md#local-freeze-receipt)
-for the selected commit, evidence and pending remote checks.
+preserves the selected commit and evidence available at that stage.
+
 0437 corrects the stage harness observation of v0.6.6 work help.
 The original report and the frozen package stay unchanged.
 
 ## Local v0.6.8 candidate
 
-0431 prepares the [numeric pre-tag note](releases/v0.6.8.md). The
+0431 prepared the [numeric pre-tag note](releases/v0.6.8.md). The
 [campaign record](delivery/consolidation-v068.md) lists integrated
-candidates and separate completions. Read the verification receipts
-and gate at the retained candidate before deciding whether to proceed
-to remote R1. Publication, stable guidance, W3 acceptance and consumer
-rollout each remain separate.
+candidates and separate completions.
 
 The first freeze failed its full suite. The 0431 amendment aligns the
 merged-epoch fixture and guide with ADR-0152. The CLI must disclose both
 scope violations and leave failed proof out of the candidate subject.
-The package payload is unchanged by this correction. Recheck the full
-suite and installed matrix on the replacement commit.
+The package payload stayed unchanged. Verification continued on the replacement commit.
 
 ## Post-tag source verification
 
@@ -374,7 +378,7 @@ Task 0232 is done at candidate `46be644`: the operator approved exact attributio
 
 Task 0239 is done at candidate `0f6a308`: seven automated checks, the observed long-goal report, fresh independent review `evidence-1792824910132-r40epr`, and completion gate passed. The producer emits a marked bounded goal summary while retaining the full contract and prompt; 56 command tests and 14 reviewer counterexamples cover boundaries, Unicode and strict external parsing. Short multiline rejection is unchanged; grapheme clusters were not assessed. Task 0232 can now issue its worker package without amending its contract.
 
-Agentic Project Kit remains the current product identity. The latest validated, installable release is [v0.6.6](releases/v0.6.6.md). Its [post-release validation record](delivery/workflow-v0.6.6-post-release.md) covers the Git tag, hosted CI, pinned installation, CLI checks and upgrade from v0.6.5.
+Agentic Project Kit remains the current product identity. The previous release was [v0.6.6](releases/v0.6.6.md). Its [post-release validation record](delivery/workflow-v0.6.6-post-release.md) covers the Git tag, hosted CI, pinned installation, CLI checks and upgrade from v0.6.5.
 
 Task 0306 published v0.6.1 as an immutable annotated tag (object `afc6f0f82058af1235918a9a1f2926736655aa2b`, peeled candidate `2892d70c646a4cb2a5fc00967733b7f2993eab3a`) after clean-checkout `pnpm release:check`, exact-SHA hosted [Quality 44892547471](https://github.com/HaidaDaniel/AgenticProjectKit/actions/runs/44892547471), independent review by `release-reviewer-0306`, and a passing APK gate. Post-tag validation installed the actual tag in a fresh store, exercised all three aliases and the CLI smoke matrix, confirmed fail-closed write containment, and installed into disposable clones of translator-agent (`3efa338`), media-core (`7682926`) and context-forge (`9ff7c12`) without modifying production downstream trees. The tagged note was not backfilled; this bookkeeping change promotes the validated sentinel and stable install guidance.
 

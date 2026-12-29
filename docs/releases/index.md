@@ -1,18 +1,19 @@
 # Release index
 
-<!-- APK_VALIDATED_RELEASE: v0.6.6 -->
+<!-- APK_VALIDATED_RELEASE: v0.6.8 -->
 
 The current package/candidate version is `0.6.8`.
-See the [v0.6.8 candidate note](v0.6.8.md) and the
-[numeric release sequence](../delivery/consolidation-v068.md).
-This local candidate has no published tag.
+The latest validated tagged release is [v0.6.8](v0.6.8.md).
+The annotated tag `d5d3596d28500dd07ad89a6e1d88510513ad6abf` peels to
+`8bd938b57f8d7bed5888a3f21a178d9b1735ee40`. The release note describes
+the candidate as it stood before publication. See the
+[remote qualification](../delivery/v068-remote-qualification.md) and
+[post-tag validation record](../delivery/workflow-v0.6.8-post-release.md)
+for the exact checkout, published tag, installed bytes, upgrade and rollback.
 
-The latest validated tagged release is [v0.6.6](v0.6.6.md). Its
-[post-tag validation record](../delivery/workflow-v0.6.6-post-release.md)
-covers the published Git tag, cold installation, upgrade and self-adoption.
-The annotated tag object `36660a86664778b1e54621bb91d0f921e0a475d9` peels to
-`51019449393cf337a1e673926853df79176ae186`. The release note preserves
-the pre-tag wording of the qualified candidate.
+Keep [v0.6.6](v0.6.6.md) available for [rollback testing](../getting-started.md#upgrading-an-existing-installation).
+The [supervised 0392 pin](orchestration-pin.md) stays separate from this
+[numeric release sequence](../delivery/consolidation-v068.md).
 
 This index lists tags and committed release documentation; the documentation consistency
 checker does not query GitHub, the network, or repository tags. Its validated-release
@@ -32,6 +33,7 @@ post-tag results.
 
 | Tag | Tagged source | Canonical detailed note or retained historical detail | Additional delivery/evidence record |
 | --- | --- | --- | --- |
+| `v0.6.8` | [source](https://github.com/HaidaDaniel/AgenticProjectKit/tree/v0.6.8) | [v0.6.8 release note](v0.6.8.md) | [post-tag validation](../delivery/workflow-v0.6.8-post-release.md) |
 | `v0.6.6` | [source](https://github.com/HaidaDaniel/AgenticProjectKit/tree/v0.6.6) | [v0.6.6 release note](v0.6.6.md) | [post-tag validation](../delivery/workflow-v0.6.6-post-release.md) |
 | `v0.6.5` | [source](https://github.com/HaidaDaniel/AgenticProjectKit/tree/v0.6.5) | [v0.6.5 release note](v0.6.5.md) | [post-tag validation](../delivery/workflow-v0.6.5-post-release.md) |
 | `v0.6.4` | [source](https://github.com/HaidaDaniel/AgenticProjectKit/tree/v0.6.4) | [v0.6.4 release note](v0.6.4.md) | [post-tag validation](../delivery/workflow-v0.6.4-post-release.md) |
