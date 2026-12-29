@@ -1,14 +1,19 @@
 # Release index
 
-<!-- APK_VALIDATED_RELEASE: v0.6.6 -->
+<!-- APK_VALIDATED_RELEASE: v0.6.8 -->
 
-The current package/candidate version is `0.6.6`.
-The latest validated tagged release is [v0.6.6](v0.6.6.md). Its
-[post-tag validation record](../delivery/workflow-v0.6.6-post-release.md)
-covers the published Git tag, cold installation, upgrade and self-adoption.
-The annotated tag object `36660a86664778b1e54621bb91d0f921e0a475d9` peels to
-`51019449393cf337a1e673926853df79176ae186`. The release note preserves
-the pre-tag wording of the qualified candidate.
+The current package/candidate version is `0.6.8`.
+The latest validated tagged release is [v0.6.8](v0.6.8.md).
+The annotated tag `d5d3596d28500dd07ad89a6e1d88510513ad6abf` peels to
+`8bd938b57f8d7bed5888a3f21a178d9b1735ee40`. The release note describes
+the candidate as it stood before publication. See the
+[remote qualification](../delivery/v068-remote-qualification.md) and
+[post-tag validation record](../delivery/workflow-v0.6.8-post-release.md)
+for the exact checkout, published tag, installed bytes, upgrade and rollback.
+
+Keep [v0.6.6](v0.6.6.md) available for [rollback testing](../getting-started.md#upgrading-an-existing-installation).
+The [supervised 0392 pin](orchestration-pin.md) stays separate from this
+[numeric release sequence](../delivery/consolidation-v068.md).
 
 This index lists tags and committed release documentation; the documentation consistency
 checker does not query GitHub, the network, or repository tags. Its validated-release
@@ -28,6 +33,7 @@ post-tag results.
 
 | Tag | Tagged source | Canonical detailed note or retained historical detail | Additional delivery/evidence record |
 | --- | --- | --- | --- |
+| `v0.6.8` | [source](https://github.com/HaidaDaniel/AgenticProjectKit/tree/v0.6.8) | [v0.6.8 release note](v0.6.8.md) | [post-tag validation](../delivery/workflow-v0.6.8-post-release.md) |
 | `v0.6.6` | [source](https://github.com/HaidaDaniel/AgenticProjectKit/tree/v0.6.6) | [v0.6.6 release note](v0.6.6.md) | [post-tag validation](../delivery/workflow-v0.6.6-post-release.md) |
 | `v0.6.5` | [source](https://github.com/HaidaDaniel/AgenticProjectKit/tree/v0.6.5) | [v0.6.5 release note](v0.6.5.md) | [post-tag validation](../delivery/workflow-v0.6.5-post-release.md) |
 | `v0.6.4` | [source](https://github.com/HaidaDaniel/AgenticProjectKit/tree/v0.6.4) | [v0.6.4 release note](v0.6.4.md) | [post-tag validation](../delivery/workflow-v0.6.4-post-release.md) |
@@ -59,7 +65,7 @@ version from this historical list.
 
 ## Intermediate Git builds
 
-No validated intermediate release yet. See the [planned pairs and required standalone checks](intermediate.md). Record candidate, failed and validated states separately in the table with the exact Git tag, literal package version, candidate and peeled SHA, annotated tag object, note and post-tag proof. Use `—` for fields that do not exist before publication; only validated or failed rows after publication may carry the proof fields. Retain the stable marker and install guidance above.
+The unpublished a–d sequence is retired under ADR-0150. No intermediate tag was validated. Retain the [historical pairs and required standalone checks](intermediate.md). Record candidate, failed and validated states separately in the table with the exact Git tag, literal package version, candidate and peeled SHA, annotated tag object, note and post-tag proof. Use `—` for fields that do not exist before publication; only validated or failed rows after publication may carry the proof fields. Retain the stable marker and install guidance above.
 
 | Tag | Package version | State | Note | Candidate SHA | Annotated tag object | Peeled SHA | Post-tag proof |
 | --- | --- | --- | --- | --- | --- | --- | --- |

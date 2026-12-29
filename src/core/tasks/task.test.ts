@@ -10,7 +10,7 @@ import fsPromises, { appendFile, chmod, mkdir, mkdtemp, readFile, readdir, renam
 import { syncBuiltinESMExports } from "node:module";
 import { assertLifecycleSourceInventory, listLifecycleSources, readLifecycleDirectoryFiles, readLifecycleTextFiles } from "../repository/lifecycle-sources.js";
 import { captureLifecycleSource, PRESERVED_LIFECYCLE_DIRECTORY, publishLifecycleSnapshot, serializePreservedLifecycle } from "../repository/lifecycle-preservation.js";
-import { publishLifecycleRemovalIntent, readLifecycleRemovalIntent } from "../repository/lifecycle-removal.js";
+import { LIFECYCLE_REMOVAL_INTENT, publishLifecycleRemovalIntent, readLifecycleRemovalIntent } from "../repository/lifecycle-removal.js";
 import { withLifecyclePublication } from "../repository/lifecycle-publication.js";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative } from "node:path";
@@ -112,8 +112,10 @@ import {
   TASK_BASELINES_PATH,
   inspectLocalLock,
   recoverLocalLock,
+  validForeignCompletionEvidence,
   validateTaskDependencies,
   verificationCommandIssue,
+  planTaskVerification,
   verifyTask,
   verifyTaskFileScope,
   recordManualVerification,
@@ -1231,6 +1233,15 @@ test("builtin APK verification runs without shell commands and records resolved 
   });
 });
 
+async function expectedApkIdentity(): Promise<string> {
+  // The compiled test runner copies the package manifest beside dist/.
+  const manifest = new URL("../../../package.json", import.meta.url);
+  const { name, version } = JSON.parse(await readFile(manifest, "utf8")) as { name: string; version: string };
+  assert.equal(name, "agentic-project-kit");
+  assert.match(version, /^\d+\.\d+\.\d+(?:\+[a-d])?$/);
+  return `${name}@${version}:current-process`;
+}
+
 test("default APK operation resolver is path-independent and read-only", async () => {
   await withTempDirectory(async (directory) => {
     const spacedDirectory = join(directory, "repository with spaces");
@@ -1240,7 +1251,7 @@ test("default APK operation resolver is path-independent and read-only", async (
     const after = await readdir(spacedDirectory);
 
     assert.equal(result.exitCode, 0);
-    assert.match(result.resolvedApkIdentity, /^agentic-project-kit@\d+\.\d+\.\d+:current-process$/);
+    assert.equal(result.resolvedApkIdentity, await expectedApkIdentity());
     assert.deepEqual(after, before);
   });
 });
@@ -1253,13 +1264,14 @@ test("builtin APK operations ignore unavailable launchers, shims, and spaced roo
     await mkdir(shimDirectory, { recursive: true });
     await writeFile(join(shimDirectory, "apkit.cmd"), "@echo off\r\necho unexpected > shim-used\r\n", "utf8");
     await writeFile(join(shimDirectory, "apkit.ps1"), "Set-Content shim-used unexpected\n", "utf8");
+    const expectedIdentity = await expectedApkIdentity();
     const originalPath = process.env.PATH;
     process.env.PATH = shimDirectory;
 
     try {
       for (const operation of ["lint", "doctor", "sync-check", "status"] as const) {
         const result = await runTaskApkOperation(spacedRoot, operation);
-        assert.match(result.resolvedApkIdentity, /^agentic-project-kit@\d+\.\d+\.\d+:current-process$/);
+        assert.equal(result.resolvedApkIdentity, expectedIdentity);
         assert.equal(typeof result.exitCode, "number");
       }
     } finally {
@@ -4835,6 +4847,64 @@ test("a clean merge of independently proven task history is attributed without b
   });
 });
 
+test("merge tree batches preserve literal paths, file-to-directory changes and fail closed on a broken listing", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupReclaimRepo(directory);
+    const git = (...args: string[]) => execFileAsync("git", args, { cwd: directory });
+    const shape = "docs/task-b/shape";
+    await writeFile(join(directory, shape), "original");
+    await git("add", "--", shape);
+    await git("commit", "-qm", "file before directory");
+    const main = (await git("branch", "--show-current")).stdout.trim();
+    const claim = { rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a" };
+    await claimTask(claim);
+    await releaseTask(claim);
+    await git("switch", "-qc", "incoming");
+    // Cross the command length budget without hitting the attribution limit.
+    const names = ["shape/child", "a*b", "a[b]", "a\tb", "空 白", "ab",
+      ...Array.from({ length: 60 }, (_, i) => `${i}-${"x".repeat(120)}`)];
+    const paths = names.map(name => "docs/task-b/" + name);
+    const side = await completeTaskBChain(directory, {
+      commitCount: 1, includeTaskFileInFirstCommit: true,
+      async beforeCommit() {
+        await unlink(join(directory, shape));
+        await mkdir(join(directory, shape));
+        for (const path of paths) await writeFile(join(directory, path), path);
+        await git("add", "--", "docs/task-b");
+      },
+    });
+    await git("switch", "-q", main);
+    await git("merge", "--no-ff", "-qm", "verified changes", "incoming");
+    await claimTask(claim);
+    const baseline = await readTaskBaseline(directory, "0007");
+    assert.equal(baseline?.lineageStatus, "attributed", baseline?.lineageDiagnostic);
+    assert.deepEqual(baseline?.mergeCommits?.[0].inheritedFrom, [side.bookkeepingSha]);
+    assert.deepEqual(baseline?.mergeCommits?.[0].files,
+      [...paths, shape, ...side.files, ".tasks/0008-bounded-task.md"].sort());
+
+    const bin = join(directory, ".git/bin");
+    await mkdir(bin);
+    const wrapper = join(bin, "git");
+    const originalPath = process.env.PATH;
+    try {
+      process.env.PATH = `${bin}:${originalPath}`;
+      for (const fault of ["printf 'truncated'", "exit 1"]) {
+        await writeFile(wrapper, `#!/bin/sh
+case "$*" in
+  *" ls-tree -z "*" :(literal)"*" :(literal)"*) ${fault}; exit 0 ;;
+esac
+PATH="\${PATH#*:}" exec git "$@"
+`, { mode: 0o755 });
+        const broken = await readTaskBaseline(directory, "0007");
+        assert.equal(broken?.lineageStatus, "intervening");
+        assert.match(broken?.lineageDiagnostic ?? "", /unresolved merge-resolution paths/);
+      }
+    } finally {
+      process.env.PATH = originalPath;
+    }
+  });
+});
+
 for (const scenario of ["attributes an independently completed task", "rejects reverted unproven work", "rejects discarding proven dependency content"]) test(`second-parent scope ${scenario}`, async () => {
   await withTempDirectory(async (directory) => {
     await setupReclaimRepo(directory);
@@ -6726,6 +6796,7 @@ for (const [scenario, readerDepends, predecessorHead] of [
     assert.equal(scope.passed, false);
     assert.deepEqual(scope.attribution?.excludedCommits.map(({ sha, kind }) => ({ sha, kind })),
       readerDepends ? [{ sha: terminal, kind: "completion-bookkeeping" }] : []);
+    assert.deepEqual(scope.attribution?.excludedFiles, [], "diagnostic rows from failed lineage cannot authorize exclusions");
     assert.ok(scope.attribution?.attributedFiles.includes("docs/task-b/impl.md"));
     assert.ok(scope.diagnostics.some((diagnostic) => diagnostic.includes(implementation.slice(0, 12))), scope.diagnostics.join("; "));
   });
@@ -7431,6 +7502,454 @@ test("verification command at 240 UTF-16 units retains exact evidence on failure
     assert.deepEqual(calls, [command, command]);
     const evidence = await readTaskEvidence(directory, "0007");
     assert.deepEqual(evidence.map((row) => [row.command, row.result]), [[command, "fail"], [command, "pass"]]);
+  });
+});
+
+test("verification plan separates hosted and manual observations from local actions", async () => {
+  await withTempDirectory(async directory => {
+    await setupClaimedVerificationTask(directory, [
+      { id: "unit", type: "automated", required: true, environment: "local", profile: "deterministic", command: "echo sample" },
+      { id: "hosted", type: "automated", required: true, environment: "ci", profile: "trusted", command: "echo diagnostic" },
+      { id: "observe", type: "manual", required: true, environment: "live", profile: "trusted", instruction: "private observation" },
+      { id: "optional", type: "manual", required: false, environment: "live", profile: "trusted", instruction: "optional" },
+    ]);
+    const options = { rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a" };
+    const plan = () => planTaskVerification({ ...options, resume: true });
+    const before = await planTaskVerification({ ...options, profile: "deterministic" });
+    assert.deepEqual(before.summary.missingExcluded, ["hosted", "observe"]);
+    assert.deepEqual(before.summary.missingExternal, ["hosted", "observe"]);
+    assert.equal(before.summary.run, 1);
+    await verifyTask({ ...options, runCommand: async () => 0 });
+    const local = await plan();
+    assert.equal(local.summary.reusable, 1);
+    assert.deepEqual(local.summary.missingExternal, ["hosted", "observe"]);
+    assert.equal(local.checks[1].external, "ci");
+    assert.equal(local.checks[1].action, "run");
+    assert.equal(local.checks[1].observation, "missing");
+    const record = (checkId: string, result: "pass" | "fail") =>
+      recordManualVerification({ ...options, checkId, result, evidence: "fixture-observation" });
+    const ci = await record("hosted", "pass");
+    await record("observe", "pass");
+    const seen = await plan();
+    assert.notEqual(local.planId, seen.planId);
+    assert.deepEqual(seen.summary.missingExternal, []);
+    assert.equal(seen.checks[1].observationId, ci.record.id);
+    assert.equal(seen.checks[1].action, "run", "hosted evidence is never reusable locally");
+    assert.equal(seen.checks[2].action, "external");
+    assert.doesNotMatch(JSON.stringify(seen), /fixture-observation|echo diagnostic|private observation/);
+    await record("hosted", "fail");
+    const failed = await plan();
+    assert.deepEqual(failed.summary.missingExternal, ["hosted"]);
+    assert.equal(failed.checks[1].observation, "fail");
+    const gate = await evaluateTaskCompletionGate(options);
+    assert.equal(gate.verification.find(c => c.checkId === "hosted")?.evidenceId, failed.checks[1].observationId);
+    await mkdir(join(directory, "src/core/tasks"), { recursive: true });
+    await writeFile(join(directory, "src/core/tasks/edit.ts"), "export {};");
+    const changed = await plan();
+    assert.deepEqual(changed.summary.missingExternal, ["hosted", "observe"]);
+    assert.equal(changed.checks[2].observation, "stale");
+  });
+});
+
+test("guarded verification refuses drift before running checks or settling prior attempts", async () => {
+  await withTempDirectory(async directory => {
+    await setupClaimedVerificationTask(directory, [
+      { id: "unit", type: "automated", required: true, environment: "local", profile: "deterministic", command: "echo PRIVATE_CMD" },
+    ]);
+    const git = (...args: string[]) => execFileAsync("git", args, { cwd: directory });
+    const options = { rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a", resume: true };
+    const plan = () => planTaskVerification(options);
+    let calls = 0;
+    const run = (expectedPlanId: string) => verifyTask({ ...options, expectedPlanId, runCommand: async () => { calls++; return 0; } });
+    const initial = await plan();
+    assert.match(initial.planId, /^plan:[0-9a-f]{64}$/);
+    assert.equal(initial.planId, (await plan()).planId);
+    assert.equal(initial.checkout.upstream, "missing");
+    assert.equal(initial.checkout.branch, "attached");
+    await assert.rejects(verifyTask({ ...options, expectedPlanId: initial.planId, resume: false }), /plan changed/);
+    await assert.rejects(verifyTask({ ...options, expectedPlanId: initial.planId, profile: "trusted" }), /plan changed/);
+    await assert.rejects(verifyTask({ ...options, expectedPlanId: initial.planId, owner: "agent-b" }), /registered owner/);
+    await git("config", "fixture.example", "PRIVATE_CONFIG");
+    await assert.rejects(run(initial.planId), /plan changed/);
+    const configured = await plan();
+    await git("branch", "PRIVATE_TRACKING", "HEAD");
+    await git("branch", "--set-upstream-to=PRIVATE_TRACKING");
+    await assert.rejects(run(configured.planId), /plan changed/);
+    const tracked = await plan();
+    assert.equal(tracked.checkout.upstream, "same-head");
+    assert.doesNotMatch(JSON.stringify(tracked), /PRIVATE_|\.git|\.tasks/);
+    await git("checkout", "--detach", "-q");
+    await assert.rejects(run(tracked.planId), /plan changed/);
+    const detached = await plan();
+    assert.equal(detached.checkout.branch, "detached");
+    await mkdir(join(directory, "src/core/tasks"), { recursive: true });
+    await writeFile(join(directory, "src/core/tasks/source.ts"), "export {};");
+    await assert.rejects(run(detached.planId), /plan changed/);
+    assert.equal(calls, 0);
+    assert.deepEqual(await readTaskEvidence(directory), []);
+    await assert.rejects(readFile(join(directory, ".agentic/verification-runs.jsonl")), { code: "ENOENT" });
+    const current = await plan();
+    assert.equal((await run(current.planId)).passed, true);
+    assert.equal(calls, 1);
+    await assert.rejects(run(current.planId), /plan changed/);
+    const next = await plan();
+    assert.equal(next.summary.reusable, 1);
+    assert.equal((await run(next.planId)).passed, true);
+    assert.equal(calls, 1);
+    await appendVerificationRunRecord(directory, {
+      event: "started", taskId: "0007", runId: "prior-unsettled", owner: "agent-a",
+      process: { pid: 424242, processStart: "2026-01-01T00:00:00.000Z" }, checkout: { repository: "none" },
+    });
+    const held = await plan();
+    assert.deepEqual(held.blockers, ["unsettled-verification"]);
+    const journal = join(directory, ".agentic/verification-runs.jsonl");
+    const before = await readFile(journal, "utf8");
+    await assert.rejects(run(held.planId), /blocked/);
+    assert.equal(await readFile(journal, "utf8"), before);
+  });
+});
+
+test("verification plan leaves the original index intact after a tracked file is restored", async () => {
+  await withTempDirectory(async directory => {
+    await setupClaimedVerificationTask(directory, [{
+      id: "unit", type: "automated", required: true, environment: "local", profile: "deterministic", command: "echo unit",
+    }]);
+    const git = (...args: string[]) => execFileAsync("git", args, { cwd: directory });
+    await git("config", "diff.autoRefreshIndex", "true");
+    const file = join(directory, "src/core/tasks/example.txt");
+    await mkdir(dirname(file), { recursive: true });
+    await writeFile(file, "candidate\n");
+    await git("add", "--", "src/core/tasks/example.txt", ".tasks/0007-integrity.md");
+    await git("commit", "-qm", "candidate");
+    const options = { rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a", resume: true };
+    await verifyTask({ ...options, runCommand: async () => 0 });
+    const first = await planTaskVerification(options);
+    assert.equal(first.checks[0].action, "reuse");
+    await writeFile(file, "discarded edit\n");
+    await writeFile(file, "candidate\n");
+    await utimes(file, 123456, 123456);
+    const index = join(directory, ".git/index");
+    const observe = () => Promise.all([
+      readFile(index), stat(index, { bigint: true }).then(s => [s.ino, s.ctimeNs]),
+      readFile(join(directory, ".agentic/verification-runs.jsonl")), readFile(join(directory, ".agentic/evidence.jsonl")),
+    ]);
+    const before = await observe();
+    assert.deepEqual(await planTaskVerification(options), first);
+    assert.deepEqual(await observe(), before);
+    await writeFile(file, "real edit\n");
+    const changed = await planTaskVerification(options);
+    assert.equal(changed.checks[0].action, "run");
+    assert.notEqual(changed.planId, first.planId);
+    await assert.rejects(verifyTask({ ...options, expectedPlanId: first.planId }), /plan changed/);
+    assert.deepEqual(await observe(), before);
+  });
+});
+
+test("diagnostic worktree paths match ordinary Git scope without refreshing stat-only changes", async () => {
+  await withTempDirectory(async directory => {
+    const git = (...args: string[]) => execFileAsync("git", args, { cwd: directory });
+    const write = (name: string, data: string) => writeFile(join(directory, name), data);
+    await git("init", "-q");
+    await git("config", "user.name", "Fixture");
+    await git("config", "user.email", "fixture@example.test");
+    await git("config", "diff.autoRefreshIndex", "true");
+    const special = process.platform === "win32" ? "with space" : "with\ttab\nand newline";
+    const files = ["binary", "clean", "restored", "removed", "staged", "mode", "stable-binary", special];
+    for (const file of files) await write(file, file.includes("binary") ? "one\0x" : "base");
+    await git("add", "--", ...files);
+    await git("commit", "-qm", "baseline");
+    const headSha = (await git("rev-parse", "HEAD")).stdout.trim();
+    const baseline = { repository: "git", headSha } as TaskClaimBaseline;
+    await write("restored", "committed");
+    await git("add", "--", "restored");
+    await git("commit", "-qm", "second");
+    await write("restored", "base");
+    await write("staged", "uncommitted");
+    await write("new", "");
+    await git("add", "--", "staged", "new");
+    await write("staged", "base");
+    await write("binary", "one\0y");
+    await write("untracked", "untracked");
+    await write(special, "changed");
+    await rm(join(directory, "removed"));
+    if (process.platform !== "win32") await chmod(join(directory, "mode"), 0o755);
+    for (const file of ["clean", "stable-binary"]) await utimes(join(directory, file), 123456, 123456);
+    const index = join(directory, ".git/index");
+    const before = await readFile(index);
+    const [scope, local] = await withDiagnosticSnapshot(directory, ".tasks", async snapshot => [
+      await listTaskChangedFilesSinceBaseline(directory, baseline, snapshot),
+      await listGitChangedFiles(directory, snapshot),
+    ]);
+    assert.deepEqual(await readFile(index), before);
+    assert.deepEqual(scope, await listTaskChangedFilesSinceBaseline(directory, baseline));
+    assert.deepEqual(local, await listGitChangedFiles(directory));
+    assert.ok(!scope.includes("restored") && local.includes("restored"));
+    for (const paths of [scope, local]) {
+      for (const file of ["binary", "removed", "staged", "new", "untracked", special]) assert.ok(paths.includes(file), file);
+      if (process.platform !== "win32") assert.ok(paths.includes("mode"));
+      assert.ok(!paths.includes("clean") && !paths.includes("stable-binary"));
+    }
+  });
+});
+
+test("diagnostic worktree comparison distinguishes a restored link from a new target", {
+  skip: process.platform === "win32",
+}, async () => {
+  await withTempDirectory(async directory => {
+    const git = (...args: string[]) => execFileAsync("git", args, { cwd: directory });
+    await git("init", "-q");
+    const link = join(directory, "pointer");
+    await symlink("first", link);
+    await git("add", "--", "pointer");
+    await git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "commit", "-qm", "link");
+    const read = () => withDiagnosticSnapshot(directory, ".tasks", snapshot => listGitChangedFiles(directory, snapshot));
+    const before = await readFile(join(directory, ".git/index"));
+    await unlink(link);
+    await symlink("other", link);
+    assert.deepEqual(await read(), ["pointer"]);
+    await unlink(link);
+    await symlink("first", link);
+    assert.deepEqual(await read(), []);
+    assert.deepEqual(await readFile(join(directory, ".git/index")), before);
+  });
+});
+
+test("diagnostic worktree reads a tracked link stored as a regular file with core.symlinks=false", async () => {
+  await withTempDirectory(async directory => {
+    const git = (...args: string[]) => execFileAsync("git", args, { cwd: directory });
+    await git("init", "-q");
+    await git("config", "core.symlinks", "false");
+    const file = join(directory, "pointer");
+    await writeFile(file, "target");
+    await git("add", "--", "pointer");
+    const blob = (await git("rev-parse", ":pointer")).stdout.trim();
+    await git("update-index", "--cacheinfo", "120000," + blob + ",pointer");
+    await git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "commit", "-qm", "link");
+    const read = () => withDiagnosticSnapshot(directory, ".tasks", snapshot => listGitChangedFiles(directory, snapshot));
+    const before = await readFile(join(directory, ".git/index"));
+    await utimes(file, 123456, 123456);
+    assert.deepEqual(await read(), []);
+    await writeFile(file, "changed");
+    assert.deepEqual(await read(), ["pointer"]);
+    assert.deepEqual(await readFile(join(directory, ".git/index")), before);
+  });
+});
+
+test("diagnostic worktree uses Git encoding rules even when edited bytes equal the old blob", async () => {
+  await withTempDirectory(async directory => {
+    const git = (...args: string[]) => execFileAsync("git", args, { cwd: directory });
+    await git("init", "-q");
+    const file = join(directory, "message");
+    await writeFile(join(directory, ".gitattributes"), "message working-tree-encoding=ISO-8859-1\n");
+    await writeFile(file, Buffer.from([0xe9]));
+    await git("add", "--", "message", ".gitattributes");
+    await git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "commit", "-qm", "encoded");
+    const read = () => withDiagnosticSnapshot(directory, ".tasks", snapshot => listGitChangedFiles(directory, snapshot));
+    const before = await readFile(join(directory, ".git/index"));
+    await writeFile(file, Buffer.from([0xc3, 0xa9]));
+    assert.deepEqual(await read(), ["message"]);
+    await writeFile(file, Buffer.from([0xe9]));
+    await utimes(file, 123456, 123456);
+    assert.deepEqual(await read(), []);
+    assert.deepEqual(await readFile(join(directory, ".git/index")), before);
+  });
+});
+
+test("diagnostic worktree compares text=auto with the index and the requested baseline", async () => {
+  await withTempDirectory(async directory => {
+    const git = (...args: string[]) => execFileAsync("git", args, { cwd: directory });
+    await git("init", "-q");
+    await git("config", "core.autocrlf", "false");
+    await git("config", "user.name", "Fixture");
+    await git("config", "user.email", "fixture@example.test");
+    const file = join(directory, "legacy");
+    const attrs = join(directory, ".gitattributes");
+    await writeFile(attrs, "legacy -text\n");
+    await writeFile(file, "line\n");
+    await git("add", "--", ".gitattributes", "legacy");
+    await git("commit", "-qm", "LF baseline");
+    const headSha = (await git("rev-parse", "HEAD")).stdout.trim();
+    const baseline = { repository: "git", headSha } as TaskClaimBaseline;
+    await writeFile(file, "line\r\n");
+    await git("add", "--", "legacy");
+    await git("commit", "-qm", "CRLF content");
+    await writeFile(attrs, "legacy text=auto\n");
+    await git("add", "--", ".gitattributes");
+    await git("commit", "-qm", "enable auto conversion after the CRLF commit");
+    const index = join(directory, ".git/index");
+    const before = await readFile(index);
+    for (const [text, local, fromBaseline] of [
+      ["line\r\n", [], [".gitattributes", "legacy"]],
+      ["line\n", ["legacy"], [".gitattributes"]],
+      ["changed\r\n", ["legacy"], [".gitattributes", "legacy"]],
+    ] as const) {
+      await writeFile(file, text);
+      await utimes(file, 123456, 123456);
+      await withDiagnosticSnapshot(directory, ".tasks", async snapshot => {
+        assert.deepEqual(await listGitChangedFiles(directory, snapshot), local);
+        assert.deepEqual(await listTaskChangedFilesSinceBaseline(directory, baseline, snapshot), fromBaseline);
+      });
+      assert.deepEqual(await readFile(index), before);
+    }
+  });
+});
+
+test("diagnostic worktree accepts an empty filter value and preserves binary changes", async () => {
+  await withTempDirectory(async directory => {
+    const git = (...args: string[]) => execFileAsync("git", args, { cwd: directory });
+    await git("init", "-q");
+    await writeFile(join(directory, ".gitattributes"), "plain filter=\nbytes -diff\n");
+    const files = ["plain", "bytes"];
+    for (const name of files) await writeFile(join(directory, name), "same");
+    await git("add", "--", ".gitattributes", ...files);
+    await git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "commit", "-qm", "filters");
+    const before = await readFile(join(directory, ".git/index"));
+    const read = () => withDiagnosticSnapshot(directory, ".tasks", snapshot => listGitChangedFiles(directory, snapshot));
+    for (const name of files) await utimes(join(directory, name), 123456, 123456);
+    assert.deepEqual(await read(), []);
+    for (const name of files) await writeFile(join(directory, name), "edit");
+    assert.deepEqual(await read(), ["bytes", "plain"]);
+    await writeFile(join(directory, "plain"), "same");
+    await utimes(join(directory, "plain"), 123456, 123456);
+    await git("config", "filter..clean", "node -e \"process.stdin.on('data', d => process.stdout.write(d.toString().toUpperCase()))\"");
+    assert.deepEqual(await read(), ["bytes", "plain"]);
+    assert.deepEqual(await readFile(join(directory, ".git/index")), before);
+  });
+});
+
+test("diagnostic worktree distinguishes literal Git filter names from missing filter attributes", async () => {
+  await withTempDirectory(async directory => {
+    const git = (...args: string[]) => execFileAsync("git", args, { cwd: directory });
+    await git("init", "-q");
+    const files = ["explicit", "literal", "natural", "other", "reset"];
+    await writeFile(join(directory, ".gitattributes"),
+      "explicit filter=unset\nliteral filter=unspecified\nother filter=unused\nreset !filter\n");
+    for (const path of files) await writeFile(join(directory, path), "same");
+    await git("add", "--", ".gitattributes", ...files);
+    await git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "commit", "-qm", "filter names");
+    const before = await readFile(join(directory, ".git/index"));
+    const read = () => withDiagnosticSnapshot(directory, ".tasks", snapshot => listGitChangedFiles(directory, snapshot));
+    for (const path of files) await utimes(join(directory, path), 123456, 123456);
+    assert.deepEqual(await read(), []);
+    for (const path of files) await writeFile(join(directory, path), "changed");
+    assert.deepEqual(await read(), files);
+    for (const path of files) {
+      await writeFile(join(directory, path), "same");
+      await utimes(join(directory, path), 123456, 123456);
+    }
+    for (const name of ["unset", "unspecified"]) {
+      await git("config", "filter." + name + ".clean", "node -e \"process.stdin.on('data', d => process.stdout.write(d.toString().toUpperCase()))\"");
+    }
+    // Ordinary unfiltered paths remain clean even with a driver named 'unspecified'.
+    assert.deepEqual(await read(), ["explicit", "literal"]);
+    assert.deepEqual(await readFile(join(directory, ".git/index")), before);
+  });
+});
+
+test("diagnostic worktree ignores stat-only changes on unusual Git names without splitting records", {
+  skip: process.platform === "win32",
+}, async () => {
+  await withTempDirectory(async directory => {
+    const git = (...args: string[]) => execFileAsync("git", args, { cwd: directory });
+    const files = ["~name", "final space ", "new\nline", "--option"];
+    await git("init", "-q");
+    for (const file of files) await writeFile(join(directory, file), "same");
+    await git("add", "--", ...files);
+    await git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "commit", "-qm", "unusual names");
+    const read = () => withDiagnosticSnapshot(directory, ".tasks", snapshot => listGitChangedFiles(directory, snapshot));
+    const before = await readFile(join(directory, ".git/index"));
+    for (const file of files) await utimes(join(directory, file), 123456, 123456);
+    assert.deepEqual(await read(), []);
+    for (const file of files) await writeFile(join(directory, file), "changed");
+    assert.deepEqual(await read(), files.sort());
+    assert.deepEqual(await readFile(join(directory, ".git/index")), before);
+  });
+});
+
+test("verification plan refuses duplicate starts before reporting reuse, execution or settlement", async () => {
+  for (const outcome of ["pass", "interrupted", "unsettled"]) {
+    await withTempDirectory(async directory => {
+      await setupClaimedVerificationTask(directory, [{
+        id: "unit", type: "automated", required: true, environment: "local", profile: "deterministic", command: "echo private-text",
+      }]);
+      const options = { rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a", resume: true };
+      let calls = 0;
+      const runCommand = async () => { calls++; return 0; };
+      await verifyTask({ ...options, runCommand });
+      const clean = await planTaskVerification(options);
+      assert.equal(clean.checks[0].action, "reuse");
+      const journal = join(directory, ".agentic", "verification-runs.jsonl");
+      const evidence = join(directory, ".agentic", "evidence.jsonl");
+      const records = (await readFile(journal, "utf8")).trim().split("\n");
+      assert.equal(records.length, 2);
+      const [start, terminal] = records;
+      const runId = "private-previous-attempt";
+      const previous = JSON.stringify({ ...JSON.parse(start), runId });
+      const interrupted = JSON.stringify({ ...JSON.parse(terminal), runId, outcome, settledByRunId: JSON.parse(start).runId });
+      const rows = outcome === "pass" ? [start, start, terminal]
+        : outcome === "interrupted" ? [previous, previous, start, interrupted, terminal]
+        : [start, terminal, previous, previous];
+      const ambiguous = rows.join("\n") + "\n";
+      await writeFile(journal, ambiguous);
+      const before = await readFile(evidence, "utf8");
+      const refusal = /^Error: Ambiguous verification starts\. Check the local run journal\.$/;
+      await assert.rejects(planTaskVerification(options), refusal);
+      await assert.rejects(planTaskVerification({ ...options, resume: false }), refusal);
+      await assert.rejects(verifyTask({ ...options, expectedPlanId: clean.planId, runCommand }), refusal);
+      assert.equal(calls, 1);
+      assert.equal(await readFile(journal, "utf8"), ambiguous);
+      assert.equal(await readFile(evidence, "utf8"), before);
+    });
+  }
+});
+
+test("verification plan shares resume freshness and leaves evidence and interrupted runs alone", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupClaimedVerificationTask(directory, [
+      { id: "unit", type: "automated", required: true, environment: "local", profile: "deterministic", command: "echo private-text" },
+      { id: "deploy", type: "manual", required: true, environment: "live", profile: "trusted", instruction: "Observe" },
+    ]);
+    const options = { rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a" };
+    const preview = () => planTaskVerification({ ...options, resume: true });
+    const journals = () => Promise.all(["evidence.jsonl", "verification-runs.jsonl"].map(path =>
+      readFile(join(directory, ".agentic", path), "utf8").catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== "ENOENT") throw error;
+        return null;
+      })));
+    const initial = await journals();
+    await assert.rejects(planTaskVerification({ ...options, owner: "agent-b" }), /registered owner/);
+    const plan = await preview();
+    assert.deepEqual(plan.checks.map(c => c.action), ["run", "external"]);
+    assert.doesNotMatch(JSON.stringify(plan), /private-text|Observe/);
+    assert.deepEqual(await journals(), initial);
+
+    await verifyTask({ ...options, runCommand: async () => 0 });
+    const written = await journals();
+    const reused = await preview();
+    assert.deepEqual(reused.checks.map(c => c.action), ["reuse", "external"]);
+    assert.ok("evidenceId" in reused.checks[0] && reused.checks[0].evidenceId);
+    const forced = await planTaskVerification({ ...options, profile: "deterministic" });
+    assert.deepEqual(forced.checks.map(c => c.action), ["run", "skip"]);
+    assert.deepEqual(await journals(), written);
+    await verifyTask({ ...options, runCommand: async () => 1 });
+    assert.equal((await preview()).checks[0].action, "run", "new failure supersedes pass");
+    await verifyTask({ ...options, runCommand: async () => 0 });
+    assert.equal((await preview()).checks[0].action, "reuse");
+    await mkdir(join(directory, "src/core/tasks"), { recursive: true });
+    await writeFile(join(directory, "src/core/tasks/change.ts"), "export {};");
+    assert.equal((await preview()).checks[0].action, "run", "changed candidate invalidates reuse");
+    await writeFile(join(directory, "outside.txt"), "out of scope");
+    assert.ok((await preview()).blockers.includes("unresolved-file-scope"));
+    await rm(join(directory, "outside.txt"));
+    await appendVerificationRunRecord(directory, {
+      event: "started", taskId: "0007", runId: "vrun-before-plan", owner: "agent-a",
+      process: { pid: 424242, processStart: "2026-01-01T00:00:00.000Z" }, checkout: { repository: "none" },
+    });
+    const interrupted = await journals();
+    const held = await preview();
+    assert.deepEqual(held.blockers, ["unsettled-verification"]);
+    assert.equal(held.checks[0].action, "blocked");
+    assert.deepEqual(await journals(), interrupted);
   });
 });
 
@@ -11159,6 +11678,30 @@ test("done task gate fails closed when the completion evidence set is emptied", 
   });
 });
 
+test("foreign attribution requires every selected review and the pinned agent registry", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupDoneTaskRepository(directory);
+    await completeCommittedDoneTask(directory);
+    const { task } = await loadTaskFile(join(directory, ".tasks", "0007-gated-done-task.md"));
+    const records = await readTaskEvidence(directory, task.id);
+    const completion = records.find(row => row.type === "completion")!;
+    const review = records.find(row => row.type === "review")!;
+    const check = records.find(row => row.checkId)!;
+    assert.ok(completion.evidenceSet);
+    assert.ok(completion.evidenceSet.includes(review.id));
+    assert.equal(validForeignCompletionEvidence(task, completion, records), true);
+    assert.equal(validForeignCompletionEvidence(task, {
+      ...completion, evidenceSet: completion.evidenceSet.filter(id => id !== review.id),
+    }, records), false);
+    assert.equal(validForeignCompletionEvidence(task, {
+      ...completion, completionTimeSnapshot: { ...completion.completionTimeSnapshot!, agentIds: [task.owner] },
+    }, records), false);
+    assert.equal(validForeignCompletionEvidence(task, completion,
+      records.map(row => row === check ? { ...row, gateEligible: false } : row)), false);
+    assert.equal(validForeignCompletionEvidence(task, completion, [...records, check]), false);
+  });
+});
+
 test("done task gate fails closed for a legacy completion with an empty evidence set", async () => {
   await withTempDirectory(async (directory) => {
     await setupDoneTaskRepository(directory);
@@ -11402,6 +11945,12 @@ test("done task gate re-proves a completion with interleaved proven other-task c
     });
     assert.equal(gate.passed, true, renderTaskCompletionGate(gate));
     assert.deepEqual(gate.changedFiles, ["src/impl.ts"]);
+    // Reproduce the pre-0427 journal shape with the original full lists.
+    await rewriteTaskEvidenceRecord(directory, "0007", "completion", record => {
+      delete record.exclusionDigest;
+    });
+    const legacy = await evaluateTaskCompletionGate({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007" });
+    assert.equal(legacy.passed, true, renderTaskCompletionGate(legacy));
   });
 });
 
@@ -16848,6 +17397,69 @@ test("C1 an unverifiable native removal stays fenced without technical quiescenc
   });
 });
 
+test("post-restart inspection retains an interrupted checkout and its proof across a boot mismatch", {
+  timeout: 60_000, skip: process.platform !== "linux" || process.getuid?.() === 0,
+}, async () => {
+  await withTempDirectory(async (directory) => {
+    const { created } = await setupCanonicalCleanupFixture(directory);
+    const { branch, id, worktreePath } = created.record;
+    // Give preservation an actual local journal before inducing a Git error.
+    await registerAgent(worktreePath, { id: "restart-witness", platform: "generic", model: "fixture" });
+    const locked = await trackedDirectory(worktreePath);
+    await chmod(locked, 0o555);
+    try {
+      await assert.rejects(removeWorkspace({ rootDirectory: directory, id, apply: true }), /native worktree removal returned an error/);
+    } finally {
+      await chmod(locked, 0o755);
+    }
+    const common = await gitCommonDirectory(directory);
+    const intent = await readLifecycleRemovalIntent(common);
+    assert.ok(intent?.nativeAttempt && intent.registration && intent.receipt);
+    assert.equal(intent.phase, "preserved");
+    // Only change the synthetic attempt's boot witness. A missing PID after
+    // this point cannot prove quiescence in the original boot.
+    const identity = intent.nativeAttempt.identity;
+    const boot = "00000000-0000-0000-0000-000000000000";
+    assert.notEqual(identity.boot, boot);
+    await publishLifecycleRemovalIntent(common, {
+      ...intent, nativeAttempt: { ...intent.nativeAttempt, identity: { ...identity, boot } },
+    });
+
+    const capture = async () => {
+      const info = await stat(worktreePath, { bigint: true });
+      return {
+        generation: [info.dev, info.ino, info.birthtimeNs],
+        residue: await readFile(join(locked, "seed.ts")),
+        records: await readAllWorkspaceRecords(directory),
+        reservation: await readTaskReservation(directory, branchReservationId(branch)),
+        intent: await readFile(join(common, LIFECYCLE_REMOVAL_INTENT)),
+        receipt: await readFile(join(common, PRESERVED_LIFECYCLE_DIRECTORY, intent.receipt + ".json")),
+        registrations: (await execFileAsync("git", ["worktree", "list", "--porcelain", "-z"], { cwd: directory })).stdout,
+        tip: (await execFileAsync("git", ["rev-parse", "--verify", "refs/heads/" + branch], { cwd: directory })).stdout.trim(),
+      };
+    };
+    const before = await capture();
+    assert.equal(before.tip, intent.head);
+    assert.equal(before.reservation?.workspaceId, id);
+    assert.equal(before.records.records[0]?.id, id);
+    assert.match(before.receipt.toString(), /restart-witness/);
+    const entry = join(process.cwd(), "dist/cli/index.js");
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const { stdout } = await execFileAsync(process.execPath, [entry, "workspaces", "inventory", "--json"], { cwd: directory });
+      const { capacity } = JSON.parse(stdout);
+      assert.equal(capacity.pendingCleanup, "native-unverifiable");
+      assert.match(capacity.next, /retain the pending intent and receipt/i);
+      const status = await summarizeStatus(directory);
+      assert.equal(status.pendingRemoval?.state, "native-unverifiable");
+      assert.match(status.pendingRemoval?.detail ?? "", /boot or PID namespace/);
+      assert.match(status.pendingRemoval?.next ?? "", /no supported destructive recovery/);
+      assert.deepEqual(await capture(), before);
+    }
+    await assert.rejects(removeWorkspace({ rootDirectory: directory, id, apply: true }), /unsettled/);
+    assert.deepEqual(await capture(), before);
+  });
+});
+
 test("C1 a sealed checkout refuses its own writers while other checkouts publish, until rollback", { timeout: 30_000 }, async () => {
   await withTempDirectory(async (directory) => {
     const { created, linked } = await setupCanonicalCleanupFixture(directory);
@@ -20619,3 +21231,317 @@ for (const scenario of ["direct", "release", "blocked-todo", "multiple", "recove
     });
   });
 }
+
+async function branchPolicyRepo(directory: string, mode = "enforce") {
+  const { taskPath } = await initClaimRepo(directory);
+  const git = (...args: string[]) => execFileAsync("git", args, { cwd: directory });
+  const config = join(directory, ".agentic", "config.json");
+  const policy = { mode, integration: "staging", stable: "trunk", prefixes: { task: "feature" } };
+  await registerAgent(directory, { id: "owner-a", platform: "generic", model: "fixture" });
+  await writeFile(config, JSON.stringify({ branchPolicy: policy }));
+  await git("add", "-f", ".agentic/config.json");
+  await git("commit", "-qm", "Policy");
+  await git("branch", "-m", "staging");
+  await git("branch", "trunk");
+  return { taskPath, config, policy, git, input: { rootDirectory: directory, taskId: "0007", owner: "owner-a" } };
+}
+
+test("branch plan resolves roles, placement, custom targets and detached HEAD without trusting tracking refs", async () => {
+  const { resolveBranchPlan } = await import("../workspaces/branch-plan.js");
+  await withTempDirectory(async (rootDirectory) => {
+    const { input, git, config, policy } = await branchPolicyRepo(rootDirectory);
+    const plan = await resolveBranchPlan(input);
+    assert.equal(plan.currentRef, "refs/heads/staging");
+    assert.equal(plan.currentRole, "integration");
+    assert.equal(plan.baseRef, "refs/heads/staging");
+    assert.equal(plan.target, "staging");
+    assert.equal(plan.branch, "feature/0007-recovery-fixture");
+    const hotfix = await resolveBranchPlan({ ...input, intent: "hotfix" });
+    assert.equal(hotfix.baseRef, "refs/heads/trunk");
+    assert.equal(hotfix.branch, "hotfix/0007-recovery-fixture");
+    for (const intent of ["planning", "research", "sprint"]) {
+      const result = await resolveBranchPlan({ rootDirectory, intent, topic: "Café notes" });
+      assert.equal(result.branch, intent + "/caf-notes");
+      assert.equal(result.target, "staging");
+      if (intent === "planning") assert.match(result.nextAction, /docs\/handoff\/caf-notes.md/);
+    }
+    assert.equal((await resolveBranchPlan({ rootDirectory, intent: "idea" })).branch, null);
+    assert.equal((await resolveBranchPlan({ rootDirectory, intent: "release", topic: "v1.2.3", baseline: plan.baselineHeadSha! })).branch, "release/v1.2.3");
+    await assert.rejects(resolveBranchPlan({ rootDirectory, intent: "release", topic: "v1.2.3" }), /candidate/);
+    for (const intent of ["contracts", "integration", "recovery"]) {
+      assert.deepEqual((await resolveBranchPlan({ rootDirectory, intent })).exceptions, [intent]);
+    }
+    await git("branch", "sprint/pair");
+    assert.equal((await resolveBranchPlan({ ...input, target: "sprint/pair" })).baseRef, "refs/heads/sprint/pair");
+    await assert.rejects(resolveBranchPlan({ ...input, target: "trunk" }), /target/);
+    await git("switch", "--detach", "-q");
+    assert.equal((await resolveBranchPlan(input)).currentRef, null);
+    await writeFile(config, JSON.stringify({ branchPolicy: { ...policy, integration: "missing", coordination: [] } }));
+    await git("update-ref", "refs/remotes/origin/missing", "HEAD");
+    await assert.rejects(resolveBranchPlan(input), /Missing or ambiguous/);
+    await assert.rejects(resolveBranchPlan({ rootDirectory, intent: "contracts" }), /disabled/);
+  });
+});
+
+test("branch policy rejects changed base, policy and uncommitted task under the coordination lock before reserving", async () => {
+  const { resolveBranchPlan } = await import("../workspaces/branch-plan.js");
+  for (const drift of ["policy", "base", "task", "missing"]) {
+    await withTempDirectory(async (directory) => {
+      const { config, policy, taskPath, git, input } = await branchPolicyRepo(directory);
+      const plan = await resolveBranchPlan(input);
+      await assert.rejects(prepareWorkspace({ ...input, expectPlan: plan.planId, coordination: {
+        afterAcquire: async () => {
+          if (drift === "policy") await writeFile(config, JSON.stringify({ branchPolicy: { ...policy, mode: "warn" } }));
+          if (drift === "base") await git("commit", "--allow-empty", "-qm", "Moved tip");
+          if (drift === "task") await writeFile(taskPath, (await readFile(taskPath, "utf8")).replace("Recovery fixture", "Changed"));
+          if (drift === "missing") await git("rm", "--cached", "--quiet", taskPath).then(() => git("commit", "-qm", "Untracked contract"));
+        },
+      } }), /Stale branch plan|same committed free todo|Commit task|committed policy/);
+      assert.equal(await readTaskReservation(directory, input.taskId), undefined);
+      assert.equal((await readAllWorkspaceRecords(directory)).records.length, 0);
+      assert.equal((await git("branch", "--list", "feature/*")).stdout, "");
+    });
+  }
+});
+
+test("branch policy pins interrupted selection across retries, title changes and tip advancement", { timeout: 60_000 }, async () => {
+  const { resolveBranchPlan } = await import("../workspaces/branch-plan.js");
+  for (const phase of ["afterReservation", "afterWorktree", "afterRebind", "afterRecord", "afterClaim"] as const) {
+    await withTempDirectory(async (directory) => {
+      const { taskPath, git, input } = await branchPolicyRepo(directory);
+      const plan = await resolveBranchPlan(input);
+      await assert.rejects(prepareWorkspace({ ...input, hooks: { [phase]: () => { throw new Error("interrupted"); } } }), /interrupted/);
+      await writeFile(taskPath, (await readFile(taskPath, "utf8")).replace("Recovery fixture", "Replacement title"));
+      await git("commit", "-qm", "Retitle", "--", taskPath);
+      const resume = await resolveBranchPlan(input);
+      assert.equal(resume.resume, true);
+      assert.equal(resume.planId, plan.planId);
+      await assert.rejects(prepareWorkspace({ ...input, branch: "other" }), /conflicts/);
+      const result = await prepareWorkspace({ ...input, expectPlan: plan.planId });
+      assert.equal(result.record.branch, plan.branch);
+      assert.equal(result.record.baselineHeadSha, plan.baselineHeadSha);
+      assert.equal(result.record.branchSelection?.target, "staging");
+      assert.equal((await readAllWorkspaceRecords(directory)).records.length, 1);
+      await assert.rejects(removeWorkspace({ rootDirectory: directory, id: result.record.id, target: "staging" }), /uncommitted|terminal/);
+    });
+  }
+});
+
+test("branch policy rejects folded, prefix, reserved and foreign intent collisions before task reservation", async () => {
+  for (const collision of ["FEATURE/0007-recovery-fixture", "feature", "feature/0007-recovery-fixture/x", "reserved", "intent"]) {
+    await withTempDirectory(async (directory) => {
+      const { git, input } = await branchPolicyRepo(directory);
+      const branch = "FEATURE/0007-recovery-fixture";
+      if (collision === "reserved") await acquireTaskReservation(directory, branchReservationId(branch), "other", { branch, workspaceId: "other" });
+      else if (collision === "intent") {
+        const path = join(directory, ".agentic/workspaces/intents");
+        await mkdir(path, { recursive: true });
+        await writeFile(join(path, "other.json"), JSON.stringify({ protocol: "apk-workspace-intent-v1", id: "other",
+          taskId: "1001", owner: "other", branch, baselineHeadSha: "a".repeat(40), worktreePath: "held", repositoryId: "other", worktreeId: "other" }));
+      } else await git("branch", collision);
+      await assert.rejects(prepareWorkspace(input), /collision/);
+      assert.equal(await readTaskReservation(directory, input.taskId), undefined);
+    });
+  }
+});
+
+test("branch policy keeps a legacy selection after opt-in and fails closed on conflicting recorded decisions", async () => {
+  const { resolveBranchPlan } = await import("../workspaces/branch-plan.js");
+  await withTempDirectory(async (directory) => {
+    const { config, input, git, policy } = await branchPolicyRepo(directory, "off");
+    const result = await prepareWorkspace({ ...input, branch: "legacy-name" });
+    await writeFile(config, JSON.stringify({ branchPolicy: { ...policy, mode: "enforce" } }));
+    await git("commit", "-qm", "Opt in", "--", config);
+    const plan = await resolveBranchPlan(input);
+    assert.equal(plan.branch, "legacy-name");
+    assert.equal(plan.policyId, "legacy");
+    assert.equal((await prepareWorkspace(input)).record.id, result.record.id);
+  });
+  await withTempDirectory(async (directory) => {
+    const { input } = await branchPolicyRepo(directory);
+    await assert.rejects(prepareWorkspace({ ...input, hooks: { afterRecord: () => { throw new Error("interrupted"); } } }), /interrupted/);
+    const [record] = (await readAllWorkspaceRecords(directory)).records;
+    assert.ok(record.branchSelection);
+    const path = workspaceRecordPath(directory, record.id);
+    await writeFile(path, JSON.stringify({ ...record, branchSelection: { ...record.branchSelection, planId: "0".repeat(64) } }));
+    await assert.rejects(prepareWorkspace(input), /selection differs/);
+  });
+});
+
+test("branch plan requires a committed policy and full history on local branches", async () => {
+  await withTempDirectory(async (directory) => {
+    const { config, input, git, policy } = await branchPolicyRepo(directory);
+    await writeFile(config, JSON.stringify({ branchPolicy: { ...policy, prefixes: { task: "other" } } }));
+    await assert.rejects(prepareWorkspace(input), /committed policy/);
+    await writeFile(config, JSON.stringify({ branchPolicy: policy }));
+    await git("switch", "-q", "-c", "old");
+    await git("branch", "-f", "staging", "HEAD^");
+    await assert.rejects(prepareWorkspace(input), /committed policy/);
+    await writeFile(join(directory, ".git/shallow"), (await git("rev-parse", "HEAD")).stdout);
+    await assert.rejects(prepareWorkspace(input), /shallow/);
+    assert.equal(await readTaskReservation(directory, input.taskId), undefined);
+  });
+});
+
+test("branch policy warns on direct work, blocks protected claims, mutable worker issuance and detached work", async () => {
+  const { startWork } = await import("../work/index.js");
+  await withTempDirectory(async (directory) => {
+    const { git, input, config, policy } = await branchPolicyRepo(directory);
+    const worker = { ...input, role: "implement" as const, target: "codex", level: 1 as const };
+    const claim = { ...input, taskDirectory: ".tasks" };
+    await writeFile(config, "{}");
+    await assert.rejects(claimTask(claim), /disabling branch admission/);
+    await writeFile(config, JSON.stringify({ branchPolicy: policy }));
+    await assert.rejects(claimTask(claim), /direct implementation/);
+    await assert.rejects(startWork(worker), /direct implementation/);
+    await git("switch", "-q", "trunk");
+    await assert.rejects(startWork(worker), /direct implementation/);
+    await git("switch", "-q", "--detach");
+    await assert.rejects(claimTask(claim), /detached/);
+    assert.equal(await readTaskReservation(directory, input.taskId), undefined);
+    await git("switch", "-q", "-c", "feature/0007-recovery-fixture");
+    await claimTask(claim);
+    await git("switch", "-q", "trunk");
+    await assert.rejects(startWork(worker), /direct implementation/);
+    await reviewTask(claim);
+    await assert.rejects(startWork({ ...worker, role: "fix" }), /direct implementation/);
+    await assert.rejects(stat(join(directory, ".agentic/sessions")), { code: "ENOENT" });
+    await releaseTask(claim);
+    await writeFile(config, JSON.stringify({ branchPolicy: { ...policy, mode: "warn" } }));
+    await git("commit", "-qm", "Warn", "--", config);
+    await git("switch", "-q", "staging");
+    await git("merge", "--ff-only", "trunk");
+    const warnings: string[] = [];
+    await claimTask({ ...claim, onBranchWarning: (warning) => warnings.push(warning) });
+    assert.match(warnings[0], /direct implementation/);
+    await assert.rejects(createWorkspace(input), /collision/);
+    await assert.rejects(createWorkspace({ ...input, branch: "Trunk" }), /protected role/);
+    const created = await createWorkspace({ ...input, branch: "alternative" });
+    assert.equal(created.record.branch, "alternative");
+  });
+});
+
+test("branch policy holds interrupted unclaimed checkouts with changed HEAD, policy or material task", { timeout: 60_000 }, async () => {
+  for (const phase of ["afterWorktree", "afterRecord"] as const) {
+    await withTempDirectory(async (directory) => {
+      const { input, taskPath } = await branchPolicyRepo(directory);
+      await assert.rejects(prepareWorkspace({ ...input, hooks: { [phase]: () => { throw new Error("interrupted"); } } }), /interrupted/);
+      const target = join(directory, ".apk-workspaces/prepare-0007");
+      const reservation = await readTaskReservation(directory, input.taskId);
+      const records = await readAllWorkspaceRecords(directory);
+      for (const [path, change] of [[join(target, ".tasks", basename(taskPath)), "task"], [join(target, ".agentic/config.json"), "policy"]]) {
+        const original = await readFile(path, "utf8");
+        await writeFile(path, change === "task" ? original.replace("Recovery fixture", "Changed") : "{}");
+        await assert.rejects(prepareWorkspace(input), /committed free todo|policy/);
+        assert.deepEqual(await readTaskReservation(directory, input.taskId), reservation);
+        assert.deepEqual(await readAllWorkspaceRecords(directory), records);
+        await writeFile(path, original);
+      }
+      await execFileAsync("git", ["commit", "--allow-empty", "-qm", "Unexpected advance"], { cwd: target });
+      await assert.rejects(prepareWorkspace(input), /HEAD/);
+      assert.deepEqual(await readTaskReservation(directory, input.taskId), reservation);
+      assert.deepEqual(await readAllWorkspaceRecords(directory), records);
+    });
+  }
+});
+
+test("branch policy refuses collisions on direct task branches except the invoking exact HEAD", async () => {
+  await withTempDirectory(async (directory) => {
+    const { input, git } = await branchPolicyRepo(directory);
+    const claim = { ...input, taskDirectory: ".tasks" };
+    await git("switch", "-q", "-c", "feature/0007-recovery-fixture");
+    const branch = "FEATURE/0007-recovery-fixture/conflict";
+    await acquireTaskReservation(directory, branchReservationId(branch), "other", { branch, workspaceId: "other" });
+    await assert.rejects(claimTask(claim), /collision/);
+    await forceReleaseTaskReservation(directory, branchReservationId(branch), "other");
+    if (process.platform === "linux") {
+      await git("branch", branch);
+      await assert.rejects(claimTask(claim), /collision/);
+    }
+    assert.equal(await readTaskReservation(directory, input.taskId), undefined);
+  });
+});
+
+test("branch policy refuses downgrading an active managed worker even after committing a different config", async () => {
+  const { startWork } = await import("../work/index.js");
+  await withTempDirectory(async (directory) => {
+    const { input, policy } = await branchPolicyRepo(directory);
+    const { checkoutPath } = await prepareWorkspace(input);
+    const git = (...args: string[]) => execFileAsync("git", args, { cwd: checkoutPath });
+    const worker = { ...input, rootDirectory: checkoutPath, role: "implement" as const, target: "codex", level: 1 as const };
+    await git("switch", "-q", "trunk");
+    await assert.rejects(startWork(worker), /branch or checkout/);
+    for (const mode of ["warn", "off"]) {
+      await writeFile(join(checkoutPath, ".agentic/config.json"), JSON.stringify({ branchPolicy: { ...policy, mode } }));
+      await assert.rejects(startWork(worker), /policy/);
+      await git("commit", "-qm", "Attempt to change policy", "--", ".agentic/config.json");
+      await assert.rejects(startWork(worker), /policy/);
+    }
+    await assert.rejects(stat(join(checkoutPath, ".agentic/sessions")), { code: "ENOENT" });
+  });
+});
+
+test("branch policy rejects staged-only changes and permits reclaim after a released owned commit", async () => {
+  for (const file of ["task", "config"]) {
+    await withTempDirectory(async (directory) => {
+      const { input, taskPath, git, config } = await branchPolicyRepo(directory);
+      const path = file === "task" ? taskPath : config;
+      const original = await readFile(path, "utf8");
+      await writeFile(path, original.replace("enforce", "warn").replace("Recovery fixture", "Different"));
+      await git("add", "-f", path);
+      await writeFile(path, original);
+      await assert.rejects(prepareWorkspace(input), /Staged/);
+      assert.equal(await readTaskReservation(directory, input.taskId), undefined);
+    });
+  }
+  await withTempDirectory(async (directory) => {
+    const { input } = await branchPolicyRepo(directory);
+    const { checkoutPath } = await prepareWorkspace(input);
+    const claim = { ...input, rootDirectory: checkoutPath, taskDirectory: ".tasks" };
+    await writeFile(join(checkoutPath, "src/seed.ts"), "export const seed = false;\n");
+    await execFileAsync("git", ["commit", "-qm", "Owned change", "--", "src/seed.ts"], { cwd: checkoutPath });
+    await releaseTask(claim);
+    assert.equal((await claimTask(claim)).state, "doing");
+    assert.equal((await readTaskBaselineHistory(checkoutPath, input.taskId)).length, 3);
+  });
+});
+
+test("branch policy preserves no-policy direct claim in a separate Git directory", async () => {
+  await withTempDirectory(async (directory) => {
+    const rootDirectory = join(directory, "project");
+    await execFileAsync("git", ["init", "-q", "--separate-git-dir", join(directory, "admin"), rootDirectory]);
+    await initClaimRepo(rootDirectory);
+    await registerAgent(rootDirectory, { id: "owner-a", platform: "generic", model: "fixture" });
+    const input = { rootDirectory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" };
+    assert.equal((await claimTask(input)).state, "doing");
+    assert.equal((await releaseTask(input)).state, "todo");
+    await assert.rejects(prepareWorkspace(input), /Unsupported workspace layout/);
+  });
+});
+
+test("branch policy reserves a folded prefix in the initial task reservation before an intent exists", async () => {
+  const { resolveBranchPlan } = await import("../workspaces/branch-plan.js");
+  await withTempDirectory(async (directory) => {
+    const { input, git, taskPath } = await branchPolicyRepo(directory, "warn");
+    const otherPath = join(directory, ".tasks/0008-second.md");
+    const { task } = await loadTaskFile(taskPath);
+    await writeTaskFile(otherPath, { ...task, id: "0008" }, directory);
+    await git("add", otherPath);
+    await git("commit", "-qm", "Second contract");
+    const first = { ...input, branch: "Held/one" };
+    await assert.rejects(prepareWorkspace({ ...first, hooks: { afterReservation: () => { throw new Error("interrupted"); } } }), /interrupted/);
+    const prior = await readTaskReservation(directory, input.taskId);
+    assert.equal(prior?.branchSelection?.branch, first.branch);
+    assert.equal((await readAllWorkspaceRecords(directory)).records.length, 0);
+    for (const branch of ["held/one/sub", "HELD", "Held/ONE"]) {
+      const other = { ...input, taskId: "0008", branch };
+      await assert.rejects(resolveBranchPlan(other), /collision/);
+      await assert.rejects(prepareWorkspace(other), /collision/);
+      assert.equal(await readTaskReservation(directory, other.taskId), undefined);
+      assert.deepEqual(await readTaskReservation(directory, input.taskId), prior);
+    }
+    const result = await prepareWorkspace(input);
+    assert.equal(result.record.branch, first.branch);
+    assert.equal(result.record.branchSelection?.planId, prior?.branchSelection?.planId);
+  });
+});

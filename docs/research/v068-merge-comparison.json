@@ -1,0 +1,1677 @@
+{
+  "commits": {
+    "baseline": "5a5f50b46e94db6aa5f38dbb05233699d187fe14",
+    "guarded": "d15fb5b0f5f629984adcdc50dcb4bd7402046ac7"
+  },
+  "node": "v26.15.0",
+  "git": "git version 2.43.0",
+  "batches": [
+    {
+      "size": 1,
+      "order": [
+        "baseline",
+        "guarded"
+      ],
+      "baseline": {
+        "batchMs": 5267,
+        "runs": [
+          {
+            "id": 1,
+            "scenario": "stale",
+            "mergeFiles": 0,
+            "ms": {
+              "idle": 510,
+              "claim": 327,
+              "edit": 14,
+              "plan": 465,
+              "stale": 459,
+              "refresh": 2,
+              "replan": 394,
+              "verify": 824,
+              "resumePlan": 446,
+              "resume": 633,
+              "gate": 415,
+              "done": 748,
+              "integrate": 25,
+              "wall": 4757
+            },
+            "counts": {
+              "git": 597,
+              "fsPromises": 4578,
+              "parses": 25,
+              "hashCalls": 116,
+              "gitMs": 1500,
+              "tree": 0,
+              "treeMs": 0,
+              "resolve": 285,
+              "resolveMs": 738,
+              "other": 312,
+              "otherMs": 818
+            },
+            "idleCounts": {
+              "git": 57,
+              "fsPromises": 380,
+              "parses": 1,
+              "hashCalls": 2,
+              "gitMs": 154,
+              "tree": 0,
+              "treeMs": 0,
+              "resolve": 36,
+              "resolveMs": 109,
+              "other": 21,
+              "otherMs": 62
+            },
+            "outcomes": [
+              "pass",
+              "pass"
+            ],
+            "gate": "integrated",
+            "unit": "current-pass",
+            "hosted": null,
+            "commandMs": [
+              67
+            ],
+            "checkBodyMs": [
+              0.22
+            ],
+            "launches": 1
+          }
+        ]
+      },
+      "guarded": {
+        "batchMs": 5454,
+        "runs": [
+          {
+            "id": 1,
+            "scenario": "stale",
+            "mergeFiles": 0,
+            "ms": {
+              "idle": 467,
+              "claim": 331,
+              "edit": 10,
+              "plan": 410,
+              "stale": 559,
+              "refresh": 3,
+              "replan": 454,
+              "verify": 802,
+              "resumePlan": 443,
+              "resume": 760,
+              "gate": 481,
+              "done": 712,
+              "integrate": 21,
+              "wall": 4987
+            },
+            "counts": {
+              "git": 597,
+              "fsPromises": 4578,
+              "parses": 25,
+              "hashCalls": 116,
+              "gitMs": 1576,
+              "tree": 0,
+              "treeMs": 0,
+              "resolve": 285,
+              "resolveMs": 773,
+              "other": 312,
+              "otherMs": 859
+            },
+            "idleCounts": {
+              "git": 57,
+              "fsPromises": 380,
+              "parses": 1,
+              "hashCalls": 2,
+              "gitMs": 134,
+              "tree": 0,
+              "treeMs": 0,
+              "resolve": 36,
+              "resolveMs": 97,
+              "other": 21,
+              "otherMs": 55
+            },
+            "outcomes": [
+              "pass",
+              "pass"
+            ],
+            "gate": "integrated",
+            "unit": "current-pass",
+            "hosted": null,
+            "commandMs": [
+              70
+            ],
+            "checkBodyMs": [
+              0.22
+            ],
+            "launches": 1
+          }
+        ]
+      }
+    },
+    {
+      "size": 1,
+      "order": [
+        "guarded",
+        "baseline"
+      ],
+      "guarded": {
+        "batchMs": 5789,
+        "runs": [
+          {
+            "id": 2,
+            "scenario": "unchanged",
+            "mergeFiles": 24,
+            "ms": {
+              "idle": 470,
+              "claim": 310,
+              "edit": 14,
+              "plan": 656,
+              "verify": 1159,
+              "resumePlan": 548,
+              "resume": 971,
+              "gate": 596,
+              "done": 1037,
+              "integrate": 28,
+              "wall": 5319
+            },
+            "counts": {
+              "git": 968,
+              "fsPromises": 3988,
+              "parses": 89,
+              "hashCalls": 160,
+              "gitMs": 2484,
+              "tree": 90,
+              "treeMs": 220,
+              "resolve": 263,
+              "resolveMs": 683,
+              "other": 615,
+              "otherMs": 1617
+            },
+            "idleCounts": {
+              "git": 57,
+              "fsPromises": 412,
+              "parses": 3,
+              "hashCalls": 7,
+              "gitMs": 134,
+              "tree": 0,
+              "treeMs": 0,
+              "resolve": 36,
+              "resolveMs": 94,
+              "other": 21,
+              "otherMs": 52
+            },
+            "outcomes": [
+              "pass",
+              "pass"
+            ],
+            "gate": "integrated",
+            "unit": "current-pass",
+            "hosted": null,
+            "commandMs": [
+              72
+            ],
+            "checkBodyMs": [
+              0.41
+            ],
+            "launches": 1
+          }
+        ]
+      },
+      "baseline": {
+        "batchMs": 11140,
+        "runs": [
+          {
+            "id": 2,
+            "scenario": "unchanged",
+            "mergeFiles": 24,
+            "ms": {
+              "idle": 542,
+              "claim": 317,
+              "edit": 12,
+              "plan": 990,
+              "verify": 2248,
+              "resumePlan": 1016,
+              "resume": 2366,
+              "gate": 1234,
+              "done": 2378,
+              "integrate": 35,
+              "wall": 10597
+            },
+            "counts": {
+              "git": 2696,
+              "fsPromises": 3988,
+              "parses": 89,
+              "hashCalls": 160,
+              "gitMs": 7402,
+              "tree": 1818,
+              "treeMs": 4901,
+              "resolve": 263,
+              "resolveMs": 758,
+              "other": 615,
+              "otherMs": 1775
+            },
+            "idleCounts": {
+              "git": 57,
+              "fsPromises": 412,
+              "parses": 3,
+              "hashCalls": 7,
+              "gitMs": 164,
+              "tree": 0,
+              "treeMs": 0,
+              "resolve": 36,
+              "resolveMs": 119,
+              "other": 21,
+              "otherMs": 68
+            },
+            "outcomes": [
+              "pass",
+              "pass"
+            ],
+            "gate": "integrated",
+            "unit": "current-pass",
+            "hosted": null,
+            "commandMs": [
+              79
+            ],
+            "checkBodyMs": [
+              0.45
+            ],
+            "launches": 1
+          }
+        ]
+      }
+    },
+    {
+      "size": 2,
+      "order": [
+        "baseline",
+        "guarded"
+      ],
+      "baseline": {
+        "batchMs": 16351,
+        "runs": [
+          {
+            "id": 3,
+            "scenario": "stale",
+            "mergeFiles": 8,
+            "ms": {
+              "idle": 660,
+              "claim": 427,
+              "edit": 22,
+              "plan": 1185,
+              "stale": 1196,
+              "refresh": 3,
+              "replan": 995,
+              "verify": 2131,
+              "resumePlan": 1024,
+              "resume": 1934,
+              "gate": 1189,
+              "done": 1913,
+              "integrate": 56,
+              "wall": 12078
+            },
+            "counts": {
+              "git": 1850,
+              "fsPromises": 4843,
+              "parses": 105,
+              "hashCalls": 190,
+              "gitMs": 7134,
+              "tree": 814,
+              "treeMs": 3112,
+              "resolve": 299,
+              "resolveMs": 1192,
+              "other": 737,
+              "otherMs": 2914
+            },
+            "idleCounts": {
+              "git": 57,
+              "fsPromises": 412,
+              "parses": 3,
+              "hashCalls": 7,
+              "gitMs": 218,
+              "tree": 0,
+              "treeMs": 0,
+              "resolve": 36,
+              "resolveMs": 159,
+              "other": 21,
+              "otherMs": 87
+            },
+            "outcomes": [
+              "pass",
+              "pass"
+            ],
+            "gate": "integrated",
+            "unit": "current-pass",
+            "hosted": null,
+            "commandMs": [
+              85
+            ],
+            "checkBodyMs": [
+              0.95
+            ],
+            "launches": 1
+          },
+          {
+            "id": 4,
+            "scenario": "unchanged",
+            "mergeFiles": 32,
+            "ms": {
+              "idle": 667,
+              "claim": 428,
+              "edit": 15,
+              "plan": 2064,
+              "verify": 3643,
+              "resumePlan": 1806,
+              "resume": 3477,
+              "gate": 1456,
+              "done": 2755,
+              "integrate": 37,
+              "wall": 15683
+            },
+            "counts": {
+              "git": 3272,
+              "fsPromises": 3988,
+              "parses": 89,
+              "hashCalls": 160,
+              "gitMs": 11642,
+              "tree": 2394,
+              "treeMs": 8423,
+              "resolve": 263,
+              "resolveMs": 1006,
+              "other": 615,
+              "otherMs": 2276
+            },
+            "idleCounts": {
+              "git": 57,
+              "fsPromises": 412,
+              "parses": 3,
+              "hashCalls": 7,
+              "gitMs": 215,
+              "tree": 0,
+              "treeMs": 0,
+              "resolve": 36,
+              "resolveMs": 152,
+              "other": 21,
+              "otherMs": 93
+            },
+            "outcomes": [
+              "pass",
+              "pass"
+            ],
+            "gate": "integrated",
+            "unit": "current-pass",
+            "hosted": null,
+            "commandMs": [
+              100
+            ],
+            "checkBodyMs": [
+              0.93
+            ],
+            "launches": 1
+          }
+        ]
+      },
+      "guarded": {
+        "batchMs": 9740,
+        "runs": [
+          {
+            "id": 3,
+            "scenario": "stale",
+            "mergeFiles": 8,
+            "ms": {
+              "idle": 751,
+              "claim": 493,
+              "edit": 24,
+              "plan": 746,
+              "stale": 785,
+              "refresh": 5,
+              "replan": 714,
+              "verify": 1547,
+              "resumePlan": 735,
+              "resume": 1595,
+              "gate": 977,
+              "done": 1337,
+              "integrate": 30,
+              "wall": 8988
+            },
+            "counts": {
+              "git": 1146,
+              "fsPromises": 4843,
+              "parses": 105,
+              "hashCalls": 190,
+              "gitMs": 4310,
+              "tree": 110,
+              "treeMs": 447,
+              "resolve": 299,
+              "resolveMs": 1182,
+              "other": 737,
+              "otherMs": 2763
+            },
+            "idleCounts": {
+              "git": 57,
+              "fsPromises": 412,
+              "parses": 3,
+              "hashCalls": 7,
+              "gitMs": 246,
+              "tree": 0,
+              "treeMs": 0,
+              "resolve": 36,
+              "resolveMs": 172,
+              "other": 21,
+              "otherMs": 106
+            },
+            "outcomes": [
+              "pass",
+              "pass"
+            ],
+            "gate": "integrated",
+            "unit": "current-pass",
+            "hosted": null,
+            "commandMs": [
+              87
+            ],
+            "checkBodyMs": [
+              0.55
+            ],
+            "launches": 1
+          },
+          {
+            "id": 4,
+            "scenario": "unchanged",
+            "mergeFiles": 32,
+            "ms": {
+              "idle": 718,
+              "claim": 488,
+              "edit": 23,
+              "plan": 767,
+              "verify": 1618,
+              "resumePlan": 738,
+              "resume": 1355,
+              "gate": 840,
+              "done": 1731,
+              "integrate": 41,
+              "wall": 7602
+            },
+            "counts": {
+              "git": 968,
+              "fsPromises": 3988,
+              "parses": 89,
+              "hashCalls": 160,
+              "gitMs": 3777,
+              "tree": 90,
+              "treeMs": 350,
+              "resolve": 263,
+              "resolveMs": 1056,
+              "other": 615,
+              "otherMs": 2422
+            },
+            "idleCounts": {
+              "git": 57,
+              "fsPromises": 412,
+              "parses": 3,
+              "hashCalls": 7,
+              "gitMs": 287,
+              "tree": 0,
+              "treeMs": 0,
+              "resolve": 36,
+              "resolveMs": 198,
+              "other": 21,
+              "otherMs": 120
+            },
+            "outcomes": [
+              "pass",
+              "pass"
+            ],
+            "gate": "integrated",
+            "unit": "current-pass",
+            "hosted": null,
+            "commandMs": [
+              95
+            ],
+            "checkBodyMs": [
+              0.67
+            ],
+            "launches": 1
+          }
+        ]
+      }
+    },
+    {
+      "size": 2,
+      "order": [
+        "guarded",
+        "baseline"
+      ],
+      "guarded": {
+        "batchMs": 8279,
+        "runs": [
+          {
+            "id": 5,
+            "scenario": "stale",
+            "mergeFiles": 0,
+            "ms": {
+              "idle": 597,
+              "claim": 399,
+              "edit": 16,
+              "plan": 567,
+              "stale": 570,
+              "refresh": 6,
+              "replan": 535,
+              "verify": 1162,
+              "resumePlan": 719,
+              "resume": 1068,
+              "gate": 569,
+              "done": 1041,
+              "integrate": 37,
+              "wall": 6690
+            },
+            "counts": {
+              "git": 597,
+              "fsPromises": 4578,
+              "parses": 25,
+              "hashCalls": 116,
+              "gitMs": 2374,
+              "tree": 0,
+              "treeMs": 0,
+              "resolve": 285,
+              "resolveMs": 1198,
+              "other": 312,
+              "otherMs": 1264
+            },
+            "idleCounts": {
+              "git": 57,
+              "fsPromises": 380,
+              "parses": 1,
+              "hashCalls": 2,
+              "gitMs": 213,
+              "tree": 0,
+              "treeMs": 0,
+              "resolve": 36,
+              "resolveMs": 150,
+              "other": 21,
+              "otherMs": 97
+            },
+            "outcomes": [
+              "pass",
+              "pass"
+            ],
+            "gate": "integrated",
+            "unit": "current-pass",
+            "hosted": null,
+            "commandMs": [
+              92
+            ],
+            "checkBodyMs": [
+              1.05
+            ],
+            "launches": 1
+          },
+          {
+            "id": 6,
+            "scenario": "unchanged",
+            "mergeFiles": 48,
+            "ms": {
+              "idle": 623,
+              "claim": 423,
+              "edit": 13,
+              "plan": 687,
+              "verify": 1580,
+              "resumePlan": 748,
+              "resume": 2041,
+              "gate": 797,
+              "done": 1320,
+              "integrate": 39,
+              "wall": 7648
+            },
+            "counts": {
+              "git": 968,
+              "fsPromises": 3988,
+              "parses": 89,
+              "hashCalls": 160,
+              "gitMs": 3678,
+              "tree": 90,
+              "treeMs": 336,
+              "resolve": 263,
+              "resolveMs": 1046,
+              "other": 615,
+              "otherMs": 2354
+            },
+            "idleCounts": {
+              "git": 57,
+              "fsPromises": 412,
+              "parses": 3,
+              "hashCalls": 7,
+              "gitMs": 194,
+              "tree": 0,
+              "treeMs": 0,
+              "resolve": 36,
+              "resolveMs": 134,
+              "other": 21,
+              "otherMs": 82
+            },
+            "outcomes": [
+              "pass",
+              "pass"
+            ],
+            "gate": "integrated",
+            "unit": "current-pass",
+            "hosted": null,
+            "commandMs": [
+              85
+            ],
+            "checkBodyMs": [
+              1.73
+            ],
+            "launches": 1
+          }
+        ]
+      },
+      "baseline": {
+        "batchMs": 19298,
+        "runs": [
+          {
+            "id": 5,
+            "scenario": "stale",
+            "mergeFiles": 0,
+            "ms": {
+              "idle": 629,
+              "claim": 390,
+              "edit": 20,
+              "plan": 553,
+              "stale": 583,
+              "refresh": 5,
+              "replan": 556,
+              "verify": 1150,
+              "resumePlan": 590,
+              "resume": 936,
+              "gate": 581,
+              "done": 1057,
+              "integrate": 33,
+              "wall": 6456
+            },
+            "counts": {
+              "git": 597,
+              "fsPromises": 4578,
+              "parses": 25,
+              "hashCalls": 116,
+              "gitMs": 2249,
+              "tree": 0,
+              "treeMs": 0,
+              "resolve": 285,
+              "resolveMs": 1128,
+              "other": 312,
+              "otherMs": 1195
+            },
+            "idleCounts": {
+              "git": 57,
+              "fsPromises": 380,
+              "parses": 1,
+              "hashCalls": 2,
+              "gitMs": 208,
+              "tree": 0,
+              "treeMs": 0,
+              "resolve": 36,
+              "resolveMs": 144,
+              "other": 21,
+              "otherMs": 92
+            },
+            "outcomes": [
+              "pass",
+              "pass"
+            ],
+            "gate": "integrated",
+            "unit": "current-pass",
+            "hosted": null,
+            "commandMs": [
+              87
+            ],
+            "checkBodyMs": [
+              1.05
+            ],
+            "launches": 1
+          },
+          {
+            "id": 6,
+            "scenario": "unchanged",
+            "mergeFiles": 48,
+            "ms": {
+              "idle": 636,
+              "claim": 443,
+              "edit": 21,
+              "plan": 2212,
+              "verify": 4456,
+              "resumePlan": 1818,
+              "resume": 3586,
+              "gate": 1975,
+              "done": 4112,
+              "integrate": 35,
+              "wall": 18660
+            },
+            "counts": {
+              "git": 4424,
+              "fsPromises": 3988,
+              "parses": 89,
+              "hashCalls": 160,
+              "gitMs": 14711,
+              "tree": 3546,
+              "treeMs": 11645,
+              "resolve": 263,
+              "resolveMs": 930,
+              "other": 615,
+              "otherMs": 2186
+            },
+            "idleCounts": {
+              "git": 57,
+              "fsPromises": 412,
+              "parses": 3,
+              "hashCalls": 7,
+              "gitMs": 204,
+              "tree": 0,
+              "treeMs": 0,
+              "resolve": 36,
+              "resolveMs": 136,
+              "other": 21,
+              "otherMs": 92
+            },
+            "outcomes": [
+              "pass",
+              "pass"
+            ],
+            "gate": "integrated",
+            "unit": "current-pass",
+            "hosted": null,
+            "commandMs": [
+              80
+            ],
+            "checkBodyMs": [
+              0.98
+            ],
+            "launches": 1
+          }
+        ]
+      }
+    },
+    {
+      "size": 4,
+      "order": [
+        "baseline",
+        "guarded"
+      ],
+      "baseline": {
+        "batchMs": 23598,
+        "runs": [
+          {
+            "id": 7,
+            "scenario": "stale",
+            "mergeFiles": 1,
+            "ms": {
+              "idle": 914,
+              "claim": 636,
+              "edit": 32,
+              "plan": 1074,
+              "stale": 1290,
+              "refresh": 5,
+              "replan": 1264,
+              "verify": 2861,
+              "resumePlan": 1159,
+              "resume": 2063,
+              "gate": 1170,
+              "done": 2100,
+              "integrate": 51,
+              "wall": 13706
+            },
+            "counts": {
+              "git": 1234,
+              "fsPromises": 4843,
+              "parses": 105,
+              "hashCalls": 190,
+              "gitMs": 6613,
+              "tree": 198,
+              "treeMs": 1025,
+              "resolve": 299,
+              "resolveMs": 1672,
+              "other": 737,
+              "otherMs": 4029
+            },
+            "idleCounts": {
+              "git": 57,
+              "fsPromises": 412,
+              "parses": 3,
+              "hashCalls": 7,
+              "gitMs": 307,
+              "tree": 0,
+              "treeMs": 0,
+              "resolve": 36,
+              "resolveMs": 218,
+              "other": 21,
+              "otherMs": 124
+            },
+            "outcomes": [
+              "pass",
+              "pass"
+            ],
+            "gate": "integrated",
+            "unit": "current-pass",
+            "hosted": null,
+            "commandMs": [
+              131
+            ],
+            "checkBodyMs": [
+              4.58
+            ],
+            "launches": 1
+          },
+          {
+            "id": 8,
+            "scenario": "unchanged",
+            "mergeFiles": 12,
+            "ms": {
+              "idle": 928,
+              "claim": 571,
+              "edit": 24,
+              "plan": 1555,
+              "verify": 3856,
+              "resumePlan": 1580,
+              "resume": 3101,
+              "gate": 1625,
+              "done": 2790,
+              "integrate": 49,
+              "wall": 15151
+            },
+            "counts": {
+              "git": 1832,
+              "fsPromises": 3988,
+              "parses": 89,
+              "hashCalls": 160,
+              "gitMs": 9377,
+              "tree": 954,
+              "treeMs": 4793,
+              "resolve": 263,
+              "resolveMs": 1406,
+              "other": 615,
+              "otherMs": 3278
+            },
+            "idleCounts": {
+              "git": 57,
+              "fsPromises": 412,
+              "parses": 3,
+              "hashCalls": 7,
+              "gitMs": 296,
+              "tree": 0,
+              "treeMs": 0,
+              "resolve": 36,
+              "resolveMs": 211,
+              "other": 21,
+              "otherMs": 124
+            },
+            "outcomes": [
+              "pass",
+              "pass"
+            ],
+            "gate": "integrated",
+            "unit": "current-pass",
+            "hosted": null,
+            "commandMs": [
+              125
+            ],
+            "checkBodyMs": [
+              1.54
+            ],
+            "launches": 1
+          },
+          {
+            "id": 9,
+            "scenario": "stale",
+            "mergeFiles": 24,
+            "ms": {
+              "idle": 916,
+              "claim": 566,
+              "edit": 31,
+              "plan": 2190,
+              "stale": 2418,
+              "refresh": 3,
+              "replan": 2172,
+              "verify": 4366,
+              "resumePlan": 1995,
+              "resume": 3303,
+              "gate": 1637,
+              "done": 2946,
+              "integrate": 36,
+              "wall": 21667
+            },
+            "counts": {
+              "git": 3258,
+              "fsPromises": 4843,
+              "parses": 105,
+              "hashCalls": 190,
+              "gitMs": 14959,
+              "tree": 2222,
+              "treeMs": 10167,
+              "resolve": 299,
+              "resolveMs": 1371,
+              "other": 737,
+              "otherMs": 3527
+            },
+            "idleCounts": {
+              "git": 57,
+              "fsPromises": 412,
+              "parses": 3,
+              "hashCalls": 7,
+              "gitMs": 278,
+              "tree": 0,
+              "treeMs": 0,
+              "resolve": 36,
+              "resolveMs": 191,
+              "other": 21,
+              "otherMs": 127
+            },
+            "outcomes": [
+              "pass",
+              "pass"
+            ],
+            "gate": "integrated",
+            "unit": "current-pass",
+            "hosted": null,
+            "commandMs": [
+              158
+            ],
+            "checkBodyMs": [
+              2.88
+            ],
+            "launches": 1
+          },
+          {
+            "id": 10,
+            "scenario": "unchanged",
+            "mergeFiles": 40,
+            "ms": {
+              "idle": 982,
+              "claim": 544,
+              "edit": 40,
+              "plan": 2947,
+              "verify": 5984,
+              "resumePlan": 2654,
+              "resume": 4627,
+              "gate": 2152,
+              "done": 3622,
+              "integrate": 33,
+              "wall": 22603
+            },
+            "counts": {
+              "git": 3848,
+              "fsPromises": 3988,
+              "parses": 89,
+              "hashCalls": 160,
+              "gitMs": 17018,
+              "tree": 2970,
+              "treeMs": 13092,
+              "resolve": 263,
+              "resolveMs": 1219,
+              "other": 615,
+              "otherMs": 2776
+            },
+            "idleCounts": {
+              "git": 57,
+              "fsPromises": 412,
+              "parses": 3,
+              "hashCalls": 7,
+              "gitMs": 281,
+              "tree": 0,
+              "treeMs": 0,
+              "resolve": 36,
+              "resolveMs": 202,
+              "other": 21,
+              "otherMs": 119
+            },
+            "outcomes": [
+              "pass",
+              "pass"
+            ],
+            "gate": "integrated",
+            "unit": "current-pass",
+            "hosted": null,
+            "commandMs": [
+              138
+            ],
+            "checkBodyMs": [
+              1.55
+            ],
+            "launches": 1
+          }
+        ]
+      },
+      "guarded": {
+        "batchMs": 14613,
+        "runs": [
+          {
+            "id": 7,
+            "scenario": "stale",
+            "mergeFiles": 1,
+            "ms": {
+              "idle": 896,
+              "claim": 674,
+              "edit": 27,
+              "plan": 1144,
+              "stale": 1130,
+              "refresh": 8,
+              "replan": 1165,
+              "verify": 2926,
+              "resumePlan": 1243,
+              "resume": 2378,
+              "gate": 1253,
+              "done": 1733,
+              "integrate": 35,
+              "wall": 13716
+            },
+            "counts": {
+              "git": 1146,
+              "fsPromises": 4843,
+              "parses": 105,
+              "hashCalls": 190,
+              "gitMs": 6491,
+              "tree": 110,
+              "treeMs": 666,
+              "resolve": 299,
+              "resolveMs": 1718,
+              "other": 737,
+              "otherMs": 4237
+            },
+            "idleCounts": {
+              "git": 57,
+              "fsPromises": 412,
+              "parses": 3,
+              "hashCalls": 7,
+              "gitMs": 285,
+              "tree": 0,
+              "treeMs": 0,
+              "resolve": 36,
+              "resolveMs": 198,
+              "other": 21,
+              "otherMs": 119
+            },
+            "outcomes": [
+              "pass",
+              "pass"
+            ],
+            "gate": "integrated",
+            "unit": "current-pass",
+            "hosted": null,
+            "commandMs": [
+              130
+            ],
+            "checkBodyMs": [
+              4.35
+            ],
+            "launches": 1
+          },
+          {
+            "id": 8,
+            "scenario": "unchanged",
+            "mergeFiles": 12,
+            "ms": {
+              "idle": 1073,
+              "claim": 665,
+              "edit": 22,
+              "plan": 917,
+              "verify": 2412,
+              "resumePlan": 1156,
+              "resume": 2420,
+              "gate": 1308,
+              "done": 2504,
+              "integrate": 57,
+              "wall": 11463
+            },
+            "counts": {
+              "git": 968,
+              "fsPromises": 3988,
+              "parses": 89,
+              "hashCalls": 160,
+              "gitMs": 5566,
+              "tree": 90,
+              "treeMs": 504,
+              "resolve": 263,
+              "resolveMs": 1548,
+              "other": 615,
+              "otherMs": 3587
+            },
+            "idleCounts": {
+              "git": 57,
+              "fsPromises": 412,
+              "parses": 3,
+              "hashCalls": 7,
+              "gitMs": 283,
+              "tree": 0,
+              "treeMs": 0,
+              "resolve": 36,
+              "resolveMs": 199,
+              "other": 21,
+              "otherMs": 124
+            },
+            "outcomes": [
+              "pass",
+              "pass"
+            ],
+            "gate": "integrated",
+            "unit": "current-pass",
+            "hosted": null,
+            "commandMs": [
+              137
+            ],
+            "checkBodyMs": [
+              1.93
+            ],
+            "launches": 1
+          },
+          {
+            "id": 9,
+            "scenario": "stale",
+            "mergeFiles": 24,
+            "ms": {
+              "idle": 969,
+              "claim": 706,
+              "edit": 24,
+              "plan": 1120,
+              "stale": 1268,
+              "refresh": 9,
+              "replan": 1068,
+              "verify": 2674,
+              "resumePlan": 1178,
+              "resume": 2349,
+              "gate": 1324,
+              "done": 1735,
+              "integrate": 46,
+              "wall": 13502
+            },
+            "counts": {
+              "git": 1146,
+              "fsPromises": 4843,
+              "parses": 105,
+              "hashCalls": 190,
+              "gitMs": 6333,
+              "tree": 110,
+              "treeMs": 568,
+              "resolve": 299,
+              "resolveMs": 1671,
+              "other": 737,
+              "otherMs": 4208
+            },
+            "idleCounts": {
+              "git": 57,
+              "fsPromises": 412,
+              "parses": 3,
+              "hashCalls": 7,
+              "gitMs": 294,
+              "tree": 0,
+              "treeMs": 0,
+              "resolve": 36,
+              "resolveMs": 217,
+              "other": 21,
+              "otherMs": 115
+            },
+            "outcomes": [
+              "pass",
+              "pass"
+            ],
+            "gate": "integrated",
+            "unit": "current-pass",
+            "hosted": null,
+            "commandMs": [
+              158
+            ],
+            "checkBodyMs": [
+              1.59
+            ],
+            "launches": 1
+          },
+          {
+            "id": 10,
+            "scenario": "unchanged",
+            "mergeFiles": 40,
+            "ms": {
+              "idle": 932,
+              "claim": 726,
+              "edit": 29,
+              "plan": 948,
+              "verify": 2521,
+              "resumePlan": 1081,
+              "resume": 2441,
+              "gate": 1325,
+              "done": 2336,
+              "integrate": 78,
+              "wall": 11484
+            },
+            "counts": {
+              "git": 968,
+              "fsPromises": 3988,
+              "parses": 89,
+              "hashCalls": 160,
+              "gitMs": 5661,
+              "tree": 90,
+              "treeMs": 531,
+              "resolve": 263,
+              "resolveMs": 1588,
+              "other": 615,
+              "otherMs": 3617
+            },
+            "idleCounts": {
+              "git": 57,
+              "fsPromises": 412,
+              "parses": 3,
+              "hashCalls": 7,
+              "gitMs": 304,
+              "tree": 0,
+              "treeMs": 0,
+              "resolve": 36,
+              "resolveMs": 215,
+              "other": 21,
+              "otherMs": 118
+            },
+            "outcomes": [
+              "pass",
+              "pass"
+            ],
+            "gate": "integrated",
+            "unit": "current-pass",
+            "hosted": null,
+            "commandMs": [
+              124
+            ],
+            "checkBodyMs": [
+              2.51
+            ],
+            "launches": 1
+          }
+        ]
+      }
+    },
+    {
+      "size": 1,
+      "order": [
+        "guarded",
+        "baseline"
+      ],
+      "guarded": {
+        "batchMs": 4537,
+        "runs": [
+          {
+            "id": 11,
+            "scenario": "held",
+            "mergeFiles": 0,
+            "ms": {
+              "idle": 537,
+              "claim": 329,
+              "edit": 13,
+              "plan": 481,
+              "verify": 1031,
+              "resumePlan": 531,
+              "resume": 1013,
+              "gate": 603,
+              "wall": 4000
+            },
+            "counts": {
+              "git": 374,
+              "fsPromises": 2912,
+              "parses": 16,
+              "hashCalls": 76,
+              "gitMs": 1269,
+              "tree": 0,
+              "treeMs": 0,
+              "resolve": 177,
+              "resolveMs": 629,
+              "other": 197,
+              "otherMs": 684
+            },
+            "idleCounts": {
+              "git": 57,
+              "fsPromises": 380,
+              "parses": 1,
+              "hashCalls": 2,
+              "gitMs": 161,
+              "tree": 0,
+              "treeMs": 0,
+              "resolve": 36,
+              "resolveMs": 110,
+              "other": 21,
+              "otherMs": 70
+            },
+            "outcomes": [
+              "fail",
+              "fail"
+            ],
+            "gate": "held",
+            "unit": "current-pass",
+            "hosted": "missing",
+            "commandMs": [
+              85
+            ],
+            "checkBodyMs": [
+              2
+            ],
+            "launches": 1
+          }
+        ]
+      },
+      "baseline": {
+        "batchMs": 3606,
+        "runs": [
+          {
+            "id": 11,
+            "scenario": "held",
+            "mergeFiles": 0,
+            "ms": {
+              "idle": 489,
+              "claim": 300,
+              "edit": 12,
+              "plan": 412,
+              "verify": 780,
+              "resumePlan": 433,
+              "resume": 668,
+              "gate": 512,
+              "wall": 3118
+            },
+            "counts": {
+              "git": 374,
+              "fsPromises": 2912,
+              "parses": 16,
+              "hashCalls": 76,
+              "gitMs": 972,
+              "tree": 0,
+              "treeMs": 0,
+              "resolve": 177,
+              "resolveMs": 478,
+              "other": 197,
+              "otherMs": 527
+            },
+            "idleCounts": {
+              "git": 57,
+              "fsPromises": 380,
+              "parses": 1,
+              "hashCalls": 2,
+              "gitMs": 153,
+              "tree": 0,
+              "treeMs": 0,
+              "resolve": 36,
+              "resolveMs": 112,
+              "other": 21,
+              "otherMs": 61
+            },
+            "outcomes": [
+              "fail",
+              "fail"
+            ],
+            "gate": "held",
+            "unit": "current-pass",
+            "hosted": "missing",
+            "commandMs": [
+              75
+            ],
+            "checkBodyMs": [
+              1.61
+            ],
+            "launches": 1
+          }
+        ]
+      }
+    }
+  ],
+  "unmeasured": [
+    "operator",
+    "hosted-time",
+    "models",
+    "cache-state",
+    "blocked-wait"
+  ],
+  "summary": {
+    "baseline": {
+      "launches": 10,
+      "perHour": 475.85,
+      "phases": {
+        "idle": {
+          "median": 663.5,
+          "p95": 982
+        },
+        "claim": {
+          "median": 435.5,
+          "p95": 636
+        },
+        "edit": {
+          "median": 21.5,
+          "p95": 40
+        },
+        "plan": {
+          "median": 1370,
+          "p95": 2947
+        },
+        "stale": {
+          "median": 1196,
+          "p95": 2418
+        },
+        "refresh": {
+          "median": 3,
+          "p95": 5
+        },
+        "replan": {
+          "median": 995,
+          "p95": 2172
+        },
+        "verify": {
+          "median": 3252,
+          "p95": 5984
+        },
+        "resumePlan": {
+          "median": 1369.5,
+          "p95": 2654
+        },
+        "resume": {
+          "median": 2733.5,
+          "p95": 4627
+        },
+        "gate": {
+          "median": 1345,
+          "p95": 2152
+        },
+        "done": {
+          "median": 2566.5,
+          "p95": 4112
+        },
+        "integrate": {
+          "median": 35.5,
+          "p95": 56
+        },
+        "wall": {
+          "median": 14428.5,
+          "p95": 22603
+        }
+      },
+      "counts": {
+        "git": {
+          "median": 2273,
+          "p95": 4424
+        },
+        "fsPromises": {
+          "median": 4283,
+          "p95": 4843
+        },
+        "parses": {
+          "median": 89,
+          "p95": 105
+        },
+        "hashCalls": {
+          "median": 160,
+          "p95": 190
+        },
+        "gitMs": {
+          "median": 8389.5,
+          "p95": 17018
+        },
+        "tree": {
+          "median": 1386,
+          "p95": 3546
+        },
+        "treeMs": {
+          "median": 4847,
+          "p95": 13092
+        },
+        "resolve": {
+          "median": 274,
+          "p95": 299
+        },
+        "resolveMs": {
+          "median": 1160,
+          "p95": 1672
+        },
+        "other": {
+          "median": 615,
+          "p95": 737
+        },
+        "otherMs": {
+          "median": 2526,
+          "p95": 4029
+        }
+      },
+      "command": {
+        "median": 93.5,
+        "p95": 158
+      },
+      "stale": {
+        "median": 12078,
+        "p95": 21667
+      },
+      "unchanged": {
+        "median": 15683,
+        "p95": 22603
+      }
+    },
+    "guarded": {
+      "launches": 10,
+      "perHour": 820.51,
+      "phases": {
+        "idle": {
+          "median": 734.5,
+          "p95": 1073
+        },
+        "claim": {
+          "median": 490.5,
+          "p95": 726
+        },
+        "edit": {
+          "median": 22.5,
+          "p95": 29
+        },
+        "plan": {
+          "median": 756.5,
+          "p95": 1144
+        },
+        "stale": {
+          "median": 785,
+          "p95": 1268
+        },
+        "refresh": {
+          "median": 6,
+          "p95": 9
+        },
+        "replan": {
+          "median": 714,
+          "p95": 1165
+        },
+        "verify": {
+          "median": 1599,
+          "p95": 2926
+        },
+        "resumePlan": {
+          "median": 743,
+          "p95": 1243
+        },
+        "resume": {
+          "median": 1818,
+          "p95": 2441
+        },
+        "gate": {
+          "median": 908.5,
+          "p95": 1325
+        },
+        "done": {
+          "median": 1534,
+          "p95": 2504
+        },
+        "integrate": {
+          "median": 38,
+          "p95": 78
+        },
+        "wall": {
+          "median": 8318,
+          "p95": 13716
+        }
+      },
+      "counts": {
+        "git": {
+          "median": 968,
+          "p95": 1146
+        },
+        "fsPromises": {
+          "median": 4283,
+          "p95": 4843
+        },
+        "parses": {
+          "median": 89,
+          "p95": 105
+        },
+        "hashCalls": {
+          "median": 160,
+          "p95": 190
+        },
+        "gitMs": {
+          "median": 4043.5,
+          "p95": 6491
+        },
+        "tree": {
+          "median": 90,
+          "p95": 110
+        },
+        "treeMs": {
+          "median": 398.5,
+          "p95": 666
+        },
+        "resolve": {
+          "median": 274,
+          "p95": 299
+        },
+        "resolveMs": {
+          "median": 1190,
+          "p95": 1718
+        },
+        "other": {
+          "median": 615,
+          "p95": 737
+        },
+        "otherMs": {
+          "median": 2592.5,
+          "p95": 4237
+        }
+      },
+      "command": {
+        "median": 93.5,
+        "p95": 158
+      },
+      "stale": {
+        "median": 8988,
+        "p95": 13716
+      },
+      "unchanged": {
+        "median": 7648,
+        "p95": 11484
+      }
+    },
+    "pairedMs": {
+      "all": {
+        "median": -4483,
+        "p95": 234
+      },
+      "unchanged": {
+        "median": -8081,
+        "p95": -3688
+      },
+      "stale": {
+        "median": 10,
+        "p95": 234
+      }
+    }
+  }
+}

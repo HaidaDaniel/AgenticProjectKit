@@ -6,6 +6,155 @@ blocked after implementation. It applies to APK v0.6.4 and later; v0.6.3 exposed
 the failure described below without the timeout and output controls documented
 here.
 
+## Preview checks on the v0.6.8 development branch
+
+For a claimed task in `doing` or `review`, use the registered owner's ID.
+Run the same profile selection you intend to verify.
+
+```sh
+apk task verify 0042 --owner agent-a --plan --profile deterministic
+apk task verify 0042 --owner agent-a --plan --resume --json
+```
+
+The `apk-verification-plan-v1` report identifies the candidate and lists
+each check as `run`, `reuse`, `external`, `skip` or `blocked`. With
+`--resume`, reuse requires the same current local pass as real verification.
+The check ID and matching evidence ID are visible. Commands are omitted.
+An external check still needs its own evidence process. A profile exclusion
+remains visible even when that check is required.
+
+A successful plan means the observation completed. It grants no gate
+approval and does not run commands or settle prior attempts. An unsettled
+verification or unresolved scope blocks planning of local work (exit 1).
+Inspect the earlier attempt before retrying. File, configuration or journal
+changes during capture can require another observation. Actual verification
+performs its own admission checks and can stop after an earlier failure.
+Planning cannot predict later changes, tool availability or hosted CI results.
+Omit `--plan` and `--json` when you intend to execute checks.
+
+### Restoring tracked content
+
+On Git 2.43, a worktree diff can rewrite the index after an edit is
+undone, even with optional locks disabled. Diagnostic diffs suppress
+that refresh. For ambiguous modifications they ask Git to compare
+content against the requested baseline in bounded batches, preserving
+its handling of indexed CRLF files under `text=auto`. A binary result
+needs an extra comparison because Git can report binary statistics
+even for identical bytes. No temporary index is created.
+
+Mode changes stay visible. Git handles line endings and working-tree
+encoding. A tracked symbolic link may be stored as a link or a file
+containing the target name. When a filter driver is configured, the
+comparison checks the paths that have a filter attribute. A matching
+path can conservatively stay in scope. The extra comparison avoids using
+a custom filter to dismiss an edit. A missing attribute remains distinct
+from a filter literally named `unspecified`.
+
+The original index and settings remain part of snapshot validation.
+A split index can cause Git to touch the shared index during status,
+which can still invalidate a snapshot.
+
+### Resuming after a merge
+
+If another task finished on a branch while yours was released, inspect
+the plan after reclaiming your task. APK must still prove which files
+came from the completed task. For a two-parent merge it now reads groups
+of paths from each of the four Git trees involved in the comparison.
+Each proof reads its own entries. There is no cache to refresh.
+
+A missing path in a successful listing can represent a deletion. A failed
+listing cannot establish that a path is absent. If the plan reports an
+unresolved merge, check the parents, base, completed task evidence and any
+manual resolution before launching a long verification. The
+[local comparison](../research/v068-verification-cost.md) covers clean
+merges with proven incoming work.
+
+### Check setup before a long verification
+
+Set up the branch and its upstream before planning. Keep Git configuration
+stable until verification finishes. The plan reads the local checkout and
+tracking refs without contacting a remote. An upstream of `same-head`
+compares the local tracking ref with HEAD. It cannot establish which remote
+commit a hosted job ran, whether its selector matched or whether it succeeded.
+A missing or different upstream is advisory because local workflows may have
+no upstream at all. Inspect the workflow, branch conditions and exact run
+separately when the task requires hosted proof.
+
+Run the plan first, inspect it and pass the returned ID to a separate run.
+
+```sh
+apk task verify 0042 --owner agent-a --profile all --resume --plan
+apk task verify 0042 --owner agent-a --profile all --resume --expect-plan "$PLAN_ID"
+```
+
+Set `PLAN_ID` to the full printed `plan:…` value, or read `planId` from
+the JSON response. Keep the same task, owner, profile and resume choice.
+The opt-in comparison includes the claim, candidate, HEAD, local Git setup,
+tracking state, selected observations, reconciliation and previous attempts.
+A stale or blocked plan exits before starting or settling a run. Inspect the
+new plan and the reason for the change before retrying. Ordinary unguarded
+verification remains available, including settlement of interrupted attempts.
+Avoid moving the branch or editing configuration during either command.
+
+Two starts for the same run ID make the local history ambiguous, even with
+one successful terminal record. Both planning and guarded verification
+refuse this history. Preserve the journal for investigation. An ordinary
+unfinished attempt with a unique ID appears as `unsettled-verification`
+in the plan and follows the recovery procedure below.
+
+The ID is a change detector. It carries no approval, saves no result and
+provides no lock against later edits. The comparison does not inspect remote
+services, installed tools or every environment variable. Verification still
+checks admission, execution and publication independently. Comparing a plan
+costs an additional local read, so use it where a stale run is expensive.
+
+### Read the evidence separately from the action
+
+`observation` and `observationId` describe the current per-check evidence.
+`external` identifies a separate CI, live or manual observation. For example,
+a CI command can have `action: run` locally while its required CI observation
+is still missing. A skipped or failed hosted job needs investigation even
+when the local command passed. Never record the local result as a hosted pass.
+
+`summary.missingExternal` lists required external checks without a current
+pass. `summary.missingExcluded` lists required checks outside the selected
+profile without a current pass. A check can appear in both. An empty list
+does not satisfy dependencies, review, scope or other gate requirements.
+Use `apk task gate 0042` to see those decisions.
+
+## Inspect a task timeline
+
+```sh
+apk task timeline 0042
+apk task timeline 0042 --json
+```
+
+The v0.6.8 preview reads task history without starting checks or settling
+abandoned attempts. The `apk-task-timeline-v1` response reports up to 60
+recent events and the number omitted. Totals use the complete readable
+local run journal for the task, even when the visible events are truncated.
+
+- `local-run` covers attempts recorded in the current checkout only.
+  Verification time is the union of known start-to-end intervals for pass
+  and fail records, including verification overhead. Simultaneous attempts
+  count once. Unsettled, interrupted and undated intervals have unknown
+  duration. Malformed journals, including reversed intervals rejected
+  by the journal reader, make the timeline unavailable. A recovery timestamp cannot establish a crash time.
+  No measurable interval yields `null`. A measured zero stays zero.
+- `transition` shows entry into review and cancellation from the run log.
+  A later review verdict is a distinct evidence event. The legacy run log
+  uses the Unix epoch as a fallback for a missing timestamp. Such transitions
+  count as undated, even if the log contains that exact time explicitly.
+- `baseline` and `evidence` use APK's merged lifecycle sources. Coverage
+  indicates incomplete discovery. A recorded observation might be historical,
+  diagnostic or superseded. Check IDs are displayed only when they match a
+  compact ID on the task. Review, completion and human decisions are recorded
+  events. Use `apk task gate` for current eligibility.
+- Timestamps use recorded wall clocks. Clock skew can affect their order.
+  Gaps between events do not measure human work, waiting, model use or CI
+  runtime. A completion event does not establish integration into another
+  branch. Empty local history is common after changing checkouts.
+
 ## What changed
 
 `apk task verify` executes each declared check with a bounded command runner.

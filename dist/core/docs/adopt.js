@@ -4,7 +4,7 @@ import { CURRENT_CONFIG_SCHEMA_VERSION, DEFAULT_CONFIG, detectCompatibility, par
 import { resolveContainedRepositoryPath } from "../config/paths.js";
 import { CONFIG_PATH } from "../config/file.js";
 import { renderTaskContractInspection } from "../config/compatibility.js";
-import { styleRulesFor, DEFAULT_AGENT_POLICY, renderAgentExportFiles, } from "../exporters/index.js";
+import { styleRulesFor, BRANCH_WORKFLOW_RULES, DEFAULT_AGENT_POLICY, renderAgentExportFiles, } from "../exporters/index.js";
 import { GITIGNORE_PATH, ensureApkScratchDirectory, inspectApkScratchDirectory, planApkGitignore, } from "../init/index.js";
 import { scanRepository } from "../scanners/index.js";
 import { renderTaskMarkdown } from "../tasks/index.js";
@@ -371,6 +371,16 @@ async function buildAdoptionPlan(rootDirectory, includeMigration) {
                 "```",
                 "",
                 "Legacy `.agentic/agents.jsonl` and `.agentic/runs.jsonl` are migration inputs only.",
+                "",
+                "## Git workflow",
+                "",
+                ...BRANCH_WORKFLOW_RULES.map((rule) => "- " + rule),
+                "",
+                "Example opt-in field for `.agentic/config.json` with existing local refs. Commit through your approved workflow.",
+                "",
+                '`"branchPolicy": {"mode":"warn","stable":"main","integration":"stage"}`',
+                "",
+                "Use full history. Repeat explicit --intent or --target values when preparing. Without a policy, legacy preparation uses HEAD and apk/workspace/<workspace-id> unless overridden.",
                 "",
                 "## Task rules",
                 "",

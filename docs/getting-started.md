@@ -4,26 +4,56 @@ This guide takes a repository from an exact APK install to one completed sample 
 
 ## Prerequisites and support boundary
 
-Have Git, Node.js, and pnpm available. The package declares Node.js `>=22.22.1`; the evidence-backed release combination is Node.js `22.24.0`, pnpm `12.29.0`, and the Ubuntu CI runner, with additional validation on Node.js `24.24.0` and `26.15.0`. The declared Node range is not a full compatibility matrix: other Node or pnpm versions and end-to-end macOS/Windows installs are unverified. A first install needs Git and network access. See the [maturity and compatibility policy](product/maturity-and-compatibility.md).
+A first install needs Git and network access. The package declares Node.js `>=22.22.1`.
+The [published tag checks](delivery/workflow-v0.6.8-post-release.md#installed-package)
+used Linux x64, Node.js `22.24.0` and pnpm `12.29.0`. See the
+[maturity and compatibility policy](product/maturity-and-compatibility.md)
+for other toolchains and platform limits. For an [offline reinstall](delivery/workflow-v0.6.8-post-release.md#offline-installation-in-empty-consumers),
+preserve both the pnpm store and the metadata cache.
 
 ## 1. Install the exact release in the target repository
 
 From the repository root, install the validated release tag as a development dependency:
 
 ```bash
-pnpm add -D agentic-project-kit@git+https://github.com/HaidaDaniel/AgenticProjectKit.git#v0.6.6
+pnpm add -D agentic-project-kit@git+https://github.com/HaidaDaniel/AgenticProjectKit.git#v0.6.8
 ```
 
-Inspect `package.json` and `pnpm-lock.yaml` before committing. The manifest should name the exact tag shown in the install command, and the lockfile should record its resolved Git commit. The historical v0.4.7 clean-directory walkthrough recorded below resolved that older tag to `2797556344eb25cc34d3f51afbe10532147aca85`; re-run resolution for the tag you actually install. If the repository had no manifest, pnpm created both files. For a tooling-only manifest, set `"private": true` if it must not be published, and add `node_modules/` to `.gitignore` when it is not already ignored.
+Inspect `package.json` and `pnpm-lock.yaml` before committing. pnpm can save
+`github:HaidaDaniel/AgenticProjectKit#v0.6.8`. Check that the lock resolves
+this tag to `8bd938b57f8d7bed5888a3f21a178d9b1735ee40`. If pnpm created
+a tooling-only manifest, set `"private": true` when it must stay unpublished.
+Ignore `node_modules/` in Git.
 
-Confirm the saved lock and package-local command:
+Confirm the saved lock and the local executable.
 
 ```bash
 pnpm install --frozen-lockfile
+pnpm exec apkit --version
+pnpm exec apkit doctor --json
 pnpm exec apkit --help
 ```
 
-`pnpm exec` selects the binary from this repository's installed dependency. For upgrade, recovery, or install-option details, use the [exact-pin install guide](../README.md#install-apk-in-another-repository). Do not replace the tag with `#main` for a repeatable project setup.
+Expect `agentic-project-kit 0.6.8`. Check that `locked.status` is `matched`
+and `locked.commit` is the SHA above. Compare the installed manifest and
+distribution hashes with the published tag checks. An [installation report](guides/installation-identity.md)
+describes local observations. It grants no permission to enroll a repository
+or change an existing pin. Avoid `#main` for reproducible installs.
+
+### Upgrading an existing installation
+
+Before changing the pin, stop APK writers across linked checkouts. Preserve
+the manifest, lockfile, task files, journals and Git common directory.
+Keep one writer version per Git common directory. For a supervised project,
+follow the [migration guide](guides/consumer-migration.md) before invoking
+project aliases. Replacing the [0392 pin](releases/orchestration-pin.md)
+requires separate approval.
+
+Test rollback on a disposable copy first. Restore the previous manifest
+and lock together, reinstall with `--frozen-lockfile` and check existing
+records read-only. The [v0.6.6](releases/v0.6.6.md) rollback test covered
+a bounded example. Older readers may reject attribution beyond 64 commits
+or 128 paths. Stop on refusal and preserve the records for investigation.
 
 ## 2. Initialize or adopt the repository
 
@@ -184,6 +214,6 @@ After this walkthrough, `docs/project-note.md` and task `0002` are complete. A f
 
 ## Walkthrough record
 
-The flow above was run on 2026-09-26 in a clean temporary Git repository. pnpm 10.28.1 created `package.json` and `pnpm-lock.yaml` from the exact tag; the lock recorded the commit shown in step 1. `init` created 21 files, and after generated-file sync the repository contained `AGENTS.md`, `CLAUDE.md`, and `GEMINI.md`. The task contract was `.tasks/0002-write-the-first-project-note.md`; the committed output was `docs/project-note.md`. Local verification passed one required lint check, the gate passed with no review required, and `done` recorded task `0002` as complete. The walkthrough host used Node.js 24.14.0; that version is not individually validated by the current compatibility policy, so this observation does not extend the documented support boundary.
+The flow above was run on 2026-09-26 in a clean temporary Git repository. pnpm 10.28.1 created `package.json` and `pnpm-lock.yaml` from v0.4.7 at `2797556344eb25cc34d3f51afbe10532147aca85`. `init` created 21 files, and after generated-file sync the repository contained `AGENTS.md`, `CLAUDE.md`, and `GEMINI.md`. The task contract was `.tasks/0002-write-the-first-project-note.md`; the committed output was `docs/project-note.md`. Local verification passed one required lint check, the gate passed with no review required, and `done` recorded task `0002` as complete. The walkthrough host used Node.js 24.14.0; that version is not individually validated by the current compatibility policy, so this observation does not extend the documented support boundary.
 
 For APK source development rather than use inside an application repository, follow the [contributor checkout guide](../CONTRIBUTING.md#start-from-a-checkout).

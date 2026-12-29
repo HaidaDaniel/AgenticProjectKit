@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { lstat, readFile, readdir, readlink, realpath, stat } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { homedir } from "node:os";
@@ -254,21 +255,62 @@ export class TaskDiagnosticSnapshot {
     this.lifecycleInventories.add(inventory);
   }
 
+  /** Watch a parser-owned input even when it does not exist yet. */
+  async watchInput(root: string, path: string): Promise<void> {
+    this.assertLocation(root);
+    const absolute = resolve(path);
+    await this.watchPath(absolute);
+    const additions = new Map([...this.roots].filter(([input]) => !this.versions.has(input)));
+    const addedVersions = await witness(additions, this.excludedDirectories);
+    for (const [input, mode] of additions) {
+      if (!this.roots.has(input) || (this.roots.get(input) === "ancestor" && mode !== "ancestor")) this.roots.set(input, mode);
+    }
+    for (const [input, version] of addedVersions) {
+      if (!this.versions.has(input)) this.versions.set(input, version);
+    }
+  }
+
+  /** Local branch setup only. Keep paths, ref names and configuration inside the digest. */
+  async verificationCheckout() {
+    this.assertLocation(this.rootDirectory);
+    if (this.gitIdentity === "no-git") {
+      return { headSha: null, branch: "none", upstream: "unknown", identity: null };
+    }
+    const [location, head, , configuration] = JSON.parse(this.gitIdentity) as string[];
+    const [, admin, common, , , worktreeConfig] = location.trimEnd().split(/\r?\n/);
+    const ref = await git(this.rootDirectory, ["symbolic-ref", "--quiet", "HEAD"]).catch((error: unknown) => {
+      if (errorCode(error) === "1") return "";
+      throw error;
+    });
+    let upstream = "unavailable";
+    let tracking = "";
+    if (ref) {
+      const entry = await git(this.rootDirectory, ["for-each-ref", "--count=1", "--format=%(refname)%00%(upstream)", "--", ref.trim()]);
+      const [name, target] = entry.trimEnd().split("\0");
+      if (name !== ref.trim()) throw new DiagnosticSnapshotError("current branch is unavailable");
+      tracking = target;
+      upstream = "missing";
+      if (target) {
+        const sha = await git(this.rootDirectory, ["rev-parse", "--quiet", "--verify", "@{upstream}"]).catch(() => "");
+        tracking += "\0" + sha;
+        upstream = !sha ? "unresolved" : sha.trim() === head.trim() ? "same-head" : "different-head";
+      }
+    }
+    const files = [join(common, "config"), worktreeConfig, join(admin, "HEAD")];
+    const versions = files.map(file => this.versions.get(resolve(this.rootDirectory, file)));
+    const identity = createHash("sha256").update(JSON.stringify([
+      location, configuration, versions, ref, tracking, this.config,
+    ])).digest("hex");
+    return { headSha: head.trim(), branch: ref ? "attached" : "detached", upstream, identity };
+  }
+
   async readBytes(root: string, path: string, load = () => readFile(path)): Promise<Buffer> {
     this.assertLocation(root);
     const absolute = resolve(path);
     let value = this.bytes.get(absolute);
     if (!value) {
       value = (async () => {
-        await this.watchPath(absolute);
-        const additions = new Map([...this.roots].filter(([input]) => !this.versions.has(input)));
-        const addedVersions = await witness(additions, this.excludedDirectories);
-        for (const [input, mode] of additions) {
-          if (!this.roots.has(input) || (this.roots.get(input) === "ancestor" && mode !== "ancestor")) this.roots.set(input, mode);
-        }
-        for (const [input, version] of addedVersions) {
-          if (!this.versions.has(input)) this.versions.set(input, version);
-        }
+        await this.watchInput(root, absolute);
         return load();
       })();
       this.bytes.set(absolute, value);

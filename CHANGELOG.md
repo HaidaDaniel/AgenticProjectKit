@@ -6,11 +6,17 @@ source, and separate validation record without copying their details here.
 
 ## Current validated release
 
-[v0.6.6](docs/releases/v0.6.6.md) is the latest validated installable release. The
-release index records that validated version separately from the current package/candidate
-version. During pre-tag work, the package may advance while this entry continues to identify
-the previous validated release. See the [release index](docs/releases/index.md) for the
-canonical version marker and promotion chronology.
+[v0.6.8](docs/releases/v0.6.8.md) is the latest validated installable release.
+The [release index](docs/releases/index.md) tracks the validated tag separately
+from the package version during preparation of the next candidate.
+
+## v0.6.8
+
+The [release note](docs/releases/v0.6.8.md) covers installation identity,
+pnpm resolution, attribution, branch planning, verification and restart
+inspection. The [post-tag checks](docs/delivery/workflow-v0.6.8-post-release.md)
+confirm the published commit, cold installs, upgrade from v0.6.6 and a
+read-only rollback test.
 
 ## v0.6.6
 
@@ -21,8 +27,7 @@ for the exact commit and installation results.
 ## Unreleased work
 
 There is no `Unreleased` section. Proposed and active work belongs in task contracts and
-the [roadmap](docs/roadmap.md), not in shipped-release history. The next version is not
-declared until its release task validates the candidate and repository SemVer state.
+the [roadmap](docs/roadmap.md), not in shipped-release history.
 
 For a new release, write `docs/releases/vX.Y.Z.md` before creating its tag and keep it to
 facts known at that point. Record actual-tag, cold-install, and downstream results in a

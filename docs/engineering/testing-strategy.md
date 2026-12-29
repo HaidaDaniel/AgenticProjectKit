@@ -27,6 +27,7 @@ The implementation should use tests to protect the CLI and repository generation
 - test task and context contracts explicitly;
 - include regression coverage for exporter output where practical.
 - keep CLI smoke tests temp-directory based and deterministic.
+- Exercise task timeline intervals, missing dates and event bounds in `src/core/tasks/timeline.test.ts`. Keep actual journal reads, redaction and write detection in the CLI fixture. Both files run under `pnpm test:source`.
 - verify team analytics with sharded log fixtures.
 - keep dogfooding evidence separate from automated tests and benchmark fixtures; never treat a failed session as a pass.
 - cover legacy verification evidence round trips, evidenceRef/summary bounds and alias conflicts, and task-create path-overlap preflight with focused parser, lint, and CLI fixtures.
@@ -129,9 +130,11 @@ The first full Task 0179 run also exposed two older fixtures that implicitly tre
 
 ## Invocation-local diagnostic snapshot (Task 0229)
 
-`status`, `status --detail` and `attention --json` share guarded, read-only inputs for one invocation. Gate/provenance retain their existing scope, attribution, evidence and review rules. Successful JSON fields and healthy projections are unchanged. A concurrent input change makes the command fail with `Diagnostic snapshot unavailable`; it emits no partial successful projection. Standalone `workers` keeps its independent lightweight path.
+`status`, `status --detail` and `attention --json` share guarded, read-only inputs for one invocation. Gate/provenance retain their existing scope, attribution, evidence and review rules. Successful JSON fields and healthy projections are unchanged. A transient input change allows one fresh capture if less than five seconds have elapsed. If the deadline has been reached or the second capture also fails, the command reports `Diagnostic snapshot unavailable` without partial output. Standalone `workers` keeps its independent lightweight path.
 
-Regression fixtures cover a 1,001-record journal, shared gate/provenance parity, one read per task/journal/registry file, cross-task isolation, new evidence and commits between invocations, changed contracts, missing/malformed/unreadable data, dirty-file and index changes, linked worktrees and closed-instance refusal. CLI barriers mutate the evidence journal during status and attention projection and require nonzero exit without a result. Existing CLI status/attention/workers scenarios are checked separately. Snapshot inputs are immutable; a returned Buffer cannot modify stored bytes.
+Regression fixtures cover a 1,001-record journal, shared gate/provenance parity, one read per task/journal/registry file, cross-task isolation, new evidence and commits between invocations, changed contracts, missing/malformed/unreadable data, dirty-file and index changes, linked worktrees and closed-instance refusal. Existing CLI status/attention/workers scenarios are checked separately. Snapshot inputs are immutable; a returned Buffer cannot modify stored bytes.
+
+The CLI fixture for Task 0422 writes to a real evidence journal in a temporary Git repository. A test clock advances on each injected write. At 4,999 ms both commands read the journal twice and succeed only if the second read is stable. At 5,000 ms each command stops after one read. The test restores the clock and journal reader before checking recovery. The core snapshot tests still use the system clock.
 
 The disposable six-task fixture has one claimed and verified task, one registered agent, a legacy run-log location and one run shard. Counts below are instrumented API operations, not a timing claim. Missing legacy files still count as read attempts. The observer preserves `execFile`'s custom promisified `{stdout, stderr}` result. Instrumented and plain outputs match byte-for-byte, and healthy before/after projections match.
 

@@ -147,6 +147,12 @@ export function classifyCheckoutStatus(statusText, allowedUntracked = []) {
   };
 }
 
+// Work help prints its invocation inline or on the next line. Require the
+// worker form, since a result-only usage line does not describe issuance.
+export function hasWorkUsage(stdout) {
+  return /^Usage:(?:[ \t]+|[ \t]*\r?\n[ \t]*)apk work <task-id>(?=[ \t]|$)/im.test(stdout);
+}
+
 export function parseGateJsonProbe(result) {
   const exitCode = result?.exitCode;
   const stdout = String(result?.stdout ?? "").trim();
@@ -666,21 +672,28 @@ async function assertGitDistClean(context, packageDir) {
   return { checked: true, clean: true };
 }
 
-export async function assertPreTagCheckout(context, packageDir, commitSha) {
+export function assertPreTagCheckout(context, packageDir, commitSha) {
+  return assertReleaseCheckout(context, packageDir, commitSha, "pre-tag-sha");
+}
+
+async function assertReleaseCheckout(context, packageDir, commitSha, mode) {
+  const preTag = mode === "pre-tag-sha";
+  const prefix = preTag ? "pre-tag" : "post-tag";
   const inside = await runCommand({
     command: context.gitBin,
     args: ["rev-parse", "--is-inside-work-tree"],
     cwd: packageDir,
     env: context.gitEnv,
   });
-  ensure(inside.exitCode === 0 && inside.stdout.trim() === "true", "--mode pre-tag-sha requires --package-dir inside a Git checkout at the exact candidate SHA.");
-  const head = await gitOutput(context, ["rev-parse", "HEAD"], { cwd: packageDir, env: context.gitEnv, row: context.currentRow, stepId: "pre-tag-head" });
-  ensure(head === commitSha, `--mode pre-tag-sha requires the exact candidate checkout: HEAD is ${head}, requested ${commitSha}.`);
-  const status = await executeStep(context, context.currentRow, "pre-tag-status", context.gitBin, [
+  ensure(inside.exitCode === 0 && inside.stdout.trim() === "true", `--mode ${mode} requires --package-dir inside a Git checkout at the exact candidate SHA.`);
+  const head = await gitOutput(context, ["rev-parse", "HEAD"], { cwd: packageDir, env: context.gitEnv, row: context.currentRow, stepId: prefix + "-head" });
+  ensure(head === commitSha, `--mode ${mode} requires the exact candidate checkout: HEAD is ${head}, requested ${commitSha}.`);
+  const status = await executeStep(context, context.currentRow, prefix + "-status", context.gitBin, [
     "status", "--porcelain", "--untracked-files=all",
   ], { cwd: packageDir, env: context.gitEnv, outputLimit: 1200 });
-  const classification = classifyCheckoutStatus(status.stdout, context.options.allowUntracked ?? []);
-  ensure(classification.clean, `Pre-tag checkout must be clean at ${commitSha}; found ${classification.violations.slice(0, 8).join(", ")}${classification.violations.length > 8 ? ` (+${classification.violations.length - 8} more)` : ""}. Declare only unrelated pre-existing untracked files with --allow-untracked.`);
+  const classification = classifyCheckoutStatus(status.stdout, preTag ? context.options.allowUntracked ?? [] : []);
+  const advice = preTag ? " Declare only unrelated pre-existing untracked files with --allow-untracked." : "";
+  ensure(classification.clean, `${preTag ? "Pre-tag" : "Post-tag"} checkout must be clean at ${commitSha}; found ${classification.violations.slice(0, 8).join(", ")}${classification.violations.length > 8 ? ` (+${classification.violations.length - 8} more)` : ""}.${advice}`);
   return {
     repository: "git",
     headSha: head,
@@ -768,56 +781,77 @@ async function materializeLocalRef(context, repoDir, ref, destination, row) {
   return { dir: destination, commit: resolved.commit, annotatedTag: resolved.annotatedTag, tagObject: resolved.tagObject, manifest };
 }
 
-async function collectProductionDependencies(packageDir, dependencyRoot) {
+// A pnpm consumer links its package into a virtual store. Walk Node's search
+// paths from each physical parent, stopping before the consumer's ancestors.
+// Look up metadata directly even for packages that do not export package.json.
+async function installedManifestPath(from, name, modules) {
+  const paths = createRequire(join(from, "package.json")).resolve.paths(name) ?? [];
+  for (const base of paths) {
+    if (base !== modules && !base.startsWith(modules + sep)) break;
+    let manifest;
+    try {
+      manifest = await realpath(join(base, name, "package.json"));
+    } catch (error) {
+      if (error.code === "ENOENT") continue;
+      throw error;
+    }
+    ensure(manifest.startsWith(modules + sep), `Installed production dependency ${name} resolves outside the consumer.`);
+    return manifest;
+  }
+  throw new Error(`Cannot resolve installed production dependency ${name} inside the consumer.`);
+}
+
+async function localManifestPath(name, bases) {
+  for (const base of bases.filter(Boolean)) {
+    try {
+      const requireFrom = createRequire(join(base, "package.json"));
+      return await realpath(requireFrom.resolve(`${name}/package.json`));
+    } catch {
+      try {
+        return await realpath(join(base, "node_modules", name, "package.json"));
+      } catch {
+        // Try the next local packing root.
+      }
+    }
+  }
+  throw new Error(`Local replay cannot resolve production dependency ${name}; install production dependencies in --package-dir or provide --dependency-root.`);
+}
+
+async function collectProductionDependencies(packageDir, dependencyRoot, installedModules) {
   const manifest = await readJson(join(packageDir, "package.json"));
   const names = Object.keys({ ...(manifest.dependencies ?? {}), ...(manifest.optionalDependencies ?? {}) });
   const resolved = new Map();
   const queue = names.map((name) => ({ name, from: dependencyRoot }));
-  const seen = new Set();
   while (queue.length > 0) {
     const { name, from } = queue.shift();
-    if (seen.has(name)) continue;
-    seen.add(name);
-    let resolvedPath;
-    const bases = [from, dependencyRoot, packageDir].filter(Boolean);
-    for (const base of bases) {
-      try {
-        const requireFrom = createRequire(join(base, "package.json"));
-        resolvedPath = await realpath(requireFrom.resolve(`${name}/package.json`));
-        break;
-      } catch {
-        try {
-          const candidate = join(base, "node_modules", name, "package.json");
-          resolvedPath = await realpath(candidate);
-          break;
-        } catch {
-          // Try the next base.
-        }
-      }
-    }
-    if (!resolvedPath) {
-      throw new Error(`Local replay cannot resolve production dependency ${name}; install production dependencies in --package-dir or provide --dependency-root.`);
-    }
+    if (!installedModules && resolved.has(name)) continue;
+    const resolvedPath = installedModules
+      ? await installedManifestPath(from, name, installedModules)
+      : await localManifestPath(name, [from, dependencyRoot, packageDir]);
     const depDir = dirname(resolvedPath);
     const existing = resolved.get(name);
     if (existing && existing !== depDir) {
-      throw new Error(`Local replay found conflicting copies of production dependency ${name}; pin one version or use an explicit tarball.`);
+      throw new Error(`Found conflicting copies of production dependency ${name}.`);
     }
     if (existing) continue;
     const depManifest = await readJson(resolvedPath);
     resolved.set(name, depDir);
     for (const child of Object.keys({ ...(depManifest.dependencies ?? {}), ...(depManifest.optionalDependencies ?? {}) })) {
-      if (!seen.has(child)) queue.push({ name: child, from: depDir });
+      queue.push({ name: child, from: depDir });
     }
   }
   return { manifest, dependencies: resolved };
 }
 
-async function collectInstalledProductionVersions(packageDir, dependencyRoot) {
-  const { manifest, dependencies } = await collectProductionDependencies(packageDir, dependencyRoot);
+export async function collectInstalledProductionVersions(consumerDir) {
+  const modules = join(await realpath(consumerDir), "node_modules");
+  const packageDir = await realpath(join(modules, "agentic-project-kit"));
+  ensure(packageDir.startsWith(modules + sep), "Installed package resolves outside the consumer.");
+  const { manifest, dependencies } = await collectProductionDependencies(packageDir, packageDir, modules);
   const versions = {};
   for (const [name, depDir] of [...dependencies.entries()].sort(([left], [right]) => left.localeCompare(right))) {
     const depManifest = await readJson(join(depDir, "package.json"));
+    ensure(typeof depManifest.version === "string" && depManifest.version.length > 0, `Production dependency ${name} has no installed version.`);
     versions[name] = depManifest.version;
   }
   const directNames = Object.keys({ ...(manifest.dependencies ?? {}), ...(manifest.optionalDependencies ?? {}) }).sort();
@@ -1180,7 +1214,7 @@ async function installQualifiedPackage(context, row, options) {
   const installScripts = Object.keys(installedManifest.scripts ?? {}).filter((key) => /^(?:pre|post)?install$|^prepare$/.test(key));
   ensure(installScripts.length === 0, `Installed package declares install lifecycle scripts: ${installScripts.join(", ")}`);
   const engineCheck = await validateEngines(installedManifest, context.toolchain);
-  const installedDependencyVersions = await collectInstalledProductionVersions(installedDir, installedDir);
+  const installedDependencyVersions = await collectInstalledProductionVersions(consumerDir);
   const dist = await compareDistTrees(join(prepared.expectedPackageDir, "dist"), join(installedDir, "dist"));
   const aliasEvidence = {};
   for (const alias of ["apk", "apkit", "agentic-project-kit"]) {
@@ -1316,8 +1350,12 @@ async function installSnapshotProductionDependencies(context, snapshotDir, row, 
   return "frozen-production-install-of-snapshot-lockfile";
 }
 
-async function prepareCurrentSource(context) {
-  const { options } = context;
+export async function prepareCurrentSource(input) {
+  const { options } = input;
+  // Observe the actual tag and commit objects, including during Git status.
+  const context = options.mode === "post-tag-ref"
+    ? { ...input, gitEnv: { ...input.gitEnv, GIT_NO_REPLACE_OBJECTS: "1" } }
+    : input;
   const packageDir = options.packageDir;
   if (options.mode === "pre-tag-sha") {
     const preTagCheckout = await assertPreTagCheckout(context, packageDir, options.ref);
@@ -1353,15 +1391,21 @@ async function prepareCurrentSource(context) {
   }
   const repoSlug = packageRepoSlug(manifest);
   ensure(repoSlug, "Package manifest repository URL is not a GitHub repository.");
-  const tagObjectType = await runCommand({
-    command: context.gitBin,
-    args: ["cat-file", "-t", `refs/tags/${options.ref}`],
-    cwd: packageDir,
-    env: context.gitEnv,
+  // Resolve the annotated object once. Peel that object, never an ambiguous short ref.
+  const tagRef = "refs/tags/" + options.ref;
+  const observe = (args, stepId) => gitOutput(context, args, {
+    cwd: packageDir, env: context.gitEnv, row: context.currentRow, stepId,
   });
-  ensure(tagObjectType.exitCode === 0 && tagObjectType.stdout.trim() === "tag", `Post-tag ref ${options.ref} must exist locally as an annotated tag.`);
-  const resolved = await resolveLocalRef(context, packageDir, options.ref, context.currentRow);
-  ensure(resolved.annotatedTag, `Post-tag ref ${options.ref} is not an annotated tag.`);
+  const tagObject = await observe(["show-ref", "--verify", "--hash", tagRef], "post-tag-object");
+  ensure(/^[a-f0-9]{40}$/.test(tagObject)
+    && await observe(["cat-file", "-t", tagObject], "post-tag-type") === "tag",
+    `Post-tag ref ${options.ref} must exist locally as an annotated tag.`);
+  const commit = await observe(["rev-parse", "--verify", tagObject + "^{commit}"], "post-tag-commit");
+  ensure(/^[a-f0-9]{40}$/.test(commit), "Annotated tag did not resolve to one full commit SHA.");
+  const checkout = await assertReleaseCheckout(context, packageDir, commit, "post-tag-ref");
+  ensure(await observe(["show-ref", "--verify", "--hash", tagRef], "post-tag-object-confirm") === tagObject
+    && await observe(["rev-parse", "--verify", "HEAD"], "post-tag-head-confirm") === commit,
+    "Tag or checkout changed during post-tag inspection.");
   const tagVersion = expectedVersionFromTag(options.ref);
   ensure(manifest.version === tagVersion, `Expected package snapshot version ${manifest.version} does not match tag ${options.ref} (${tagVersion}).`);
   return {
@@ -1370,15 +1414,9 @@ async function prepareCurrentSource(context) {
     specifier: `github:${repoSlug}#${options.ref}`,
     expectedPackageDir: packageDir,
     expectedVersion: tagVersion,
-    expectedCommit: resolved.commit,
-    tagObject: resolved.tagObject,
-    sourceRevision: {
-      repository: "git",
-      ref: options.ref,
-      headSha: resolved.commit,
-      annotatedTagObject: resolved.tagObject,
-      clean: true,
-    },
+    expectedCommit: commit,
+    tagObject,
+    sourceRevision: { ...checkout, ref: options.ref, annotatedTagObject: tagObject },
     fixtureOrigins: "published-annotated-tag",
   };
 }
@@ -2155,7 +2193,7 @@ async function runContractsRow(context, priorConsumer) {
       gateJsonExitCode: oldGateJsonExitCode,
       gateJsonRefusalRecorded: !oldSupportsGateJson,
       textGateReadable: true,
-      helpReadable: /Usage: apk work/i.test(oldWorkHelp.stdout),
+      helpReadable: hasWorkUsage(oldWorkHelp.stdout),
     },
   };
 }
@@ -2460,6 +2498,15 @@ async function runUpgradeRow(context) {
   };
 }
 
+// A redacted root owns only its slash-separated path components. Never
+// exempt a whole command or JSON field containing a placeholder.
+function containsAbsolutePath(text) {
+  const remaining = text.replace(/<(?:fixture|path-[1-9]\d*)>(?:\/[A-Za-z0-9_.@+-]+)+/g, "");
+  return /\/(?:tmp|home)\/|\\Users\\/i.test(remaining)
+    || /(?:^|[\s'"=])(?:\/(?![\/\s])|[A-Za-z]:[\\/]|\\\\[^\\\s]+\\)/.test(remaining)
+    || (tmpdir().length > 1 && remaining.includes(tmpdir() + "/"));
+}
+
 export function validateEvidenceReport(report) {
   const issues = [];
   if (!isRecord(report)) return ["evidence report must be an object"];
@@ -2493,7 +2540,7 @@ export function validateEvidenceReport(report) {
       if (!/^[a-f0-9]{64}$/.test(observation?.stdoutSha256 ?? "") || !/^[a-f0-9]{64}$/.test(observation?.stderrSha256 ?? "")) {
         issues.push(`${row.key} observation ${index} is missing output hashes`);
       }
-      if (typeof observation?.command === "string" && /\/tmp\/|\\Users\\|\/home\/[^<\s]/.test(observation.command)) {
+      if (typeof observation?.command === "string" && containsAbsolutePath(observation.command)) {
         issues.push(`${row.key} observation ${index} contains an unredacted absolute path`);
       }
     }
@@ -2514,15 +2561,25 @@ export function validateEvidenceReport(report) {
   if (!Array.isArray(report.limitations) || report.limitations.length === 0) {
     issues.push("limitations must be recorded");
   }
-  let serialized = "";
+  let absolute = false;
+  let sensitive = false;
+  function inspect(text) {
+    absolute ||= containsAbsolutePath(text);
+    sensitive ||= redactText(text) !== text;
+  }
   try {
-    serialized = JSON.stringify(report);
+    // Inspect keys and decoded strings before JSON escapes turn a newline
+    // followed by a token into a word starting with the letter n.
+    JSON.stringify(report, (key, value) => {
+      inspect(key);
+      if (typeof value === "string") inspect(value);
+      return value;
+    });
   } catch {
     issues.push("evidence report is not JSON serializable");
   }
-  if (/\/(?:tmp|home)\/|\\Users\\/.test(serialized)) {
-    issues.push("evidence report contains an unredacted absolute path");
-  }
+  if (absolute) issues.push("evidence report contains an unredacted absolute path");
+  if (sensitive) issues.push("evidence report contains an unredacted sensitive value");
   return issues;
 }
 
@@ -2749,7 +2806,7 @@ function usageText() {
     "Modes:",
     "  local          Offline replay from a local package snapshot (bundles production dependencies into a local tarball).",
     "  pre-tag-sha    Exact full-SHA GitHub install from a clean candidate checkout at that SHA.",
-    "  post-tag-ref   Exact annotated tag GitHub install with local tag-object/peeled-SHA verification.",
+    "  post-tag-ref   Exact annotated tag GitHub install at its clean local peeled commit. Verify the remote object separately.",
     "",
     "Options:",
     "  --package-dir <dir>            Expected package snapshot and checkout (default: current directory).",
@@ -2766,7 +2823,7 @@ function usageText() {
     "Examples:",
     "  node scripts/standalone-qualification.mjs --mode local --package-dir . --prior-ref v0.6.6 --output tmp/apk/standalone-local.json",
     "  node scripts/standalone-qualification.mjs --mode pre-tag-sha --ref <full-candidate-sha> --package-dir . --prior-ref v0.6.6 --output tmp/apk/standalone-pretag.json",
-    "  node scripts/standalone-qualification.mjs --mode post-tag-ref --ref v0.6.6a --package-dir . --prior-ref v0.6.6 --output tmp/apk/standalone-posttag.json",
+    "  node scripts/standalone-qualification.mjs --mode post-tag-ref --ref v0.6.8 --package-dir . --prior-ref v0.6.6 --output tmp/apk/standalone-posttag.json",
     "",
     "Run this harness alongside `pnpm release:check`; neither replaces the other.",
     "The harness writes no tags, pushes no refs, and edits no consumer repository.",

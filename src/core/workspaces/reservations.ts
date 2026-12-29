@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { lstat, mkdir, readFile, realpath, rename, unlink, writeFile } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve } from "node:path";
 
+import type { BranchSelection } from "./branch-plan.js";
 import { observedExecFile } from "../perf/index.js";
 import { lifecycleGitArgs, lifecycleGitEnvironment, requireLifecycleCheckoutRoot } from "../repository/lifecycle-sources.js";
 
@@ -25,6 +26,7 @@ export interface TaskReservation {
   checkoutId: string;
   commonId: string;
   branch?: string;
+  branchSelection?: BranchSelection;
   workspaceId?: string;
   createdAt: string;
 }
@@ -221,7 +223,7 @@ export async function acquireTaskReservationDetailed(
   rootDirectory: string,
   taskId: string,
   owner: string,
-  options: { checkoutId?: string; branch?: string; workspaceId?: string; targetCheckoutId?: string } = {},
+  options: { checkoutId?: string; branch?: string; workspaceId?: string; targetCheckoutId?: string; branchSelection?: BranchSelection } = {},
 ): Promise<AcquiredTaskReservation | undefined> {
   const context = await resolveReservationContext(rootDirectory);
   if (!context) return undefined;
@@ -235,6 +237,7 @@ export async function acquireTaskReservationDetailed(
     checkoutId,
     commonId: context.commonId,
     ...(options.branch ? { branch: options.branch } : {}),
+    ...(options.branchSelection ? { branchSelection: options.branchSelection } : {}),
     ...(options.workspaceId ? { workspaceId: options.workspaceId } : {}),
     createdAt: new Date().toISOString(),
   };
@@ -267,7 +270,7 @@ export async function acquireTaskReservation(
   rootDirectory: string,
   taskId: string,
   owner: string,
-  options: { checkoutId?: string; branch?: string; workspaceId?: string; targetCheckoutId?: string } = {},
+  options: { checkoutId?: string; branch?: string; workspaceId?: string; targetCheckoutId?: string; branchSelection?: BranchSelection } = {},
 ): Promise<TaskReservation | undefined> {
   return (await acquireTaskReservationDetailed(rootDirectory, taskId, owner, options))?.reservation;
 }
@@ -277,6 +280,7 @@ export interface RebindTaskReservationTarget {
   /** Checkout that currently owns the reservation; defaults to the invoking checkout. */
   sourceCheckoutPath?: string;
   branch?: string | null;
+  branchSelection?: BranchSelection | null;
   workspaceId?: string | null;
 }
 
@@ -316,11 +320,16 @@ export async function rebindTaskReservation(
   const next: TaskReservation = {
     protocol: TASK_RESERVATION_PROTOCOL,
     taskId: existing.taskId,
+    ...(existing.branchSelection ? { branchSelection: existing.branchSelection } : {}),
     owner: existing.owner,
     checkoutId,
     commonId: existing.commonId,
     createdAt: new Date().toISOString(),
   };
+  if (target.branchSelection !== undefined) {
+    if (target.branchSelection === null) delete next.branchSelection;
+    else next.branchSelection = target.branchSelection;
+  }
   if (target.branch !== undefined) {
     if (target.branch !== null) next.branch = target.branch;
   } else if (existing.branch !== undefined) {
@@ -334,6 +343,7 @@ export async function rebindTaskReservation(
   if (
     next.checkoutId === existing.checkoutId
     && next.branch === existing.branch
+    && next.branchSelection === existing.branchSelection
     && next.workspaceId === existing.workspaceId
   ) return existing;
 

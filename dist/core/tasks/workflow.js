@@ -1,6 +1,7 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 import { appendRunLog, durationSinceLastClaim, listAgents, normalizeReasonText, REASON_STORAGE_LIMIT, readAuthoritativeRunLog, requireAgent, } from "../agents/index.js";
+import { directBranchAdmission, recheckBranchPlan } from "../workspaces/branch-plan.js";
 import { acquireTaskReservationDetailed, currentTaskCheckoutId, forceReleaseTaskReservation, legacyTaskCheckoutId, readTaskReservation, releaseTaskReservation, reservationCheckoutBinding, resolveReservationContext, TaskReservationError } from "../workspaces/reservations.js";
 import { withLifecycleAdmission } from "../repository/lifecycle-publication.js";
 import { withCommonTaskLock } from "./common-lock.js";
@@ -237,6 +238,7 @@ export async function claimTask(options) {
     // Acquire the reservation after checkout admission while holding the task
     // coordination and checkout mutation locks.
     requireTaskActor(options.owner);
+    const before = await directBranchAdmission(options.rootDirectory, options.taskId);
     let reserved = false;
     const run = async () => {
         // Plain claim may be needed to start a corrective epoch. An auto-claim
@@ -254,6 +256,7 @@ export async function claimTask(options) {
                 if (options.expectedContract !== undefined && options.expectedContract !== taskContractSnapshot(task)) {
                     throw new Error("Task contract changed during preflight. Retry with the current contract.");
                 }
+                recheckBranchPlan(before, await directBranchAdmission(options.rootDirectory, task.id), options);
                 const acquired = await acquireTaskReservationDetailed(options.rootDirectory, task.id, options.owner);
                 // An existing reservation belongs to its original claim and cannot
                 // be rolled back by this invocation.

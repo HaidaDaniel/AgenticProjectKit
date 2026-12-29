@@ -3024,3 +3024,46 @@ APK must support a complete local workflow without Orchestrator, Herdr, RigOps o
 Adopt the [standalone matrix and release policy](releases/intermediate.md) for every release. Intermediate Git tags a through d carry explicit SemVer build metadata, separate validation records and individual operator approval before publication. Preserve the stable roadmap. Trust requires qualified revision and artifacts. Consumers select required capabilities per operation.
 
 Keep apk-worker-v1 with the documented review admission tightening. Check both directions for optional extensions. Version mandatory semantics separately and hold any conversion that loses a blocker. Retain historical evidence. Future risk reports remain advisory.
+
+## ADR-0150 - Consolidate the unpublished release sequence
+
+Status: accepted on 2026-12-28. The operator approved one numeric plan and retired the unshipped a–d schedule. This supersedes only the scheduling part of ADR-0149. There is no authorization to publish, promote or enroll a consumer.
+
+Prepare one numeric v0.6.8 candidate containing W1, W2, the v0.6.7 availability milestone, the v0.6.8 verification improvements and the reviewed [consolidation work](delivery/consolidation-v068.md). Treat v0.6.7 as an included milestone. W4, W5 and W6 each require their own later decision and prerequisites. Retain explicit letter-pair reading and every historical record. This avoids asking consumers to infer capabilities from equal-precedence versions.
+
+Keep ADR-0149's standalone boundary, two-way worker compatibility, offline and installation matrix, exact hosted checkout, independent review, separate publication authorization and post-tag proof. Local preparation confers no approval. Keep v0.6.6 as the validated install and 0392 as a distinct qualified integration pin until their respective replacement gates pass. Use 0431 for the local freeze, 0433 for remote R1, 0434 for R2 and 0435 for separate stable bookkeeping. The linked plan records the exact dependency changes.
+
+## ADR-0151 - Separate APK identity observations from admission
+
+Task 0426 adds an offline [installation identity report](guides/installation-identity.md). The project declaration and pnpm lock describe intended sources. Installed and executing payloads have separate fingerprints. The same banner and even the same manifest can accompany different distributions. APK exposes bounded local observations and leaves admission to a caller with a reviewed profile and independent evidence. Hashing runs only on explicit request. The ordinary workflow stays standalone.
+
+## ADR-0152 - Separate complete task attribution from its text display
+
+Status: implemented in task 0427
+
+Use the existing bounded DAG and merge proofs for both short and long reports. Continue through overlap and freshness checks on the entire interval. A failed proof cannot contribute exclusions. Only the text renderer shortens attribution rows. Keep complete gate and provenance JSON, candidate fingerprints and review requirements unchanged.
+
+The evidence reader accepts replay lists up to the technical bounds of 128 commits and 512 files. New completion records with exclusions add an ordered digest outside the subject to detect missing or reordered inputs before committed-tree replay. Preserve prior evidence in place. The [task system](task-system.md) describes the append-only trust boundary and the limits of older readers. Keep command-local Git batching and the existing journal and DAG budgets.
+
+## ADR-0153 - Resolve local branch plans before workspace mutation
+
+Status: implemented in task 0428
+
+A repository may opt into named roles and deterministic Git branches using [branch policy](guides/branch-policy.md). Keep legacy behavior in repositories without a policy. Use a local, versioned preview for agents and optional adapters. The same resolver checks new managed creation under workspace and common task locks and guards direct claim and mutable worker issuance under their existing locks. A bare version banner, branch name or tracking ref establishes no authority.
+
+Keep the initial choice on existing reservation, intent and workspace records. Preserve the prior reader path for legacy operations. Require branch ownership, candidate verification and separate integration and cleanup proofs as before. Coordination on integration is limited to named repository actions. Git publication, hosting control and deployment remain outside APK.
+
+## ADR-0154 - Keep consumer admission outside standalone branch resolution
+
+The neutral instruction export and the init and adoption starters share
+the same opt-in rules. Existing projects keep their conventions. The kit
+can explicitly pin stage and supply the task branch even without an
+enabled profile. The verification journal is operational state. Include it
+in new ignore rules and tracked-file diagnostics without deleting records.
+
+An adapter records a reviewed immutable build profile and the actual
+assignment before effects. Preserve the original profile, branch and run
+through recovery and settlement. The local report, branch plan and gate
+answer different questions. No APK command requires a coordinator.
+[Compatibility tests and rollout](guides/consumer-migration.md) use synthetic
+operations. A real enrollment or deployment requires separate evidence.

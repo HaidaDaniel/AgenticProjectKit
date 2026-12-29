@@ -10,6 +10,7 @@ import { appendTaskEvidence, compareTaskEvidenceFreshness, readTaskEvidence, rea
 import { captureTaskCompletionCandidate, evaluateTaskCompletionGate, readTaskFrontierUsage, } from "../tasks/gate.js";
 import { resolveTaskPolicy } from "../tasks/policy.js";
 import { cleanupPreparedWorkerReview, prepareTaskReview, recordTaskReview, withTaskReviewBudgetLock, } from "../tasks/review.js";
+import { directBranchAdmission, recheckBranchPlan } from "../workspaces/branch-plan.js";
 import { withCommonTaskLock } from "../tasks/common-lock.js";
 import { claimTask, requireTaskActor, reviewTask } from "../tasks/workflow.js";
 import { assessTaskContractPin, taskContractSnapshot, findTaskFile, loadTaskFile, withTaskMutationLock } from "../tasks/index.js";
@@ -638,12 +639,13 @@ async function startAdmittedWork(options) {
         ? config.resources?.workers.find((worker) => worker.id === options.resourceId)
         : undefined;
     const needsBudgetLock = role === "review" || selectedResource?.costClass === "scarce-frontier";
-    const issue = () => withCommonTaskLock(options.rootDirectory, task.id, "worker issuance", () => issueCoordinatedWork(options, needsBudgetLock));
+    const branchPlan = role === "implement" || role === "fix" ? await directBranchAdmission(options.rootDirectory, task.id) : undefined;
+    const issue = () => withCommonTaskLock(options.rootDirectory, task.id, "worker issuance", () => issueCoordinatedWork(options, needsBudgetLock, branchPlan));
     if (!needsBudgetLock)
         return issue();
     return withTaskReviewBudgetLock(options.rootDirectory, task.id, issue);
 }
-async function issueCoordinatedWork(options, budgetHeld) {
+async function issueCoordinatedWork(options, budgetHeld, branchPlan) {
     const config = await readAgenticConfigFile(options.rootDirectory);
     const selectedResource = options.resourceId !== undefined
         ? config.resources?.workers.find((worker) => worker.id === options.resourceId)
@@ -663,6 +665,9 @@ async function issueCoordinatedWork(options, budgetHeld) {
         throw new Error("Worker role or cost changed during admission. Retry with the current configuration.");
     }
     requireWorkRole(task, options.owner, options.target, role);
+    if (role === "implement" || role === "fix") {
+        recheckBranchPlan(branchPlan, await directBranchAdmission(options.rootDirectory, task.id), options);
+    }
     // The registry validates protocol support. Role aliases and availability
     // belong to execution routing, not the explicit resource identity binding.
     const claimed = task.state === "todo";

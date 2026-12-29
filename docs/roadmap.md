@@ -6,7 +6,10 @@ This page separates released capabilities from work on `main` and future plans. 
 
 ### Latest validated installable release
 
-[v0.6.6](releases/v0.6.6.md) is the latest validated installable release. It preserves completion evidence through later changes, records interrupted verification and fences workspace cleanup when the outcome is uncertain. The [post-release validation record](delivery/workflow-v0.6.6-post-release.md) covers the exact Git tag, hosted CI, cold install, upgrade and self-adoption.
+[v0.6.8](releases/v0.6.8.md) is the latest validated installable release.
+The [remote qualification](delivery/v068-remote-qualification.md) identifies the
+exact hosted checkout. The [post-tag record](delivery/workflow-v0.6.8-post-release.md)
+covers the published tag, cold and frozen installs, upgrade and rollback.
 
 ### Gated workflow foundation
 
@@ -16,19 +19,33 @@ Tasks 0057-0081 are complete. Task 0075 validated frozen v0.3.1 candidate `5f65f
 
 Tasks 0082-0088 are complete and included in the [v0.4.0 release](releases/v0.4.0.md). The accepted design and current behavior are documented in [execution profiles](execution-profiles.md). Task 0092's canonical instruction-export consolidation is also complete ([contract](../.tasks/archive/0092-consolidate-agent-instruction-exports-around-canonical-agentsmd.md)).
 
-## Intermediate track
+## Consolidated release
 
-W3.0 prepares standalone qualification and tooling in 0399–0401. R1 and R2 separate the candidate (0402) from publication and post-tag proof (0403). W4–W6 remain planned in 0394–0397. See the [intermediate track](releases/intermediate.md). These Git builds leave the stable v0.6.7 and later roadmap intact.
+The [consolidation campaign](delivery/consolidation-v068.md) brought the v0.6.7
+availability work and v0.6.8 verification improvements into one numeric release.
+It includes installation identity, pnpm lockfile diagnostics, attribution,
+restart inspection and [opt-in branch planning](guides/branch-policy.md).
+The 0415 pilot and full recovery after physical power loss remain separate.
+
+## Release sequence
+
+0399–0401 established the [standalone policy and tooling](releases/intermediate.md).
+ADR-0150 retired the letter schedule, including 0402 and 0403. After 0430,
+0432 and the 0436 checkout correction, 0431 froze the numeric candidate.
+0433 recorded remote R1 qualification and 0434 published and validated the
+tag under R2. 0435 updates the stable guidance separately.
 
 ## Current state
 
-AgenticProjectKit remains the product identity. The latest validated installable release is v0.6.6. Tasks 0149 and 0150 remain deferred identity work and were not reopened. The Tasks 0244-0249 backlog, scratch, CI, and planning candidate has a bounded [integration readiness record](delivery/backlog-integration-readiness.md). It is ready for a planning commit and a subsequent integrated minor-release candidate after normal review and release evidence. It is not a tag or publication, and Task 0244 remains independently eligible for a small patch.
+AgenticProjectKit remains the product identity. Tasks 0149 and 0150 remain
+deferred. The [integration readiness record](delivery/backlog-integration-readiness.md)
+preserves the earlier assessment of backlog, scratch, CI and planning tasks 0244–0249.
 
 Tasks 0216 (bounded Go startup prototype), 0218 (historical provenance recovery research), and 0223 (opt-in exact-push CI parity) remain todo after v0.6.0. Task 0223 requires a separate substantial feature candidate; it is not a patch-release prerequisite. Task 0221 remains blocked historical attribution; Task 0224 completed the bounded remaining epoch repair.
 
 ## Public Readiness (current work)
 
-Public readiness is the one current planned milestone. Tasks 0145-0148 are already shipped as the v0.4.7 correctness foundation. Product-truth tasks 0151-0157 are complete. Corrective Task 0178 separates a pre-tag package candidate from the last validated release; Task 0179 closes the hosted-CI completion-gate gap. Task 0173 runs only after those corrections and its existing prerequisites pass.
+The public-readiness milestone below is historical. Its contracts through 0173 are complete. See the [consolidated release](#consolidated-release) for the later work.
 
 ## Future work backlog
 
@@ -96,4 +113,4 @@ The earlier gated-workflow and resource-aware dependency maps remain available i
 
 ## Orchestration assurance campaign
 
-[W1.2](assurance-campaign.md) fixes review admission on main. Future W2 exposes the current gate and qualifies a compatible pin. W3 exercises that pin downstream. W4 adds self-review and typed findings. W5 measures resource use. W6 evaluates risk in report-only mode. The existing publication, lifecycle storage and provenance projects retain separate scopes.
+[W1.2](assurance-campaign.md) tightened review admission. W2 provides the current gate and a qualified 0392 pin. The [supervised pin](releases/orchestration-pin.md) stays unchanged pending separate downstream review. Task 0394 requires 0393, 0434 and actual W3 acceptance. Decide W4 (self-review and typed findings), W5 (resource measurement) and W6 (report-only risk assessment) independently. The existing publication, lifecycle storage and provenance projects retain separate scopes.

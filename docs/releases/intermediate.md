@@ -1,17 +1,19 @@
 # Standalone qualification and intermediate Git releases
 
-Accepted policy under ADR-0149. This is a release requirement for every stable and intermediate APK build. Intermediate metadata checks are implemented in 0400 and the standalone harness in 0401. No intermediate build is qualified by this document.
+The standalone requirements of ADR-0149 continue under [ADR-0150](../decisions.md#adr-0150---consolidate-the-unpublished-release-sequence). This is a release requirement for every stable and intermediate APK build. Intermediate metadata checks are implemented in 0400 and the standalone harness in 0401. No intermediate build is qualified by this document.
 
 ## Release identity
 
-| Git tag | Literal package version | Planned scope |
+The [active plan](../delivery/consolidation-v068.md) targets one numeric v0.6.8. The following retired pairs document historical intent and supported parsing only. They authorize no work. All standalone requirements below apply to numeric candidates, including the exact checked-out SHA, separate publication authority and post-tag evidence.
+
+| Git tag | Literal package version | Former scope |
 | --- | --- | --- |
 | `v0.6.6a` | `0.6.6+a` | W1 review admission and W2 current handoff and JSON gate |
 | `v0.6.6b` | `0.6.6+b` | W4 optional self-review and typed findings |
 | `v0.6.6c` | `0.6.6+c` | W5 resource observations and failure classification |
 | `v0.6.6d` | `0.6.6+d` | W6 report-only risk |
 
-Keep the numeric stable release marker, default install instructions and roadmap starting at v0.6.7 independent. Track intermediate candidates and validated builds in the [index](index.md#intermediate-git-builds). Use explicit pairs and exact Git refs. Build metadata has equal SemVer precedence. Never use ranges, sorting, package version alone or patch/minor/major bump helpers to choose these builds. Keep published tags immutable. A replacement needs a new agreed identity and approval.
+The numeric plan includes the v0.6.7 milestone. Keep the validated stable marker and default installation at v0.6.6 pending successful v0.6.8 post-tag proof and 0435. Track intermediate candidates and validated builds in the [index](index.md#intermediate-git-builds). Use explicit pairs and exact Git refs. Build metadata has equal SemVer precedence. Never use ranges, sorting, package version alone or patch/minor/major bump helpers to choose these builds. Keep published tags immutable. A replacement needs a new agreed identity and approval.
 
 ## Candidate and validation records
 
@@ -84,7 +86,7 @@ Documented invocations (use `--output tmp/apk/<file>.json` for scratch evidence 
 ```sh
 node scripts/standalone-qualification.mjs --mode local --package-dir . --prior-ref v0.6.6 --output tmp/apk/standalone-local.json
 node scripts/standalone-qualification.mjs --mode pre-tag-sha --ref <40-character-candidate-sha> --package-dir . --prior-ref v0.6.6 --output tmp/apk/standalone-pretag.json
-node scripts/standalone-qualification.mjs --mode post-tag-ref --ref v0.6.6a --package-dir . --prior-ref v0.6.6 --output tmp/apk/standalone-posttag.json
+node scripts/standalone-qualification.mjs --mode post-tag-ref --ref v0.6.8 --package-dir . --prior-ref v0.6.6 --output tmp/apk/standalone-posttag.json
 ```
 
 `--prior-ref` defaults to `v0.6.6`; supply `--prior-package-dir` for a preinstalled local snapshot or `--prior-ref` for a Git ref. A materialized prior/preceding ref runs a frozen production-only install of that snapshot's own `pnpm-lock.yaml` so its exact locked dependencies (for example `handlebars@4.7.9` for v0.6.6) are packed; this preparation may access the registry when those exact packages are not already available. For fully offline local replay, pass `--prior-package-dir` (and `--preceding-package-dir`) pointing at snapshots whose locked production dependencies are already installed. Supply `--preceding-ref` or `--preceding-package-dir` for a preceding intermediate build when one exists; otherwise the report records `preceding.status: unavailable`. `--json` prints the full report, `--keep-fixtures` retains disposable fixtures and prints their path on stderr for inspection only, and `--allow-network-fallback` records a non-authoritative local-operation limitation when enforced network denial is unavailable.
@@ -104,10 +106,65 @@ Every command records a redacted command/cwd, expected and observed exit, durati
 
 Actual toolchain limits: the harness is qualified on Linux with Node.js satisfying the package engine (`>=22.22.1`; evidence records the observed Node, pnpm and Git), pnpm `12.29.0` invoked as the pinned toolchain, Git, `tar` for local ref snapshots, and a C compiler (`cc` or `gcc`) to build the temporary `LD_PRELOAD` socket shim that denies `AF_INET`/`AF_INET6` connections during local-operation commands while preserving `fsync`. Offline npm configuration and a dead proxy provide additional guidance, not the primary boundary. macOS, Windows, musl/static binaries and environments without a C compiler are not blanket-supported by this harness; without the shim it fails closed unless the operator explicitly records the non-authoritative `--allow-network-fallback` limitation. A materialized prior/preceding local snapshot whose exact locked production dependencies are not already present needs registry access for its frozen production install; supply preinstalled snapshot directories for fully offline replay. The harness self-tests cover mode-sensitive upgrade environment selection, lockfile and remote provenance validation, JSON-capable prior gate probes, pre-tag checkout drift, stale `dist`, network-isolation fallback and evidence redaction.
 
+### Prior work help
+
+Inspect `contracts-prior-work-help` in the contracts row for a successful
+exit and the `apk work <task-id>` invocation under `Usage:`. In the
+[frozen 0431 tool](../delivery/consolidation-v068.md#local-freeze-receipt)
+the summary flag misses v0.6.6's multiline format. Keep that report
+unchanged. The stage tool after 0437 recognizes inline and multiline
+usage. A result-only example cannot establish worker issuance.
+Confirm actual worker compatibility separately through both replay
+directions.
+
+### Remote pnpm installs after the 0431 freeze
+
+The frozen script starts dependency lookup at the logical pnpm link.
+With an isolated install it can miss `handlebars` or observe a host copy.
+Reject those reports even if every row passed. Keep the original files.
+The 0438 tool follows the physical installed package and its dependencies
+within the disposable consumer. It rejects dependencies outside the
+consumer and conflicting resolutions for the same name.
+
+For 0433 and 0434 use the reviewed 0438 script with the same arguments
+as above. Run from the clean, full-history **candidate** checkout. Set
+`tool` to the absolute path of the separate, clean, reviewed tools
+checkout. Check its commit and script blob against the review and record
+both alongside the report. For example, for pre-tag qualification run
+
+```sh
+git -C "$tool" rev-parse HEAD HEAD:scripts/standalone-qualification.mjs
+node "$tool/scripts/standalone-qualification.mjs" --mode pre-tag-sha --ref "$candidate" --package-dir . --prior-ref v0.6.6 --output "$report"
+```
+
+Use a new external report location and fresh stores. For post-tag proof
+use `--mode post-tag-ref --ref v0.6.8` after the separate authorization,
+publication and object checks. Never copy the tool into the candidate or
+substitute its checkout for the candidate. Keep the installed CLI, lock,
+distribution and hosted checkout checks bound to the original release.
+
 ## Publication procedure
+
+Use the exact frozen 0431 commit throughout. In post-tag-ref mode the
+harness disables Git object replacements, reads the exact local annotated
+ref with `git show-ref --verify --hash`, peels that object,
+requires matching HEAD and a clean checkout, and confirms both refs again.
+The post-tag checkout cannot exempt untracked files. The report records
+the local head and status hash. This is a local observation during source
+preparation. Exclude concurrent writers and confirm the remote separately.
+Independently compare `git rev-parse HEAD` to the recorded full candidate
+SHA and require empty `git status --porcelain --untracked-files=all` and
+`git status --porcelain --untracked-files=all --ignored=matching -- dist`
+before every qualification. Reject a different checkout even when its
+package bytes match. For R2 compare the local annotated object and commit
+to both records from `git ls-remote origin refs/tags/v0.6.8 'refs/tags/v0.6.8^{}'`.
+Keep private approvals outside the public repository. In 0435 record the
+new authority reference and tested target in native evidence, preserving
+the immutable 0434 report.
+
 
 1. Freeze the candidate and release note. Preserve release:check, coverage, build parity, drift checks and the hosted exact-candidate job. Confirm its checked-out SHA on the designated same-repository PR. A skipped job or merge-only result is insufficient. Requalify after any candidate change.
 2. Run `pnpm release:check` and the standalone qualification harness by SHA against that exact candidate commit. Record post-commit results outside the frozen tree. Require independent expert review, native gate and integration retaining the candidate. Keep lifecycle commits separate.
-3. For **each** intermediate tag request separate operator confirmation naming the tag and full candidate SHA. Stop before creation or push without it. A campaign approval, successful check, previous tag permission or push access cannot grant this authority.
+3. For **each** tag request separate operator confirmation naming the tag and full candidate SHA. Stop before creation or push without it. A campaign approval, successful check, previous tag permission or push access cannot grant this authority.
 4. Check refs and publish only the approved annotated tag. Verify remote tag object and peeled SHA. Repeat the matrix using `post-tag-ref` against the actual published ref, including cold install and the prior stable upgrade. Preserve the exact lock resolution, SHA-512, installed distribution identity and migration evidence in a separate post-tag record.
-5. Validate the intermediate index only after successful checks. Require independent review and owner gate on that record before downstream adoption. On failure freeze rollout, preserve the tag, report evidence and keep the prior qualified build. Never auto-update consumers.
+5. After successful checks update numeric stable guidance in separate approved bookkeeping. The intermediate index applies only to separately authorized letter builds. Require independent review and owner gate on that record before downstream adoption. On failure freeze rollout, preserve the tag, report evidence and keep the prior qualified build. Never auto-update consumers.

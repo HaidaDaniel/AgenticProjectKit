@@ -1997,35 +1997,71 @@ test("worker packages summarize long goals without losing the canonical goal or 
   }
 });
 
-test("status and attention recapture one journal change and refuse persistent churn", async () => {
+test("status and attention refuse a project nested under a different Git root", async () => {
+  await withTempDirectory(async (parent) => {
+    fixtureGit(parent, "init", "-q");
+    const directory = join(parent, "project");
+    await writeExecutionRepo(directory);
+    for (const args of [["status", "--detail"], ["attention", "--json"]]) {
+      const result = await runCommand(args, directory);
+      assert.equal(result.exitCode, 1);
+      assert.equal(result.stdout, "");
+      assert.match(result.stderr, /Git worktree root differs from the checkout selected by APK/);
+    }
+  });
+});
+
+test("status and attention recapture one journal change and refuse persistent churn", async (t) => {
   for (const args of [["status", "--detail"], ["attention", "--json"]]) {
-    await withTempDirectory(async (directory) => {
+    await withTempDirectory(async (parent) => {
+      // Reproduce the stray Git marker seen under some temporary roots.
+      await mkdir(join(parent, ".git"));
+      const directory = join(parent, "project");
       await writeExecutionRepo(directory);
-      await writeFile(join(directory, ".tasks/0001-snapshot.md"), buildTaskMarkdown("0001", "Snapshot", "doing", "fixture"));
+      initFixtureGit(directory);
+      await fixtureCommit(directory, "snapshot fixture", {
+        ".gitignore": ".agentic/\n",
+        ".tasks/0001-snapshot.md": buildTaskMarkdown("0001", "Snapshot", "doing", "fixture"),
+      });
       const journal = join(directory, ".agentic/evidence.jsonl");
       await writeFile(journal, "");
       const original = fsPromises.readFile;
+      // Charge only the injected journal change against the retry budget.
+      let nowMs = 0;
+      let changeCostMs = 4_999;
+      const clock = t.mock.method(performance, "now", () => nowMs);
+      let reads = 0;
       let changes = 0;
       let persistent = false;
       fsPromises.readFile = (async (...readArgs: Parameters<typeof original>) => {
         const content = await original(...readArgs);
-        if ((persistent || changes === 0) && String(readArgs[0]) === journal) {
-          await writeFile(journal, "\n".repeat(++changes));
+        if (String(readArgs[0]) === journal) {
+          reads++;
+          if (persistent || changes === 0) {
+            await writeFile(journal, "\n".repeat(++changes));
+            nowMs += changeCostMs;
+          }
         }
         return content;
       }) as typeof original;
       syncBuiltinESMExports();
       try {
         const fresh = await runCommand(args, directory);
-        assert.equal(changes, 1);
         assert.equal(fresh.exitCode, 0, fresh.stderr);
+        assert.equal(reads, 2);
+        assert.equal(changes, 1);
         persistent = true;
-        const result = await runCommand(args, directory);
-        assert.ok(changes >= 3);
-        assert.equal(result.exitCode, 1);
-        assert.equal(result.stdout, "", "no partially consistent successful projection escapes");
-        assert.match(result.stderr, /Diagnostic snapshot unavailable: inputs changed during capture/);
+        for (const [elapsedMs, expectedReads] of [[4_999, 2], [5_000, 1]]) {
+          changeCostMs = elapsedMs;
+          reads = 0;
+          const result = await runCommand(args, directory);
+          assert.equal(reads, expectedReads, `${args[0]} journal reads at ${elapsedMs} ms`);
+          assert.equal(result.exitCode, 1);
+          assert.equal(result.stdout, "", "no partially consistent successful projection escapes");
+          assert.match(result.stderr, /Diagnostic snapshot unavailable: inputs changed during capture/);
+        }
       } finally {
+        clock.mock.restore();
         fsPromises.readFile = original; syncBuiltinESMExports();
       }
       const next = await runCommand(args, directory);
@@ -2283,14 +2319,18 @@ function lifecycleTaskMarkdown(id: string, allowed: string[], state = "todo", ow
     .replace("- pnpm test", "- node -e \"process.exit(0)\"");
 }
 
+function initFixtureGit(directory: string): void {
+  fixtureGit(directory, "init", "-q");
+  fixtureGit(directory, "config", "user.email", "fixture@example.test");
+  fixtureGit(directory, "config", "user.name", "Fixture");
+}
+
 async function createLifecycleRepo(
   directory: string,
   tasks: Record<string, string[]>,
   agents: readonly string[],
 ): Promise<string> {
-  fixtureGit(directory, "init", "-q");
-  fixtureGit(directory, "config", "user.email", "fixture@example.test");
-  fixtureGit(directory, "config", "user.name", "Fixture");
+  initFixtureGit(directory);
   const files: Record<string, string> = { ".gitignore": ".agentic/\n.apk-workspaces/\n", "README.md": "fixture\n" };
   for (const [id, allowed] of Object.entries(tasks)) files[`.tasks/${id}-task.md`] = lifecycleTaskMarkdown(id, allowed);
   const base = await fixtureCommit(directory, "fixture contracts", files);

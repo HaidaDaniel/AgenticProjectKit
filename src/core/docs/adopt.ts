@@ -15,6 +15,7 @@ import { CONFIG_PATH } from "../config/file.js";
 import { renderTaskContractInspection } from "../config/compatibility.js";
 import {
   styleRulesFor,
+  BRANCH_WORKFLOW_RULES,
   DEFAULT_AGENT_POLICY,
   renderAgentExportFiles,
 } from "../exporters/index.js";
@@ -459,6 +460,16 @@ async function buildAdoptionPlan(
         "```",
         "",
         "Legacy `.agentic/agents.jsonl` and `.agentic/runs.jsonl` are migration inputs only.",
+        "",
+        "## Git workflow",
+        "",
+        ...BRANCH_WORKFLOW_RULES.map((rule) => "- " + rule),
+        "",
+        "Example opt-in field for `.agentic/config.json` with existing local refs. Commit through your approved workflow.",
+        "",
+        '`"branchPolicy": {"mode":"warn","stable":"main","integration":"stage"}`',
+        "",
+        "Use full history. Repeat explicit --intent or --target values when preparing. Without a policy, legacy preparation uses HEAD and apk/workspace/<workspace-id> unless overridden.",
         "",
         "## Task rules",
         "",

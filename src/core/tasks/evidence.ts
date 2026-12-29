@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { MAX_TASK_ATTRIBUTION_COMMITS, MAX_TASK_ATTRIBUTION_FILES } from "./attribution.js";
 import type { TaskDiagnosticSnapshot } from "./diagnostics.js";
 import { appendFile, mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -155,6 +157,8 @@ export interface TaskEvidenceRecord {
   workerEvidence?: string[];
   findings?: string[];
   evidenceSet?: string[];
+  /** Binds ordered completion exclusions and evidence IDs without changing candidate identity. */
+  exclusionDigest?: string;
   /** True when the done-time gate required verification evidence, evidence categories, or independent review (0362). */
   evidenceRequiredAtDone?: boolean;
   /** Completion-time policy snapshot pinned into the completion record (0363). */
@@ -502,8 +506,8 @@ function validateSubject(
   if (repository === "git" && !subject.headSha) {
     issues.push(`${label}.headSha is required for git evidence.`);
   }
-  subject.excludedFiles = optionalTextList(value.excludedFiles, `${label}.excludedFiles`, issues, 128, 320);
-  subject.excludedCommitShas = optionalTextList(value.excludedCommitShas, `${label}.excludedCommitShas`, issues, 64, 160);
+  subject.excludedFiles = optionalTextList(value.excludedFiles, `${label}.excludedFiles`, issues, MAX_TASK_ATTRIBUTION_FILES, 320);
+  subject.excludedCommitShas = optionalTextList(value.excludedCommitShas, `${label}.excludedCommitShas`, issues, MAX_TASK_ATTRIBUTION_COMMITS, 160);
 
   return subject;
 }
@@ -572,6 +576,7 @@ function normalizeEvidenceRecord(
     workerEvidence: optionalTextList(value.workerEvidence, `${prefix}.workerEvidence`, issues, 64, 160),
     findings: optionalTextList(value.findings, `${prefix}.findings`, issues),
     evidenceSet: optionalTextList(value.evidenceSet, `${prefix}.evidenceSet`, issues),
+    exclusionDigest: optionalText(value.exclusionDigest, `${prefix}.exclusionDigest`, issues, 64),
     evidenceRequiredAtDone: optionalBoolean(value.evidenceRequiredAtDone, `${prefix}.evidenceRequiredAtDone`, issues),
     completionTimeSnapshot: parseCompletionTimeSnapshot(value.completionTimeSnapshot, prefix, issues),
   };
@@ -669,6 +674,24 @@ function normalizeEvidenceRecord(
   return record;
 }
 
+function completionExclusionDigest(record: TaskEvidenceRecord): string {
+  const { taskId, baselineId, headSha, candidateId, worktreeId, excludedFiles, excludedCommitShas } = record.subject;
+  return createHash("sha256").update(JSON.stringify({
+    taskId, baselineId, headSha, candidateId, worktreeId, excludedFiles, excludedCommitShas, evidenceSet: record.evidenceSet,
+  })).digest("hex");
+}
+
+/** Replay must see the exact ordered inputs, even when a lost SHA leaves the file set unchanged. */
+export function validCompletionExclusions(record: TaskEvidenceRecord): boolean {
+  const { excludedFiles: files, excludedCommitShas: commits } = record.subject;
+  if (!files && !commits) return record.exclusionDigest === undefined;
+  const ordered = (items: string[]) => items.every((item, i) => !i || items[i - 1] < item);
+  if (!files || !commits?.length || !ordered(files) || !ordered(commits)) return false;
+  // Older completed subjects had no digest and could not exceed the original live bounds.
+  if (!record.exclusionDigest) return files.length <= 128 && commits.length <= 16;
+  return record.exclusionDigest === completionExclusionDigest(record);
+}
+
 function generatedEvidenceId(): string {
   return `evidence-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
@@ -704,6 +727,9 @@ export async function appendTaskEvidence(
       runId: input.runId,
     },
   });
+  if (record.type === "completion" && (record.subject.excludedCommitShas || record.subject.excludedFiles)) {
+    record.exclusionDigest = completionExclusionDigest(record);
+  }
   const line = `${JSON.stringify(record)}\n`;
 
   await withEvidenceAppendLock(rootDirectory, async () => {

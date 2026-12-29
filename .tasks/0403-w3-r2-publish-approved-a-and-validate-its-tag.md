@@ -1,6 +1,6 @@
 # Task 0403 - W3 R2 publish approved a and validate its tag
 
-State: todo
+State: canceled
 Owner: none
 Mode: maintenance
 Lane: W3
@@ -68,3 +68,4 @@ Codex only. Before claim require separate explicit operator approval naming v0.6
 ## Notes
 
 - One task per checkout. Commit before verification. Use task verify --profile all --command-timeout-ms 1800000. Record manual evidence only for observed outcomes. Commit lifecycle separately. No consumer changes, live sessions or implicit publication.
+- cancel: ADR-0150 operator decision on 2026-12-28 retires the unpublished letter sequence. Use numeric 0431, 0433 and 0434. Preserve the original branch and evidence.

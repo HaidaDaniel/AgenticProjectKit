@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import assert from "node:assert/strict";
+import { projectCapacity } from "../core/workspaces/capacity.js";
 import test, { before, after } from "node:test";
 import ts from "typescript";
 
@@ -1453,6 +1454,47 @@ test("workspace CLI create returns a usable checkout path without a false failur
   });
 });
 
+test("workspace capacity counts live registrations, not stale records or recovery slots", () => {
+  for (const [live, state] of [
+    [27, "below-limit"], [28, "near-limit"], [31, "near-limit"], [32, "full"],
+    [33, "recovery-only"], [127, "recovery-only"], [128, "recovery-only"], [129, "over-recovery-limit"],
+  ] as const) {
+    const registrations = [...Array.from({ length: live }, () => ({})), { bare: true }, { prunable: "missing" }];
+    const result = projectCapacity(registrations, 5, 2, null);
+    assert.equal(result.live, live);
+    assert.equal(result.prunable, 1);
+    assert.equal(result.state, state);
+    assert.equal(result.remaining, Math.max(0, 32 - live));
+    assert.equal(result.managedRecords, 5);
+    assert.equal(result.provedManaged, 2);
+    assert.doesNotMatch(result.next, /--apply/);
+  }
+  for (const registrations of [undefined, [], [{ bare: true }]]) {
+    const result = projectCapacity(registrations, 0, 0, "unknown");
+    assert.equal(result.state, "unknown");
+    assert.equal(result.remaining, null);
+  }
+  const full = Array.from({ length: 32 }, () => ({}));
+  assert.match(projectCapacity(full, 1, 0, null).next, /No proved/);
+  assert.match(projectCapacity(full, 1, 1, "native-interrupted").next, /Other cleanups must wait/);
+  assert.match(projectCapacity(full, 1, 1, "native-running").next, /Wait for/);
+  assert.match(projectCapacity(full, 1, 1, "native-unverifiable").next, /Retain/);
+});
+
+test("workspace capacity retains an unreadable cleanup intent without echoing its contents", async () => {
+  await withTempDirectory(async (directory) => {
+    await initGitRepo(directory);
+    const path = join(directory, ".git/apk-lifecycle-removal.json");
+    await writeFile(path, "fixture-private-marker", { mode: 0o600 });
+    const result = await listCommonGitWorktreeInventory(directory);
+    assert.equal(result.capacity.live, 1);
+    assert.equal(result.capacity.pendingCleanup, "unreadable");
+    assert.match(result.capacity.next, /Retain/);
+    assert.doesNotMatch(JSON.stringify(result.capacity), /fixture-private-marker|--apply/);
+    assert.equal(await readFile(path, "utf8"), "fixture-private-marker");
+  });
+});
+
 test("workspace inventory shows the same common-store registrations from primary and linked cwd", async () => {
   await withTempDirectory(async (directory) => {
     await initGitRepo(directory);
@@ -1470,6 +1512,10 @@ test("workspace inventory shows the same common-store registrations from primary
     const fromLinked = await runCli(["workspaces", "inventory", "--json"], created.record.worktreePath);
     assert.equal(fromLinked.exitCode, 0, `${fromLinked.stdout}${fromLinked.stderr}`);
     const linked = JSON.parse(fromLinked.stdout) as { primary: { commonDir: string; path: string }; entries: Array<{ worktreeId: string }> };
+    const capacity = JSON.parse(fromPrimary.stdout).capacity;
+    assert.equal(capacity.remaining, 30);
+    assert.equal(capacity.provedManaged, 1);
+    assert.deepEqual(JSON.parse(fromLinked.stdout).capacity, capacity);
     assert.equal(linked.primary.commonDir, primary.primary.commonDir);
     assert.equal(linked.primary.path, primary.primary.path);
     assert.deepEqual(
@@ -1571,6 +1617,7 @@ test("workspace inventory reports an explicit degraded fallback for unsupported 
       });
       assert.equal(result.exitCode, 1);
       const payload = JSON.parse(result.stdout) as { nulPorcelain: boolean; complete: boolean; diagnostics: string[] };
+      assert.equal(JSON.parse(result.stdout).capacity.remaining, null);
       assert.equal(payload.nulPorcelain, false);
       assert.equal(payload.complete, false);
       assert.ok(payload.diagnostics.some((line) => /NUL-delimited|unsupported/i.test(line)));
@@ -2895,6 +2942,39 @@ test("CLI status reports broken task files as warnings", async () => {
 
     assert.equal(result.exitCode, 0);
     assert.match(result.stdout, /task parse warning/);
+  });
+});
+
+test("CLI doctor --json is an offline installation identity projection without perf or project effects", async () => {
+  await withTempDirectory(async directory => {
+    assert.equal((await runCli(["perf", "start", "--label", "private-session"], directory)).exitCode, 0);
+    assert.equal((await runCli(["perf", "status"], directory)).exitCode, 0);
+    const trace = join(directory, ".agentic/perf/trace.jsonl");
+    const before = await readFile(trace, "utf8");
+    await writeFile(join(directory, "package.json"), JSON.stringify({
+      devDependencies: { "agentic-project-kit": "https://secret-token@github.com/private/project#v0.5.1" },
+    }));
+    await mkdir(join(directory, "node_modules/.bin"), { recursive: true });
+    await mkdir(join(directory, "scripts"));
+    for (const file of ["node_modules/.bin/apk", "scripts/apk.sh"]) {
+      await writeFile(join(directory, file), "#!/bin/sh\ntouch SHOULD_NOT_EXIST\n", { mode: 0o755 });
+    }
+    const listing = (await readdir(directory, { recursive: true })).sort();
+    const result = await runCli(["doctor", "--json"], directory);
+    assert.equal(result.exitCode, 0);
+    assert.equal(result.stderr, "");
+    const report = JSON.parse(result.stdout);
+    assert.equal(report.protocol, "apk-installation-v1");
+    assert.equal(report.declared.status, "unfixed");
+    assert.equal(report.installed.status, "absent");
+    assert.equal(report.launcher.status, "observed");
+    assert.match(report.launcher.distSha256, /^[\da-f]{64}$/);
+    assert.equal(report.admission.status, "unknown");
+    assert.doesNotMatch(result.stdout, /secret-token|private|SHOULD_NOT_EXIST/);
+    assert.ok(!result.stdout.includes(directory) && !result.stdout.includes(freshCliPath));
+    assert.equal((await runCli(["doctor", "--json", "--json"], directory)).exitCode, 1);
+    assert.deepEqual((await readdir(directory, { recursive: true })).sort(), listing);
+    assert.equal(await readFile(trace, "utf8"), before);
   });
 });
 
@@ -5656,13 +5736,26 @@ for (const [scenario, title] of [
 
     const scope = await cli(["task", "verify", "0003", "--owner", "fixture-integration", "--check-files-only"]);
     assert.equal(scope.exitCode, 1);
-    assert.match(scope.stdout, /Out of allowed files:\s*\n\s*- \.tasks\/0001-task\.md/);
-    assert.match(scope.stdout, /task=0002 kind=completion-bookkeeping files=\.tasks\/0002-task\.md/);
+    // ADR-0152 keeps observations for diagnosis. An unproven side branch
+    // prevents even an observed terminal commit from excluding its card.
+    const observation = /observed commit [a-f0-9]{12} task=0002 kind=completion-bookkeeping files=\.tasks\/0002-task\.md/;
+    assert.match(scope.stdout, /Out of allowed files:\s*\n\s*- \.tasks\/0001-task\.md\s*\n\s*- \.tasks\/0002-task\.md/);
+    assert.match(scope.stdout, observation);
     assert.match(scope.stdout, /includes unproven branch commit .*\(src\/sibling\.txt\)/);
     const gate = await cli(["task", "gate", "0003"]);
     assert.equal(gate.exitCode, 1);
+    assert.match(gate.stdout, observation);
     assert.match(gate.stdout, /Scope violation: \.tasks\/0001-task\.md/);
-    assert.doesNotMatch(gate.stdout, /Scope violation: \.tasks\/0002-task\.md/);
+    assert.match(gate.stdout, /Scope violation: \.tasks\/0002-task\.md/);
+    const gateJson = await cli(["task", "gate", "0003", "--json"]);
+    assert.equal(gateJson.exitCode, 1);
+    const refused = JSON.parse(gateJson.stdout) as TaskCompletionGateResult;
+    assert.equal(refused.passed, false);
+    assert.equal(refused.comparisonKnown, false);
+    assert.deepEqual(refused.outOfScopeFiles, [".tasks/0001-task.md", ".tasks/0002-task.md"]);
+    assert.deepEqual(refused.attribution?.excludedFiles, []);
+    assert.equal(refused.subject.excludedFiles, undefined);
+    assert.equal(refused.subject.excludedCommitShas, undefined);
 
     // The actor and digest are synthetic fixture inputs, never real approval.
     const integrationTaskPath = join(directory, ".tasks/0003-task.md");
@@ -6086,6 +6179,155 @@ test("CLI task evidence lists records for one task", async () => {
     assert.match(result.stdout, /Task: 0001/);
     assert.match(result.stdout, /Evidence: 1/);
     assert.match(result.stdout, /pass automated-test agent=codex-a check=unit-tests profile=deterministic/);
+  });
+});
+
+test("CLI task timeline reads existing journals without execution, settlement or exposing private text", async () => {
+  await withTempDirectory(async directory => {
+    await initGitRepo(directory);
+    const cli = (...args: string[]) => runCli(args, directory);
+    const task = ".tasks/0001-example.md";
+    const create = await cli("task", "create", "--title", "Example", "--mode", "mvp", "--lane", "tests",
+      "--scope", "docs", "--risk", "low", "--allowed", "README.md", "--context", "README.md", "--verification", "echo PRIVATE_COMMAND");
+    assert.equal(create.exitCode, 0, create.stderr);
+    const wideTask = ".tasks/10000-example.md";
+    const markdown = await readFile(join(directory, task), "utf8");
+    await writeFile(join(directory, wideTask), markdown.replace("# Task 0001 -", "# Task 10000 -"));
+    await execFileAsync("git", ["add", "--", task, wideTask], { cwd: directory });
+    await execFileAsync("git", ["commit", "-qm", "task"], { cwd: directory });
+    const wide = await cli("task", "timeline", "10000", "--json");
+    assert.equal(wide.exitCode, 0, wide.stderr);
+    assert.equal(JSON.parse(wide.stdout).taskId, "10000");
+    const missing = await cli("task", "timeline", "0001", "--json");
+    assert.equal(missing.exitCode, 0, missing.stderr);
+    assert.equal(JSON.parse(missing.stdout).verification.observedWallMs, null);
+    const owner = "private-owner";
+    for (const args of [["agent", "register", "--id", owner, "--platform", "codex", "--model", "test"],
+      ["claim", "0001", "--owner", owner], ["task", "verify", "0001", "--owner", owner]]) {
+      const result = await cli(...args);
+      assert.equal(result.exitCode, 0, result.stdout + result.stderr);
+    }
+    const journal = ".agentic/verification-runs.jsonl";
+    const snapshot = () => Promise.all([task, journal, ".agentic/evidence.jsonl", ".agentic/task-baselines.jsonl"]
+      .map(path => readFile(join(directory, path), "utf8")));
+    const before = await snapshot();
+    const result = await cli("task", "timeline", "0001", "--json");
+    assert.equal(result.exitCode, 0, result.stderr);
+    const report = JSON.parse(result.stdout);
+    assert.equal(report.protocol, "apk-task-timeline-v1");
+    assert.equal(report.verification.attempts, 1);
+    assert.equal(report.verification.outcomes.pass, 1);
+    assert.equal(typeof report.verification.observedWallMs, "number");
+    const text = await cli("task", "timeline", "0001");
+    assert.equal(text.exitCode, 0, text.stderr);
+    assert.match(text.stdout, /automated-test/);
+    assert.doesNotMatch(text.stdout + result.stdout, /PRIVATE_COMMAND|private-owner|\.agentic|README.md/);
+    for (const flags of [["--json", "--json"], ["--apply"], ["0002"]]) {
+      assert.equal((await cli("task", "timeline", "0001", ...flags)).exitCode, 1);
+    }
+    assert.deepEqual(await snapshot(), before);
+    const duplicate = before[1] + before[1].split("\n")[0] + "\n";
+    await writeFile(join(directory, journal), duplicate);
+    const ambiguous = await cli("task", "timeline", "0001");
+    assert.equal(ambiguous.exitCode, 1);
+    assert.match(ambiguous.stderr, /Task timeline unavailable/);
+    assert.doesNotMatch(ambiguous.stdout + ambiguous.stderr, /private-owner|passed/);
+    assert.equal(await readFile(join(directory, journal), "utf8"), duplicate);
+    await writeFile(join(directory, journal), "PRIVATE_BROKEN_INPUT\n");
+    const broken = await cli("task", "timeline", "0001", "--json");
+    assert.equal(broken.exitCode, 1);
+    assert.doesNotMatch(broken.stdout + broken.stderr, /PRIVATE_BROKEN_INPUT/);
+    assert.equal(await readFile(join(directory, journal), "utf8"), "PRIVATE_BROKEN_INPUT\n");
+  });
+});
+
+test("CLI guarded verification compares the exact plan before starting a run", async () => {
+  await withTempDirectory(async directory => {
+    await initGitRepo(directory);
+    const git = (...args: string[]) => execFileAsync("git", args, { cwd: directory });
+    const task = ".tasks/0001-guard-plan.md";
+    const create = await runCli(["task", "create", "--title", "Guard plan", "--mode", "mvp", "--lane", "tests",
+      "--scope", "docs", "--risk", "low", "--allowed", "README.md", "--context", "README.md", "--verification", "echo unit"], directory);
+    assert.equal(create.exitCode, 0, create.stderr);
+    await git("add", "--", task);
+    await git("commit", "-qm", "task");
+    for (const args of [["agent", "register", "--id", "owner", "--platform", "codex", "--model", "test"],
+      ["claim", "0001", "--owner", "owner"]]) {
+      const result = await runCli(args, directory);
+      assert.equal(result.exitCode, 0, result.stderr);
+    }
+    const base = ["task", "verify", "0001", "--owner", "owner", "--resume"];
+    const plan = async () => {
+      const json = await runCli([...base, "--plan", "--json"], directory);
+      assert.equal(json.exitCode, 0, json.stderr);
+      assert.doesNotMatch(json.stdout + json.stderr, /PRIVATE_SETTING|echo unit/);
+      return JSON.parse(json.stdout);
+    };
+    const first = await plan();
+    assert.match(first.planId, /^plan:[0-9a-f]{64}$/);
+    for (const extra of [["--check-files-only"], ["--record"], ["--plan"], ["--expect-plan", first.planId]]) {
+      const failure = await runCli([...base, "--expect-plan", first.planId, ...extra], directory);
+      assert.equal(failure.exitCode, 1);
+      assert.match(failure.stderr, /Cannot combine|Duplicate option/);
+    }
+    await git("config", "fixture.setting", "PRIVATE_SETTING");
+    const rejected = await runCli([...base, "--expect-plan", first.planId], directory);
+    assert.equal(rejected.exitCode, 1);
+    assert.match(rejected.stderr, /plan changed/);
+    assert.doesNotMatch(rejected.stderr, /PRIVATE_SETTING|echo unit/);
+    await assert.rejects(stat(join(directory, ".agentic/verification-runs.jsonl")), { code: "ENOENT" });
+    const current = await plan();
+    const verified = await runCli([...base, "--expect-plan", current.planId], directory);
+    assert.equal(verified.exitCode, 0, verified.stderr + verified.stdout);
+    assert.equal((await plan()).summary.reusable, 1);
+  });
+});
+
+test("CLI verification plan never starts checks or records evidence, even with conflicting flags", async () => {
+  await withTempDirectory(async (directory) => {
+    await initGitRepo(directory);
+    const create = await runCli(["task", "create", "--title", "Read only plan", "--mode", "mvp", "--lane", "verification", "--scope", "docs",
+      "--risk", "low", "--allowed", "README.md", "--context", "README.md", "--verification", "echo ran > effect.log"], directory);
+    assert.equal(create.exitCode, 0, create.stderr);
+    const file = ".tasks/0001-read-only-plan.md";
+    await execFileAsync("git", ["add", "--", file], { cwd: directory });
+    await execFileAsync("git", ["commit", "-qm", "task"], { cwd: directory });
+    for (const args of [["agent", "register", "--id", "owner", "--platform", "codex", "--model", "test"],
+      ["claim", "0001", "--owner", "owner"]]) {
+      const result = await runCli(args, directory);
+      assert.equal(result.exitCode, 0, result.stderr);
+    }
+    const before = await readFile(join(directory, file), "utf8");
+    const args = ["task", "verify", "0001", "--owner", "owner", "--plan"];
+    const json = await runCli([...args, "--resume", "--json"], directory);
+    assert.equal(json.exitCode, 0, json.stderr);
+    const plan = JSON.parse(json.stdout);
+    assert.equal(plan.protocol, "apk-verification-plan-v1");
+    assert.equal(plan.checks[0].action, "run");
+    assert.doesNotMatch(json.stdout, /effect.log/);
+    const text = await runCli(args, directory);
+    assert.equal(text.exitCode, 0, text.stderr);
+    assert.match(text.stdout, /No checks started/);
+    for (const extra of [["--record"], ["--check-files-only"], ["--output-log", "anything"], ["--owner", "other"]]) {
+      const failed = await runCli([...args, ...extra], directory);
+      assert.equal(failed.exitCode, 1);
+      assert.match(failed.stderr, /Cannot combine|Duplicate option/);
+    }
+    assert.equal(await readFile(join(directory, file), "utf8"), before);
+    for (const path of ["effect.log", ".agentic/evidence.jsonl", ".agentic/verification-runs.jsonl"]) {
+      await assert.rejects(stat(join(directory, path)), { code: "ENOENT" });
+    }
+    const journal = join(directory, ".agentic/verification-runs.jsonl");
+    const invalid = "REVIEW_PRIVATE_DATA\n";
+    await writeFile(journal, invalid);
+    for (const extra of [[], ["--resume", "--json"]]) {
+      const failed = await runCli([...args, ...extra], directory);
+      assert.equal(failed.exitCode, 1);
+      assert.match(failed.stderr, /Cannot plan verification/);
+      assert.doesNotMatch(failed.stdout + failed.stderr, /REVIEW_PRIVATE_DATA|effect.log/);
+    }
+    assert.equal(await readFile(journal, "utf8"), invalid);
+    await assert.rejects(stat(join(directory, "effect.log")), { code: "ENOENT" });
   });
 });
 
@@ -6982,5 +7224,57 @@ test("force release refuses a concurrently changed branch/workspace reservation"
     const remaining = JSON.parse(await readFile(join(directory, ".git", "apk-reservations", "0001.json"), "utf8"));
     assert.equal(remaining.branch, "main");
     assert.equal(remaining.workspaceId, "ws-1");
+  });
+});
+
+test("CLI workspaces plan produces a pure, versioned preview and consumes the pinned decision once", { timeout: 60_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    const git = (...args: string[]) => execFileAsync("git", args, { cwd: directory });
+    const run = (...args: string[]) => runCli(["workspaces", ...args], directory);
+    await initGitRepo(directory);
+    await writeTaskFile(directory, "0001", "todo", "none");
+    await mkdir(join(directory, ".agentic"), { recursive: true });
+    const configPath = join(directory, ".agentic/config.json");
+    await writeFile(configPath, JSON.stringify({ branchPolicy: { mode: "enforce" } }));
+    await git("add", ".agentic/config.json", ".tasks/0001-task.md");
+    await git("commit", "-qm", "Contract");
+    await git("branch", "-m", "stage");
+    await git("remote", "add", "origin", "file:///never-fetch");
+    assert.equal((await runCli(["agent", "register", "--id", "owner", "--platform", "generic", "--model", "fixture"], directory)).exitCode, 0);
+    assert.equal((await runCli(["perf", "start", "--label", "read-only"], directory)).exitCode, 0);
+    assert.equal((await runCli(["perf", "status"], directory)).exitCode, 0);
+    const trace = join(directory, ".agentic/perf/trace.jsonl");
+    const observe = async () => ({
+      files: (await readdir(directory, { recursive: true })).sort(),
+      index: await readFile(join(directory, ".git/index")),
+      task: await readFile(join(directory, ".tasks/0001-task.md")),
+      perf: await readFile(trace, "utf8"),
+      refs: (await git("show-ref")).stdout,
+    });
+    const before = await observe();
+    const result = await run("plan", "--task", "0001", "--json");
+    assert.equal(result.exitCode, 0, result.stdout + result.stderr);
+    const plan = JSON.parse(result.stdout);
+    assert.equal(plan.protocol, "apk-branch-plan-v1");
+    assert.equal(plan.branch, "task/0001-task");
+    assert.equal(plan.target, "stage");
+    assert.match(plan.planId, /^[a-f0-9]{64}$/);
+    assert.equal((await run("plan", "--task", "0001", "--json")).stdout, result.stdout);
+    assert.match((await run("plan", "--task", "0001")).stdout, /Base: refs\/heads\/stage/);
+    assert.equal((await run("plan", "--task", "0001", "--task", "0002", "--json")).exitCode, 1);
+    assert.deepEqual(await observe(), before);
+    const request = ["prepare", "--owner", "owner", "--task", "0001", "--branch", plan.branch, "--baseline", plan.baselineHeadSha, "--json"];
+    assert.equal((await run(...request, "--expect-plan", "stale")).exitCode, 1);
+    assert.equal(await pathExistsForTest(join(directory, ".git/apk-reservations/0001.json")), false);
+    const prepared = await run(...request, "--expect-plan", plan.planId);
+    assert.equal(prepared.exitCode, 0, prepared.stderr);
+    const receipt = JSON.parse(prepared.stdout);
+    assert.equal(receipt.workspace.branch, plan.branch);
+    assert.equal(receipt.workspace.baselineHeadSha, plan.baselineHeadSha);
+    assert.equal(receipt.workspace.branchSelection.planId, plan.planId);
+    assert.equal(receipt.claimed, true);
+    assert.equal(receipt.workspace.worktreePath, receipt.checkoutPath);
+    const retry = JSON.parse((await run(...request, "--expect-plan", plan.planId)).stdout);
+    assert.equal(retry.checkoutPath, receipt.checkoutPath);
   });
 });

@@ -14,3 +14,5 @@ export const DOCUMENTATION_PROFILES = [
 ];
 export const AGENT_STYLES = ["caveman", "normal"];
 export const RUNTIME_MANIFEST_ROLES = ["application", "tooling", "mixed"];
+export const BRANCH_PREFIXES = ["task", "hotfix", "planning", "research", "sprint", "release"];
+export const BRANCH_COORDINATION = ["contracts", "integration", "recovery"];

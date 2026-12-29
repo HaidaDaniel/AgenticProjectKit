@@ -1,6 +1,139 @@
 # Progress
 
+## Stable installation guidance
+
+The latest validated, installable release is [v0.6.8](releases/v0.6.8.md).
+0435 updates the [release index](releases/index.md) and [installation guide](getting-started.md)
+after independent review and gate for the 0434 [post-tag record](delivery/workflow-v0.6.8-post-release.md)
+at `f85cd3d` and separate completion `ee22278`. The quickstart in an empty
+consumer resolved the published commit. The frozen reinstall preserved
+the lockfile and `doctor --json` matched the post-tag observation.
+Keep v0.6.6 for rollback. Main integration, downstream upgrades and changes
+to the [supervised pin](releases/orchestration-pin.md) require separate decisions.
+
+## Published v0.6.8 tag
+
+0434 published the annotated tag v0.6.8 on the exact 0431 commit
+`8bd938b57f8d7bed5888a3f21a178d9b1735ee40`. The [post-tag record](delivery/workflow-v0.6.8-post-release.md)
+covers the GitHub object and peel, fresh tag installs, offline frozen
+controls, migration and rollback. All 220 expected exits matched.
+At publication the stable marker remained on v0.6.6 pending 0435.
+
+## Remote v0.6.8 qualification
+
+0433 records the [exact hosted checkout](https://github.com/HaidaDaniel/AgenticProjectKit/actions/runs/52472593161/job/162327591806)
+at `8bd938b57f8d7bed5888a3f21a178d9b1735ee40`. The job passed all
+1,443 tests. The [remote qualification record](delivery/v068-remote-qualification.md)
+preserves the rejected attempts, separate 0438 tooling, fresh pre-tag
+SHA matrix, independent archive controls and expert assessment.
+The 0433 review and gate passed before publication. The release ref stays frozen.
+
+## Qualification tooling after the freeze
+
+0438 reproduces a missing dependency and host shadowing in the remote
+pnpm harness. The [separate qualification tool](releases/intermediate.md#remote-pnpm-installs-after-the-0431-freeze)
+checks installed dependencies from their physical parents within each
+consumer. 0433 used fresh observations at the unchanged release commit
+and excluded the diagnostic run.
+
+0431 completed with a passing historical gate. The
+[local freeze receipt](delivery/consolidation-v068.md#local-freeze-receipt)
+preserves the selected commit and evidence available at that stage.
+
+0437 corrects the stage harness observation of v0.6.6 work help.
+The original report and the frozen package stay unchanged.
+
+## Local v0.6.8 candidate
+
+0431 prepared the [numeric pre-tag note](releases/v0.6.8.md). The
+[campaign record](delivery/consolidation-v068.md) lists integrated
+candidates and separate completions.
+
+The first freeze failed its full suite. The 0431 amendment aligns the
+merged-epoch fixture and guide with ADR-0152. The CLI must disclose both
+scope violations and leave failed proof out of the candidate subject.
+The package payload stayed unchanged. Verification continued on the replacement commit.
+
+## Post-tag source verification
+
+0436 reproduced a false clean report with a modified file and with a
+different commit that contained the exact same tree. A disposable local
+fixture now requires the actual tag object, peeled commit, matching HEAD
+and clean status for both numeric and letter forms. Independent probes
+caught a nested tag name and a local replacement object that previously
+passed. Exact ref lookup and replacement-free inspection reject both.
+Remote qualification
+and origin confirmation remain separate.
+
+## Branch guidance and adapter checks
+
+0430 shares [Git workflow](guides/branch-policy.md) guidance across agent
+exports, initialization and adoption. A fresh reader selected stage and
+identified the occupied task. The guide now distinguishes off-mode retries
+from active plans. Five [synthetic compatibility checks](guides/consumer-migration.md)
+exercise real CLI paths and modeled profile transitions. The existing
+supervised pin and consumer repositories remain unchanged.
+Independent review exposed two missing counterexamples. Both CLI fixtures
+now require the reviewed subject and distinct current evidence in the live
+and historical gates. An unknown inventory state stops assignment.
+
+## Numeric release decision
+
+0432 records operator acceptance of ADR-0150. The two letter cards were
+canceled on the consolidation line. The blocked 0402 history remains on
+its original branch. 0394 now requires 0393, 0434 and external W3 acceptance.
+Remote qualification, publication, stable guidance and adoption are pending.
+
+## Branch planning
+
+0428 adds the [local branch planner](guides/branch-policy.md), optional repository roles, a guarded workspace path and direct implementation checks. Focused tests exercise stale decisions, collisions, parallel work, interrupted preparation, old records and read-only previews with performance tracing active. Review exposed a direct claim regression for separate Git directories and a missing collision check during interrupted reservation. The corrected checks distinguish managed checkouts and preserve reserved branch prefixes before a worktree exists.
+
+## Installation identity
+
+0426 adds the offline [installation report](guides/installation-identity.md). A sanitized reproduction exposed both a rejected pnpm manager preface and a false match with a conflicting tarball. The new reader binds one project document. Four isolated installs shared a version banner and produced four different distribution hashes. Review identified false matches caused by non-ASCII whitespace, sequence markers and missing block values. Regression fixtures now cover these cases.
+
+## Consolidation
+
+0425 prepares the [execution and dependency plan](delivery/consolidation-v068.md). A focused reproduction triggered two false absolute-path findings on a redacted fixture. Both paths through validation now distinguish fixture components from a separate real argument. Review caught a token after an escaped newline. Validation now examines decoded keys and strings before escaping. Operation tests compare the exact loaded manifest version, including letter metadata. Publication remains on hold.
+
+## Workspace capacity
+
+0411 adds live counts, limits, pending cleanup state and a read-only next step to `apk workspaces inventory`. The operating limit, recovery protocol and authorization checks are unchanged. See [workspace inventory](task-system.md).
+
+## Workspace cleanup measurements
+
+0409 reproduced a blocked second cleanup in five disposable v0.6.6
+repositories. An independent agent registration succeeded during every
+hold. Both workspaces were removed after restoring access and retrying.
+The [R02 and R03 baseline](research/v067-removal-baseline.md) records the
+timings, dependency controls and limits of these trials. They
+cover a permission error with a known stopped process. Recovery after
+power loss remains untested.
+
+## Restart inspection and verification costs
+
+0429 exercises a simulated boot change after a failed native removal. Two
+fresh readers retained the reservation, receipt, intent and checkout.
+Follow the [inspection guide](guides/restart-inspection.md) before resuming.
+Ten guarded pairs through 0427 preserved proof and Git counts. Elapsed
+times missed the local targets in the [measurements](research/v068-consolidation.md).
+
+## Workspace diagnostic tests
+
+0408 isolates the R07 journal test in a temporary Git repository with a
+committed task and an ignored runtime journal. On the original fixture,
+an empty parent `.git` prevented recapture and a parent repository caused
+a root mismatch before the first journal read. Both command tests passed
+under neutral, empty-marker and Git parents after isolation. They cover
+one journal change, persistent writes, recovery and refusal to use another
+checkout's root. Production diagnostics and retry limits are unchanged.
+
+0414 groups the workspace test results here so the intermediate build and
+workspace previews can be combined without competing edits to Test tooling.
+
 ## Verification command length
+
+0427 separates attribution proof from the length of the report. On 996bd85 the live reader refused both 17 proven commits with 17 path entries and two commits with 129 entries. The [task system](task-system.md) describes bounded replay and rollback. In disposable projects, v0.6.6 and 773b69a both revalidated an 18-commit, 93-path completion and refused the 129-path journal without changing it. Independent review found that a shortened evidence list on the other task still allowed exclusions. Regression tests now require both tasks to refuse incomplete selections in the 2-commit, 129-entry and 18-commit, 93-entry cases. These fixtures leave 0221 and 0361 untouched.
 
 Task 0406 applies the existing 240 UTF-16 code unit, single-line evidence
 limit to task creation, lint and verification before any check runs.
@@ -23,9 +156,56 @@ The source runner omits inline source text and compiler coverage. Each task fixt
 
 0404 runs the largest source test files as parallel shards. RAM-backed fixtures, named in the task goal, were tried and dropped because they made a test unstable. See the [testing strategy](engineering/testing-strategy.md#apk-local-quality-guardrails).
 
+## Verification planning
+
+0412 introduces [read-only verification planning](guides/verification-timeout-recovery.md)
+on the v0.6.8 preview. The registered owner can inspect check selection,
+scope holds and current resume evidence before starting a run.
+0413 adds matching usage to both help screens and the [CLI reference](cli-commands.md).
+
+0416 adds `--expect-plan` to stop a stale verification request before
+starting checks. Plans show local tracking state, required observations
+outside the chosen profile and outstanding external proof. The guard
+contacts no remote and preserves the ordinary verification and gate rules.
+
+0417 adds a [task timeline](guides/verification-timeout-recovery.md#inspect-a-task-timeline).
+It groups existing lifecycle events and measures verification time in
+the current checkout without counting overlapping intervals twice.
+0419 registers the timing and output tests in the canonical source suite.
+The CLI fixture checks that reading a timeline leaves the journals intact.
+
+0418 makes planning and the optional guard refuse duplicate starts for
+a single run ID, consistent with settlement and timeline reporting.
+
+0420 compares [ten local workflow pairs](research/v068-local-workflows.md)
+and one held hosted-check simulation. The guard prevented five deliberate
+stale launches. It added time for these short checks and remains optional.
+
+0421 keeps [diagnostic worktree comparisons](guides/verification-timeout-recovery.md#restoring-tracked-content)
+from refreshing the Git index after a file is restored. The regression
+tests cover link targets stored as files, working-tree encoding, unusual
+filenames and genuine changes after planning. The paired measurements
+above predate this fix.
+
+0422 tests the retry deadline for `status --detail` and `attention --json`
+with a controlled clock and real journal changes. A slow read reproduced
+the earlier assertion failure. The new test checks one retry at 4,999 ms
+and none at 5,000 ms, independent of host load. The production limit is unchanged.
+
+0423 [measured Git cost](research/v068-verification-cost.md) after a
+24-file merge. Two guarded runs each launched 2,222 ls-tree processes.
+The benchmark can now compare two guarded builds on matched histories.
+
+0424 batches Git tree lookups within each merge proof. The
+[guarded comparison](research/v068-verification-cost.md#results-for-the-batched-reader)
+measured 31.63% median paired time savings on ten local scenarios,
+eight with merges. Idle p95 increased 9.27%. Both builds kept the
+missing hosted result blocked. The local candidate includes the v0.6.7
+work. Consumer checks, power loss and publication remain separate.
+
 ## W3 planning
 
-0399 records ADR-0149 and the [standalone release policy](releases/intermediate.md). 0400–0403 define future implementation and qualification. Publication still requires explicit approval per tag. See the [handoff](assurance-campaign.md).
+0399 records ADR-0149 and the [standalone release policy](releases/intermediate.md). 0400 and 0401 implemented the tooling. The original 0402 and 0403 schedule is retired. Publication still requires explicit approval per tag. See the [handoff](assurance-campaign.md).
 
 0400 implements intermediate build checks in the documentation consistency tooling: explicit tag/build/note index rows for letters a through d, numeric stable sentinel separation, candidate/validated/failed state validation, and fixtures for invalid letters, mismatches, duplicates, missing notes, accidental stable promotion, earlier numeric candidates, next stable candidates, build-only ordering, and premature validation. Failed qualification recovery is documented; the package version and stable install guidance remain unchanged and no build is published.
 
@@ -198,7 +378,7 @@ Task 0232 is done at candidate `46be644`: the operator approved exact attributio
 
 Task 0239 is done at candidate `0f6a308`: seven automated checks, the observed long-goal report, fresh independent review `evidence-1792824910132-r40epr`, and completion gate passed. The producer emits a marked bounded goal summary while retaining the full contract and prompt; 56 command tests and 14 reviewer counterexamples cover boundaries, Unicode and strict external parsing. Short multiline rejection is unchanged; grapheme clusters were not assessed. Task 0232 can now issue its worker package without amending its contract.
 
-Agentic Project Kit remains the current product identity. The latest validated, installable release is [v0.6.6](releases/v0.6.6.md). Its [post-release validation record](delivery/workflow-v0.6.6-post-release.md) covers the Git tag, hosted CI, pinned installation, CLI checks and upgrade from v0.6.5.
+Agentic Project Kit remains the current product identity. The previous release was [v0.6.6](releases/v0.6.6.md). Its [post-release validation record](delivery/workflow-v0.6.6-post-release.md) covers the Git tag, hosted CI, pinned installation, CLI checks and upgrade from v0.6.5.
 
 Task 0306 published v0.6.1 as an immutable annotated tag (object `afc6f0f82058af1235918a9a1f2926736655aa2b`, peeled candidate `2892d70c646a4cb2a5fc00967733b7f2993eab3a`) after clean-checkout `pnpm release:check`, exact-SHA hosted [Quality 44892547471](https://github.com/HaidaDaniel/AgenticProjectKit/actions/runs/44892547471), independent review by `release-reviewer-0306`, and a passing APK gate. Post-tag validation installed the actual tag in a fresh store, exercised all three aliases and the CLI smoke matrix, confirmed fail-closed write containment, and installed into disposable clones of translator-agent (`3efa338`), media-core (`7682926`) and context-forge (`9ff7c12`) without modifying production downstream trees. The tagged note was not backfilled; this bookkeeping change promotes the validated sentinel and stable install guidance.
 

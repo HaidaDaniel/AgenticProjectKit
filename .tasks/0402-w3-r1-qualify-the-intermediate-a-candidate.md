@@ -1,6 +1,6 @@
 # Task 0402 - W3 R1 qualify the intermediate a candidate
 
-State: todo
+State: canceled
 Owner: none
 Mode: maintenance
 Lane: W3
@@ -69,3 +69,4 @@ Prepare the W1 and W2 release candidate with package version 0.6.6+a and candida
 ## Notes
 
 - One task per checkout. Commit before verification. Use task verify --profile all --command-timeout-ms 1800000. Record manual evidence only for observed outcomes. Commit lifecycle separately. No consumer changes, live sessions or implicit publication.
+- cancel: ADR-0150 operator decision on 2026-12-28 retires the unpublished letter sequence. Use numeric 0431, 0433 and 0434. Preserve the original branch and evidence.

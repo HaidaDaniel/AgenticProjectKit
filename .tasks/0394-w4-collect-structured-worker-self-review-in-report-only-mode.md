@@ -7,7 +7,7 @@ Lane: implementation
 Scope: work,self-review
 Risk: high
 Parallel: false
-Depends on: 0393, 0403
+Depends on: 0393, 0434
 Tags: orchestration,invariant
 
 ## Goal

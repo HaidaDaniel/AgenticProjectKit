@@ -169,6 +169,10 @@ test("canonical AGENTS.md carries the repo-local task workflow and worker contra
   const agents = exports.find((file) => file.outputPath === "AGENTS.md");
 
   assert.ok(agents);
+  assert.match(agents.content, /## Git workflow/);
+  for (const rule of DEFAULT_AGENT_POLICY.branchRules ?? []) assert.ok(agents.content.includes(rule));
+  assert.match(agents.content, /--expect-plan <plan-id>/);
+  assert.match(agents.content, /Never claim a prepared task again/);
   assert.match(agents.content, /pnpm exec apk agent register/);
   assert.match(agents.content, /pnpm exec apk claim/);
   assert.doesNotMatch(agents.content, /: apk agent register/);

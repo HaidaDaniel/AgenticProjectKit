@@ -4,7 +4,7 @@ import { canonicalRepositoryRelativeDirectory, repositoryRelativeDirectoryIssue 
 import { parseResourceRegistry, ResourceRegistryValidationError } from "../resources/index.js";
 import { parseExecutionOverride, parseExecutionProfile, ExecutionValidationError } from "../execution/index.js";
 import { QUALITY_CAPABILITY_IDS } from "../quality/index.js";
-import { AGENT_STYLES, DOCUMENTATION_PROFILES, OPERATING_MODES, RUNTIME_MANIFEST_ROLES, } from "./types.js";
+import { AGENT_STYLES, BRANCH_COORDINATION, BRANCH_PREFIXES, DOCUMENTATION_PROFILES, OPERATING_MODES, RUNTIME_MANIFEST_ROLES, } from "./types.js";
 export const LEGACY_CONFIG_SCHEMA_VERSION = 1;
 export const CURRENT_CONFIG_SCHEMA_VERSION = 2;
 export const CONFIG_SCHEMA_VERSIONS = [
@@ -105,6 +105,55 @@ function readSchemaVersion(value, issues) {
         return undefined;
     }
     return value;
+}
+function readBranchPolicy(value, issues) {
+    if (value === undefined)
+        return undefined;
+    if (!isPlainRecord(value)) {
+        issues.push("branchPolicy must be an object.");
+        return undefined;
+    }
+    for (const key of Object.keys(value)) {
+        if (!["mode", "stable", "integration", "prefixes", "coordination"].includes(key)) {
+            issues.push(`Unknown branchPolicy field: ${key}.`);
+        }
+    }
+    const mode = value.mode;
+    if (mode !== "off" && mode !== "warn" && mode !== "enforce") {
+        issues.push("branchPolicy.mode must be off, warn or enforce.");
+        return undefined;
+    }
+    const names = [];
+    function name(raw, fallback) {
+        const text = raw === undefined ? fallback : raw;
+        if (typeof text !== "string" || text.length > 100 || /^refs\//i.test(text)
+            || text.toLowerCase() === "head" || text.includes("..")
+            || text.split("/").some((part) => !/^[a-z0-9_][a-z0-9._-]*$/i.test(part) || /(?:\.|\.lock)$/i.test(part))) {
+            issues.push(`Invalid branchPolicy local branch or prefix for ${fallback}.`);
+            return fallback;
+        }
+        const folded = text.toLowerCase();
+        if (names.some((other) => other === folded || other.startsWith(folded + "/") || folded.startsWith(other + "/"))) {
+            issues.push(`Overlapping branchPolicy roles or prefixes: ${text}.`);
+        }
+        names.push(folded);
+        return text;
+    }
+    const stable = name(value.stable, "main");
+    const integration = name(value.integration, "stage");
+    const raw = isPlainRecord(value.prefixes) ? value.prefixes : {};
+    if ((value.prefixes !== undefined && raw !== value.prefixes)
+        || Object.keys(raw).some((key) => !BRANCH_PREFIXES.some((role) => role === key))) {
+        issues.push("Unknown or invalid branchPolicy.prefixes.");
+    }
+    const prefixes = Object.fromEntries(BRANCH_PREFIXES.map((role) => [role, name(raw[role], role)]));
+    const coordination = value.coordination === undefined ? [...BRANCH_COORDINATION] : value.coordination;
+    if (!Array.isArray(coordination) || new Set(coordination).size !== coordination.length
+        || coordination.some((item) => !BRANCH_COORDINATION.includes(item))) {
+        issues.push("branchPolicy.coordination must list distinct contracts, integration or recovery actions.");
+        return undefined;
+    }
+    return { mode, stable, integration, prefixes, coordination: [...coordination].sort() };
 }
 function readQualityPolicy(value, issues) {
     if (value === undefined)
@@ -266,6 +315,7 @@ export function parseAgenticConfig(raw) {
     const agentStyle = readOneOf(raw.agentStyle, AGENT_STYLES, DEFAULT_CONFIG.agentStyle, issues, `agentStyle must be one of: ${AGENT_STYLES.join(", ")}.`);
     const taskDirectory = readDirectoryPath(raw.taskDirectory, "taskDirectory", DEFAULT_CONFIG.taskDirectory, issues);
     const docsDirectory = readDirectoryPath(raw.docsDirectory, "docsDirectory", DEFAULT_CONFIG.docsDirectory, issues);
+    const branchPolicy = readBranchPolicy(raw.branchPolicy, issues);
     const quality = readQualityPolicy(raw.quality, issues);
     let resources;
     if (raw.resources !== undefined) {
@@ -331,6 +381,7 @@ export function parseAgenticConfig(raw) {
         ...(executionProfile === undefined ? {} : { executionProfile }),
         ...(executionOverrides === undefined ? {} : { executionOverrides }),
         ...(executionCalibration === undefined ? {} : { executionCalibration }),
+        ...(branchPolicy === undefined ? {} : { branchPolicy }),
         ...(quality === undefined ? {} : { quality }),
         ...(runtimeManifestRole === undefined ? {} : { runtimeManifestRole }),
         ...(contextExcludes === undefined ? {} : { contextExcludes }),

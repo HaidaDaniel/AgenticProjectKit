@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { access, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { constants as fsConstants } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -11,10 +11,13 @@ import {
   QUALIFICATION_PROTOCOL,
   REQUIRED_ROWS,
   assertPreTagCheckout,
+  prepareCurrentSource,
   classifyCheckoutStatus,
+  collectInstalledProductionVersions,
   compareDistTrees,
   detectNetworkIsolation,
   expectedVersionFromTag,
+  hasWorkUsage,
   packLocalPackage,
   parseGateJsonProbe,
   parseLockedDirectDependencies,
@@ -37,6 +40,19 @@ async function withTempDirectory(run) {
     await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 20 });
   }
 }
+
+test("prior work help recognizes inline and multiline issuance usage only", () => {
+  const usage = "apk work <task-id> --owner <agent-id> --target <agent>";
+  assert.equal(hasWorkUsage("Usage: " + usage), true);
+  for (const newline of ["\n", "\r\n"]) {
+    assert.equal(hasWorkUsage(["Agentic Project Kit", "", "Usage:", "  " + usage, ""].join(newline)), true);
+  }
+  for (const text of [
+    "", "Usage:", usage, "Not usage: " + usage, "Usage: apk workspace",
+    "Usage:\n  apk work result <task-id>", "Usage: apk work <task-id>more",
+    "Usage: apk status\nExample:\n  " + usage, "Usage:\n\n  " + usage,
+  ]) assert.equal(hasWorkUsage(text), false, text);
+});
 
 test("qualification argument parsing requires explicit modes and safe refs", () => {
   const local = parseQualificationArgs(["--mode", "local", "--package-dir", ".", "--prior-ref", "v0.6.6"]);
@@ -157,6 +173,42 @@ test("lock parsers bind locked direct dependencies and remote commit provenance"
   await assert.rejects(() => validateLockfile(remoteLock, prepared, "github:HaidaDaniel/AgenticProjectKit#v0.7.0a", "/unused"), /exact specifier/);
 });
 
+test("installed qualification resolves real pnpm parents and excludes host dependencies", async () => {
+  await withTempDirectory(async (directory) => {
+    const modules = join(directory, "consumer", "node_modules");
+    const store = join(modules, ".pnpm");
+    const installed = join(modules, "agentic-project-kit");
+    const writePackage = async (dir, name, version, dependencies = {}) => {
+      await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, "package.json"), JSON.stringify({ name, version, dependencies }));
+    };
+    const apk = join(store, "apk", "node_modules", "agentic-project-kit");
+    const direct = join(store, "direct", "node_modules", "direct");
+    const child = join(store, "child", "node_modules", "child");
+    await writePackage(apk, "agentic-project-kit", "0.6.8", { direct: "*" });
+    await writePackage(direct, "direct", "1.0.0", { child: "*" });
+    await writePackage(child, "child", "2.0.0");
+    await symlink(apk, installed, "dir");
+    await symlink(direct, join(store, "apk", "node_modules", "direct"), "dir");
+    const childLink = join(store, "direct", "node_modules", "child");
+    await symlink(child, childLink, "dir");
+    const host = join(directory, "node_modules");
+    await writePackage(join(host, "direct"), "direct", "9.9.9");
+    await writePackage(join(host, "child"), "child", "9.9.9");
+    const inspect = () => collectInstalledProductionVersions(join(directory, "consumer"));
+    assert.deepEqual(await inspect(), {
+      direct: { direct: "1.0.0" },
+      all: { direct: "1.0.0", child: "2.0.0" },
+    });
+    await rm(childLink);
+    await assert.rejects(inspect, /production dependency child/);
+    await symlink(join(host, "child"), childLink, "dir");
+    await assert.rejects(inspect, /production dependency child/);
+    await rm(join(store, "apk", "node_modules", "direct"));
+    await assert.rejects(inspect, /production dependency direct/);
+  });
+});
+
 test("local package packing rejects an installed dependency that differs from its lockfile", async () => {
   await withTempDirectory(async (directory) => {
     const packageDir = join(directory, "package");
@@ -210,6 +262,79 @@ test("pre-tag checkout inspection requires exact HEAD and rejects undeclared unt
     await writeFile(join(directory, "file.txt"), "modified\n");
     await assert.rejects(() => assertPreTagCheckout(context, directory, head), /must be clean.*tracked/);
   });
+});
+
+test("post-tag source requires a clean checkout at the annotated tag's exact commit", async t => {
+  const scratch = join(root, "tmp/apk");
+  await mkdir(scratch, { recursive: true });
+  assert.equal(await realpath(scratch), scratch);
+  const directory = await mkdtemp(join(scratch, "tag-checkout-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const env = { PATH: process.env.PATH, HOME: directory, GIT_CONFIG_NOSYSTEM: "1" };
+  const git = (...args) => execFileSync("git", args, { cwd: directory, env, encoding: "utf8" }).trim();
+  git("init", "--quiet");
+  assert.equal(git("rev-parse", "--show-toplevel"), directory);
+  assert.equal(git("remote"), "");
+  git("config", "user.email", "fixture@example.test");
+  git("config", "user.name", "Fixture");
+  const file = join(directory, "README.md");
+  const manifest = { name: "agentic-project-kit", repository: "https://github.com/example/fixture.git" };
+  const context = {
+    gitBin: "git", gitEnv: env, baseEnv: env, redactor: value => value, currentRow: { observations: [] },
+    options: { mode: "post-tag-ref", packageDir: directory, ref: "v0.0.1", allowUntracked: [] },
+  };
+  const prepare = () => prepareCurrentSource(context);
+  for (const [ref, version] of [["v0.0.1", "0.0.1"], ["v0.6.6a", "0.6.6+a"]]) {
+    context.options.ref = ref;
+    await writeFile(file, "release\n");
+    await writeFile(join(directory, "package.json"), JSON.stringify({ ...manifest, version }));
+    git("add", "README.md", "package.json");
+    git("commit", "-qm", "Fixture candidate");
+    const head = git("rev-parse", "HEAD");
+    if (ref === "v0.0.1") {
+      // Git revision shorthand can expand a missing tag to this different name.
+      git("tag", "-a", "refs/tags/" + ref, "-m", "Nested name");
+      await assert.rejects(prepare, /show-ref/);
+    }
+    git("tag", "-a", ref, "-m", "Disposable fixture");
+    const object = git("rev-parse", "refs/tags/" + ref);
+    const ready = await prepare();
+    assert.equal(ready.expectedVersion, version);
+    assert.equal(ready.expectedCommit, head);
+    assert.equal(ready.tagObject, object);
+    assert.equal(ready.sourceRevision.headSha, head);
+    assert.equal(ready.sourceRevision.annotatedTagObject, object);
+    assert.equal(ready.sourceRevision.clean, true);
+    assert.equal(ready.sourceRevision.statusSha256, classifyCheckoutStatus("").statusSha256);
+    assert.deepEqual(ready.sourceRevision.allowedUntracked, []);
+    assert.ok(context.currentRow.observations.some(row => row.id === "post-tag-head" && row.stdoutSummary === head));
+    assert.ok(context.currentRow.observations.some(row => row.id === "post-tag-status" && row.exitCode === 0));
+    await writeFile(file, "dirty\n");
+    await assert.rejects(prepare, /must be clean.*tracked/);
+    git("add", "README.md");
+    await assert.rejects(prepare, /must be clean.*tracked/);
+    await writeFile(file, "release\n");
+    git("add", "README.md");
+    const note = join(directory, "stray.txt");
+    await writeFile(note, "untracked\n");
+    await assert.rejects(prepare, /must be clean.*untracked stray\.txt/);
+    context.options.allowUntracked = ["stray.txt"];
+    await assert.rejects(prepare, /must be clean.*untracked stray\.txt/);
+    context.options.allowUntracked = [];
+    await rm(note);
+    git("commit", "--allow-empty", "-qm", "Unrelated lifecycle with identical package");
+    assert.equal(git("rev-parse", "HEAD^{tree}"), git("rev-parse", head + "^{tree}"));
+    await assert.rejects(prepare, /exact candidate checkout/);
+    if (ref === "v0.6.6a") {
+      git("tag", "-a", "replacement", "-m", "Later commit");
+      git("replace", object, git("rev-parse", "refs/tags/replacement"));
+      assert.equal(git("rev-parse", object + "^{commit}"), git("rev-parse", "HEAD"));
+      await assert.rejects(prepare, /exact candidate checkout/);
+    }
+  }
+  git("tag", "v0.0.2");
+  context.options.ref = "v0.0.2";
+  await assert.rejects(prepare, /annotated tag/);
 });
 
 test("network isolation detection falls back cleanly when no compiler is available", async () => {
@@ -478,11 +603,15 @@ test("harness end-to-end passes the complete local matrix on the current package
     assert.equal(upgrade.rollbackRead.identitiesReadable, true);
     assert.equal(upgrade.rollbackRead.disposableCopyUnchanged, true);
     assert.equal(byKey["contracts"].evidence.oldTagLimits.priorVersion, "0.6.6");
+    assert.equal(byKey["contracts"].evidence.oldTagLimits.helpReadable, true);
+    const priorHelp = byKey["contracts"].observations.find(({ id }) => id === "contracts-prior-work-help");
+    assert.equal(priorHelp.exitCode, 0);
+    assert.match(priorHelp.stdoutSummary, /Usage:\r?\n +apk work <task-id>/);
     assert.equal(byKey["contracts"].evidence.gateJson.protocol, "apk-task-gate-v1");
     assert.equal(byKey["independent-review"].evidence.gate.nextRole, null);
     assert.equal(byKey["local-operation"].evidence.networkIsolation.enforced, true);
     const serialized = JSON.stringify(report);
-    assert.doesNotMatch(serialized, /\/tmp\/|\\Users\\|\/home\//);
+    assert.doesNotMatch(serialized, /apk-standalone-qualification-[a-zA-Z0-9]{6}/);
     assert.match(serialized, /<fixture>/);
   });
 });
@@ -546,5 +675,42 @@ test("fail-closed qualification reports command failures without claiming pass",
     assert.ok(report.rows.some((row) => row.status === "fail"));
     assert.ok(report.error);
     assert.ok(Array.isArray(report.limitations));
+  });
+});
+
+test("redacted fixture paths do not hide a separate absolute argument or leaked report field", async () => {
+  await withTempDirectory(async (directory) => {
+    const report = validReport();
+    const observation = report.rows[0].observations[0];
+    const command = redactText("node " + directory + "/tmp/apk/tool", [directory]);
+    assert.equal(command, "node <fixture>/tmp/apk/tool");
+    observation.command = command;
+    report.rows[1].evidence.detail = "<path-1>/project/tmp/apk/tool";
+    assert.deepEqual(validateEvidenceReport(report), []);
+    for (const value of [directory, tmpdir(), "/tmp", "/home", "/etc", "/dev/shm/apk-probe/file", "/home/operator/key", "C:\\Users\\operator\\file", "--arg=/tmp/private"]) {
+      observation.command = command + " " + value;
+      const issues = validateEvidenceReport(report);
+      assert.ok(issues.some(issue => issue.includes("observation 0 contains an unredacted absolute path")));
+      assert.ok(issues.includes("evidence report contains an unredacted absolute path"));
+      observation.command = command;
+      report.rows[1].evidence.detail = value;
+      assert.ok(validateEvidenceReport(report).includes("evidence report contains an unredacted absolute path"));
+    }
+    observation.stdoutSummary = "  - canonical-instructions: 1791 units / 3 file(s)… [truncated]";
+    observation.command = command + " https://example.org/pkg/tool";
+    report.rows[1].evidence.detail = "<fixture>/tmp/apk/tool";
+    assert.deepEqual(validateEvidenceReport(report), []);
+    for (const delimiter of ["\n", "\r\n", "\t"]) {
+      for (const leak of ["ghp_fakevalue", "Bearer fake.value"]) {
+        observation.stdoutSummary = "line" + delimiter + leak;
+        assert.ok(validateEvidenceReport(report).some(issue => issue.includes("sensitive value")));
+        observation.stdoutSummary = redactText(observation.stdoutSummary);
+        assert.deepEqual(validateEvidenceReport(report), []);
+      }
+    }
+    for (const leak of ["ghp_fakevalue", "Bearer fake.value", "https://user:pass@example.org"]) {
+      report.rows[1].evidence.detail = leak;
+      assert.ok(validateEvidenceReport(report).some(issue => issue.includes("sensitive value")));
+    }
   });
 });

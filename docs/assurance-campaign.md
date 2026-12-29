@@ -16,6 +16,23 @@ At Orchestrator candidate 6b1eb28, evidence-1797940113942-15v977 passed with a l
 
 Work one approved task at a time. Read its current contract, inspect baseline and dependencies, register the actual agent, claim or prepare once, then issue the v1 package. Commit the candidate before canonical verification. Have a distinct registered reviewer inspect the complete candidate and current evidence. Return changes to the owner through fix, verify the new candidate and obtain fresh review. Only the passing native gate permits owner completion. Commit lifecycle changes separately.
 
-W1 and W2 are integrated through d6393db. Start W3 implementation at 0400 after 0399 is integrated. Use the repository CLI `node dist/cli/index.js` in the kit source checkout. Follow 0400 → 0401 → 0402. Stop before 0403 for separate tag authority. See [release policy](releases/intermediate.md) and the [joint W3 handoff](https://github.com/HaidaDaniel/orchestrator/blob/main/docs/campaign.md). No runtime dependency on the consumer is required.
+W1 and W2 are integrated. The repository CLI is `node dist/cli/index.js`. 0399–0401 established standalone policy and tooling. Follow the [consolidation dependency map](delivery/consolidation-v068.md) for current work. 0402 and 0403 are retired on this line. Numeric 0431, 0433, 0434 and 0435 separate freeze, remote qualification, approved publication with post-tag proof and stable bookkeeping. No consumer or live session is required for local operation.
 
-Leave 0394–0397 queued until their respective campaign gates. The first pilot gates W4 scheduling only. The kit must work in isolation.
+Keep 0394 gated on 0393, 0434 and external W3 acceptance. W4–W6 each need a separate decision. Preserve the order 0394 → 0395 → 0396 → 0397. Publication, adapter enrollment and each deployment have separate authorization boundaries.
+
+## Adapter acceptance
+
+Start with the [immutable build and operation profile](guides/consumer-migration.md).
+Keep the 0392 pin for existing operations. Before qualifying another build,
+test the exact supervised, serial and restart paths in a disposable consumer.
+The kit's synthetic tests cover the CLI and model operation transitions.
+Only an authorized consumer exercise can demonstrate an actual adapter,
+enrollment, deployment and W3 acceptance. No real pilot results are inferred.
+
+## Local freeze
+
+The [v0.6.8 candidate](releases/v0.6.8.md) retains the reviewed 0431
+commit selected by the passing gate. Read its gate, local release checks and installed-artifact
+receipts before opening R1. Never use the completion tip as the remote
+candidate. A changed payload or failed check holds promotion. Preserve
+the reviewed 0392 profile and require independent consumer acceptance.
