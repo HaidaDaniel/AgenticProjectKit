@@ -1,6 +1,6 @@
 # Task 0433 - W3 R1 qualify the frozen numeric candidate on its hosted head
 
-State: doing
+State: done
 Owner: apk-consolidation
 Mode: maintenance
 Lane: consolidation
