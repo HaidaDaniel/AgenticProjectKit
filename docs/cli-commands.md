@@ -149,6 +149,12 @@ Structured task verification may use `apkOperation` with `lint`, `doctor`, `sync
 
 Use `apkit doctor --json` from a trusted CLI for the offline [installation report](guides/installation-identity.md). It separates the repository declaration, lock metadata, installed files and running CLI. Exit 0 means APK produced a report. Admission remains a separate consumer decision. Omit `--json` to run the normal workflow health checks and receive their usual exit status.
 
+For workspace locks check the [supported metadata](guides/installation-identity.md#supported-workspace-metadata).
+A lock can match while the running CLI differs from the installed package.
+The development reader supports bundled and transitive peer name lists
+on unrelated packages. The published v0.6.8 reader reports `unknown`
+for those lists.
+
 ### Doctor ignore-entry diagnostic
 
 `apkit doctor` includes a read-only `ignore-entries` check for the canonical APK operational ignore entries. It first compares the exact entry strings with the root `.gitignore`. Entries already present require no further proof. For each *absent literal entry*, doctor constructs its own probe path and checks that exact path in a single bounded `git check-ignore --no-index --verbose --non-matching -z --stdin` invocation; paths are passed only through stdin. A result for one entry never proves a different entry, even when both share a directory prefix. A positive matching rule proves effective ignore for that entry, while the two `!.agentic/.../.gitkeep` entries are evaluated as re-include rules: the exact `.gitkeep` path must be matched by a negation pattern. An equivalent rule from a nested `.gitignore`, `.git/info/exclude`, or a global exclude file is accepted: doctor reports `source:line:pattern` as an informational pass note, not a leak warning. A missing literal entry without proven effective behavior produces a warning naming the entry and the safe fix path through `apk init` or `apk adopt`. Doctor never writes `.gitignore` or any other file, never fails solely for a missing or differently expressed ignore rule, and reports `warn` rather than `pass` when Git is absent, `git check-ignore` exits 128, or its output is malformed.

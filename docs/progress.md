@@ -1,5 +1,21 @@
 # Progress
 
+## Development after v0.6.8
+
+0439 reproduces a workspace lock refusal in the published reader.
+The same synthetic lock matched without lists. Either bundled package
+names or transitive peers alone produced `unknown`. The [development
+reader](guides/installation-identity.md#supported-workspace-metadata)
+now matches both forms and the combined fixture.
+
+A read-only comparison on an independently checked workspace with 29
+lists resolved the exact published commit and archive integrity. The
+rebuilt external CLI still reported a different launcher location and
+bytes. Adding an alias to each list separately produced 29 refusals.
+Removing integrity yielded `unknown` and changing the tarball yielded
+`mismatch`. The release tag, installed consumer and admission decision
+remain unchanged.
+
 ## Stable installation guidance
 
 The latest validated, installable release is [v0.6.8](releases/v0.6.8.md).
