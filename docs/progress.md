@@ -1,5 +1,16 @@
 # Progress
 
+## Remote v0.6.8 qualification
+
+0433 records the [exact hosted checkout](https://github.com/HaidaDaniel/AgenticProjectKit/actions/runs/52472593161/job/162327591806)
+at `8bd938b57f8d7bed5888a3f21a178d9b1735ee40`. The job passed all
+1,443 tests. The [remote qualification record](delivery/v068-remote-qualification.md)
+preserves the rejected attempts, separate 0438 tooling, fresh pre-tag
+SHA matrix, independent archive controls and expert assessment.
+Check the native 0433 gate and owner completion before considering R2.
+Keep the release ref frozen. Publication, stable promotion and downstream
+adoption each require their own decision.
+
 ## Qualification tooling after the freeze
 
 0431 completed with a passing historical gate. Use the
