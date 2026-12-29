@@ -54,8 +54,14 @@ A `packageManager` pin can override a newer global pnpm. The kit declares
 pnpm `^12.29.0`. For the patch toolchain, use `"packageManager": "pnpm@12.31.0"`
 in the root manifest and align CI after checking the host's requirements.
 Review any changes to workspace settings, overrides and permitted builds.
-Run the exact install command above on a branch with the chosen manager,
-inspect the generated lock diff and repeat with `pnpm install --frozen-lockfile`.
+On a clean branch with no installed modules, use the install command above.
+When migrating an existing installation across pnpm majors, `pnpm add`
+can stop with `ERR_PNPM_UNEXPECTED_STORE` because the existing modules
+point to the previous store. In a disposable checkout, set both the
+manager and the exact APK dependency in `package.json` first. Keep the
+lockfile, run `pnpm install --no-frozen-lockfile` and let pnpm recreate
+its modules for the new store. Review the generated lock diff. Reject
+unexpected dependency changes and repeat with `pnpm install --frozen-lockfile`.
 
 Run `pnpm exec apkit doctor --json`. If `locked.status` is `unknown`,
 check the [two common causes](guides/installation-identity.md#when-a-git-install-returns-unknown).
