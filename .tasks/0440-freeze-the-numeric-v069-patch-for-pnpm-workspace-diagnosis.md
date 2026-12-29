@@ -1,6 +1,6 @@
 # Task 0440 - Freeze the numeric v0.6.9 patch for pnpm workspace diagnosis
 
-State: doing
+State: done
 Owner: apk-consolidation
 Mode: maintenance
 Lane: maintenance
