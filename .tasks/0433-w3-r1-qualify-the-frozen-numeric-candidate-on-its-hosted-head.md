@@ -1,7 +1,7 @@
 # Task 0433 - W3 R1 qualify the frozen numeric candidate on its hosted head
 
-State: todo
-Owner: none
+State: done
+Owner: apk-consolidation
 Mode: maintenance
 Lane: consolidation
 Scope: release,qualification
@@ -67,3 +67,4 @@ Only with remote authorization, qualify the immutable reviewed 0431 candidate. T
 ## Notes
 
 - Planning reference bf18a9ef4f138ab7b429e76b88b27d639c2eff08 docs/handoff/apk-consolidation.md. Use task verify --profile all --command-timeout-ms 1800000 after committing. Keep stage history and validated marker. No authority is implied. Follow the explicit boundaries in this contract.
+- block: PR 12 Quality 52395213208 attempts 1 and 2 skipped the exact job. Require Actions variable APK_RELEASE_CANDIDATE_BRANCH=release/v0.6.8 and a successful retry at 8bd938b. Resume the same workspace and run work-1798495383329-7ju7gd.
