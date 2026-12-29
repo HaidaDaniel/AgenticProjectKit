@@ -83,6 +83,19 @@ Use [W2 qualification](orchestration-pin.md) and [prior publication evidence](..
 
 For the 0440 patch, explicitly set the prior stable ref to `v0.6.8` in all three modes. Use the exact 0440 candidate SHA before publication and `--ref v0.6.9` only after approval and publication. Use pnpm `12.31.0` and preserve each report outside the frozen tree.
 
+### Preparing a prior workspace
+
+In local mode pnpm compares the frozen lock with the overrides in
+`pnpm-workspace.yaml`. The first 0440 run omitted that file from the
+v0.6.8 snapshot and stopped with `ERR_PNPM_LOCKFILE_CONFIG_MISMATCH`.
+The harness now checks the workspace entry in the resolved commit and
+compares the extracted bytes with the original Git blob before installing.
+Check `snapshot-workspace-entry`, `snapshot-workspace-blob` and
+`snapshot-prior-production-install` in the upgrade evidence for v0.6.8.
+For v0.6.6 the entry lookup succeeds with empty output and no blob is
+expected. Keep the lock frozen. A preinstalled directory can help diagnose
+a failure but cannot prove that extraction from the tag worked.
+
 Historical v0.6.8 invocations (use `--output tmp/apk/<file>.json` for scratch evidence or a durable external evidence location for release records):
 
 ```sh
@@ -106,7 +119,7 @@ The harness covers every matrix row as follows:
 
 Every command records a redacted command/cwd, expected and observed exit, duration, and stdout/stderr SHA-256 plus bounded redacted summaries; missing observations, evidence fields, toolchain identity or limitations fail closed. A failed command propagates a non-zero exit and is written into the failed row; it never becomes a pass. The harness creates no Git tags, pushes no refs and edits no consumer repository.
 
-Actual toolchain limits: the harness is qualified on Linux with Node.js satisfying the package engine (`>=22.22.1`; evidence records the observed Node, pnpm and Git), pnpm `12.29.0` invoked as the pinned toolchain, Git, `tar` for local ref snapshots, and a C compiler (`cc` or `gcc`) to build the temporary `LD_PRELOAD` socket shim that denies `AF_INET`/`AF_INET6` connections during local-operation commands while preserving `fsync`. Offline npm configuration and a dead proxy provide additional guidance, not the primary boundary. macOS, Windows, musl/static binaries and environments without a C compiler are not blanket-supported by this harness; without the shim it fails closed unless the operator explicitly records the non-authoritative `--allow-network-fallback` limitation. A materialized prior/preceding local snapshot whose exact locked production dependencies are not already present needs registry access for its frozen production install; supply preinstalled snapshot directories for fully offline replay. The harness self-tests cover mode-sensitive upgrade environment selection, lockfile and remote provenance validation, JSON-capable prior gate probes, pre-tag checkout drift, stale `dist`, network-isolation fallback and evidence redaction.
+Actual toolchain limits: the harness is qualified on Linux with Node.js satisfying the package engine (`>=22.22.1`; evidence records the observed Node, pnpm and Git), the pinned pnpm toolchain (`12.29.0` for v0.6.8 and `12.31.0` for the v0.6.9 candidate), Git, `tar` for local ref snapshots, and a C compiler (`cc` or `gcc`) to build the temporary `LD_PRELOAD` socket shim that denies `AF_INET`/`AF_INET6` connections during local-operation commands while preserving `fsync`. Offline npm configuration and a dead proxy provide additional guidance, not the primary boundary. macOS, Windows, musl/static binaries and environments without a C compiler are not blanket-supported by this harness; without the shim it fails closed unless the operator explicitly records the non-authoritative `--allow-network-fallback` limitation. A materialized prior/preceding local snapshot whose exact locked production dependencies are not already present needs registry access for its frozen production install; supply preinstalled snapshot directories for fully offline replay. The harness self-tests cover mode-sensitive upgrade environment selection, lockfile and remote provenance validation, JSON-capable prior gate probes, pre-tag checkout drift, stale `dist`, network-isolation fallback and evidence redaction.
 
 ### Prior work help
 

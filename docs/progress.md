@@ -8,6 +8,12 @@ lock is byte-identical to its predecessor. See the [patch scope](releases/v0.6.9
 and [collaboration plan](roadmap.md#patch-and-collaboration-planning).
 The validated tag and the supervised pin remain separate.
 
+The first local upgrade check omitted the v0.6.8 workspace overrides
+while extracting its lockfile. The frozen install refused the snapshot.
+The [prior workspace check](releases/intermediate.md#preparing-a-prior-workspace)
+now verifies the configuration against its Git blob. The v0.6.6 control
+still exercises a tag without workspace configuration.
+
 ## Development after v0.6.8
 
 0439 reproduces a workspace lock refusal in the published reader.
