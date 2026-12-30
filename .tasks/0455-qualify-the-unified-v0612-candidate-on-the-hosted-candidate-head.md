@@ -1,6 +1,6 @@
 # Task 0455 - Qualify the unified v0.6.12 candidate on the hosted candidate head
 
-State: doing
+State: done
 Owner: apk-collaboration
 Mode: maintenance
 Lane: maintenance
