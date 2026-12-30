@@ -35,6 +35,13 @@ ADR-0154.
 
 `<taskDirectory>/backlog/<slug>.md` stores future-work cards as Git-tracked Markdown. An immutable opaque `Backlog-Id` identifies a card independently of its human-readable slug; promotion criteria carry stable local IDs. Backlog cards are deliberately outside `ProjectTask`, `TASK_STATES`, task inventories, dependency resolution, status, workers, review, evidence, and completion gates. The CLI only reads or writes bounded repository-local files; there is no second task database, service, daemon, or model runtime.
 
+## Optional collaboration
+
+[Offline discovery](guides/collaboration.md) reads bounded immutable Git
+objects using locally configured card directories. It reuses both Markdown
+parsers and stays separate from context selection and lifecycle state.
+See ADR-0157 and the [design study](research/git-collaboration.md).
+
 ## Application/runtime and repository tooling semantics
 
 Repository scanning keeps the backward-compatible flat `detectedStack` projection, but its canonical semantic view is additive: `runtime.applicationRuntimes`, `runtime.toolingStack`, `runtime.ambiguousRuntimes`, and bounded `runtime.components`. APK's root `package.json` plus pnpm lockfile is repository tooling evidence, not proof that a Python or Go application is Node.js. Strong Node evidence includes an application entrypoint, production dependency, recognized application framework, runtime script, or a discovered nested application component; a real Node frontend remains visible in a mixed repository. The optional root-manifest `runtimeManifestRole` config override is limited to `application`, `tooling`, or `mixed`, and controls ownership semantics without fabricating runtime capabilities.

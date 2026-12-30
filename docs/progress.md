@@ -1,5 +1,12 @@
 # Progress
 
+## Shared knowledge development
+
+0450 adds [offline discovery](guides/collaboration.md) for the v0.6.11
+target, following the [two-repository study](research/git-collaboration.md).
+The v0.6.10 candidate remains on its frozen revision. The development
+tree retains its package number until a separate release freeze.
+
 ## v0.6.10 candidate
 
 0446 prepares the [patch candidate](releases/v0.6.10.md) after independent

@@ -50,6 +50,7 @@ The command synopsis and option list below are rendered from `src/cli/command-re
 - `apkit backlog show <slug> [--json]` - show one backlog card by its stable slug.
 - `apkit backlog validate [--json]` - validate backlog cards and report duplicate identities or malformed Markdown.
 - `apkit backlog promote <slug> --preview|--apply [task fields] [--lists-json <json>] [--confirm <criterion-id>] [--expect-criteria <fingerprint>] [--reason <text>] [--json]` - preview or explicitly promote one card through the canonical task creator; human-only criteria require operator-asserted confirmations bound to the previewed criteria revision.
+- `apkit collaboration knowledge --ref <full-ref> --expect <commit> [--query <text>|--id <id>] [--json]` - search committed ideas and proposals offline or read one untrusted card by ID.
 - `apkit block <task-id> --owner <agent-id> [--reason <text>]` - block a task with an optional reason.
 - `apkit cancel <task-id> --owner <agent-id> [--reason <text>]` - cancel a task with an optional reason.
 - `apkit claim <task-id> --owner <agent-id>` - claim a todo task and capture its task baseline; another doing/review task in the same checkout must be released first, or work must use the coordinator `workspaces prepare` path.
@@ -144,6 +145,12 @@ The command synopsis and option list below are rendered from `src/cli/command-re
 When `workspaces create` succeeds for a task that already holds a shared reservation, the reservation is atomically handed to the new checkout so that checkout can claim and transition the task. The creator checkout is fenced out. See [task-system.md](task-system.md) and ADR-0115.
 
 Structured task verification may use `apkOperation` with `lint`, `doctor`, `sync-check`, or `status` for a local read-only APK self-check. This resolves the currently running repository APK implementation and records its package/version identity; use an ordinary explicit shell command for host-project tools or mutating APK commands such as `audit`.
+
+### Optional collaboration
+
+See the [offline discovery guide](guides/collaboration.md) for the
+approved ref, exact commit, search and read limits. The JSON output
+is advisory. No task state changes.
 
 ### Doctor installation identity
 

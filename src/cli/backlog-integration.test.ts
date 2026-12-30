@@ -344,3 +344,94 @@ test("integrated downstream-shaped fixtures keep Go, Python, and Node stacks vis
     }
   });
 });
+
+async function gitValue(root: string, ...args: string[]) {
+  return (await execFileAsync("git", args, { cwd: root })).stdout.trim();
+}
+
+async function collaborationFixture(root: string) {
+  await initializeGitRepository(root);
+  await mkdir(join(root, ".agentic"));
+  await writeFile(join(root, ".agentic/config.json"), JSON.stringify({
+    schemaVersion: 2, projectName: "Shared", defaultMode: "mvp", documentationProfile: "minimal",
+    taskDirectory: "plans/tasks", docsDirectory: "handbook",
+  }));
+  const add = await runCommand(["backlog", "add", "--title", "Investigate loader", "--motivation", "cold start", "--json"], root);
+  assert.equal(add.exitCode, 0, add.stderr);
+  const idea = JSON.parse(add.stdout);
+  const study = await runCommand(["proposal", "add", "--title", "Trial", "--kind", "research",
+    "--summary", "Warm cache", "--evidence", "19ms " + idea.id, "--json"], root);
+  assert.equal(study.exitCode, 0, study.stderr);
+  await git(root, "add", "--", ".agentic/config.json", idea.path, "handbook/proposals/trial.md");
+  await git(root, "commit", "-qm", "share");
+  const tip = await gitValue(root, "rev-parse", "HEAD");
+  const ref = "refs/remotes/team/apk/knowledge";
+  await git(root, "update-ref", ref, tip);
+  const knowledge = (...args: string[]) => runCommand(["collaboration", "knowledge", "--ref", ref,
+    "--expect", tip, "--json", ...args], root);
+  return { tip, ref, knowledge, idea };
+}
+
+test("collaboration knowledge discovers linked evidence at one local tip without switching or modifying work", async () => {
+  await withTempDirectory(async root => {
+    const { idea, tip, ref, knowledge } = await collaborationFixture(root);
+    await writeFile(join(root, idea.path), "unpublished work");
+    const before = await gitValue(root, "status", "--porcelain");
+    const topic = await knowledge("--query", "COLD START");
+    assert.equal(topic.exitCode, 0, topic.stderr);
+    const index = JSON.parse(topic.stdout);
+    assert.equal(index.advisory, true);
+    assert.equal(index.source.commit, tip);
+    assert.equal(index.source.remoteFreshness, "unknown");
+    assert.equal(index.scanned, 2);
+    assert.equal(index.items.length, 1);
+    assert.equal(index.items[0].id, idea.id);
+    assert.equal(index.items[0].markdown, undefined);
+    const linked = JSON.parse((await knowledge("--query", idea.id)).stdout).items;
+    const proposal = linked.find((item: {kind: string}) => item.kind === "proposal");
+    const card = await knowledge("--id", proposal.id);
+    assert.match(JSON.parse(card.stdout).items[0].markdown, /19ms/);
+    assert.equal(JSON.parse((await knowledge("--query", "plans/tasks")).stdout).items.length, 1);
+    assert.deepEqual(JSON.parse((await knowledge("--query", "unpublished")).stdout).items, []);
+    assert.equal(await gitValue(root, "status", "--porcelain"), before);
+    assert.equal(await gitValue(root, "rev-parse", "HEAD"), tip);
+    for (const args of [["--expect", tip], ["--query", "a", "--id", idea.id], ["--id", "missing"],
+      ["--query"], ["--apply"], ["--query", "x".repeat(201)]]) assert.equal((await knowledge(...args)).exitCode, 1);
+    await git(root, "symbolic-ref", "refs/remotes/team/HEAD", ref);
+    for (const invalid of ["HEAD", "refs/remotes/team/HEAD", ref + "~1", "refs/heads/absent", ref + ".."]) {
+      const result = await runCommand(["collaboration", "knowledge", "--ref", invalid, "--expect", tip], root);
+      assert.equal(result.exitCode, 1);
+    }
+    await git(root, "commit", "--allow-empty", "-qm", "concurrent update");
+    await git(root, "update-ref", ref, "HEAD", tip);
+    assert.equal((await knowledge()).exitCode, 1);
+  });
+});
+
+test("collaboration knowledge validates the complete union before filtering", async () => {
+  await withTempDirectory(async root => {
+    const { idea } = await collaborationFixture(root);
+    const src = join(root, idea.path);
+    const copy = join(root, "plans/tasks/backlog/second.md");
+    async function reject() {
+      await git(root, "add", "--", "plans/tasks/backlog");
+      await git(root, "commit", "-qm", "invalid");
+      const result = await runCommand(["collaboration", "knowledge", "--ref", await gitValue(root, "symbolic-ref", "HEAD"),
+        "--expect", await gitValue(root, "rev-parse", "HEAD"), "--query", "warm cache"], root);
+      assert.equal(result.exitCode, 1, result.stdout);
+      assert.equal(result.stdout, "");
+      assert.doesNotMatch(result.stderr, /private-value|fatal:/);
+    }
+    for (const bytes of [await readFile(src), Buffer.from("private-value"), Buffer.from([0xff]), Buffer.alloc(65537)]) {
+      await writeFile(copy, bytes);
+      await reject();
+    }
+    await rm(copy);
+    await fsPromises.symlink("investigate-loader.md", copy);
+    await reject();
+    await rm(copy);
+    await mkdir(copy);
+    await writeFile(join(copy, "nested.md"), "private-value");
+    await reject();
+  });
+});

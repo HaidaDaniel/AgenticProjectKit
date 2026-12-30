@@ -2,6 +2,10 @@
 
 Start with the repository's task system, current Git status, worktree inventory, open tasks and pending recoveries. Preserve uncommitted work. A branch name alone conveys no ownership, deployment status or permission to publish. All commands below run locally.
 
+For a shared research or idea ref, follow the
+[collaboration guide](collaboration.md). Read an approved revision
+without switching branches. Confirm the task contract separately.
+
 ## From a handoff to one task
 
 Read `git show <full-commit>:docs/handoff/<topic>.md` from the approved

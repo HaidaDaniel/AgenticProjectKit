@@ -3089,3 +3089,14 @@ scalar restrictions on the surrounding text. Refuse a final mapping
 separator. Check duplicates and the manager document boundary before
 identity lookup. All fields used to establish identity retain their
 existing grammar. No lock rewriting or repository exception is needed.
+
+## ADR-0157 - Read shared knowledge from an explicitly pinned Git ref
+
+Use one optional publication ref to group related ideas and proposals.
+The [design study](research/git-collaboration.md) found a conflict cost
+for concurrent writers. Prefer a designated publisher and inspected
+fast-forward updates. Resolve an approved local ref, read only bounded
+regular blobs by object ID and repeat the ref check. Keep all transport
+and publication explicit and external. The CLI validates the entire
+selected collection before search and never grants authority or promotes
+cards. Existing projects retain local operation and their configured paths.

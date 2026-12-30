@@ -22,6 +22,10 @@ async function main() {
         const { runDoctorCommand } = await import("./commands/doctor.js");
         return runDoctorCommand(argv.slice(1));
     }
+    if (argv[0] === "collaboration") {
+        const { runCollaborationCommand } = await import("./commands/collaboration.js");
+        return runCollaborationCommand(argv.slice(1));
+    }
     if (argv[0] === "workspaces" && argv[1] === "plan") {
         const { runWorkspacesCommand } = await import("./commands/workspaces.js");
         return runWorkspacesCommand(argv.slice(1));

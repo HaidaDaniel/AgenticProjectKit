@@ -2,6 +2,7 @@ import { runAgentCommand } from "./commands/agent.js";
 import { runAdoptCommand } from "./commands/adopt.js";
 import { runAnalyticsCommand } from "./commands/analytics.js";
 import { runAttentionCommand } from "./commands/attention.js";
+import { collaborationVariants, runCollaborationCommand } from "./commands/collaboration.js";
 import { runBacklogCommand } from "./commands/backlog.js";
 import { runAuditCommand } from "./commands/audit.js";
 import { runContextCommand } from "./commands/context.js";
@@ -85,6 +86,12 @@ export const PUBLIC_COMMANDS = [
             { usage: "backlog validate [--json]", description: "validate backlog cards and report duplicate identities or malformed Markdown." },
             { usage: "backlog promote <slug> --preview|--apply [task fields] [--lists-json <json>] [--confirm <criterion-id>] [--expect-criteria <fingerprint>] [--reason <text>] [--json]", description: "preview or explicitly promote one card through the canonical task creator; human-only criteria require operator-asserted confirmations bound to the previewed criteria revision." },
         ],
+    },
+    {
+        command: "collaboration",
+        summary: "Inspect explicitly shared project context offline.",
+        handler: simple(runCollaborationCommand),
+        variants: collaborationVariants,
     },
     {
         command: "block",
