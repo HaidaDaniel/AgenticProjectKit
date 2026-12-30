@@ -1,6 +1,6 @@
 # Task 0456 - Publish explicitly approved v0.6.12 and verify the remote tag
 
-State: doing
+State: done
 Owner: apk-collaboration
 Mode: maintenance
 Lane: maintenance
