@@ -57,6 +57,7 @@ Warn before reissuing an ID that is done on a different branch, names another co
 1. Add opt-in read-only comparison of explicitly selected local refs at expected full commits. Compare the project, branch, base, task ID, contract identity, state, dependencies and declared APK pin. Treat missing objects, shallow history, drift and partial publication as uncertainty.
 2. Exercise one branch with a completed handoff and another with a stale todo, an old branch with a different pin, and equal IDs with independent contracts. Separate harmless ancestry lag from actionable collisions.
 3. Show the minimal evidence to inspect before assigning work. No automatic fetch, checkout, claim, cancellation, cross-branch ownership transfer or update of the active build.
+4. Compare an inventory with more than 128 cards and a nested archive using bounded task reads. Keep the existing knowledge collection limits. Report incomplete coverage when a task scan reaches its own bound.
 
 ## Acceptance criteria
 

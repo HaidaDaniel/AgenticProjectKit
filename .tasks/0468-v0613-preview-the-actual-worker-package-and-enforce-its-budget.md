@@ -19,6 +19,7 @@ Allow a coordinator to see the actual worker inputs and cost before claiming a t
 - AGENTS.md
 - docs/task-system.md
 - src/core/work/session.ts
+- src/core/tasks/workflow.ts
 - src/core/docs/context.ts
 - src/core/docs/prompt.ts
 - docs/guides/constrained-local-execution.md
@@ -40,6 +41,7 @@ Allow a coordinator to see the actual worker inputs and cost before claiming a t
 - src/core/work/contract.ts
 - src/core/docs/context.ts
 - src/core/docs/prompt.ts
+- src/core/tasks/workflow.ts
 - src/core/tasks/inspect.ts
 - src/api/v1.ts
 - src/cli/cli.test.ts
@@ -66,6 +68,7 @@ Allow a coordinator to see the actual worker inputs and cost before claiming a t
 1. Implement work preview with task, target, role, level, budget and JSON. Expose the same projection through the supported API. Resolve required paths, dependencies, governance docs, optional reads and write-only outputs using the same builder as work.
 2. Support an explicit budget on real issuance. Return per-file units, totals, reasons and an input identity. Recheck changed task, baseline, config, files and owner before effects. Account for the planned state transition. Explain over-budget required inputs before claim.
 3. Test the additional 45679-byte decisions file, absent new outputs, repeated paths, role changes and stale previews. Verify a successful preview can be compared with the actual packet without supplying an active run or fabricating authority.
+4. Change a required input between the initial projection and auto-claim. Recheck the budget and input identity under the task lock before reserving the task. Test already-owned issuance separately before publishing a session.
 
 ## Acceptance criteria
 

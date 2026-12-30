@@ -61,6 +61,7 @@ Let a remote reader distinguish a verified completion from a progress note when 
 1. Define a minimal versioned opt-in JSON receipt for a selected task and candidate. Bind task ID, contract and epoch, reviewed SHA, build identity, required check summaries, review level, gate, lifecycle tip and known omissions. Separate observed, unverified and unavailable.
 2. Export to stdout only. Check a receipt against an explicit local revision and independently supplied identity. Make a missing source, changed digest, ambiguous branch and stale review visible. Reuse existing provenance.
 3. Test a progress-only claim of completion, missing cards, real current evidence, previous epochs and redaction. Exclude private paths, owners, prompts, arguments, tokens, log contents and arbitrary summaries by default.
+4. Test a later HEAD with unchanged task content. Take the reviewed SHA from the review evidence and report historical build identity as unavailable when it cannot be proved. The current launcher alone cannot establish that identity.
 
 ## Acceptance criteria
 

@@ -50,6 +50,7 @@ Establish reproducible performance and correctness evidence for the packaged cha
 1. Compare the v0.6.12 tag with the integrated candidate on the same host. Use generated fixtures for 164 tasks with a 329-process reference at concurrency four, 400-plus active and archived cards, a large binary-heavy repository, archive beyond the former bounds and mixed Git histories.
 2. Check exact dependency and policy parity, selected paths, required budgets, stale refusals, process count, files read, bytes decoded, peak memory, cold and warm latency, direct Git children and zero reruns of valid current evidence. Record toolchain, workload seed, ordering and sample sizes.
 3. Repeat paired runs with alternating order. Report median and tail with raw data and caveats. Use deterministic counters for CI. Inspect regressions against the earlier study and fix them in the owning task or a scoped successor before freeze. Do not promise a universal speedup.
+4. Commit sanitized samples for the pinned baseline and integrated source before verification. Bind the repeat run to the verification commit, compare measured payload identities and deterministic decisions with the tracked report, and retain each attempt including failures under a unique private qualification path outside scratch. Allow measured timings to vary.
 
 ## Acceptance criteria
 
@@ -59,7 +60,7 @@ Establish reproducible performance and correctness evidence for the packaged cha
 ## Verification
 
 - `{"id":"controls","type":"automated","required":true,"environment":"local","profile":"report","command":"node --test scripts/benchmarks/v0613.test.mjs scripts/benchmarks/verification-workflow.test.mjs","evidenceRef":"docs/research/v0613-performance.md"}`
-- `{"id":"comparison","type":"automated","required":true,"environment":"local","profile":"deterministic","evidenceType":"benchmark","command":"node scripts/benchmarks/v0613.mjs --prior-ref v0.6.12 --output tmp/apk/v0613-paired.json","evidenceRef":"docs/research/v0613-performance.json"}`
+- `{"id":"comparison","type":"automated","required":true,"environment":"local","profile":"deterministic","evidenceType":"benchmark","command":"node scripts/benchmarks/v0613.mjs --prior-ref v0.6.12 --compare docs/research/v0613-performance.json --output tmp/apk/v0613-paired.json","evidenceRef":"docs/research/v0613-performance.json"}`
 - `{"id":"docs","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"node scripts/check-docs-consistency.mjs"}`
 - `{"id":"contracts","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"node dist/cli/index.js lint --json >/dev/null && node dist/cli/index.js sync && git diff --check HEAD^ HEAD"}`
 

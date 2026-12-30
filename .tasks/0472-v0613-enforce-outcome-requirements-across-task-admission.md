@@ -20,6 +20,9 @@ Prevent a downstream implementation from becoming runnable when a finished study
 - docs/task-system.md
 - src/core/tasks/index.ts
 - src/core/tasks/workflow.ts
+- src/core/tasks/claim-recovery.ts
+- src/core/tasks/dogfood.ts
+- src/core/tasks/review.ts
 - src/core/workspaces/branch-plan.ts
 - src/core/tasks/gate.ts
 - src/core/status/index.ts
@@ -40,6 +43,9 @@ Prevent a downstream implementation from becoming runnable when a finished study
 - src/core/tasks/evidence.ts
 - src/core/tasks/outcomes.ts
 - src/core/tasks/workflow.ts
+- src/core/tasks/claim-recovery.ts
+- src/core/tasks/dogfood.ts
+- src/core/tasks/review.ts
 - src/core/tasks/gate.ts
 - src/core/tasks/inspect.ts
 - src/core/status/index.ts
@@ -75,6 +81,8 @@ Prevent a downstream implementation from becoming runnable when a finished study
 1. Introduce explicit outcome requirements on existing dependency edges. Validate IDs, duplicate and incompatible requirements, unknown results and cycles at creation and lint. Keep the legacy done-only dependency behavior for ordinary edges.
 2. Use one evaluator for graph inspection, recommendations, status, preparation, direct claim, work, verification and gate. Report the blocking parent and observed versus required result. Recheck freshness at mutation time.
 3. Use a three-task chain with a qualified-only integration and a later UI task. Test rejected, inconclusive, missing, stale, canceled, ordinary done and verified qualified parents, including archived and amended evidence.
+4. Exercise recovery to a new owner, an already-owned dogfood session and standalone review. Missing or stale parent evidence must prevent new admission through each path. Preserve release-only recovery and historical completion replay.
+5. Move a completed parent through the normal archive lifecycle. Verify its original evidence after the move and reject an edited or unproved replacement at the archive path.
 
 ## Acceptance criteria
 

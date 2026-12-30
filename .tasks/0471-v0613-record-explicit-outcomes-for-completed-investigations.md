@@ -68,6 +68,7 @@ Represent a completed experiment with a negative or inconclusive result without 
 1. Specify an opt-in outcome vocabulary and a backward-compatible representation for declaring and recording qualified, rejected and inconclusive results. Preserve existing task states. Decide how older readers refuse unsupported conditional work before it can be dispatched.
 2. Bind the result to the correct task, contract epoch, reviewed candidate and accepted evidence. Validate it with the completion path and preserve it across inspection, archive and replay. Never infer eligibility from free prose, stdout or done alone.
 3. Exercise positive, negative, inconclusive, missing, conflicting and stale outcomes. Include a recorded result on the wrong candidate and an old task without outcome fields.
+4. Demonstrate that a pre-feature reader rejects the opt-in format before dispatch while it still accepts ordinary tasks. Record the reader revision and command results. Keep the hosted tests self-contained and repeat the older-reader matrix in 0478.
 
 ## Acceptance criteria
 

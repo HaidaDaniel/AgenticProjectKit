@@ -54,12 +54,15 @@ Make all observed consumer failure modes reproducible in the public kit through 
 2. Exercise the read-only upgrade check, frozen package identity, bulk client JSON, API substitution for private imports, preview parity, historical replay and rollback. Require a matching manifest, archive integrity, launcher and dist. Test stale registration and incomplete settlement. Simulate unsupported historical inputs honestly.
 3. Retain the reviewed 0392 profile for active operations. Demonstrate separate catalog entries by immutable identity, old operation settlement, version collision refusal, and no new admission for an unknown build. Include an adoption checklist for independent coordinators.
 4. Document per-consumer remedies for locks, hooks, journals, explicit owner amendments, closed-task history, cross-branch drift and private receipts. Use one writer version per Git common directory. Do not publish local app details or change another repository.
+5. Support the same matrix through `--installed <package-directory>` for 0481 and 0482. Test this mode on a disposable installation and reject a different build with the same banner. Verify the supplied package and exercise its exported API and launcher without repacking it or falling back to local dist.
+6. Use the full-history local qualification to exercise the pinned older readers on both ordinary and conditional contracts. Verify refusal before dispatch of unsupported work. Distinguish a missing reader from an observed refusal. Keep the hosted source tests independent of historical refs.
 
 ## Acceptance criteria
 
 - Record all thirteen scenarios individually with failure controls, required action, retest and rollback. Old operations remain pinned. No fixture substitutes for actual live enrollment or changes W2.
 - Keep all legacy compatibility checks and prove an unknown identity or incomplete replay cannot be reported as ready. Ship repeatable commands for the final installed build.
 - Record the v0.6.12 control separately. Exercise two missing integrity records, eleven generated instruction exports and two customized variants without overwriting any local instructions.
+- Distinguish local fixture results from installed-package results. Only independent retrieval and comparison in release qualification can establish remote archive identity.
 
 ## Verification
 

@@ -66,9 +66,9 @@ Freeze one numeric v0.6.13 candidate containing every approved audit fix. Keep v
 ## Verification
 
 - `{"id":"frozen","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"test \"$(node -v)\" = v22.24.0 && test \"$(pnpm --version)\" = 12.31.0 && pnpm install --frozen-lockfile && git diff --exit-code -- pnpm-lock.yaml"}`
-- `{"id":"harness","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"node --test scripts/standalone-qualification.test.mjs scripts/qualify-consumers.test.mjs"}`
+- `{"id":"harness","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"node --test scripts/standalone-qualification.test.mjs scripts/qualify-consumers.test.mjs scripts/consumer-compatibility.test.mjs"}`
 - `{"id":"quality","type":"automated","required":true,"environment":"local","profile":"report","command":"pnpm release:check && changes=$(git status --porcelain --untracked-files=all --ignored=matching -- dist) && test -z \"$changes\" && git diff --exit-code && git diff --cached --exit-code","evidenceRef":"docs/releases/index.md"}`
-- `{"id":"standalone","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"node scripts/standalone-qualification.mjs --mode local --package-dir . --prior-ref v0.6.12 --output \"$(git rev-parse --git-path apk-qualification)/$(git rev-parse HEAD).json\""}`
+- `{"id":"standalone","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"d=$(git rev-parse --git-common-dir) && h=$(git rev-parse HEAD) && f=$(mktemp \"$d/apk-qualification-$h-XXXXXX.json\") && node scripts/standalone-qualification.mjs --mode local --package-dir . --prior-ref v0.6.12 --output \"$f\""}`
 - `{"id":"collaboration","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"node scripts/qualify-collaboration.mjs"}`
 - `{"id":"consumers","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"node scripts/qualify-consumers.mjs --local"}`
 - `{"id":"contracts","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"node dist/cli/index.js lint --json >/dev/null && node dist/cli/index.js sync && git diff --check HEAD^ HEAD"}`
