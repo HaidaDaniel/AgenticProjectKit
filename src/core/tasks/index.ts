@@ -7223,7 +7223,7 @@ export async function pausedCompletionIssue(
     if (conflicts.length) return `Unresolved conflict at ${JSON.stringify(conflicts[0].slice(0, 180))}. Preserve the index and resolve the integration before reclaim.`;
     const range = await listGitDagCommits(rootDirectory, pause.headSha, head);
     if (!range.commits) return `Cannot inspect the paused interval before reclaim. ${range.diagnostic}`;
-    let closed = false;
+    const terminalCards = new Set<string>();
     for (const commit of range.commits) {
       // A merge's files include ordinary inherited differences against
       // both parents. Inspect incoming commits themselves and only actual
@@ -7246,7 +7246,7 @@ export async function pausedCompletionIssue(
         const parents = await Promise.all(commit.parents.map(async sha =>
           await read(sha) ?? (archived ? read(sha, directory + path.slice(folder.length)) : undefined)));
         if (parents.every(task => task?.id === after.id && task.state === "done")) continue;
-        closed = true;
+        terminalCards.add(path);
         if (!merge && commit.files.length === 1 && !archived) continue;
         const extras = commit.files.filter(file => file !== path);
         const sample = [path, ...extras.slice(0, 3)].map(file => JSON.stringify(file.slice(0, 65))).join(", ");
@@ -7255,7 +7255,7 @@ export async function pausedCompletionIssue(
           + `Paths: ${sample}${extras.length > 3 ? " (truncated)" : ""}`;
       }
     }
-if (closed) {
+    if (terminalCards.size) {
       // Limit candidate comparisons to work under the current epoch.
       // Earlier foreign work between two handoffs is not A's own work.
       const epoch = latestTaskEpoch(records);
@@ -7264,7 +7264,11 @@ if (closed) {
       let active: string | undefined;
       let inspected = 0;
       for (const record of suffix) {
-        for (const path of Object.keys(record.dirtyFiles)) shared.add(path);
+        // A dirty terminal card can be B's earlier block/release note.
+        // Committed and epoch-carried touches still count independently.
+        for (const path of Object.keys(record.dirtyFiles)) {
+          if (!terminalCards.has(path)) shared.add(path);
+        }
         if (record.phase !== "block" && record.phase !== "release") {
           active ??= record.headSha;
         } else if (active && record.headSha) {

@@ -21865,3 +21865,42 @@ test("0613-0463 refuse a shared candidate and a direct archive closure and disti
     });
   }
 });
+
+test("0613-0463 an earlier block note on B's card is not A's shared work", async () => {
+  for (const includeCard of [false, true]) {
+    await withTempDirectory(async directory => {
+      await setupReclaimRepo(directory);
+      const a = { rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a" };
+      const b = { ...a, taskId: "0008", owner: "agent-b" };
+      const card = ".tasks/0008-bounded-task.md";
+      const progress = "docs/progress.md";
+      const git = async (...args: string[]) => execFileAsync("git", args, { cwd: directory });
+      for (const path of [".tasks/0007-scoped-task.md", card]) {
+        const { task } = await loadTaskFile(join(directory, path));
+        await writeTaskFile(join(directory, path), { ...task, allowedFiles: [...task.allowedFiles, progress] });
+      }
+      await git("add", "--", ".tasks/0007-scoped-task.md", card);
+      await git("commit", "-qm", "allow progress");
+      await claimTask(b);
+      await blockTask({ ...b, reason: "waiting for independent work" });
+      await claimTask(a);
+      await releaseTask(a);
+      assert.ok((await readTaskBaseline(directory, a.taskId))?.dirtyFiles[card]);
+      await releaseTask(b);
+      await claimTask(b);
+      await writeFile(join(directory, progress), "Independent B note\n");
+      await git("add", "--", progress, ...(includeCard ? [card] : []));
+      await git("commit", "-qm", "B candidate");
+      assert.equal((await verifyTask({ ...b, runCommand: async () => 0 })).passed, true);
+      await doneTask(b);
+      await git("add", "--", card);
+      await git("commit", "-qm", "B done");
+      await claimTask(a);
+      assert.equal((await verifyTask({ ...a, runCommand: async () => 0 })).passed, true);
+      for (const task of [a, b]) {
+        const gate = await evaluateTaskCompletionGate(task);
+        assert.equal(gate.passed, true, renderTaskCompletionGate(gate));
+      }
+    });
+  }
+});

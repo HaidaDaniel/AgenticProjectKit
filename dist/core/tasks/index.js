@@ -6048,7 +6048,7 @@ export async function pausedCompletionIssue(rootDirectory, records, snapshot) {
         const range = await listGitDagCommits(rootDirectory, pause.headSha, head);
         if (!range.commits)
             return `Cannot inspect the paused interval before reclaim. ${range.diagnostic}`;
-        let closed = false;
+        const terminalCards = new Set();
         for (const commit of range.commits) {
             // A merge's files include ordinary inherited differences against
             // both parents. Inspect incoming commits themselves and only actual
@@ -6079,7 +6079,7 @@ export async function pausedCompletionIssue(rootDirectory, records, snapshot) {
                 const parents = await Promise.all(commit.parents.map(async (sha) => await read(sha) ?? (archived ? read(sha, directory + path.slice(folder.length)) : undefined)));
                 if (parents.every(task => task?.id === after.id && task.state === "done"))
                     continue;
-                closed = true;
+                terminalCards.add(path);
                 if (!merge && commit.files.length === 1 && !archived)
                     continue;
                 const extras = commit.files.filter(file => file !== path);
@@ -6089,7 +6089,7 @@ export async function pausedCompletionIssue(rootDirectory, records, snapshot) {
                     + `Paths: ${sample}${extras.length > 3 ? " (truncated)" : ""}`;
             }
         }
-        if (closed) {
+        if (terminalCards.size) {
             // Limit candidate comparisons to work under the current epoch.
             // Earlier foreign work between two handoffs is not A's own work.
             const epoch = latestTaskEpoch(records);
@@ -6098,8 +6098,12 @@ export async function pausedCompletionIssue(rootDirectory, records, snapshot) {
             let active;
             let inspected = 0;
             for (const record of suffix) {
-                for (const path of Object.keys(record.dirtyFiles))
-                    shared.add(path);
+                // A dirty terminal card can be B's earlier block/release note.
+                // Committed and epoch-carried touches still count independently.
+                for (const path of Object.keys(record.dirtyFiles)) {
+                    if (!terminalCards.has(path))
+                        shared.add(path);
+                }
                 if (record.phase !== "block" && record.phase !== "release") {
                     active ??= record.headSha;
                 }

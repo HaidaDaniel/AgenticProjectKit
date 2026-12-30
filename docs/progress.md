@@ -20,6 +20,10 @@ Review found two additional cases. A fifth regression distinguishes
 shared candidate edits and direct archival at closure from independent
 progress and later archive movement. Both existing same-file and
 epoch-carry controls still reject already published ambiguous claims.
+A sixth regression covers a prior block note on B’s card, both with
+and without that card in B’s candidate. Both checks passed alongside
+the shared-file refusal. Dirty lifecycle notes alone do not prove
+ownership by the interrupted task.
 
 ### 0462 · Upgrade preflight
 
