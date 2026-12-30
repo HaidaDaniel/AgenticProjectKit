@@ -1,7 +1,7 @@
 # Task 0470 - v0.6.13 Reduce redundant Git work in guarded verification
 
-State: todo
-Owner: none
+State: done
+Owner: apk-v0613
 Mode: maintenance
 Lane: maintenance
 Scope: performance,verification,git
