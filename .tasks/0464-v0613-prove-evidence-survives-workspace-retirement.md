@@ -1,6 +1,6 @@
 # Task 0464 - v0.6.13 Prove evidence survives workspace retirement
 
-State: doing
+State: done
 Owner: apk-v0613
 Mode: maintenance
 Lane: maintenance
