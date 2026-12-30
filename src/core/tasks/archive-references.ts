@@ -245,19 +245,18 @@ function matcher(taskDirectory: string, targets: Target[]) {
             selfState.referenced = true;
             continue;
           }
-          if (found.length + matches.length >= limits.hits) {
-            selfState.overflow = true;
-            continue;
-          }
           found.push({ offset, target, literal });
         }
       }
     }
+    found.sort((a, b) => a.offset - b.offset);
+    const room = Math.max(0, limits.hits - matches.length);
+    if (found.length > room) selfState.overflow = true;
     let cursor = 0;
     const advance = (end: number) => {
       while (cursor < end) if (block[cursor++] === 10) line++;
     };
-    for (const { offset, target, literal } of found.sort((a, b) => a.offset - b.offset)) {
+    for (const { offset, target, literal } of found.slice(0, room)) {
       advance(offset);
       matches.push({ target, literal, line });
     }
@@ -333,9 +332,14 @@ class ArchiveSnapshot {
   }
 
   async current(checkTime: () => void): Promise<boolean> {
+    const entries = [...this.versions];
     let checked = 0;
     checkTime();
-    for (const [path, expected] of this.versions) {
+    for (const [path, expected] of entries) {
+      if (++checked % 256 === 0) checkTime();
+      if (await this.version(path) !== expected) return false;
+    }
+    for (const [path, expected] of [...entries].reverse()) {
       if (++checked % 256 === 0) checkTime();
       if (await this.version(path) !== expected) return false;
     }

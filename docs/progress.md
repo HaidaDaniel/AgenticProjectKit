@@ -23,7 +23,7 @@ terminal tasks measured 3,12 and 102 full content-scan progress events
 (times 0.71, 2.39 and 21.93 s; peak RSS 163,100, 167,632 and 193,580
 KiB on Node 26.15.0). The corrected batch apply keeps two content scans
 (preview and final revalidation) for all three batch sizes: 2,2 and 2
-events, 1.77, 1.50 and 6.52 s, peak RSS 165,744, 167,228 and 189,656
+events, 1.60, 2.15 and 11.01 s, peak RSS 171,176, 175,084 and 197,072
 KiB. Per-move checks revalidate inventory including ignored cards,
 metadata, Git index, destination ignore rules and exact source bytes
 after the metadata walk without rereading every repository file, verify
@@ -66,8 +66,25 @@ completed-batch validation, refreshes only verified hard-link aliases,
 checks the deadline immediately before mutation, wraps preflight errors
 with retry guidance, and retains the first 256 known references while
 reporting an incomplete scan. Regressions cover those counterexamples.
-Fresh review and gate remain open. No model, remote service or release
-mutation ran.
+A third independent review found seven further issues in that fix:
+post-link destination replacement could still allow unlink of the last
+original copy, cleanup could delete a sole surviving link after the
+source name disappeared, post-unlink verification errors happened
+outside rollback, the fourth post-move lstat could create a late card
+after the last inventory check, edits to earlier-sorted files during a
+forward-only witness escaped, deadline expiry during helper reads or
+final destination verification escaped, archive preflight task reads
+were unbounded/eager and could block on FIFOs, and match-ceiling
+selection used needle order instead of earliest offsets. The corrected
+implementation verifies linked identity pairs before unlink, only
+removes a created link when the other name preserves material, records
+the completed unlink for verified rollback recovery, uses forward and
+reverse metadata witnesses plus repeated final batch checks, adds
+deadline hooks before link and after post-move verification, bounds
+preflight task reads to 1 MiB with non-blocking regular-file checks and
+retry guidance, and retains the earliest 256 locations across needles.
+Regressions cover those counterexamples. Fresh review and gate remain
+open. No model, remote service or release mutation ran.
 
 ### 0468 · Worker preview and guarded issuance
 

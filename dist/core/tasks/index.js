@@ -971,6 +971,7 @@ function archivePlanError(plan) {
         ...plan.blockers.map((blocker) => `- ${blocker}`),
     ].join("\n"));
 }
+const MAX_ARCHIVE_TASK_CARD_BYTES = 1024 * 1024;
 async function pathIdentity(path) {
     try {
         const info = await lstat(path, { bigint: true });
@@ -982,54 +983,153 @@ async function pathIdentity(path) {
         throw error;
     }
 }
+function archiveFileFingerprint(info) {
+    return [info.dev, info.ino, info.mode, info.size, info.mtimeNs, info.ctimeNs].join(":");
+}
+async function readArchiveTaskFile(path, maxBytes) {
+    const inspected = await lstat(path, { bigint: true });
+    if (inspected.isSymbolicLink())
+        throw new Error(`Refusing to follow symbolic link for task storage: ${path}.`);
+    if (!inspected.isFile())
+        throw new Error(`Task storage path is not a regular file: ${path}.`);
+    if (inspected.size > BigInt(maxBytes))
+        throw new Error(`Task file exceeds the ${maxBytes}-byte safety limit: ${path}.`);
+    const noFollow = typeof constants.O_NOFOLLOW === "number" ? constants.O_NOFOLLOW : 0;
+    let handle;
+    try {
+        handle = await open(path, constants.O_RDONLY | noFollow | constants.O_NONBLOCK);
+    }
+    catch (error) {
+        if (error.code === "ELOOP") {
+            throw new Error(`Refusing to follow symbolic link for task storage: ${path}.`);
+        }
+        throw error;
+    }
+    try {
+        const before = await handle.stat({ bigint: true });
+        if (!before.isFile())
+            throw new Error(`Task storage path is not a regular file: ${path}.`);
+        if (archiveFileFingerprint(before) !== archiveFileFingerprint(inspected)) {
+            throw new Error(`Task file changed during archival preflight: ${path}.`);
+        }
+        const chunks = [];
+        const buffer = Buffer.alloc(64 * 1024);
+        let total = 0;
+        for (;;) {
+            const { bytesRead } = await handle.read(buffer, 0, buffer.length, null);
+            if (!bytesRead)
+                break;
+            total += bytesRead;
+            if (total > maxBytes)
+                throw new Error(`Task file exceeds the ${maxBytes}-byte safety limit: ${path}.`);
+            chunks.push(Buffer.from(buffer.subarray(0, bytesRead)));
+        }
+        const after = await handle.stat({ bigint: true });
+        if (archiveFileFingerprint(after) !== archiveFileFingerprint(before) || total !== Number(before.size)) {
+            throw new Error(`Task file changed during archival preflight: ${path}.`);
+        }
+        return { path, task: parseTaskMarkdown(Buffer.concat(chunks).toString("utf8")) };
+    }
+    finally {
+        await handle.close();
+    }
+}
+async function listArchiveTaskFilesBounded(rootDirectory, taskDirectory, archived, excludedPaths = []) {
+    const directory = archived ? join(rootDirectory, taskDirectory, "archive") : join(rootDirectory, taskDirectory);
+    const excluded = new Set(excludedPaths.map((path) => normalizeRepoPath(path)));
+    const entries = await readTaskInventoryDirectory(rootDirectory, directory);
+    const files = [];
+    for (const entry of entries.filter((name) => name.endsWith(".md")).sort()) {
+        const path = join(directory, entry);
+        if (archived && excluded.has(normalizeRepoPath(path)))
+            continue;
+        files.push(await readArchiveTaskFile(path, MAX_ARCHIVE_TASK_CARD_BYTES));
+    }
+    return files.sort((left, right) => {
+        const byId = taskSortValue(left.task) - taskSortValue(right.task);
+        return byId === 0 ? left.path.localeCompare(right.path) : byId;
+    });
+}
+async function verifyLinkedArchivePair(root, sourcePath, destinationPath, identity, digest) {
+    const destinationVersion = await verifyArchiveMovedFile(root, destinationPath, identity, digest);
+    const sourceVersion = await verifyArchiveMovedFile(root, sourcePath, identity, digest);
+    if (destinationVersion !== sourceVersion)
+        throw new Error("Archive linked paths do not share the verified identity.");
+    const [sourceInfo, destinationInfo] = await Promise.all([
+        lstat(join(root, sourcePath), { bigint: true }),
+        lstat(join(root, destinationPath), { bigint: true }),
+    ]);
+    if (!sourceInfo.isFile() || !destinationInfo.isFile()
+        || archiveFileFingerprint(sourceInfo) !== destinationVersion
+        || archiveFileFingerprint(destinationInfo) !== destinationVersion) {
+        throw new Error("Archive linked paths changed during verification.");
+    }
+    const expected = identity.split(":");
+    const actual = [sourceInfo.dev, sourceInfo.ino, sourceInfo.mode, sourceInfo.size, sourceInfo.mtimeNs].map(String);
+    if (expected.length !== 6 || actual.some((value, index) => value !== expected[index])) {
+        throw new Error("Archive linked identity changed during verification.");
+    }
+    return destinationVersion;
+}
 /**
  * Move without overwriting, verifying both paths before unlinking and preserving
  * any conflicting replacement instead of deleting or restoring unrelated bytes.
  */
-async function moveArchiveFile(root, sourcePath, destinationPath, identity, digest, exactSourceVersion) {
+async function moveArchiveFile(root, sourcePath, destinationPath, identity, digest, exactSourceVersion, hooks = {}) {
     const source = join(root, sourcePath);
     const destination = join(root, destinationPath);
     const initialVersion = await verifyArchiveMovedFile(root, sourcePath, identity, digest);
     if (exactSourceVersion !== undefined && initialVersion !== exactSourceVersion) {
         throw new Error(`Archive source changed before mutation: ${sourcePath}`);
     }
+    hooks.assertTime?.();
     await link(source, destination);
     let sourceRemoved = false;
     try {
-        await verifyArchiveMovedFile(root, destinationPath, identity, digest);
-        await verifyArchiveMovedFile(root, sourcePath, identity, digest);
+        await verifyLinkedArchivePair(root, sourcePath, destinationPath, identity, digest);
+        hooks.assertTime?.();
         await unlink(source);
         sourceRemoved = true;
-        return await verifyArchiveMovedFile(root, destinationPath, identity, digest);
+        hooks.onUnlinked?.();
     }
     catch (error) {
         if (!sourceRemoved) {
+            let sourcePreserved = false;
             try {
-                let destinationOwned = false;
+                await verifyArchiveMovedFile(root, sourcePath, identity, digest);
+                sourcePreserved = true;
+            }
+            catch {
+                sourcePreserved = false;
+            }
+            if (sourcePreserved) {
                 try {
                     await verifyArchiveMovedFile(root, destinationPath, identity, digest);
-                    destinationOwned = true;
-                }
-                catch {
-                    const sourceInfo = await pathIdentity(source);
-                    const destinationInfo = await pathIdentity(destination);
-                    destinationOwned = Boolean(sourceInfo && destinationInfo
-                        && sourceInfo.dev === destinationInfo.dev && sourceInfo.ino === destinationInfo.ino);
-                }
-                if (destinationOwned)
                     await unlink(destination);
-                else
-                    throw new Error(`conflicting archive material preserved at ${destinationPath}`);
+                }
+                catch (cleanupError) {
+                    throw new Error(`${archiveErrorMessage(error)}; conflicting archive material preserved at ${destinationPath}: ${archiveErrorMessage(cleanupError)}`);
+                }
+                throw error;
             }
-            catch (cleanupError) {
-                throw new Error(`${archiveErrorMessage(error)}; ${archiveErrorMessage(cleanupError)}`);
+            const sourceInfo = await pathIdentity(source);
+            const destinationInfo = await pathIdentity(destination);
+            if (sourceInfo && destinationInfo && sourceInfo.dev === destinationInfo.dev && sourceInfo.ino === destinationInfo.ino) {
+                try {
+                    await unlink(destination);
+                }
+                catch (cleanupError) {
+                    throw new Error(`${archiveErrorMessage(error)}; conflicting archive material preserved at ${destinationPath}: ${archiveErrorMessage(cleanupError)}`);
+                }
+                throw error;
             }
-        }
-        else {
-            throw new Error(`${archiveErrorMessage(error)}; conflicting archive material preserved at ${destinationPath}`);
+            throw new Error(`${archiveErrorMessage(error)}; original material is not preserved at ${sourcePath}; conflicting archive material preserved at ${destinationPath}`);
         }
         throw error;
     }
+    const finalVersion = await verifyArchiveMovedFile(root, destinationPath, identity, digest);
+    hooks.assertTime?.();
+    return finalVersion;
 }
 export async function previewArchiveTasks(rootDirectory, taskDirectory, taskIds, progress) {
     const { plans } = await inspectArchiveTasks(rootDirectory, taskDirectory, taskIds, progress);
@@ -1037,7 +1137,13 @@ export async function previewArchiveTasks(rootDirectory, taskDirectory, taskIds,
 }
 async function inspectArchiveTasks(rootDirectory, taskDirectory, taskIds, progress) {
     const root = await realpath(rootDirectory);
-    const activeFiles = await listTaskFiles(root, taskDirectory);
+    let activeFiles;
+    try {
+        activeFiles = await listArchiveTaskFilesBounded(root, taskDirectory, false);
+    }
+    catch (error) {
+        throw new Error(`Archive task inventory cannot be read safely: ${archiveErrorMessage(error)} Check inputs and re-run preview.`);
+    }
     const candidates = taskIds === undefined
         ? activeFiles.filter((file) => isArchiveTerminalState(file.task.state))
         : taskIds.map((taskId) => {
@@ -1061,7 +1167,7 @@ async function inspectArchiveTasks(rootDirectory, taskDirectory, taskIds, progre
     try {
         archivedFiles = candidates.length === 0
             ? []
-            : await listArchivedTaskFiles(root, taskDirectory, existingArchivePaths);
+            : await listArchiveTaskFilesBounded(root, taskDirectory, true, existingArchivePaths);
     }
     catch (error) {
         archiveBlockers.push(`Archive preview cannot parse existing archive files: ${archiveErrorMessage(error)}; repair the archive before moving terminal tasks.`);
@@ -1210,11 +1316,16 @@ async function applyArchiveTasks(rootDirectory, taskDirectory, taskIds, progress
                     throw new Error(`Archive destination appeared before mutation: ${plan.archivePath}`);
                 }
                 currentPreview.scan.assertTime();
-                const destinationVersion = await moveArchiveFile(root, plan.sourcePath, plan.archivePath, currentIdentity, expectedHash, currentIdentity);
                 const result = { taskId: plan.taskId, sourcePath: plan.sourcePath, archivePath: plan.archivePath };
-                const entry = { result, expectedHash, sourceIdentity: currentIdentity, destinationVersion };
-                moved.push(entry);
-                archived.push(result);
+                const entry = { result, expectedHash, sourceIdentity: currentIdentity, destinationVersion: undefined };
+                const destinationVersion = await moveArchiveFile(root, plan.sourcePath, plan.archivePath, currentIdentity, expectedHash, currentIdentity, {
+                    onUnlinked: () => {
+                        moved.push(entry);
+                        archived.push(result);
+                    },
+                    assertTime: () => currentPreview.scan.assertTime(),
+                });
+                entry.destinationVersion = destinationVersion;
                 entry.destinationVersion = await currentPreview.scan.advanceMove(plan.sourcePath, plan.archivePath, expectedHash);
             }
             const verifyCompletedBatch = async () => {
@@ -1230,6 +1341,7 @@ async function applyArchiveTasks(rootDirectory, taskDirectory, taskIds, progress
                         throw new Error(`Archive destination changed after move: ${entry.result.archivePath}`);
                     }
                 }
+                currentPreview.scan.assertTime();
             };
             if (moved.length > 0) {
                 await verifyCompletedBatch();
