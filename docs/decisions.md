@@ -3123,3 +3123,20 @@ Keep identity, live claim, epoch, prior use and acceptance decisions
 with the maintainer. The mechanical inspection cannot confer any of
 them. The worker protocol and the experimental delegation pilot remain
 separate. A future import path needs its own safety and quality study.
+
+## ADR-0160 - Qualify one release after v0.6.9
+
+Accepted on 2026-12-30. The operator selected v0.6.12 for the combined
+work from ADR-0156 through ADR-0159 and the bounded Linux process check
+in 0453. This supersedes only the schedule for unpublished milestones.
+One upgrade from v0.6.9 lets consumers validate the combined distribution
+once. It also requires testing the interaction of all changes together.
+
+Preserve the 0446 freeze and [draft PR 16](https://github.com/HaidaDaniel/AgenticProjectKit/pull/16).
+The exact job was skipped in both attempts. No release qualification
+carries over from that candidate. Retire 0447–0449 and keep v0.6.10
+and v0.6.11 out of the tag sequence. Require 0454–0457 in order with
+all [standalone requirements](releases/intermediate.md) and a fresh
+installed collaboration check. Publication requires operator approval
+of the exact tag and full SHA. The previous stable install, supervised
+profile, consumer enrollment and deployment keep their own gates.

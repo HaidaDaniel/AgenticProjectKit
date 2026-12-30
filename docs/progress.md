@@ -1,5 +1,12 @@
 # Progress
 
+## Unified v0.6.12 candidate
+
+0454 combines 0445–0446 and 0450–0453 in the [new candidate](releases/v0.6.12.md).
+The [updated plan](roadmap.md#targets-through-v0612) requires one
+upgrade and rollback cycle from v0.6.9, fresh remote qualification,
+explicit tag approval, post-tag checks and separate stable promotion.
+
 ## Linux process inspection
 
 0453 addresses two workspace cleanup failures in
@@ -15,7 +22,7 @@ candidate and recorded removal operations unchanged.
 0452 adds [packet drafting and inspection](guides/collaboration.md#inspect-a-proposed-external-contribution)
 for the v0.6.12 target. No automatic dispatch or import is enabled.
 The independent reader and advisory summary remain optional.
-Release qualification for the feature milestones remains separate.
+Qualification now covers the combined package.
 
 ## Advisory development status
 
@@ -25,18 +32,18 @@ Readers must recheck the canonical checkout before accepting work.
 
 ## Shared knowledge development
 
-0450 adds [offline discovery](guides/collaboration.md) for the v0.6.11
-target, following the [two-repository study](research/git-collaboration.md).
-The v0.6.10 candidate remains on its frozen revision. The development
-tree retains its package number until a separate release freeze.
+0450 adds [offline discovery](guides/collaboration.md) following
+the [two-repository study](research/git-collaboration.md).
+The former v0.6.11 milestone is included in v0.6.12.
 
-## v0.6.10 candidate
+## Historical v0.6.10 candidate
 
-0446 prepares the [patch candidate](releases/v0.6.10.md) after independent
-review and completion of 0445. Keep installation guidance on v0.6.9 until
-the [release procedure](releases/intermediate.md#publication-procedure)
-and a separate promotion. The [next milestones](roadmap.md#targets-through-v0612)
-keep collaboration features outside this patch.
+0446 froze the [patch candidate](releases/v0.6.10.md) at
+`8c0967ab74584954f86ebce11063e5891e174764`. Task 0447 stopped when
+the [first](https://github.com/HaidaDaniel/AgenticProjectKit/actions/runs/52722521019/job/163171576313)
+and [second](https://github.com/HaidaDaniel/AgenticProjectKit/actions/runs/52722521019/job/163179813033)
+exact checkouts were skipped. Tasks 0447–0449 were canceled under
+the unified plan. Preserve the original draft, branch and checks.
 
 ## Workspace diagnostics
 

@@ -46,25 +46,29 @@ checkout and installation by SHA, 0442 published and tested v0.6.9.
 
 ### Targets through v0.6.12
 
-The operator selected the following sequence on 2026-12-30. The three
-collaboration ideas from the v0.6.9 planning window retain their original
-rationale, status and human promotion criteria. Each implementation needs
-its own reviewed task contract. The planning handoff is
-`ace56ac0271b57a65fec8a41e61c7608cf11945d:docs/handoff/apk-through-v0612.md`
-on the separate local planning branch.
+On 2026-12-30 the operator consolidated the unpublished milestones into
+[one v0.6.12 candidate](releases/v0.6.12.md) under
+[ADR-0160](decisions.md#adr-0160---qualify-one-release-after-v069).
+The next upgrade starts at the validated v0.6.9 tag.
 
-| Target | Scope | Required demonstration |
+| Original target | Included work | Verification |
 | --- | --- | --- |
-| [v0.6.10 candidate](releases/v0.6.10.md) | Preserve diagnosis when plain pnpm warnings contain quotes | Reproduce the earlier refusal, match four generated locks, preserve strict identity checks and qualify upgrade and rollback with v0.6.9 |
-| v0.6.11 | [Shared backlog and research](../.tasks/backlog/git-shared-knowledge.md) | Compare one and two refs. A new reader finds a problem and its evidence offline at a pinned revision. Concurrent corrections preserve both authors' work. |
-| v0.6.12 | Manual [development snapshot](../.tasks/backlog/git-development-snapshot.md) and [external contribution interface](../.tasks/backlog/external-agent-contributions.md) | Demonstrate redaction, stale and divergent views, and bounded packet inspection. Require live ownership checks. No automatic acceptance. |
+| v0.6.10 | 0445–0446, pnpm warnings with quotes | Keep the original freeze and both skipped exact checks. Repeat installation and negative controls at the new SHA. |
+| v0.6.11 | 0450, [shared backlog and research](guides/collaboration.md) | Check pinned local reads, stale refs and reviewed publication after the [two-repository study](research/git-collaboration.md). |
+| v0.6.12 | 0451–0452, advisory status and proposed edits | Verify explicit selection, redaction, history, current contracts, digests and inert proposals. |
+| Recovery | 0453, disappearing procfs entries | Check one bounded retry, live survivors, interrupted scans and continued cleanup refusal on uncertainty. |
 
-Each release requires a distinct frozen commit, [standalone qualification](releases/intermediate.md),
-exact hosted checkout, independent review, explicit publication approval
-for that SHA, post-tag evidence and separate promotion. Discovery may
-continue while a previous release awaits external evidence. Reintegrate
-all reviewed records before freezing the next candidate. Consumer rollout
-requires its own reviewed lock changes, checks and rollback plan.
+Tasks 0447–0449 were canceled. Preserve the historical planning
+commit `ace56ac0271b57a65fec8a41e61c7608cf11945d`. The replacement
+handoff is `e06921031deb654d9e9b7d5605b70ae90763dc2c:docs/handoff/unified-v0612.md`
+on the local planning branch.
+
+0454 freezes the combined build. 0455 requires a successful exact
+hosted checkout, remote installation and independent release review.
+0456 requires separate tag approval for the full SHA and post-tag
+qualification. 0457 covers authorized stable guidance. Follow the
+[release procedure](releases/intermediate.md#publication-procedure).
+Each consumer needs its own reviewed lock changes, checks and rollback.
 
 Keep the 0415 manual delegation pilot separate for evaluation in v0.7.0.
 Reconsider automatic status publication in v0.7.1 after the manual trial.

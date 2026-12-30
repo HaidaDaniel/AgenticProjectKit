@@ -2,8 +2,11 @@
 
 <!-- APK_VALIDATED_RELEASE: v0.6.9 -->
 
-The current package/candidate version is `0.6.10`.
-The [patch candidate](v0.6.10.md) covers plain pnpm deprecation messages.
+The current package/candidate version is `0.6.12`.
+The [combined candidate](v0.6.12.md) includes workspace diagnostics,
+Linux process inspection and optional Git collaboration.
+The [v0.6.10 freeze](v0.6.10.md) is retained for historical review.
+Neither v0.6.10 nor v0.6.11 is an installation step.
 
 The latest validated tagged release is [v0.6.9](v0.6.9.md).
 The annotated tag `7e21115352a6c6300d96af5a92d64963bcf86f76` peels to
