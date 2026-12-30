@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
-import { lstat, open, opendir, realpath } from "node:fs/promises";
+import { lstat, open, opendir, readdir, realpath } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { observedExecFile } from "../perf/index.js";
 import { lifecycleGitArgs, lifecycleGitEnvironment, rejectGitAuthorityOverrides } from "../repository/lifecycle-sources.js";
@@ -117,6 +117,86 @@ async function inventory(root, taskDirectory, cards, isGit, checkTime) {
     }
     return [...paths].sort();
 }
+async function taskCardPaths(root, taskDirectory, checkTime) {
+    const cards = [];
+    for (const directory of [taskDirectory, `${taskDirectory}/archive`]) {
+        let entries;
+        try {
+            entries = await readdir(join(root, directory));
+        }
+        catch (error) {
+            const code = error.code;
+            if (code !== "ENOENT")
+                throw error;
+            if (directory === taskDirectory)
+                throw new Error("Task directory is missing.");
+            try {
+                await lstat(join(root, directory));
+            }
+            catch (lstatError) {
+                if (lstatError.code === "ENOENT")
+                    continue;
+                throw lstatError;
+            }
+            throw new Error("Task archive path is not readable as a directory.");
+        }
+        if (entries.length > limits.files)
+            throw new Error("Task card directory entry limit exceeded.");
+        for (const name of entries) {
+            checkTime();
+            if (!name.endsWith(".md"))
+                continue;
+            if (name.includes("\\") || name.includes("\uFFFD"))
+                throw new Error("Ambiguous directory entry.");
+            cards.push(`${directory}/${name}`);
+        }
+    }
+    return cards;
+}
+/** Verify the exact regular file moved into the archive before trusting its new path. */
+export async function verifyArchiveMovedFile(rootDirectory, relativePath, expectedIdentity, expectedDigest) {
+    if (isAbsolute(relativePath) || relativePath.includes("\\")
+        || relativePath.split("/").some(part => !part || part === "." || part === "..")) {
+        throw new Error("Unrepresentable archive file path.");
+    }
+    const handle = await open(join(rootDirectory, relativePath), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    try {
+        const info = await handle.stat({ bigint: true });
+        if (!info.isFile())
+            throw new Error(`Archive file ${JSON.stringify(relativePath)} is not a regular file.`);
+        const expected = expectedIdentity.split(":");
+        const actual = [info.dev, info.ino, info.mode, info.size, info.mtimeNs].map(String);
+        if (expected.length !== 6 || actual.some((value, index) => value !== expected[index])) {
+            throw new Error(`Archive file ${JSON.stringify(relativePath)} identity changed.`);
+        }
+        const size = Number(info.size);
+        const hash = createHash("sha256");
+        const buffer = Buffer.alloc(chunk);
+        let total = 0;
+        for (;;) {
+            const { bytesRead } = await handle.read(buffer, 0, buffer.length, null);
+            if (!bytesRead)
+                break;
+            total += bytesRead;
+            if (total > size)
+                throw new Error(`Archive file ${JSON.stringify(relativePath)} changed during verification.`);
+            hash.update(buffer.subarray(0, bytesRead));
+        }
+        if (total !== size || (await handle.read(buffer, 0, 1, null)).bytesRead) {
+            throw new Error(`Archive file ${JSON.stringify(relativePath)} changed during verification.`);
+        }
+        const after = await handle.stat({ bigint: true });
+        if (snapshotFingerprint(after) !== snapshotFingerprint(info)) {
+            throw new Error(`Archive file ${JSON.stringify(relativePath)} changed during verification.`);
+        }
+        if (hash.digest("hex") !== expectedDigest)
+            throw new Error(`Archive file ${JSON.stringify(relativePath)} content changed.`);
+        return snapshotFingerprint(after);
+    }
+    finally {
+        await handle.close();
+    }
+}
 function matcher(taskDirectory, targets) {
     const needles = targets.flatMap(target => [target.source, target.source.replace(/\//g, "\\")]
         .map(literal => ({ target, literal, needle: Buffer.from(literal) })));
@@ -124,13 +204,17 @@ function matcher(taskDirectory, targets) {
     if (overlap > chunk || targets.length > 4096)
         throw new Error("Task search input exceeds the safety limit.");
     const prefixes = [Buffer.from(taskDirectory + "/"), Buffer.from(taskDirectory.replace(/\//g, "\\") + "\\")];
-    function search(block, committed, line, matches) {
+    function search(block, committed, line, matches, selfSource, selfState) {
         // Each start position belongs to exactly one committed prefix. Delay the
         // remaining starts (and their newlines) until there is enough lookahead.
         const found = [];
         if (prefixes.some(prefix => block.includes(prefix))) {
             for (const { needle, target, literal } of needles) {
                 for (let offset = block.indexOf(needle); offset >= 0 && offset < committed; offset = block.indexOf(needle, offset + 1)) {
+                    if (target.source === selfSource) {
+                        selfState.referenced = true;
+                        continue;
+                    }
                     if (found.length + matches.length >= limits.hits)
                         throw new Error("Reference match limit exceeded.");
                     found.push({ offset, target, literal });
@@ -236,15 +320,34 @@ class ArchiveSnapshot {
             throw new Error("Archive destination directory is missing.");
         await this.refreshPathAndAncestors(dirname(path));
     }
-    async acceptMove(source, destination) {
+    fileIdentity(path) {
+        const version = this.versions.get(join(this.root, path));
+        if (!version || version === "ENOENT")
+            throw new Error(`Archive source identity is unavailable for ${JSON.stringify(path)}.`);
+        return version;
+    }
+    async acceptMove(source, destination, digest) {
         const sourcePath = join(this.root, source);
         const destinationPath = join(this.root, destination);
+        const expectedIdentity = this.fileIdentity(source);
         const absent = await this.version(sourcePath);
         if (absent !== "ENOENT")
             throw new Error("Archive source changed during move.");
+        const destinationVersion = await verifyArchiveMovedFile(this.root, destination, expectedIdentity, digest);
         this.paths = [...this.paths.filter(path => path !== source), destination].sort();
         this.versions.set(sourcePath, absent);
-        await this.refreshPathAndAncestors(destinationPath);
+        this.versions.set(destinationPath, destinationVersion);
+        let directory = dirname(destinationPath);
+        for (;;) {
+            await this.refresh(directory);
+            if (directory === this.root)
+                break;
+            const parent = dirname(directory);
+            if (parent === directory)
+                throw new Error("Archive path has no repository root.");
+            directory = parent;
+        }
+        return destinationVersion;
     }
 }
 export async function scanArchiveReferences(directory, taskDirectory, targets, active, archived, progress) {
@@ -257,6 +360,7 @@ export async function scanArchiveReferences(directory, taskDirectory, targets, a
         validate: async () => { },
         acceptDirectory: async () => { },
         advanceMove: async () => { throw new Error("Archive scan has no candidates."); },
+        fileIdentity: () => { throw new Error("Archive scan has no candidates."); },
     };
     if (!targets.length) {
         stats.complete = true;
@@ -265,10 +369,9 @@ export async function scanArchiveReferences(directory, taskDirectory, targets, a
     const started = performance.now();
     const checkTime = () => {
         if (performance.now() - started > limits.millis)
-            throw new Error("Scan time limit exceeded.");
+            throw new Error("Archive scan time limit exceeded. Check inputs and re-run preview.");
     };
     let current = "";
-    let cards = [...active, ...archived];
     let snapshot;
     let root = "";
     try {
@@ -277,7 +380,7 @@ export async function scanArchiveReferences(directory, taskDirectory, targets, a
         if (!await snapshot.observe(root))
             throw new Error("Missing archive scan root.");
         const index = result.index = await indexVersion(root);
-        const list = () => inventory(root, taskDirectory, cards, index !== undefined, checkTime);
+        const list = async () => inventory(root, taskDirectory, await taskCardPaths(root, taskDirectory, checkTime), index !== undefined, checkTime);
         snapshot.paths = await list();
         const paths = snapshot.paths;
         const { overlap, search } = matcher(taskDirectory, targets);
@@ -290,8 +393,8 @@ export async function scanArchiveReferences(directory, taskDirectory, targets, a
         let nextBytes = 64 * 1024 * 1024;
         result.validate = async () => {
             checkTime();
-            if (!snapshot || await realpath(directory) !== root || JSON.stringify(await list()) !== JSON.stringify(snapshot.paths)
-                || !await snapshot.current(checkTime) || await indexVersion(root) !== index) {
+            if (!snapshot || await realpath(directory) !== root || !await snapshot.current(checkTime)
+                || JSON.stringify(await list()) !== JSON.stringify(snapshot.paths) || await indexVersion(root) !== index) {
                 throw new Error("Archive inputs or Git index changed. Re-run preview and apply.");
             }
             checkTime();
@@ -306,10 +409,15 @@ export async function scanArchiveReferences(directory, taskDirectory, targets, a
             if (!snapshot)
                 throw new Error("Archive scan is incomplete.");
             checkTime();
-            await snapshot.acceptMove(source, destination);
-            cards = [...cards.filter(path => path !== source), destination];
+            const version = await snapshot.acceptMove(source, destination, digest);
             contents.set(destination, digest);
             contents.delete(source);
+            return version;
+        };
+        result.fileIdentity = (path) => {
+            if (!snapshot)
+                throw new Error("Archive scan is incomplete.");
+            return snapshot.fileIdentity(path);
         };
         for (const path of paths) {
             current = path;
@@ -319,6 +427,7 @@ export async function scanArchiveReferences(directory, taskDirectory, targets, a
                 throw new Error("Missing file.");
             const handle = await open(full, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
             let hits = [];
+            const selfState = { referenced: false };
             try {
                 const info = await handle.stat({ bigint: true });
                 if (!info.isFile() || !snapshot.matches(full, info))
@@ -341,7 +450,7 @@ export async function scanArchiveReferences(directory, taskDirectory, targets, a
                     const length = carry + bytesRead;
                     if (size > chunk) {
                         const committed = total === size ? length : Math.max(0, length - overlap);
-                        line = search(data.subarray(0, length), committed, line, hits);
+                        line = search(data.subarray(0, length), committed, line, hits, path, selfState);
                         data.copyWithin(0, committed, length);
                         carry = length - committed;
                     }
@@ -357,25 +466,15 @@ export async function scanArchiveReferences(directory, taskDirectory, targets, a
                 }
                 const digest = hash.digest("hex");
                 contents.set(path, digest);
-                if (size <= chunk) {
-                    const prior = cache.get(digest);
-                    if (prior) {
-                        hits = prior;
-                        stats.reused++;
-                    }
-                    else {
-                        search(data.subarray(0, size), size, 1, hits);
-                        if (cache.size < limits.cache)
-                            cache.set(digest, hits);
-                    }
+                const prior = cache.get(digest);
+                if (prior) {
+                    hits = prior.filter(hit => hit.target.source !== path);
+                    stats.reused++;
                 }
                 else {
-                    const prior = cache.get(digest);
-                    if (prior) {
-                        hits = prior;
-                        stats.reused++;
-                    }
-                    else if (cache.size < limits.cache)
+                    if (size <= chunk)
+                        search(data.subarray(0, size), size, 1, hits, path, selfState);
+                    if (!selfState.referenced && cache.size < limits.cache)
                         cache.set(digest, hits);
                 }
             }
