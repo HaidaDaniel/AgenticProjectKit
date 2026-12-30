@@ -1,6 +1,6 @@
 # Task 0450 - Discover shared Git backlog and proposal evidence at an exact local revision
 
-State: doing
+State: review
 Owner: apk-collaboration
 Mode: maintenance
 Lane: maintenance

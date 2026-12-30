@@ -88,7 +88,8 @@ A missing collection is empty. Each directory may use up to 12 portable
 components and 240 characters. Only direct regular mode 100644 Markdown
 cards with valid slugs are accepted. The combined maximum is 128 cards
 and 1 MiB, with 64 KiB per backlog card and 128 KiB per proposal.
-Directory listings are bounded at 256 KiB. Git calls share a ten-second
+Each raw tree, including parent directories, is limited to 256 KiB and
+4,096 entries with UTF-8 names. Proposal successors must exist in the collection. Git calls share a ten-second
 budget with a three-second limit per call. Keep each ID unique across
 both collections. A link, a nested tree, invalid UTF-8, an unsupported
 card, an ambiguous ID or incomplete object access stops the read.

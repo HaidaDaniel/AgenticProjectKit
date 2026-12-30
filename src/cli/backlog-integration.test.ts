@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import fsPromises, { cp, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
@@ -433,5 +433,45 @@ test("collaboration knowledge validates the complete union before filtering", as
     await mkdir(copy);
     await writeFile(join(copy, "nested.md"), "private-value");
     await reject();
+  });
+});
+
+test("collaboration knowledge rejects ambiguous raw trees and isolates Git configuration", async () => {
+  await withTempDirectory(async root => {
+    const { tip, ref, idea, knowledge } = await collaborationFixture(root);
+    const config = join(root, "global");
+    const trace = join(root, "trace");
+    await git(root, "config", "--file", config, "trace2.eventTarget", trace);
+    const oldConfig = process.env.GIT_CONFIG_GLOBAL;
+    try {
+      process.env.GIT_CONFIG_GLOBAL = config;
+      assert.equal((await knowledge()).exitCode, 0);
+      await assert.rejects(stat(trace), { code: "ENOENT" });
+    } finally {
+      if (oldConfig === undefined) delete process.env.GIT_CONFIG_GLOBAL;
+      else process.env.GIT_CONFIG_GLOBAL = oldConfig;
+    }
+    const object = (type: string, input: Buffer | string) =>
+      execFileSync("git", ["hash-object", "-w", "--stdin", "--literally", "-t", type], { cwd: root, input }).toString().trim();
+    const entry = (mode: string, name: string, oid: string) =>
+      Buffer.concat([Buffer.from(mode + " " + name + "\0"), Buffer.from(oid, "hex")]);
+    const tree = (name: string, oid: string) => object("tree", entry("40000", name, oid));
+    const one = await gitValue(root, "rev-parse", tip + ":" + idea.path);
+    const two = object("blob", (await readFile(join(root, idea.path), "utf8")).replace(idea.id, "another"));
+    const invalid = [
+      object("tree", Buffer.concat([entry("100644", "x.md", one), entry("100644", "x.md", two)])),
+      object("tree", entry("100664", "x.md", one)), tip,
+    ].map(oid => tree("plans", tree("tasks", tree("backlog", oid))));
+    const successor = object("blob", "# Study\nProposal-Id: P1\nKind: research\nStatus: superseded\nCreated: 2025-01-01\n" +
+      "Superseded-By: P2\n## Summary\nfoo\n## Decision history\n- 2025-01-01 | superseded | unassigned | " +
+      "a".repeat(64) + " | obsolete | P2\n");
+    invalid.push(tree("handbook", tree("proposals", object("tree", entry("100644", "test.md", successor)))));
+    for (const oid of invalid) {
+      const commit = await gitValue(root, "commit-tree", oid, "-m", "unsupported lookups");
+      await git(root, "update-ref", ref, commit);
+      const result = await runCommand(["collaboration", "knowledge", "--ref", ref, "--expect", commit], root);
+      assert.equal(result.exitCode, 1, result.stdout);
+      if (oid === invalid.at(-1)) assert.match(result.stderr, /Missing successor/);
+    }
   });
 });

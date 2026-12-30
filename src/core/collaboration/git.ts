@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { devNull } from "node:os";
 import { realpathSync } from "node:fs";
 import { performance } from "node:perf_hooks";
 
@@ -30,7 +31,8 @@ export function localGit(root: string) {
     requireValid(timeout > 0, "Collaboration read timed out.");
     const result = spawnSync("git", lifecycleGitArgs(["--literal-pathspecs", ...args]), {
       cwd: root, input, timeout: Math.min(3000, timeout), maxBuffer, windowsHide: true,
-      env: { ...lifecycleGitEnvironment(true, false), GIT_ALLOW_PROTOCOL: "", GIT_TERMINAL_PROMPT: "0" },
+      env: { ...lifecycleGitEnvironment(true, false), GIT_CONFIG_GLOBAL: devNull, GIT_CONFIG_SYSTEM: devNull,
+        GIT_CONFIG_NOSYSTEM: "1", GIT_ALLOW_PROTOCOL: "", GIT_TERMINAL_PROMPT: "0" },
     });
     requireValid(!result.error && result.status === 0 && !result.stderr.length,
       "Local Git data unavailable, incomplete or over budget.");
@@ -49,42 +51,73 @@ export function pinnedRef(root: string, ref: string, expected: string) {
     "Run from the repository root.");
   function checkTip() {
     const fields = decode(git(["for-each-ref", "--count=2",
-      "--format=%(refname)%00%(objectname)%00%(objecttype)%00%(symref)%00%(committerdate:unix)", ref])).split("\0");
-    requireValid(fields.length === 5 && fields[0] === ref && fields[1] === expected &&
-      fields[2] === "commit" && !fields[3] && /^\d+\n$/.test(fields[4]),
+      "--format=%(refname)%00%(objectname)%00%(objecttype)%00%(symref)%00%(tree)%00%(committerdate:unix)", ref])).split("\0");
+    requireValid(fields.length === 6 && fields[0] === ref && fields[1] === expected &&
+      fields[2] === "commit" && !fields[3] && COMMIT.test(fields[4]) && /^\d+\n$/.test(fields[5]),
     "Missing, symbolic or changed ref. Inspect its exact local tip.");
-    return Number(fields[4]) * 1000;
+    return { rootTree: fields[4], timestamp: Number(fields[5]) * 1000 };
   }
-  const timestamp = checkTip();
+  const { rootTree, timestamp } = checkTip();
   requireValid(Number.isFinite(new Date(timestamp).getTime()), "Invalid Git timestamp.");
   const source = {
     ref, commit: expected, committedAt: new Date(timestamp).toISOString(),
     ageSeconds: Math.floor((Date.now() - timestamp) / 1000), remoteFreshness: "unknown",
   };
-  return { git, source, checkTip };
+  return { git, rootTree, source, checkTip };
 }
 
-// Walk the directory chain explicitly. A link in place of a parent must not
-// look like an empty search result.
-export function directoryEntries(git: Reader, commit: string, directory: string): BlobEntry[] {
+// ls-tree normalizes modes and may descend into a commit referenced as a
+// directory. Inspect the actual tree object and preserve its exact modes.
+function treeEntries(git: Reader, oid: string) {
+  const data = git(["cat-file", "--batch"], oid + "\n");
+  const start = data.indexOf(10) + 1;
+  requireValid(start > 0 && data.at(-1) === 10 &&
+    data.subarray(0, start).equals(Buffer.from(`${oid} tree ${data.length - start - 1}\n`)), "Expected a regular Git tree.");
+  const entries = new Map<string, { mode: string; oid: string }>();
+  let previous: Buffer | undefined;
+  for (let pos = start; pos < data.length - 1;) {
+    const end = data.indexOf(0, pos);
+    requireValid(end > pos && end + 21 < data.length && end - pos <= 263 && entries.size < 4096, "Malformed Git tree.");
+    const raw = decode(data.subarray(pos, end));
+    const match = /^(40000|100644|100755|120000|160000) ([^/]+)$/.exec(raw);
+    requireValid(match && ![".", "..", ".git"].includes(match[2].toLowerCase()) && !entries.has(match[2]),
+      "Unsafe or duplicate Git tree entry.");
+    const [, mode, name] = match;
+    const order = Buffer.from(mode === "40000" ? name + "/" : name);
+    requireValid(!previous || previous.compare(order) < 0, "Unordered Git tree.");
+    previous = order;
+    entries.set(name, { mode, oid: data.subarray(end + 1, end + 21).toString("hex") });
+    pos = end + 21;
+  }
+  return entries;
+}
+
+export function directoryEntries(git: Reader, rootTree: string, directory: string): BlobEntry[] {
   const parts = directory.split("/");
   requireValid(parts.length <= 12 && directory.length <= 240 && parts.every(part =>
     /^[a-zA-Z0-9_.-]+$/.test(part) && ![".", "..", ".git"].includes(part.toLowerCase())),
   "Unsupported collaboration directory.");
-  let tree = commit;
+  let tree = rootTree;
   for (const part of parts) {
-    const entry = decode(git(["ls-tree", "-z", tree, "--", part]));
+    const entry = treeEntries(git, tree).get(part);
     if (!entry) return [];
-    const match = /^040000 tree ([a-f0-9]{40})\t([^\0]+)\0$/.exec(entry);
-    requireValid(match && match[2] === part, "Expected a regular Git tree.");
-    tree = match[1];
+    requireValid(entry.mode === "40000", "Expected a directory.");
+    tree = entry.oid;
   }
-  const entries = decode(git(["ls-tree", "-zl", tree])).split("\0");
-  requireValid(entries.pop() === "" && entries.length <= 128, "Incomplete or oversized directory.");
-  return entries.map(entry => {
-    const match = /^100644 blob ([a-f0-9]{40}) +(\d+)\t([a-z0-9][a-z0-9.-]{0,95})$/.exec(entry);
-    requireValid(match, "Unexpected file, link or nested tree in collaboration directory.");
-    return { path: directory + "/" + match[3], oid: match[1], bytes: Number(match[2]) };
+  const entries = [...treeEntries(git, tree)];
+  requireValid(entries.length <= 128, "Oversized directory.");
+  if (!entries.length) return [];
+  for (const [name, entry] of entries) {
+    requireValid(entry.mode === "100644" && /^[a-z0-9][a-z0-9.-]{0,95}$/.test(name),
+      "Unexpected file, link or nested tree in collaboration directory.");
+  }
+  const sizes = decode(git(["cat-file", "--batch-check"], entries.map(([, e]) => e.oid + "\n").join(""))).split("\n");
+  requireValid(sizes.pop() === "" && sizes.length === entries.length, "Incomplete object list.");
+  return entries.map(([name, { oid }], i) => {
+    const header = sizes[i].split(" ");
+    requireValid(header.length === 3 && header[0] === oid && header[1] === "blob" && /^\d+$/.test(header[2]),
+      "Expected a local blob.");
+    return { path: directory + "/" + name, oid, bytes: Number(header[2]) };
   });
 }
 
