@@ -1,5 +1,14 @@
 # Progress
 
+## Published v0.6.12 tag
+
+0456 published the annotated [v0.6.12 tag](https://github.com/HaidaDaniel/AgenticProjectKit/tree/v0.6.12)
+on `fc1ea77`. The [post-tag checks](delivery/workflow-v0.6.12-post-release.md)
+confirmed the published object, all 222 expected command outcomes,
+the installed package and rollback to v0.6.9 on a disposable copy.
+The stable install guidance stays on v0.6.9 pending separate promotion
+in 0457. The supervised pin remains unchanged.
+
 ## Hosted qualification of v0.6.12
 
 0454 passed local qualification, independent review and gate on
