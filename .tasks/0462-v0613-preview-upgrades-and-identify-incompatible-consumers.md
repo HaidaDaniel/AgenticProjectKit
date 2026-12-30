@@ -1,7 +1,7 @@
 # Task 0462 - v0.6.13 Preview upgrades and identify incompatible consumers
 
-State: todo
-Owner: none
+State: doing
+Owner: apk-v0613
 Mode: maintenance
 Lane: maintenance
 Scope: upgrade,identity,lint,cli

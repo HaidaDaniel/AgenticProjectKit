@@ -279,6 +279,8 @@ export function inspectLock(text, pin, section) {
             return unknown("unsupported-version");
         if (source.version && version !== source.version)
             return mismatch("version-disagrees");
+        if (!resolution.has("integrity"))
+            return unknown("missing-integrity");
         const integrity = field(resolution, "integrity");
         if (!canonicalIntegrity(integrity))
             return unknown("unsupported-integrity");

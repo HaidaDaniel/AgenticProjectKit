@@ -44,6 +44,27 @@ A new entry in a consumer's reviewed catalog needs all of these fields.
   unversioned operation needs unambiguous legacy proof or an inspection
   hold. Never adopt a different profile on resume.
 
+## Preflight from an isolated target
+
+Use the [upgrade check](installation-identity.md#upgrade-readiness) before
+switching. Preserve a copy first. Resolve each blocker with the owner and
+repeat the check. Never bypass a lint hook to land a pin change. Inspect
+unfinished claims and runs in every linked checkout. A compatible marker
+cannot rule out another running writer. `writer-incompatible` or an
+unsettled verification requires recovery with the original version.
+
+`rollback.metadata` records only the availability of consistent local pin,
+lock and installed version information. `priorReader` checks the known
+v0.6.6 and 0392 exclusion limits of 128 paths and 64 commits against merged
+evidence. A missing journal leaves replay unproven. Preserve larger records
+intact and keep a compatible reader. Always prove actual restoration and
+historical gates on a disposable copy before rollout.
+
+`supervised.declaredPin` compares the project declaration with 0392.
+Even a local pass leaves the target ineligible without separate review of
+the immutable source, archive, installed bytes, enrollment and operations.
+Keep the existing profile available for settlement.
+
 ## Orchestrator changes to review separately
 
 The following map comes from a read-only inspection of revision

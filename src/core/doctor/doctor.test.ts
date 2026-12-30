@@ -1,3 +1,6 @@
+import { checkUpgrade } from "./upgrade.js";
+import { syncAgentExports } from "../sync/index.js";
+import { initProject } from "../init/index.js";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
@@ -845,5 +848,99 @@ test("doctor ignore inspection is byte-for-byte read-only", async () => {
       assert.equal(await readFile(join(root, ".gitignore"), "utf8"), ignoreBefore);
       assert.equal(await readFile(join(root, "README.md"), "utf8"), readmeBefore);
     });
+  });
+});
+
+async function upgradeFixture(root: string) {
+  execFileSync("git", ["init", "-q"], { cwd: root });
+  await initProject(root);
+  await syncAgentExports(root, { write: true });
+  await pinnedFixture(root);
+  await writeFile(join(root, "package.json"), JSON.stringify({
+    packageManager: "pnpm@12.31.0", devDependencies: { "agentic-project-kit": apkPin },
+  }));
+  const main = "dist/cli/index.js";
+  const bin = { apk: main, apkit: main, "agentic-project-kit": main };
+  for (const [folder, version] of [["target", "0.6.13"], ["node_modules/agentic-project-kit", "0.5.1"]]) {
+    await mkdir(join(root, folder, "dist/cli"), { recursive: true });
+    await writeFile(join(root, folder, "package.json"), JSON.stringify({ name: "agentic-project-kit", version, main, bin }));
+    await writeFile(join(root, folder, main), "throw new Error('inert fixture');\n");
+  }
+  return join(root, "target", main);
+}
+
+test("0613-0462 target distinguishes local readiness, missing archive proof, byte conflicts and unsupported metadata", async () => {
+  await fixture(async root => {
+    const cli = await upgradeFixture(root);
+    const clean = await checkUpgrade(root, cli);
+    assert.equal(clean.readiness, "local-checks-passed", JSON.stringify(clean.findings));
+    assert.equal(clean.rollback.replay, "unverified");
+    assert.equal(clean.supervised.target, "ineligible-without-reviewed-profile");
+    assert.equal(clean.identity.launcher.status, "observed");
+    await cp(join(root, "node_modules/agentic-project-kit/package.json"), join(root, "target/package.json"));
+    await writeFile(cli, "throw new Error('other');\n");
+    assert.ok((await checkUpgrade(root, cli)).findings.some(f => f.code === "same-version-conflict"));
+    await writeFile(join(root, "pnpm-lock.yaml"), lockFixture().replace(`gitHosted: true, integrity: ${integrity}, `, "gitHosted: true, "));
+    const unknown = await checkUpgrade(root, cli);
+    assert.equal(unknown.identity.locked.status, "unknown");
+    assert.equal(unknown.identity.locked.reason, "missing-integrity");
+    assert.ok(unknown.findings.some(f => f.code === "missing-integrity"));
+    assert.equal(unknown.rollback.metadata, "missing");
+    await writeFile(join(root, "pnpm-lock.yaml"), lockFixture().replace("'9.0'", "'6.0'"));
+    assert.equal((await checkUpgrade(root, cli)).identity.locked.reason, "unsupported-documents");
+    await rm(join(root, "node_modules"), { recursive: true });
+    assert.ok((await checkUpgrade(root, cli)).findings.some(f => f.code === "installation-absent"));
+  });
+});
+
+test("0613-0462 exact UTF-16 limits retain terminal history and identify the blocked task and check", async () => {
+  await fixture(async root => {
+    const cli = await upgradeFixture(root);
+    const file = join(root, ".tasks/0001-start.md");
+    const original = await readFile(file, "utf8");
+    for (const [state, units, invalid] of [
+      ["todo", 240, false], ["todo", 241, true], ["blocked", 466, true], ["done", 466, false], ["canceled", 466, false],
+    ] as const) {
+      const text = original.replace("State: todo", "State: " + state)
+        .replace("Owner: none", state === "done" ? "Owner: prior" : "Owner: none")
+        .replace('echo "No verification yet"', "echo 🚀" + "x".repeat(units - 7));
+      await writeFile(file, text);
+      const result = await checkUpgrade(root, cli);
+      const issue = result.findings.find(f => f.code === "verification-command-invalid");
+      assert.equal(!!issue, invalid, JSON.stringify(result.findings));
+      assert.equal(result.blockers, invalid ? 1 : 0);
+      if (invalid) {
+        assert.deepEqual([issue?.taskId, issue?.checkId, issue?.units], ["0001", "check-1", units]);
+        assert.match(issue!.action, /tracked script.*operator-approved amendment/);
+      }
+      assert.equal(await readFile(file, "utf8"), text);
+    }
+  });
+});
+
+test("0613-0462 preserve custom instructions, inspect overrides, incompatible writers and prior reader limits", async () => {
+  await fixture(async root => {
+    const cli = await upgradeFixture(root);
+    const old = await readFile(join(root, ".gitignore"), "utf8");
+    await writeFile(join(root, ".gitignore"), old + "!.agentic/verify/apk-probe.log\n");
+    await writeFile(join(root, "AGENTS.md"), "custom rules");
+    await rm(join(root, "GEMINI.md"));
+    await writeFile(join(root, ".git/apk-lifecycle-writer"), "future\n");
+    const subject = {
+      taskId: "0001", runId: "fixture", repository: "none", baselineId: "base", candidateId: "candidate", worktreeId: "fixture",
+      excludedFiles: Array.from({ length: 129 }, (_, i) => "path-" + i),
+    };
+    const journal = JSON.stringify({ id: "fixture", taskId: "0001", runId: "fixture", agent: "fixture",
+      time: "2026-01-01T00:00:00Z", type: "report", result: "pending", subject }) + "\n";
+    await writeFile(join(root, ".agentic/evidence.jsonl"), journal);
+    const result = await checkUpgrade(root, cli);
+    assert.equal(result.rollback.priorReader, "unsupported", JSON.stringify(result.findings));
+    for (const code of ["writer-incompatible", "prior-reader-unsupported", "ignore-incompatible", "export-stale", "export-missing"]) {
+      assert.ok(result.findings.some(f => f.code === code), code);
+    }
+    assert.deepEqual(result.exports?.missing, ["GEMINI.md"]);
+    assert.deepEqual(result.exports?.stale, ["AGENTS.md"]);
+    assert.equal(await readFile(join(root, "AGENTS.md"), "utf8"), "custom rules");
+    assert.equal(await readFile(join(root, ".agentic/evidence.jsonl"), "utf8"), journal);
   });
 });

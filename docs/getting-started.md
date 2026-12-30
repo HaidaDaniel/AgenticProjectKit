@@ -56,6 +56,11 @@ follow the [migration guide](guides/consumer-migration.md) before invoking
 project aliases. Replacing the [0392 pin](releases/orchestration-pin.md)
 requires separate approval.
 
+When the target supports the [upgrade check](guides/installation-identity.md#upgrade-readiness),
+run it by absolute path from the project root before changing any files.
+Resolve reported blockers and review the rollback notices. Keep custom
+instructions when comparing the generated files.
+
 Check `node --version` and `pnpm --version` **inside the project**.
 A `packageManager` pin can override a newer global pnpm. The kit declares
 pnpm `^12.29.0`. For the verified toolchain, use `"packageManager": "pnpm@12.31.0"`

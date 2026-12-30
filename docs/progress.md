@@ -6,6 +6,18 @@ The [implementation handoff](handoff/v0.6.13.md) covers 0458–0483.
 Keep v0.6.12 as the validated installation until separate qualification
 and promotion. Require consumer scenarios and paired measurements before freeze.
 
+### 0462 · Upgrade preflight
+
+v0.6.12 rejected the upgrade command. Its lint accepted 240 UTF-16 units
+and rejected 241 and a blocked 466-unit check. Terminal 466-unit controls
+passed. The four focused regressions passed with the target reader,
+including a clean installation, conflicting bytes, missing integrity,
+custom instructions, prior-reader limits and a running trace. Help and
+registry checks passed. Five additional uninstalled fixture runs preserved
+all file hashes and remained blocked because the installation was absent.
+Archive provenance, actual manager version and rollback replay still need
+separate evidence.
+
 ### 0461 · Verification log admission
 
 Three disposable one-file repositories exercised planning, command launch,

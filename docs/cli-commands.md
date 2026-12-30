@@ -60,6 +60,7 @@ The command synopsis and option list below are rendered from `src/cli/command-re
 - `apkit claim <task-id> --owner <agent-id>` - claim a todo task and capture its task baseline; another doing/review task in the same checkout must be released first, or work must use the coordinator `workspaces prepare` path.
 - `apkit context <task-id> [--level 1|2|3] [--budget <units>] [--section <heading>]` - select task context; budget units approximate tokens, section emits exact heading excerpts, and required files are never dropped.
 - `apkit done <task-id> --owner <agent-id>` - evaluate the completion gate and record completion evidence; there is no force bypass.
+- `apkit upgrade check --json` - preview a target build against local contracts and installation metadata without writing.
 - `apkit doctor [--json]` - inspect local workflow health or use --json for a read-only installation identity report.
 - `apkit execution explain <task-id> --role <planning|implementation|review|fix|documentation|triage|verification> [--profile <local|constrained|balanced|abundant>] [--resource <worker-id>] [--complexity <simple|medium|complex>] [--json]` - explain the effective route without starting a worker.
 - `apkit execution calibrate [--json]` - emit a bounded calibration package.
@@ -166,6 +167,19 @@ match never records a worker result.
 
 ### Doctor installation identity
 
+**Check an upgrade before changing the pin**
+
+With a target that supports `apk-upgrade-check-v1`, run
+`node /trusted/target/dist/cli/index.js upgrade check --json` at the project
+Git root. Use trusted Node and Git on a clean PATH. The command performs
+offline reads and Git queries. It skips tracing and never invokes a project
+alias, hook or package manager. Exit 0 means `local-checks-passed`, 2 means
+`blocked` with a JSON report, and 1 means invalid usage or no report.
+`findings` give a code, action, level and applicable path or identifiers.
+Review notices even on exit 0. The [identity guide](guides/installation-identity.md#upgrade-readiness)
+explains the limits. Keep full lint, archive comparison, historical replay
+and supervised admission as separate checks.
+
 Use `apkit doctor --json` from a trusted CLI for the offline [installation report](guides/installation-identity.md). It separates the repository declaration, lock metadata, installed files and running CLI. Exit 0 means APK produced a report. Admission remains a separate consumer decision. Omit `--json` to run the normal workflow health checks and receive their usual exit status.
 
 The [v0.6.12 reader](delivery/workflow-v0.6.12-post-release.md#workspace-diagnosis)
@@ -180,7 +194,7 @@ compare the installed and launcher digests separately.
 
 ### Doctor ignore-entry diagnostic
 
-`apkit doctor` includes a read-only `ignore-entries` check for the canonical APK operational ignore entries. It first compares the exact entry strings with the root `.gitignore`. Entries already present require no further proof. For each *absent literal entry*, doctor constructs its own probe path and checks that exact path in a single bounded `git check-ignore --no-index --verbose --non-matching -z --stdin` invocation; paths are passed only through stdin. A result for one entry never proves a different entry, even when both share a directory prefix. A positive matching rule proves effective ignore for that entry, while the two `!.agentic/.../.gitkeep` entries are evaluated as re-include rules: the exact `.gitkeep` path must be matched by a negation pattern. An equivalent rule from a nested `.gitignore`, `.git/info/exclude`, or a global exclude file is accepted: doctor reports `source:line:pattern` as an informational pass note, not a leak warning. A missing literal entry without proven effective behavior produces a warning naming the entry and the safe fix path through `apk init` or `apk adopt`. Doctor never writes `.gitignore` or any other file, never fails solely for a missing or differently expressed ignore rule, and reports `warn` rather than `pass` when Git is absent, `git check-ignore` exits 128, or its output is malformed.
+`apkit doctor` includes a read-only `ignore-entries` check for the canonical APK operational ignore entries. It first compares the exact entry strings with the root `.gitignore`. Inside a Git worktree, a later rule can override a literal entry. Doctor constructs a distinct probe for every canonical entry and checks that exact path in a single bounded `git check-ignore --no-index --verbose --non-matching -z --stdin` invocation; paths are passed only through stdin. A result for one entry never proves a different entry, even when both share a directory prefix. A positive matching rule proves effective ignore for that entry, while the two `!.agentic/.../.gitkeep` entries are evaluated as re-include rules: the exact `.gitkeep` path must be matched by a negation pattern. An equivalent rule from a nested `.gitignore`, `.git/info/exclude`, or a global exclude file is accepted: doctor reports `source:line:pattern` as an informational pass note, not a leak warning. An entry without proven effective behavior produces a warning naming the entry and the safe fix path through `apk init` or `apk adopt`. Doctor never writes `.gitignore` or any other file, never fails solely for a missing or differently expressed ignore rule, and reports `warn` rather than `pass` when Git is absent, `git check-ignore` exits 128, or its output is malformed.
 
 ## Example usage
 

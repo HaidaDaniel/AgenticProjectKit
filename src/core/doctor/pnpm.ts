@@ -252,6 +252,7 @@ export function inspectLock(text: string, pin: string, section: string): LockObs
     const version = commit || pkg.has("version") ? field(pkg, "version") : locator;
     if (!/^\d+\.\d+\.\d+(?:\+[a-d])?$/.test(version) || version.length > 128) return unknown("unsupported-version");
     if (source.version && version !== source.version) return mismatch("version-disagrees");
+    if (!resolution.has("integrity")) return unknown("missing-integrity");
     const integrity = field(resolution, "integrity");
     if (!canonicalIntegrity(integrity)) return unknown("unsupported-integrity");
     return { status: "matched", reason: "consistent-project-metadata", commit, version, integrity };

@@ -1,3 +1,4 @@
+import { runUpgradeCommand } from "./commands/upgrade.js";
 import { runAgentCommand } from "./commands/agent.js";
 import { runAdoptCommand } from "./commands/adopt.js";
 import { runAnalyticsCommand } from "./commands/analytics.js";
@@ -122,6 +123,12 @@ export const PUBLIC_COMMANDS = [
         summary: "Mark a task done when its gate passes.",
         handler: taskState("done"),
         variants: [{ usage: "done <task-id> --owner <agent-id>", description: "evaluate the completion gate and record completion evidence; there is no force bypass." }],
+    },
+    {
+        command: "upgrade",
+        summary: "Check a project before changing its APK pin.",
+        handler: simple(runUpgradeCommand),
+        variants: [{ usage: "upgrade check --json", description: "preview a target build against local contracts and installation metadata without writing." }],
     },
     {
         command: "doctor",

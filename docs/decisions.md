@@ -3140,3 +3140,13 @@ all [standalone requirements](releases/intermediate.md) and a fresh
 installed collaboration check. Publication requires operator approval
 of the exact tag and full SHA. The previous stable install, supervised
 profile, consumer enrollment and deployment keep their own gates.
+
+## ADR-0161 - Inspect consumers from the target before changing the pin
+
+A pinned reader cannot predict restrictions introduced by its successor.
+Use the independently verified target and a read-only, versioned report
+to identify local blockers before package or hook changes. Reuse task and
+installation readers. Compare generated files without replacing custom
+instructions. Report unknown evidence explicitly and keep full lint,
+trusted archive identity, rollback replay and supervised admission separate.
+The report neither changes lifecycle state nor authorizes a new writer.

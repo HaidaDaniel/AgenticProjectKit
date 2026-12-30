@@ -7397,3 +7397,39 @@ test("CLI workspaces plan produces a pure, versioned preview and consumes the pi
     assert.equal(retry.checkoutPath, receipt.checkoutPath);
   });
 });
+
+test("0613-0462 upgrade check bypasses tracing and invokes no inspected alias or lint hook", async () => {
+  await withTempDirectory(async directory => {
+    await initGitRepo(directory);
+    assert.equal((await runCli(["init", "."], directory)).exitCode, 0);
+    assert.equal((await runCli(["perf", "start", "--label", "reader"], directory)).exitCode, 0);
+    assert.equal((await runCli(["perf", "status"], directory)).exitCode, 0);
+    await mkdir(join(directory, "node_modules/.bin"), { recursive: true });
+    await mkdir(join(directory, ".husky"));
+    for (const file of ["node_modules/.bin/apk", "node_modules/.bin/pnpm", ".husky/pre-commit"]) {
+      await writeFile(join(directory, file), "#!/bin/sh\ntouch SHOULD_NOT_EXIST\npnpm exec apk lint\nexit 1\n", { mode: 0o755 });
+    }
+    const files = async () => {
+      const rows = [];
+      for (const file of (await readdir(directory, { recursive: true })).sort()) {
+        const path = join(directory, file);
+        if ((await stat(path)).isFile()) rows.push([file, await readFile(path)]);
+      }
+      return rows;
+    };
+    const before = await files();
+    const result = await runCli(["upgrade", "check", "--json"], directory, {
+      ...process.env, PATH: join(directory, "node_modules/.bin") + ":" + process.env.PATH,
+    });
+    assert.equal(result.exitCode, 2, result.stderr);
+    assert.equal(result.stderr, "");
+    const report = JSON.parse(result.stdout);
+    assert.equal(report.protocol, "apk-upgrade-check-v1");
+    assert.equal(report.readiness, "blocked");
+    assert.equal(report.identity.launcher.status, "observed");
+    assert.ok(report.findings.some((f: { code: string }) => f.code === "lint-hook"));
+    assert.ok(report.findings.some((f: { code: string }) => f.code === "rollback-missing"));
+    assert.equal((await runCli(["upgrade", "check", "--json", "--write"], directory)).exitCode, 1);
+    assert.deepEqual(await files(), before);
+  });
+});

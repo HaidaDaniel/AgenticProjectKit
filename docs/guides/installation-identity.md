@@ -23,6 +23,43 @@ Start with `result`. For `mismatch`, inspect `reasons` for a different launcher 
 
 The manifest digest is SHA-256 over raw installed `package.json` bytes. For each regular file below `dist`, record its slash-separated relative path, one NUL byte, its lowercase hex SHA-256 and one LF byte. Sort by relative path in byte order. SHA-256 over the concatenated records gives `distSha256`. The reader supports portable ASCII path components made of letters, digits, dots, underscores, hyphens and `@`. It refuses links and partial trees. Bounds are 64 KiB per manifest or instruction file, 1 MiB per lock, 2,048 tree entries, 16 nested directories, 4 MiB per file and 16 MiB total per distribution.
 
+## Upgrade readiness
+
+From the project root, invoke the trusted **target** directly, before
+installing it. v0.6.12 itself lacks this command.
+
+```sh
+node /trusted/target/dist/cli/index.js upgrade check --json
+```
+
+Read `readiness` and `blockers`, then `findings`. The nested `identity`
+uses the doctor format. Different launcher location and bytes are expected
+when comparing two versions. `same-version-conflict` requires comparing both
+manifest and dist hashes against independently reviewed archives, even when
+both banners and protocol markers agree. `installation-absent` means no local
+payload was seen. `lock-unknown` can signal unsupported pnpm input.
+`missing-integrity` specifically means the resolution lacks archive SRI.
+Keep the original lock. Follow the [frozen install procedure](../getting-started.md#upgrading-an-existing-installation)
+in isolation. Compare the lock's SHA-512 SRI to the exact downloaded archive
+for the reviewed commit before comparing installed fingerprints.
+
+The project manager declaration and the running Node version are separate
+observations. Verify the actual manager independently. Inspection includes
+bounded task parsing, dependencies and command lengths. The command limit
+is 240 UTF-16 units per line for nonterminal tasks, including blocked work.
+`verification-command-invalid` supplies the file, task, check and unit count.
+Put the equivalent operation in a tracked script. Preserve every check and
+obtain the operator's approval for the exact amendment to a pinned contract.
+Use the original writer for the transition. Review `lint-hook` before
+attempting the commit. This static scan samples pre-commit and pre-push
+files and common Husky locations. It cannot follow dynamic hook dispatch.
+
+Inspect `exports.missing` and `exports.stale` file by file. Compare a
+separately generated copy and preserve local rules. Review effective Git
+rules for `ignore-incompatible`, including later exceptions. Probe names
+cannot prove all future log destinations or a different machine's excludes.
+The check never applies an adoption preview or writes exports.
+
 ## When a Git install returns unknown
 
 1. Inspect the APK package resolution in the project lock. In isolated
