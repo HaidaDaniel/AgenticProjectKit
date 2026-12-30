@@ -1,3 +1,4 @@
+import type { TaskInspectionOptions } from "../../core/tasks/inspect.js";
 import { relative, resolve } from "node:path";
 
 import { historicalCompletionFormats, type HistoricalCompletionFormat } from "../../core/tasks/completion-format.js";
@@ -18,6 +19,9 @@ const TASKS_HELP_TEXT = [
   "",
   "Usage:",
   "  apk tasks [--all] [--state <state>] [--owner <agent-id>] [--json]",
+  "",
+  "  apk tasks inspect <--all|--ids ids> [--include <deps,policy,context>] [--level 1|2|3] [--open] [--json]",
+  "Select --all or comma-separated --ids. Inspection always emits JSON.",
   "",
   "By default only active tasks (todo, doing, review, blocked) are shown.",
   "Use --all to include done, canceled, and archived tasks.",
@@ -85,6 +89,8 @@ export async function runTasksCommand(argv: string[]): Promise<number> {
     console.log(TASKS_HELP_TEXT);
     return 0;
   }
+
+  if (argv[0] === "inspect") return runInspection(argv.slice(1));
 
   try {
     rejectUnknownOptions(argv);
@@ -155,4 +161,30 @@ export async function runTasksCommand(argv: string[]): Promise<number> {
     console.error(error instanceof Error ? error.message : String(error));
     return 1;
   }
+}
+
+async function runInspection(args: string[]): Promise<number> {
+  const { inspectTasks } = await import("../../core/tasks/inspect.js");
+  const flags = new Set<string>();
+  const options: TaskInspectionOptions = {};
+  let valid = true;
+  for (let i = 0; i < args.length; i++) {
+    const flag = args[i];
+    if (flags.has(flag)) { valid = false; break; }
+    flags.add(flag);
+    if (flag === "--all") options.all = true;
+    else if (flag === "--open") options.open = true;
+    else if (flag === "--json") continue;
+    else if (flag === "--ids" || flag === "--include" || flag === "--level") {
+      const value = args[++i];
+      if (!value || value.startsWith("-")) { valid = false; break; }
+      if (flag === "--ids") options.ids = value.split(",");
+      else if (flag === "--include") options.include = value.split(",") as TaskInspectionOptions["include"];
+      else if (/^[123]$/.test(value)) options.level = Number(value) as 1 | 2 | 3;
+      else { valid = false; break; }
+    } else { valid = false; break; }
+  }
+  const result = await inspectTasks(process.cwd(), valid ? options : {});
+  console.log(JSON.stringify(result));
+  return result.complete ? 0 : result.diagnostics[0]?.code === "invalid-options" ? 2 : 1;
 }

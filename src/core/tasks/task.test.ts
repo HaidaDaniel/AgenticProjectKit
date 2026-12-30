@@ -1,3 +1,4 @@
+import { inspectTasks } from "./inspect.js";
 import { historicalCompletionFormats } from "./completion-format.js";
 import { withDiagnosticSnapshot, type TaskDiagnosticSnapshot } from "./diagnostics.js";
 import { writeAnalyticsSummary } from "../analytics/index.js";
@@ -21908,4 +21909,148 @@ test("0613-0463 an earlier block note on B's card is not A's shared work", async
       }
     });
   }
+});
+
+test("0613-0465 one inventory matches 328 single projections and context plus a large mixed archive", { timeout: 90000 }, async () => {
+  await withTempDirectory(async root => {
+    await writeAgenticConfigFile(root, { ...DEFAULT_CONFIG, taskDirectory: "queue", docsDirectory: "handbook" });
+    await mkdir(join(root, "queue/archive"), { recursive: true });
+    const id = (n: number) => String(n).padStart(4, "0");
+    const seed = async (start: number, end: number) => {
+      for (let i = start; i <= end; i++) {
+        const archived = i > 330;
+        const path = join(root, archived ? "queue/archive" : "queue", id(i) + "-fixture.md");
+        await writeTaskFile(path, {
+          ...TASK, id: id(i), title: "Fixture " + i, risk: i % 9 === 0 ? "high" : "medium",
+          tags: i % 13 === 0 ? ["deployment"] : [], owner: archived ? "archived" : "none",
+          state: archived ? "done" : i === 1 ? "blocked" : i === 2 ? "canceled" : "todo",
+          dependsOn: i === 1 ? ["0002"] : i === 3 ? ["0001", "0002", "0001", "0999"]
+            : i === 165 ? ["0401"] : [id(i - 1)],
+        });
+      }
+    };
+    const compare = async (total: number) => {
+      const active = await listTaskFiles(root, "queue");
+      const archive = await listArchivedTaskFiles(root, "queue");
+      const files = [...active, ...archive];
+      const reads: string[] = [];
+      const directories: string[] = [];
+      const originalOpen = fsPromises.open;
+      const originalDir = fsPromises.opendir;
+      fsPromises.open = (async (...args: Parameters<typeof originalOpen>) => {
+        reads.push(String(args[0]));
+        return originalOpen(...args);
+      }) as typeof originalOpen;
+      fsPromises.opendir = (async (...args: Parameters<typeof originalDir>) => {
+        directories.push(String(args[0]));
+        return originalDir(...args);
+      }) as typeof originalDir;
+      syncBuiltinESMExports();
+      const inspect = async () => {
+        try { return await inspectTasks(root, { all: true, level: 3 }); }
+        finally {
+          fsPromises.open = originalOpen;
+          fsPromises.opendir = originalDir;
+          syncBuiltinESMExports();
+        }
+      };
+      const result = await inspect();
+      assert.ok(result.complete, JSON.stringify(result.diagnostics));
+      assert.equal(result.tasks.length, total);
+      assert.deepEqual(result.inventory, { active: active.length, archived: archive.length });
+      assert.deepEqual(directories, [join(root, "queue"), join(root, "queue/archive")]);
+      assert.deepEqual(reads.sort(), [join(root, ".agentic/config.json"), ...files.map(file => file.path)].sort());
+      for (const [i, { task, path }] of files.entries()) {
+        const row = result.tasks[i];
+        const relativePath = relative(root, path).replace(/\\/g, "/");
+        assert.equal(row.id, task.id);
+        assert.deepEqual(row.deps, buildTaskDeps(active, task.id, relativePath, archive));
+        assert.deepEqual(row.policy, resolveTaskPolicy(task));
+        assert.deepEqual(row.context, selectTaskContext(task, 3, {
+          taskFile: relativePath, docsDirectory: "handbook", taskDirectory: "queue",
+        }));
+      }
+      assert.deepEqual(result.tasks[2].deps?.missingDeps, ["0999"]);
+      assert.deepEqual(result.tasks[2].deps?.prerequisites.map(row => row.state), ["blocked", "canceled", "blocked", "done"]);
+      assert.equal(result.tasks[0].deps?.cycleIssues.length, 1);
+      if (archive.length) assert.ok(result.tasks[164].deps?.prerequisites[0].archived);
+    };
+    await seed(1, 164);
+    await compare(164);
+    await seed(165, 410);
+    await compare(410);
+    const filtered = await inspectTasks(root, { ids: ["0401", "0165", "0002", "0001"], open: true, include: ["deps"] });
+    assert.deepEqual(filtered.tasks.map(row => row.id), ["0001", "0165"]);
+    assert.ok(filtered.tasks[1].deps?.prerequisites[0].archived);
+    assert.ok(filtered.tasks.every(row => !row.archived && !row.context && !row.policy));
+  });
+});
+
+test("0613-0465 no partial projection on duplicate, malformed, unsafe, changing or oversized inputs", async () => {
+  await withTempDirectory(async root => {
+    const dir = join(root, ".tasks");
+    const first = join(dir, "0007-task.md");
+    const other = join(dir, "archive", "0008-extra.md");
+    const inspect = () => inspectTasks(root, { ids: ["0007"] });
+    const rejected = async (code: string) => {
+      const result = await inspect();
+      assert.equal(result.complete, false);
+      assert.deepEqual(result.tasks, []);
+      assert.equal(result.diagnostics[0].code, code);
+      assert.ok(!JSON.stringify(result).includes("private material"));
+    };
+    await rejected("missing-id");
+    await writeTaskFile(first, TASK);
+    await writeTaskFile(join(dir, "archive", "0007-duplicate.md"), TASK);
+    await rejected("duplicate-id");
+    await rm(join(dir, "archive", "0007-duplicate.md"));
+    const ambiguous = join(dir, "0007-sub-task.md");
+    await writeTaskFile(ambiguous, { ...TASK, id: "0007-sub" });
+    await rejected("ambiguous-id");
+    await rm(ambiguous);
+    await writeFile(other, "private material");
+    await rejected("invalid-card");
+    await writeTaskFile(other, TASK);
+    await rejected("invalid-card");
+    await writeFile(other, "a".repeat(256 * 1024 + 1));
+    await rejected("input-limit");
+    await rm(other);
+    await mkdir(other);
+    await rejected("inventory");
+    await rm(other, { recursive: true });
+    await writeTaskFile(other, { ...TASK, id: "0008" });
+    const original = fsPromises.open;
+    let changed = false;
+    fsPromises.open = (async (...args: Parameters<typeof original>) => {
+      if (String(args[0]) === other) {
+        changed = true;
+        await appendFile(first, "changed during scan\n");
+      }
+      return original(...args);
+    }) as typeof original;
+    syncBuiltinESMExports();
+    try { await rejected("changed"); }
+    finally { fsPromises.open = original; syncBuiltinESMExports(); }
+    assert.equal(changed, true);
+    await writeTaskFile(first, { ...TASK, dependsOn: Array(90).fill("0008") });
+    await writeTaskFile(other, { ...TASK, id: "0008", title: "x".repeat(100000) });
+    await rejected("output-limit");
+    await mkdir(join(root, ".agentic"));
+    await writeFile(join(root, ".agentic/config.json"), "private material");
+    await rejected("config");
+    await writeFile(join(root, ".agentic/config.json"), "\uFEFF{}");
+    await rejected("config");
+  });
+});
+
+test("0613-0465 cycles use graph members even for overlapping identifiers", async () => {
+  await withTempDirectory(async root => {
+    for (const [id, dependsOn] of [["1", []], ["10", ["20"]], ["20", ["10"]]] as const) {
+      await writeTaskFile(join(root, ".tasks", id + "-task.md"), { ...TASK, id, dependsOn: [...dependsOn] });
+    }
+    const view = await inspectTasks(root, { all: true });
+    assert.deepEqual(view.tasks.map(row => row.deps?.cycleIssues.length), [0, 1, 1]);
+    const active = await listTaskFiles(root);
+    for (const row of view.tasks) assert.deepEqual(row.deps, buildTaskDeps(active, row.id, row.path));
+  });
 });

@@ -1027,7 +1027,7 @@ export function renderTaskMarkdown(task: ProjectTask): string {
   ].join("\n");
 }
 
-function taskSortValue(task: ProjectTask): number {
+export function taskSortValue(task: ProjectTask): number {
   const numeric = Number.parseInt(task.id, 10);
   return Number.isNaN(numeric) ? Number.MAX_SAFE_INTEGER : numeric;
 }
@@ -1903,6 +1903,7 @@ export function renderNextTask(selection: NextTaskSelection | undefined): string
 export function validateTaskDependencies(
   files: readonly ProjectTaskFile[],
   archivedFiles: readonly ProjectTaskFile[] = [],
+  onCycle?: (issue: DependencyIssue, members: readonly string[]) => void,
 ): DependencyIssue[] {
   const issues: DependencyIssue[] = [];
   const allIds = new Set([
@@ -1934,11 +1935,10 @@ export function validateTaskDependencies(
     if (inStack.has(nodeId)) {
       const cycleStart = path.indexOf(nodeId);
       const cyclePath = path.slice(cycleStart);
-      issues.push({
-        kind: "cycle",
-        taskId: nodeId,
-        message: `Dependency cycle detected: ${[...cyclePath, nodeId].join(" -> ")}.`,
-      });
+      const message = `Dependency cycle detected: ${[...cyclePath, nodeId].join(" -> ")}.`;
+      const issue: DependencyIssue = { kind: "cycle", taskId: nodeId, message };
+      onCycle?.(issue, cyclePath);
+      issues.push(issue);
       return true;
     }
 
@@ -1974,6 +1974,28 @@ export function validateTaskDependencies(
     if (byKind !== 0) return byKind;
     return a.message.localeCompare(b.message);
   });
+}
+
+/** Index actual members in the validator's stable order. Task IDs can be
+ * substrings of other IDs, so diagnostic text cannot establish membership. */
+export function indexTaskCycles(
+  files: readonly ProjectTaskFile[], archived: readonly ProjectTaskFile[],
+  account?: (message: string) => void,
+): Map<string, string[]> {
+  const members = new Map<DependencyIssue, readonly string[]>();
+  const issues = validateTaskDependencies(files, archived, (issue, ids) => {
+    account?.(issue.message);
+    members.set(issue, ids);
+  });
+  const cycles = new Map<string, string[]>();
+  for (const issue of issues) {
+    for (const id of members.get(issue) ?? []) {
+      const rows = cycles.get(id) ?? [];
+      rows.push(issue.message);
+      cycles.set(id, rows);
+    }
+  }
+  return cycles;
 }
 
 export interface DepEdge {
@@ -2041,12 +2063,7 @@ export function buildTaskDeps(
   const missingDeps = file.task.dependsOn.filter((depId) => !allIds.has(depId));
   const dependents = findTaskDependents(files, taskId, archivedFiles);
 
-  const depIssues = validateTaskDependencies(files, archivedFiles).filter(
-    (issue) => issue.taskId === taskId || issue.message.includes(taskId),
-  );
-  const cycleIssues = depIssues
-    .filter((issue) => issue.kind === "cycle")
-    .map((issue) => issue.message);
+  const cycleIssues = indexTaskCycles(files, archivedFiles).get(taskId) ?? [];
 
   return {
     id: file.task.id,

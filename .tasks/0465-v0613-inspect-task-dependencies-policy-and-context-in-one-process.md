@@ -1,7 +1,7 @@
 # Task 0465 - v0.6.13 Inspect task dependencies policy and context in one process
 
-State: todo
-Owner: none
+State: doing
+Owner: apk-v0613
 Mode: maintenance
 Lane: maintenance
 Scope: tasks,cli,performance

@@ -6,6 +6,21 @@ The [implementation handoff](handoff/v0.6.13.md) covers 0458–0483.
 Keep v0.6.12 as the validated installation until separate qualification
 and promotion. Require consumer scenarios and paired measurements before freeze.
 
+### 0465 · Queue inspection
+
+On the 164-card fixture the individual list, dependency, policy and
+context commands worked. The prior CLI rejected `--include`.
+One inspection now matches all 328 dependency and policy projections
+and 164 level-three path selections. The same comparison matched
+1,434 projections on 319 active-directory and 159 archived APK cards.
+The 410-card fixture observed one config read, one read per card and
+one enumeration per directory. Ten focused checks passed, including
+overlapping IDs, concurrent input replacement, malformed and oversized
+data, archive edges and unchanged Git and perf files.
+These are correctness checks. The paired timing study belongs to 0479.
+A separate registry-wide check found `upgrade check --help` returns
+an error. Track the correction separately before qualification.
+
 ### 0464 · Workspace retirement
 
 In four earlier dry runs the creation revision was the starting point.

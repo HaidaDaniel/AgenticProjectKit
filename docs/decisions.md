@@ -3150,3 +3150,12 @@ installation readers. Compare generated files without replacing custom
 instructions. Report unknown evidence explicitly and keep full lint,
 trusted archive identity, rollback replay and supervised admission separate.
 The report neither changes lifecycle state nor authorizes a new writer.
+
+## ADR-0162 - Read a queue in one bounded invocation
+
+Repeated single-task commands reread both inventories and may see
+different revisions. Use a versioned, read-only JSON snapshot for queue
+audits. Build reverse dependencies once, filter after reading the full
+graph and discard all rows on inconsistent input. Preserve individual
+command output and lifecycle authority. No persistent cache participates
+in claim, verification or completion.

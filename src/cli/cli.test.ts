@@ -1,5 +1,5 @@
 import { execFile, spawn } from "node:child_process";
-import { chmod, cp, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { chmod, cp, lstat, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { hostname, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -7477,4 +7477,47 @@ test("0613-0464 cleanup capacity separates warnings, ordinary admission and boun
     assert.equal(report.operatingLimit, 32);
     assert.match(projectCapacity(entries, 1, 1, "native-unverifiable").next, /Retain/);
   }
+});
+
+test("0613-0465 tasks inspect emits one JSON snapshot with stable order and no perf or Git writes", async () => {
+  await withTempDirectory(async root => {
+    await initGitRepo(root);
+    for (let n = 1; n <= 164; n++) {
+      const id = String(n).padStart(4, "0");
+      await writeTaskFile(root, id, n === 3 ? "done" : "todo", n === 3 ? "agent" : "none");
+    }
+    assert.equal((await runCli(["perf", "start", "--label", "bulk"], root)).exitCode, 0);
+    assert.equal((await runCli(["perf", "status"], root)).exitCode, 0);
+    const snapshot = async () => {
+      const entries = [];
+      for (const name of (await readdir(root, { recursive: true })).sort()) {
+        const path = join(root, name);
+        const info = await lstat(path, { bigint: true });
+        if (info.isFile()) entries.push([name, info.ino, info.mtimeNs, await readFile(path)]);
+      }
+      return entries;
+    };
+    const before = await snapshot();
+    const args = ["tasks", "inspect", "--json"];
+    const all = await runCli([...args, "--all", "--include", "deps,policy,context", "--level", "3"], root);
+    assert.equal(all.exitCode, 0, all.stderr);
+    const parsed = JSON.parse(all.stdout);
+    assert.equal(parsed.protocol, "apk-tasks-inspect-v1");
+    assert.equal(parsed.complete, true);
+    assert.equal(parsed.tasks.length, 164);
+    assert.equal(parsed.tasks[163].context.level, 3);
+    const subset = await runCli([...args, "--ids", "0164,0003,0001", "--open", "--include", "policy"], root);
+    assert.deepEqual(JSON.parse(subset.stdout).tasks.map((row: { id: string }) => row.id), ["0001", "0164"]);
+    for (const invalid of [[], ["--ids", "0001,0001"], ["--ids", "0001", "--all"], ["--all", "--all"],
+      ["--all", "--level", "4"], ["--all", "--include", "policy,unsupported"], ["--all", "--claim"]]) {
+      const failure = await runCli([...args, ...invalid], root);
+      assert.equal(failure.exitCode, 2);
+      assert.equal(JSON.parse(failure.stdout).diagnostics[0].code, "invalid-options");
+    }
+    const missing = await runCli([...args, "--ids", "0001,9999"], root);
+    assert.equal(missing.exitCode, 1);
+    assert.deepEqual(JSON.parse(missing.stdout).tasks, []);
+    assert.deepEqual(JSON.parse(missing.stdout).diagnostics, [{ code: "missing-id", id: "9999" }]);
+    assert.deepEqual(await snapshot(), before);
+  });
 });

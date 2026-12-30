@@ -226,6 +226,42 @@ Configured task storage is also checked for filesystem containment before task m
 
 A missing active or archive directory is treated as an empty optional inventory during initial setup. Any other read failure (`EACCES`, `EPERM`, `ENOTDIR`, `ELOOP`, I/O error) surfaces as `Task inventory unavailable (path): code`; it is never silently converted to an empty list. A file or symlink loop at the archive path is rejected, and task creation refuses to allocate a new ID while either active or archive inventory is unavailable. Healthy archived IDs remain part of the allocation sequence.
 
+### Bulk inspection
+
+`apk tasks inspect` reads configured active and archived Markdown in one
+invocation. The `apk-tasks-inspect-v1` envelope contains `complete`,
+`inventory` (counts by location), `tasks` and `diagnostics`. Rows follow
+the ordinary numeric ID and path order, active directory first. `--ids`
+filters that order. `--open` then keeps nonarchived todo, doing, review
+and blocked cards. Each row gives ID, title, state, owner, lane, risk,
+parallel eligibility, relative path and archive flag.
+
+`deps` preserves prerequisite order and repetitions. It includes archived
+neighbors in both directions and lists dependents once in ID order.
+Use `missingDeps` to distinguish unknown parents from completed work.
+The legacy edge placeholder has title `(unknown)` and state `done`.
+`cycleIssues` follows actual membership in the active graph. Both views
+exclude false matches on a fragment of another ID. `policy` is the effective policy,
+including diagnostic blockers. `context.files` selects paths exactly as the
+unbudgeted single command at level 1, 2 or 3, without opening those files.
+Completion and claim eligibility still require the canonical lifecycle reads.
+
+Select unique IDs of up to 128 letters, numbers, underscores, dots or
+hyphens starting with a letter, number or underscore. Filenames must
+start with the card ID followed by a hyphen. Duplicate IDs, ambiguous
+hyphen prefixes, invalid cards, unsupported options, absent selected
+IDs and incomplete reads return zero rows, null inventory and a diagnostic
+code with an optional ID or path. Both task directories are optional
+during setup. Missing parent edges remain visible on a complete read.
+
+Bounds are 4,096 entries per directory, 1,024 cards, 256 KiB per input
+including config, 16 MiB total input, 16,384 edges and 8 MiB JSON.
+Reduce the selection or the requested fields on `output-limit`. An
+`input-limit` requires inventory inspection even for a single requested
+ID. On `changed` retry the entire invocation. The metadata comparison
+detects ordinary concurrent replacement and edits. It cannot lock out
+other writers or certify that a snapshot is still current after return.
+
 ## APK runtime containment
 
 All APK-owned runtime state under `.agentic/` is treated as a sensitive mutation target. The shared containment helper in `src/core/config/paths.ts` resolves the real repository root and rejects a symlinked `.agentic` ancestor, a symlinked final component, a dangling link, or any path that does not name `.agentic/`. Evidence appends, evidence-lock recovery, task baselines, agent and run records, configuration writes, review and dogfood sessions, worker sessions, workspace records, optional performance traces, and init starter files check containment immediately before mutation.

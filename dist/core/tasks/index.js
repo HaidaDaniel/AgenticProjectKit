@@ -704,7 +704,7 @@ export function renderTaskMarkdown(task) {
         "",
     ].join("\n");
 }
-function taskSortValue(task) {
+export function taskSortValue(task) {
     const numeric = Number.parseInt(task.id, 10);
     return Number.isNaN(numeric) ? Number.MAX_SAFE_INTEGER : numeric;
 }
@@ -1440,7 +1440,7 @@ export function renderNextTask(selection) {
         "",
     ].join("\n");
 }
-export function validateTaskDependencies(files, archivedFiles = []) {
+export function validateTaskDependencies(files, archivedFiles = [], onCycle) {
     const issues = [];
     const allIds = new Set([
         ...files.map((file) => file.task.id),
@@ -1467,11 +1467,10 @@ export function validateTaskDependencies(files, archivedFiles = []) {
         if (inStack.has(nodeId)) {
             const cycleStart = path.indexOf(nodeId);
             const cyclePath = path.slice(cycleStart);
-            issues.push({
-                kind: "cycle",
-                taskId: nodeId,
-                message: `Dependency cycle detected: ${[...cyclePath, nodeId].join(" -> ")}.`,
-            });
+            const message = `Dependency cycle detected: ${[...cyclePath, nodeId].join(" -> ")}.`;
+            const issue = { kind: "cycle", taskId: nodeId, message };
+            onCycle?.(issue, cyclePath);
+            issues.push(issue);
             return true;
         }
         if (visited.has(nodeId)) {
@@ -1503,6 +1502,24 @@ export function validateTaskDependencies(files, archivedFiles = []) {
             return byKind;
         return a.message.localeCompare(b.message);
     });
+}
+/** Index actual members in the validator's stable order. Task IDs can be
+ * substrings of other IDs, so diagnostic text cannot establish membership. */
+export function indexTaskCycles(files, archived, account) {
+    const members = new Map();
+    const issues = validateTaskDependencies(files, archived, (issue, ids) => {
+        account?.(issue.message);
+        members.set(issue, ids);
+    });
+    const cycles = new Map();
+    for (const issue of issues) {
+        for (const id of members.get(issue) ?? []) {
+            const rows = cycles.get(id) ?? [];
+            rows.push(issue.message);
+            cycles.set(id, rows);
+        }
+    }
+    return cycles;
 }
 export function findTaskDependents(files, taskId, archivedFiles = []) {
     return [...files, ...archivedFiles]
@@ -1538,10 +1555,7 @@ export function buildTaskDeps(files, taskId, filePath, archivedFiles = []) {
     });
     const missingDeps = file.task.dependsOn.filter((depId) => !allIds.has(depId));
     const dependents = findTaskDependents(files, taskId, archivedFiles);
-    const depIssues = validateTaskDependencies(files, archivedFiles).filter((issue) => issue.taskId === taskId || issue.message.includes(taskId));
-    const cycleIssues = depIssues
-        .filter((issue) => issue.kind === "cycle")
-        .map((issue) => issue.message);
+    const cycleIssues = indexTaskCycles(files, archivedFiles).get(taskId) ?? [];
     return {
         id: file.task.id,
         title: file.task.title,

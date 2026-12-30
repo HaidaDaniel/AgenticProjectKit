@@ -346,7 +346,10 @@ export const PUBLIC_COMMANDS: readonly PublicCommand[] = [
     command: "tasks",
     summary: "List tasks in compact form.",
     handler: simple(runTasksCommand),
-    variants: [{ usage: "tasks [--all] [--state <state>] [--owner <agent-id>] [--json]", description: "list active tasks or filter the complete lifecycle set; json emits a machine-readable projection." }],
+    variants: [
+      { usage: "tasks [--all] [--state <state>] [--owner <agent-id>] [--json]", description: "list active tasks or filter the complete lifecycle set; json emits a machine-readable projection." },
+      { usage: "tasks inspect <--all|--ids ids> [--include <deps,policy,context>] [--level 1|2|3] [--open] [--json]", description: "read one versioned JSON snapshot of task summaries, dependencies, policy and context paths." },
+    ],
   },
   {
     command: "work",

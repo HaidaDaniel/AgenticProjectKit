@@ -548,3 +548,38 @@ export class TaskDiagnosticSnapshot {
 }
 
 export const withDiagnosticSnapshot = TaskDiagnosticSnapshot.run;
+
+/** A task-only read needs no Git or journal snapshot. Pin directories before
+ * enumeration and files before reading, then compare metadata without a rescan. */
+export class TaskInventoryWitness {
+  private readonly versions = new Map<string, string>();
+  constructor(private readonly root: string) {}
+
+  private async version(path: string): Promise<string> {
+    try {
+      const info = await lstat(path, { bigint: true });
+      if (!info.isFile() && !info.isDirectory()) throw new Error("Unexpected task inventory entry.");
+      return [info.dev, info.ino, info.mode, info.size, info.mtimeNs, info.ctimeNs].join(":");
+    } catch (error) {
+      if (errorCode(error) === "ENOENT") return "ENOENT";
+      throw error;
+    }
+  }
+
+  async observe(path: string): Promise<boolean> {
+    const parent = dirname(path);
+    if (parent !== this.root && !this.versions.has(parent)) {
+      if (parent === path || !parent.startsWith(this.root.endsWith(sep) ? this.root : this.root + sep)) throw new Error("Outside the task inventory.");
+      await this.observe(parent);
+    }
+    const version = await this.version(path);
+    if (this.versions.has(path) && this.versions.get(path) !== version) throw new Error("Task inventory changed.");
+    this.versions.set(path, version);
+    return version !== "ENOENT";
+  }
+
+  async current(): Promise<boolean> {
+    for (const [path, version] of this.versions) if (await this.version(path) !== version) return false;
+    return true;
+  }
+}

@@ -125,6 +125,7 @@ The command synopsis and option list below are rendered from `src/cli/command-re
 - `apkit task verify <task-id> --record --owner <agent-id> --check <check-id> --result <pass|fail> --evidence <reference> [--summary <text>]` - record an externally observed manual/live result for a declared check.
 - `apkit task create --title <title> --scope <csv> --allowed <csv> [--type <name>|--template <name>] [--mode <mode>] [--lane <lane>] [--risk <risk>] [--context <csv>] [--forbidden <csv>] [--depends <csv>] [--parallel] [--tags <csv>] [--verification <csv>] [--verification-json <json>] [--lists-json <json>] [--goal <text>] [--steps <csv>] [--acceptance <csv>] [--docs <csv>] [--notes <csv>] [--assumptions <csv>] [--invariants <csv>] [--required-evidence <csv>] [--review-questions <csv>] [--counterexample-searches <csv>]` - generate a validated task file. Supply each option once. Explicit values override typed template defaults.
 - `apkit tasks [--all] [--state <state>] [--owner <agent-id>] [--json]` - list active tasks or filter the complete lifecycle set; json emits a machine-readable projection.
+- `apkit tasks inspect <--all|--ids ids> [--include <deps,policy,context>] [--level 1|2|3] [--open] [--json]` - read one versioned JSON snapshot of task summaries, dependencies, policy and context paths.
 - `apkit work <task-id> --owner <agent-id> --target <agent> [--resource <worker-id>] [--role implement|review|fix|verify] [--level 1|2|3|auto] [--write-session] [--json]` - claim or continue a task and persist an `apk-worker-v1` package; this does not launch an agent.
 - `apkit work result <task-id> --owner <agent-id> --run-id <run-id> --role <implement|review|fix|verify> --status <completed|failed|changes_requested> [--commit-id <sha>] [--diff-id <id>] [--evidence-json <json>] [--finding <text>] [--reason <text>] [--json]` - submit a result for the exact activated worker run; results do not replace canonical verification or review evidence. A completed review pass requires each optional finding and reason to be one line starting with `advisory: `; report defects as changes_requested with a reason.
 - `apkit work result <task-id> --owner <agent-id> --result-json <json> [--json]` - submit the complete JSON-compatible result instead of individual result fields; never combine it with conflicting or duplicate result options.
@@ -140,6 +141,20 @@ The command synopsis and option list below are rendered from `src/cli/command-re
 <!-- END GENERATED CLI COMMAND REFERENCE -->
 
 `apk sync --write` regenerates the committed `AGENTS.md` from the neutral policy; `CLAUDE.md` and `GEMINI.md` remain thin imports. The generated workspace guidance states the canonical primary `.apk-workspaces/` base, the coordinator checkout cwd, cwd-local `tmp/apk/` scratch, explicit operator approval for sibling copies/independent clones/external paths, and that the policy is cooperative rather than OS-level isolation.
+
+### Inspect a queue
+
+`apkit tasks inspect --all --open --include deps,policy,context --level 3 --json`
+returns one `apk-tasks-inspect-v1` JSON object. Choose exactly one of
+`--all` and `--ids 0001,0002`. Omit `--open` to include terminal and
+archived cards. All three projections and level 3 are the defaults.
+Use `--include policy` or another comma-separated subset to reduce output.
+JSON is automatic. Exit 0 means a complete read, 1 means a missing ID or
+an unavailable snapshot and 2 means invalid arguments. Read `diagnostics`
+and require `complete` before consuming `tasks`. Missing prerequisites and
+cycles are data in the [dependency view](task-system.md#bulk-inspection).
+
+### Workspace commands
 
 `workspaces plan` returns a local [branch plan](guides/branch-policy.md) without claiming, fetching or writing. Use `--task <task-id> --json` for a task or `--intent planning --topic <topic>` for a handoff. Check the exit code and plan ID before passing `--expect-plan <plan-id>` to prepare or create.
 
