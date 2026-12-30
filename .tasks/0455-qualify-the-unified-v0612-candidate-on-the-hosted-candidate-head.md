@@ -1,7 +1,7 @@
 # Task 0455 - Qualify the unified v0.6.12 candidate on the hosted candidate head
 
-State: todo
-Owner: none
+State: doing
+Owner: apk-collaboration
 Mode: maintenance
 Lane: maintenance
 Scope: release,qualification
@@ -78,3 +78,4 @@ Require operator authority for the candidate push and draft PR before claim. Ver
 ## Notes
 
 - Approved single release plan e06921031deb654d9e9b7d5605b70ae90763dc2c in docs/handoff/unified-v0612.md. Use a serial task branch from clean stage and the registered owner. Commit before canonical verification with --profile all --command-timeout-ms 1800000. Record actual manual observations only after the final run, with candidate-bound outside references. Require independent review, native gate, owner completion and a separate lifecycle commit. Preserve all earlier attempts and private approvals outside the published tree. No downstream edits, enrollment, deployment or merge to main.
+- block: PR 17, Quality 52734602816 attempts 1 and 2 skipped the exact candidate job. Check APK_RELEASE_CANDIDATE_BRANCH=release/v0.6.12. Retry job 163217620963 and verify checkout fc1ea77756c12d2c3857f3d57aa4650b2c00a0f8 before fresh expert review and gate.

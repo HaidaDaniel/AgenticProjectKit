@@ -1,5 +1,17 @@
 # Progress
 
+## Hosted qualification of v0.6.12
+
+0454 passed local qualification, independent review and gate on
+`fc1ea77`. [Task 0455](delivery/v0612-remote-qualification.md) verified
+installation by full SHA, including cold and offline installs and
+rollback to v0.6.9. On [PR 17](https://github.com/HaidaDaniel/AgenticProjectKit/pull/17)
+the first two attempts skipped the exact candidate job. After the
+selector update, [attempt 3](https://github.com/HaidaDaniel/AgenticProjectKit/actions/runs/52734602816/attempts/3)
+passed on the frozen SHA. The ordinary job passed on the test merge
+with the same tree. Keep v0.6.9 as the validated install until separate
+tag approval, post-tag qualification and stable promotion.
+
 ## Unified v0.6.12 candidate
 
 0454 combines 0445–0446 and 0450–0453 in the [new candidate](releases/v0.6.12.md).
