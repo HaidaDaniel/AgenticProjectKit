@@ -1,6 +1,6 @@
 # Task 0469 - v0.6.13 Stream archive reference checks across large repositories
 
-State: doing
+State: done
 Owner: apk-v0613
 Mode: maintenance
 Lane: maintenance
