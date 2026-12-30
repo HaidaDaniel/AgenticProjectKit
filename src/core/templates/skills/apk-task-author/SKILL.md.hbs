@@ -144,10 +144,14 @@ question is not approval of a concrete preview.
 After approval, create only the accepted task contract through canonical APK facilities:
 
 ```bash
-pnpm exec apkit task create --title "..." --scope "..." --allowed "..." \
-  --mode <mode> --lane <lane> --risk <risk> --context "..." \
-  --forbidden "..." --depends "..." --verification-json '<structured checks>'
+pnpm exec apkit task create --title "Check docs" --type docs \
+  --lists-json '{"scope":["docs"],"context":["AGENTS.md"],"allowed":["README.md"],"steps":["Read, then edit","Check links"],"acceptance":["Links resolve","Commands match"]}' \
+  --verification-json '[{"id":"check","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"git diff --check"}]'
 ```
+
+Supply each option once. For compound input, put the approved list fields in one
+`--lists-json` object and the checks in one `--verification-json` array. Omit the
+corresponding CSV options. Quote each value as a single shell argument.
 
 Use the actual supported `apkit task create` flags for the complete preview. Never allocate an ID
 yourself, hand-write `.tasks/<id>-<slug>.md`, or rewrite an existing task to make the graph fit.

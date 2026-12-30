@@ -173,9 +173,11 @@ const TASK_CREATE_HELP_TEXT = [
     "  --counterexample-searches <csv>  Counterexamples the reviewer should seek.",
     "  --docs <csv>            Comma-separated documentation updates.",
     "  --notes <csv>           Comma-separated notes.",
+    "  Supply each option once. Choose --verification or --verification-json.",
     "  --lists-json <json>     JSON object of string arrays for scope/context/allowed/forbidden/steps/acceptance/docs/notes/tags/depends; do not combine with the same CSV flag.",
     "",
     "Example:",
+    '  apk task create --title "Check docs" --type docs --lists-json \'{"scope":["docs"],"allowed":["README.md"],"steps":["Read, then edit","Check links"]}\' --verification-json \'[{"id":"check","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"git diff --check"}]\'',
     '  apk task create --title "Add Feature" --mode mvp --lane implementation --scope api,docs --risk low --context "AGENTS.md,docs/task-system.md" --allowed "src/api/index.ts" --verification "pnpm test"',
 ].join("\n");
 const TASK_VERIFY_HELP_TEXT = [
@@ -294,13 +296,6 @@ function parseListsJson(value) {
     }
     return result;
 }
-function resolveListField(csvValues, lists, key, flag) {
-    const jsonValues = lists[key];
-    if (csvValues.length > 0 && jsonValues !== undefined) {
-        throw new Error(`Use either ${flag} or --lists-json.${key}, not both.`);
-    }
-    return jsonValues ?? csvValues;
-}
 function hasFlag(argv, flag) {
     return argv.includes(flag);
 }
@@ -326,48 +321,70 @@ async function runCreateSubcommand(argv) {
         "--depends", "--tags", "--context", "--allowed", "--forbidden",
         "--steps", "--acceptance", "--verification", "--verification-json", "--docs", "--notes",
         "--assumptions", "--invariants", "--required-evidence", "--review-questions", "--counterexample-searches", "--lists-json",
-        "--help", "-h",
     ]);
-    for (const arg of argv) {
-        if (arg.startsWith("-") && !knownFlags.has(arg)) {
-            throw new Error(`Unknown option: ${arg}`);
+    const options = new Map();
+    for (let i = 0; i < argv.length; i++) {
+        const flag = argv[i];
+        if (!knownFlags.has(flag)) {
+            if (flag.startsWith("-"))
+                throw new Error(`Unknown option: ${flag}`);
+            throw new Error("Unexpected positional argument. Supply one value per option and quote values containing spaces.");
         }
+        if (options.has(flag)) {
+            throw new Error(`Repeated option ${flag}. Supply it once. Combine list items in one CSV value or JSON array.`);
+        }
+        if (flag === "--parallel") {
+            options.set(flag, "true");
+            continue;
+        }
+        const value = argv[++i];
+        if (value === undefined || value.startsWith("-"))
+            throw new Error(`${flag} requires a value.`);
+        options.set(flag, value);
     }
-    const title = parseFlag(argv, "--title");
+    if (options.has("--verification") && options.has("--verification-json")) {
+        throw new Error("Use either --verification or --verification-json, not both.");
+    }
+    const lists = parseListsJson(options.get("--lists-json"));
+    const list = (key) => {
+        const flag = `--${key}`;
+        if (options.has(flag) && lists[key] !== undefined) {
+            throw new Error(`Use either ${flag} or --lists-json.${key}, not both.`);
+        }
+        return lists[key] ?? parseCsvFlag(options.get(flag));
+    };
+    const title = options.get("--title");
     if (!title) {
         throw new Error("--title is required.");
     }
-    const templateFlag = parseFlag(argv, "--template");
-    const typeFlag = parseFlag(argv, "--type");
+    const templateFlag = options.get("--template");
+    const typeFlag = options.get("--type");
     const templateFromFlag = parseTemplate(templateFlag);
     const typeFromFlag = parseTemplate(typeFlag, "--type");
     if (templateFromFlag && typeFromFlag && templateFromFlag.type !== typeFromFlag.type) {
         throw new Error("--type and --template must name the same task template.");
     }
     const template = typeFromFlag ?? templateFromFlag;
-    const modeRaw = parseFlag(argv, "--mode");
+    const modeRaw = options.get("--mode");
     const mode = modeRaw ?? template?.defaults.mode;
     if (!mode || !TASK_MODES.includes(mode)) {
         throw new Error(`--mode must be one of: ${TASK_MODES.join(", ")}.`);
     }
-    const lane = parseFlag(argv, "--lane") ?? template?.defaults.lane;
+    const lane = options.get("--lane") ?? template?.defaults.lane;
     if (!lane) {
         throw new Error("--lane is required.");
     }
-    const riskRaw = parseFlag(argv, "--risk");
+    const riskRaw = options.get("--risk");
     const risk = riskRaw ?? template?.defaults.risk;
     if (!risk || !TASK_RISKS.includes(risk)) {
         throw new Error(`--risk must be one of: ${TASK_RISKS.join(", ")}.`);
     }
-    const scope = parseCsvFlag(parseFlag(argv, "--scope"));
-    const contextFiles = parseCsvFlag(parseFlag(argv, "--context"));
-    const allowedFiles = parseCsvFlag(parseFlag(argv, "--allowed"));
-    const verificationCommands = parseCsvFlag(parseFlag(argv, "--verification"));
-    const correctnessAssumptions = parseCsvFlag(parseFlag(argv, "--assumptions"));
-    const invariants = parseCsvFlag(parseFlag(argv, "--invariants"));
-    const requiredEvidence = parseCsvFlag(parseFlag(argv, "--required-evidence"));
-    const reviewQuestions = parseCsvFlag(parseFlag(argv, "--review-questions"));
-    const counterexampleSearches = parseCsvFlag(parseFlag(argv, "--counterexample-searches"));
+    const verificationCommands = parseCsvFlag(options.get("--verification"));
+    const correctnessAssumptions = parseCsvFlag(options.get("--assumptions"));
+    const invariants = parseCsvFlag(options.get("--invariants"));
+    const requiredEvidence = parseCsvFlag(options.get("--required-evidence"));
+    const reviewQuestions = parseCsvFlag(options.get("--review-questions"));
+    const counterexampleSearches = parseCsvFlag(options.get("--counterexample-searches"));
     const resolvedCorrectnessAssumptions = correctnessAssumptions.length > 0
         ? correctnessAssumptions : template?.defaults.correctnessAssumptions ?? [];
     const resolvedInvariants = invariants.length > 0 ? invariants : template?.defaults.invariants ?? [];
@@ -377,19 +394,18 @@ async function runCreateSubcommand(argv) {
         ? reviewQuestions : template?.defaults.reviewQuestions ?? [];
     const resolvedCounterexampleSearches = counterexampleSearches.length > 0
         ? counterexampleSearches : template?.defaults.counterexampleSearches ?? [];
-    const lists = parseListsJson(parseFlag(argv, "--lists-json"));
-    const resolvedScope = resolveListField(scope, lists, "scope", "--scope");
-    const resolvedAllowedBase = resolveListField(allowedFiles, lists, "allowed", "--allowed");
-    const resolvedForbiddenFiles = resolveListField(parseCsvFlag(parseFlag(argv, "--forbidden")), lists, "forbidden", "--forbidden");
-    const resolvedSteps = resolveListField(parseCsvFlag(parseFlag(argv, "--steps")), lists, "steps", "--steps");
-    const resolvedAcceptance = resolveListField(parseCsvFlag(parseFlag(argv, "--acceptance")), lists, "acceptance", "--acceptance");
-    const resolvedDocs = resolveListField(parseCsvFlag(parseFlag(argv, "--docs")), lists, "docs", "--docs");
-    const resolvedNotes = resolveListField(parseCsvFlag(parseFlag(argv, "--notes")), lists, "notes", "--notes");
-    const resolvedTags = resolveListField(parseCsvFlag(parseFlag(argv, "--tags")), lists, "tags", "--tags");
-    const resolvedDepends = resolveListField(parseCsvFlag(parseFlag(argv, "--depends")), lists, "depends", "--depends");
-    const resolvedListsContext = resolveListField(contextFiles, lists, "context", "--context");
+    const resolvedScope = list("scope");
+    const resolvedAllowedBase = list("allowed");
+    const resolvedForbiddenFiles = list("forbidden");
+    const resolvedSteps = list("steps");
+    const resolvedAcceptance = list("acceptance");
+    const resolvedDocs = list("docs");
+    const resolvedNotes = list("notes");
+    const resolvedTags = list("tags");
+    const resolvedDepends = list("depends");
+    const resolvedListsContext = list("context");
     const resolvedContextFiles = resolvedListsContext.length > 0 ? resolvedListsContext : template?.defaults.contextFiles ?? [];
-    const verificationJson = parseFlag(argv, "--verification-json");
+    const verificationJson = options.get("--verification-json");
     let structuredVerification;
     if (verificationJson !== undefined) {
         let parsed;
@@ -460,10 +476,10 @@ async function runCreateSubcommand(argv) {
         type: template?.type,
         scope: resolvedScope,
         risk: risk,
-        parallel: hasFlag(argv, "--parallel"),
+        parallel: options.has("--parallel"),
         dependsOn: resolvedDepends,
         tags: resolvedTags.length > 0 ? resolvedTags : template?.defaults.tags ?? [],
-        goal: parseFlag(argv, "--goal") ?? title,
+        goal: options.get("--goal") ?? title,
         contextFiles: resolvedContextFiles,
         allowedFiles: resolvedAllowedFiles,
         forbiddenFiles: resolvedForbiddenFiles,

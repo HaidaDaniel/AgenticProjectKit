@@ -5921,6 +5921,79 @@ test("CLI review supports a separate reviewer prompt and review evidence", async
   });
 });
 
+test("0613-0458 ambiguous create arguments leave the card and next ID untouched", async () => {
+  await withTempDirectory(async (directory) => {
+    await mkdir(join(directory, ".agentic"));
+    await writeFile(join(directory, ".agentic/config.json"), "{}");
+    const create = ["task", "create", "--title", "Example", "--type", "docs", "--scope", "docs", "--allowed", "README.md"];
+    const parent = await runCli(create.map((arg) => arg === "Example" ? "Parent" : arg), directory);
+    assert.equal(parent.exitCode, 0, parent.stderr);
+    const tasks = join(directory, ".tasks");
+    const first = await readFile(join(tasks, "0001-parent.md"), "utf8");
+    const check = JSON.stringify([{ id: "one", type: "automated", required: true,
+      environment: "local", profile: "deterministic", command: "echo ok" }]);
+    const reject = async (args: string[], error: RegExp) => {
+      const result = await runCli([...create, ...args], directory);
+      assert.equal(result.exitCode, 1, JSON.stringify(args));
+      assert.match(result.stderr, error);
+      assert.deepEqual((await readdir(tasks)).filter((name) => name.endsWith(".md")), ["0001-parent.md"]);
+    };
+    for (const flag of ["--title", "--type", "--scope", "--allowed"]) {
+      await reject([flag, "other"], new RegExp("Repeated option " + flag));
+    }
+    for (const [flag, value] of [
+      ["--steps", "prepare"], ["--acceptance", "works"], ["--goal", "goal"], ["--depends", "0001"],
+      ["--forbidden", "a.md"], ["--context", "AGENTS.md"], ["--mode", "mvp"], ["--risk", "low"],
+      ["--verification", "echo ok"], ["--lists-json", "{}"], ["--verification-json", check],
+      ["--template", "docs"], ["--lane", "docs"], ["--notes", "note"], ["--tags", "test"],
+      ["--assumptions", "first"], ["--invariants", "one"], ["--review-questions", "why"],
+      ["--counterexample-searches", "try"], ["--required-evidence", "report"], ["--docs", "a.md"],
+    ]) {
+      await reject([flag, value, flag, "other"], new RegExp("Repeated option " + flag));
+    }
+    await reject(Array.from({ length: 6 }, (_, i) => ["--acceptance", "item " + i]).flat(), /Repeated option --acceptance/);
+    await reject(["--parallel", "false"], /Unexpected positional/);
+    await reject(["--steps", "--parallel"], /--steps requires a value/);
+    await reject(["--unknown"], /Unknown option/);
+    for (const reverse of [false, true]) {
+      const combine = (a: string[], b: string[]) => reverse ? [...b, ...a] : [...a, ...b];
+      for (const csv of ["echo ok", ""]) {
+        await reject(combine(["--verification", csv], ["--verification-json", check]), /--verification or --verification-json/);
+        await reject(combine(["--steps", csv], ["--lists-json", '{"steps":["a"]}']), /--steps or --lists-json.steps/);
+      }
+    }
+    assert.equal(await readFile(join(tasks, "0001-parent.md"), "utf8"), first);
+    const ok = await runCli([...create, "--template", "docs", "--parallel", "--depends", "0001",
+      "--steps", "edit,review", "--verification", "echo one,echo two"], directory);
+    assert.equal(ok.exitCode, 0, ok.stderr);
+    const task = parseTaskMarkdown(await readFile(join(tasks, "0002-example.md"), "utf8"));
+    assert.deepEqual(task.steps, ["edit", "review"]);
+    assert.deepEqual(task.dependsOn, ["0001"]);
+    assert.equal(task.parallel, true);
+    assert.deepEqual(task.verification?.map((c) => c.command), ["echo one", "echo two"]);
+  });
+});
+
+test("0613-0458 one list object and ordered structured checks work with a template alias", async () => {
+  await withTempDirectory(async (directory) => {
+    await mkdir(join(directory, ".agentic"));
+    await writeFile(join(directory, ".agentic/config.json"), "{}");
+    const lists = { scope: ["docs"], allowed: ["a.md", "b.md"], forbidden: ["c.md", "d.md"],
+      steps: ["Read, then edit", "Check"], acceptance: ["First", "Second"] };
+    const checks = ["a", "b"].map((id) => ({ id, command: "echo " + id, type: "automated",
+      required: true, environment: "local", profile: "deterministic" }));
+    const r = await runCli(["task", "create", "--title", "Lists", "--template", "docs", "--context", "AGENTS.md",
+      "--lists-json", JSON.stringify(lists), "--verification-json", JSON.stringify(checks)], directory);
+    assert.equal(r.exitCode, 0, r.stderr);
+    const task = parseTaskMarkdown(await readFile(join(directory, ".tasks/0001-lists.md"), "utf8"));
+    assert.deepEqual(task.allowedFiles, lists.allowed);
+    assert.deepEqual(task.forbiddenFiles, lists.forbidden);
+    assert.deepEqual(task.steps, lists.steps);
+    assert.deepEqual(task.acceptanceCriteria, lists.acceptance);
+    assert.deepEqual(task.verification?.map((c) => c.id), ["a", "b"]);
+  });
+});
+
 test("CLI task create writes a valid task file", async () => {
   await withTempDirectory(async (directory) => {
     await mkdir(join(directory, ".agentic"), { recursive: true });

@@ -1,12 +1,19 @@
 # Progress
 
-## Planned audit fixes for v0.6.13
+## Audit fixes for v0.6.13
 
-The [implementation handoff](handoff/v0.6.13.md) groups 26 proposed task
-contracts, 0458–0483, into one release. Begin with task creation and
-round-trip checks. Require all fixes, consumer scenarios and paired
-measurements before freezing a candidate. This entry records planning
-only. Implementation, publication and installation status remain unchanged.
+The [implementation handoff](handoff/v0.6.13.md) covers 0458–0483.
+Keep v0.6.12 as the validated installation until separate qualification
+and promotion. Require consumer scenarios and paired measurements before freeze.
+
+### 0458 · Task creation arguments
+
+The v0.6.12 CLI accepted six acceptance flags and kept only the first.
+In 17 disposable command probes the revised parser rejected every repeated
+option, orphan or conflicting verification input before writing a card.
+The `0613-0458` cases check the next available ID, templates, ordered lists
+and checks. Two controls still showed Markdown changes to a multiline
+step and a comma in a scope name. Task 0459 covers that separate boundary.
 
 ## Stable installation guidance
 

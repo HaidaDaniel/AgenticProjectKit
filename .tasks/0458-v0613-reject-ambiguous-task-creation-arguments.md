@@ -1,7 +1,7 @@
 # Task 0458 - v0.6.13 Reject ambiguous task creation arguments
 
-State: todo
-Owner: none
+State: doing
+Owner: apk-v0613
 Mode: maintenance
 Lane: maintenance
 Scope: tasks,cli,authoring
