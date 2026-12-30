@@ -1,0 +1,170 @@
+{
+  "protocol": "apk-v0613-performance-v1",
+  "seed": 613,
+  "toolchain": {
+    "node": "v26.15.0",
+    "platform": "linux",
+    "arch": "x64",
+    "pnpm": "12.31.0",
+    "git": "git version 2.43.0"
+  },
+  "payload": {
+    "baseline": {
+      "ref": "v0.6.12",
+      "revision": "fc1ea77756c12d2c3857f3d57aa4650b2c00a0f8",
+      "manifestSha256": "91e6c736f89473b4e8255e6094a99b14211b42b13b6ead310883fbae0c3cac97",
+      "distSha256": "637c7abd07ccc180236c205b2c34204f0a45e26150c481f542100055b7b04c63",
+      "fileCount": 135
+    },
+    "candidate": {
+      "ref": "3dce5ccc38435c2aea24fd4c2555128753529e12",
+      "manifestSha256": "91e6c736f89473b4e8255e6094a99b14211b42b13b6ead310883fbae0c3cac97",
+      "distSha256": "1843ca240035d24d93538ce1a2f3b75d78991a94e30507a844e71c1c3a314f21",
+      "fileCount": 144
+    }
+  },
+  "fixtures": {
+    "ordinaryTasks": 164,
+    "referenceLaunches": 329,
+    "referenceConcurrency": 4,
+    "activeAndArchivedCards": 420,
+    "binaryFiles": 17,
+    "binaryBytes": 18700000,
+    "mixedHistoryCommits": 3,
+    "archiveBeyondFormerBounds": true
+  },
+  "projections": {
+    "referenceLaunches": 329,
+    "bulkLaunches": 1,
+    "referenceProjections": 328,
+    "matchingProjections": 328,
+    "decisionsEqual": true,
+    "baselineBulkInspectSupported": false
+  },
+  "decisions": {
+    "cards": true,
+    "cardsCount": 420,
+    "taskProjections": 328,
+    "staleRefusals": true,
+    "zeroValidReruns": true
+  },
+  "counters": {
+    "filesRead": {
+      "reference": 656,
+      "bulk": 167
+    },
+    "bytesDecoded": {
+      "reference": 1343488,
+      "bulk": 671744
+    },
+    "directGitChildren": {
+      "reference": 0,
+      "bulk": 0
+    },
+    "zeroValidReruns": true,
+    "staleRefusals": 1
+  },
+  "timings": {
+    "samples": 5,
+    "ordering": "alternating",
+    "reference": {
+      "launches": 328,
+      "concurrency": 4,
+      "wallMs": 448.27,
+      "childMsSum": 85063.4,
+      "perProjectionMs": 259.34
+    },
+    "bulk": {
+      "launches": 1,
+      "wallMs": 194.31
+    },
+    "pairedInventory": {
+      "baseline": {
+        "median": 252.71,
+        "p95": 281.81
+      },
+      "candidate": {
+        "median": 268.37,
+        "p95": 268.51
+      },
+      "raw": [
+        {
+          "sample": 1,
+          "order": [
+            "baseline",
+            "candidate"
+          ],
+          "baselineMs": 252.71,
+          "candidateMs": 262.1
+        },
+        {
+          "sample": 2,
+          "order": [
+            "candidate",
+            "baseline"
+          ],
+          "baselineMs": 281.81,
+          "candidateMs": 258.64
+        },
+        {
+          "sample": 3,
+          "order": [
+            "baseline",
+            "candidate"
+          ],
+          "baselineMs": 256.94,
+          "candidateMs": 268.47
+        },
+        {
+          "sample": 4,
+          "order": [
+            "candidate",
+            "baseline"
+          ],
+          "baselineMs": 252.55,
+          "candidateMs": 268.37
+        },
+        {
+          "sample": 5,
+          "order": [
+            "baseline",
+            "candidate"
+          ],
+          "baselineMs": 251.43,
+          "candidateMs": 268.51
+        }
+      ]
+    }
+  },
+  "archive": {
+    "baseline": {
+      "status": 0,
+      "supported": true,
+      "reason": "completed"
+    },
+    "candidate": {
+      "status": 0,
+      "supported": true,
+      "wallMs": 307.86
+    }
+  },
+  "comparisons": {
+    "pairedOrder": [
+      "baseline",
+      "candidate"
+    ],
+    "payloadBound": true,
+    "medianBulkAuditMs": 194.31,
+    "medianReferenceAuditMs": 259.34,
+    "bulkFasterThanReference": true
+  },
+  "unsupportedBaselineCases": [
+    "tasks inspect bulk command is absent in v0.6.12; per-task reference projections use the candidate CLI"
+  ],
+  "caveats": [
+    "Local disposable fixtures on one host; timings are illustrative, not a universal speedup.",
+    "The baseline v0.6.12 CLI does not implement the bulk tasks inspect command, so reference projections use the candidate per-task path; archive preview completed in both arms on this fixture.",
+    "Reference projection wall uses concurrency four; child durations sum is recorded separately.",
+    "No remote archive, hosted CI, enrollment or deployment is qualified by this report."
+  ]
+}

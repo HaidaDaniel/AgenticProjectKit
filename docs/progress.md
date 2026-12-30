@@ -6,6 +6,26 @@ The [implementation handoff](handoff/v0.6.13.md) covers 0458–0483.
 Keep v0.6.12 as the validated installation until separate qualification
 and promotion. Require consumer scenarios and paired measurements before freeze.
 
+### 0479 · Paired v0.6.13 performance qualification
+
+Added `scripts/benchmarks/v0613.mjs` and `scripts/benchmarks/v0613.test.mjs`
+plus sanitized tracked `docs/research/v0613-performance.json` and
+`docs/research/v0613-performance.md`. On seed 613 with Node v26.15.0, pnpm
+12.31.0 and Git 2.43.0, the 164-task ordinary graph used one candidate bulk
+`tasks inspect` launch versus 328 single-task reference projections at
+concurrency four (329 total launches); all 328 projections matched and
+protected decisions were identical. Five alternating paired samples on 420
+active/archived cards matched IDs/states/owners every time (baseline median/p95
+252.71/281.81 ms, candidate 268.37/268.51 ms, disclosed as small-sample
+startup-sensitive variance). The 17x1.1 MB binary archive preview completed in
+both arms (candidate 265.87 ms), and mixed side-branch/merge history was
+exercised. The baseline v0.6.12 lacks the bulk inspect command and is recorded
+as unsupported for that path; per-task projections use the candidate CLI.
+The repeat command verifies payload identities and deterministic projections
+against the tracked JSON while allowing timing variance and writes a private
+attempt output. No remote archive, hosted CI, enrollment or deployment is
+qualified by this local report.
+
 ### 0478 · Consumer upgrade and supervised-profile qualification
 
 Added `scripts/qualify-consumers.mjs` and `scripts/qualify-consumers.test.mjs`
