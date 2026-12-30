@@ -538,10 +538,18 @@ async function summarizeCapturedStatus(rootDirectory: string, diagnosticSnapshot
   let nextTask: StatusSummary["nextTask"];
   const activeTaskStatuses: ActiveTaskStatus[] = [];
   let coverage: StatusSummary["coverage"];
-  const liveWorktrees = await countLiveWorktreeRegistrations(rootDirectory).catch(() => undefined);
-  const pendingRemoval = await readPendingLifecycleRemoval(rootDirectory, liveWorktrees);
-  const writerProtocol = await readLifecycleWriterProtocolWarning(rootDirectory);
-  const relocation = await detectRepositoryRelocation(rootDirectory).catch(() => undefined);
+  const liveWorktrees = await diagnosticSnapshot.memo(rootDirectory, "status-live-worktrees", () => (
+    countLiveWorktreeRegistrations(rootDirectory).catch(() => undefined)
+  ));
+  const pendingRemoval = await diagnosticSnapshot.memo(rootDirectory, "status-pending-removal", () => (
+    readPendingLifecycleRemoval(rootDirectory, liveWorktrees)
+  ));
+  const writerProtocol = await diagnosticSnapshot.memo(rootDirectory, "status-writer-protocol", () => (
+    readLifecycleWriterProtocolWarning(rootDirectory)
+  ));
+  const relocation = await diagnosticSnapshot.memo(rootDirectory, "status-relocation", () => (
+    detectRepositoryRelocation(rootDirectory).catch(() => undefined)
+  ));
 
   if (!configExists) {
     warnings.push("config missing; using defaults");
@@ -559,27 +567,39 @@ async function summarizeCapturedStatus(rootDirectory: string, diagnosticSnapshot
   const workspaceWarnings: string[] = [];
   workspaceWarnings.push(...await localLockWarnings(rootDirectory, config.taskDirectory));
 
-  try {
-    const workspaces = await listWorkspaceStatuses(rootDirectory);
-    for (const workspace of workspaces) {
+  const workspaceStatusResult = await diagnosticSnapshot.memo(rootDirectory, "workspace-statuses", async () => {
+    try {
+      return { ok: true as const, value: await listWorkspaceStatuses(rootDirectory) };
+    } catch (error: unknown) {
+      return { ok: false as const, error: error instanceof Error ? error.message.split("\n")[0] ?? "" : String(error) };
+    }
+  });
+  if (!workspaceStatusResult.ok) {
+    workspaceWarnings.push(`workspace status warning: ${capStatusText(workspaceStatusResult.error)}`);
+  } else {
+    for (const workspace of workspaceStatusResult.value) {
       if (!workspace.safeToCleanup) {
         workspaceWarnings.push(`workspace ${workspace.id} (task ${workspace.taskId}) ${workspace.state}: ${capStatusText(workspace.reason)}; next: ${capStatusText(workspace.nextAction)}`);
       }
     }
-  } catch (error: unknown) {
-    workspaceWarnings.push(`workspace status warning: ${capStatusText(error instanceof Error ? error.message.split("\n")[0] : String(error))}`);
   }
 
-  try {
-    const inventory = await listCommonGitWorktreeInventory(rootDirectory);
-    for (const diagnostic of inventory.diagnostics) workspaceWarnings.push(`worktree inventory warning: ${capStatusText(diagnostic)}`);
-    for (const entry of inventory.entries) {
+  const worktreeInventoryResult = await diagnosticSnapshot.memo(rootDirectory, "worktree-inventory", async () => {
+    try {
+      return { ok: true as const, value: await listCommonGitWorktreeInventory(rootDirectory) };
+    } catch (error: unknown) {
+      return { ok: false as const, error: error instanceof Error ? error.message.split("\n")[0] ?? "" : String(error) };
+    }
+  });
+  if (!worktreeInventoryResult.ok) {
+    workspaceWarnings.push(`worktree inventory warning: ${capStatusText(worktreeInventoryResult.error)}`);
+  } else {
+    for (const diagnostic of worktreeInventoryResult.value.diagnostics) workspaceWarnings.push(`worktree inventory warning: ${capStatusText(diagnostic)}`);
+    for (const entry of worktreeInventoryResult.value.entries) {
       if (entry.state === "managed" || entry.state === "primary") continue;
       if (entry.state === "unmanaged-external" || entry.state === "unmanaged-internal") continue;
       workspaceWarnings.push(`worktree ${entry.worktreeId.slice(0, 16)} ${entry.state}: ${capStatusText(entry.reason)}`);
     }
-  } catch (error: unknown) {
-    workspaceWarnings.push(`worktree inventory warning: ${capStatusText(error instanceof Error ? error.message.split("\n")[0] : String(error))}`);
   }
 
   const sync = await syncAgentExports(rootDirectory);

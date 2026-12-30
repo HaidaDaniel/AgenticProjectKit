@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -9,6 +9,7 @@ import test from "node:test";
 import {
   buildPerfReport,
   getPerfStatus,
+  observedExecFile,
   getPerfTracePath,
   readPerfReport,
   runPerfExec,
@@ -214,5 +215,44 @@ test("v2 wrapped commands retain safe command-kind attribution without raw argv"
     assert.ok(report.commandKindMs.test !== undefined);
     assert.ok(!trace.includes("SECRET_VALUE"));
     assert.ok(!JSON.stringify(report).includes("SECRET_VALUE"));
+  });
+});
+
+test("0613-0470 invocation-local immutable Git lookups are shared without caching mutable or cross-invocation work", async () => {
+  await withTempDirectory(async (root) => {
+    const realGit = (await execFileAsync("which", ["git"])).stdout.trim();
+    await execFileAsync("git", ["init", "--quiet"], { cwd: root });
+    await execFileAsync("git", ["config", "user.name", "Fixture"], { cwd: root });
+    await execFileAsync("git", ["config", "user.email", "fixture@example.invalid"], { cwd: root });
+    await writeFile(join(root, "file.txt"), "content\n");
+    await writeFile(join(root, "other.txt"), "other\n");
+    await execFileAsync("git", ["add", "."], { cwd: root });
+    await execFileAsync("git", ["commit", "-qm", "fixture"], { cwd: root });
+    const sha = (await execFileAsync("git", ["rev-parse", "HEAD"], { cwd: root })).stdout.trim();
+    const bin = join(root, "bin");
+    const calls = join(root, "calls.log");
+    await mkdir(bin, { recursive: true });
+    const wrapper = join(bin, "git");
+    await writeFile(wrapper, `#!${process.execPath}
+const { appendFileSync } = require("node:fs");
+const { spawnSync } = require("node:child_process");
+appendFileSync(${JSON.stringify(calls)}, process.argv.slice(2).join(" ") + "\\n");
+const result = spawnSync(${JSON.stringify(realGit)}, process.argv.slice(2), { stdio: "inherit" });
+process.exit(result.status ?? 1);
+`);
+    await chmod(wrapper, 0o755);
+    const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, LC_ALL: "C" };
+    const count = async () => (await readFile(calls, "utf8").catch(() => "")).trim().split("\n").filter(Boolean).length;
+    await runWithPerfInvocation(root, "fixture", async () => {
+      await observedExecFile("git", ["--no-replace-objects", "show", `${sha}:file.txt`], { cwd: root, env });
+      await observedExecFile("git", ["--no-replace-objects", "show", `${sha}:file.txt`], { cwd: root, env });
+      await observedExecFile("git", ["--no-replace-objects", "show", `${sha}:other.txt`], { cwd: root, env });
+      await observedExecFile("git", ["--no-replace-objects", "rev-parse", "HEAD"], { cwd: root, env });
+      await observedExecFile("git", ["--no-replace-objects", "rev-parse", "HEAD"], { cwd: root, env });
+      await observedExecFile("git", ["--no-replace-objects", "show", `${sha}:file.txt`], { cwd: root, env, maxBuffer: 1024 * 1024 });
+    });
+    assert.equal(await count(), 5, "same immutable lookup once; different object, option and mutable calls stay separate");
+    await observedExecFile("git", ["--no-replace-objects", "show", `${sha}:file.txt`], { cwd: root, env });
+    assert.equal(await count(), 6, "the cache ends with the invocation");
   });
 });

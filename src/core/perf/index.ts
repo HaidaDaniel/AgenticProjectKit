@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { exec, execFile, spawn, type ExecFileOptions, type ExecOptions } from "node:child_process";
 import { appendFile, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
@@ -158,6 +159,65 @@ export interface PerfStats {
 }
 
 let activeInvocation: ActiveInvocation | undefined;
+const MAX_GIT_LOOKUP_ENTRIES = 512;
+type GitLookupResult = { stdout: string | Buffer; stderr: string | Buffer };
+const gitLookupScope = new AsyncLocalStorage<Map<string, Promise<GitLookupResult>>>();
+
+function isFullGitObject(value: string): boolean {
+  return /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(value);
+}
+
+function immutableGitLookup(args: readonly string[]): boolean {
+  let index = 0;
+  while (index < args.length) {
+    if (args[index] === "--no-replace-objects") { index += 1; continue; }
+    if (args[index] === "-c" || args[index] === "-C") { index += 2; continue; }
+    break;
+  }
+  const command = args[index++];
+  const rest = args.slice(index);
+  if (command === "show") {
+    if (rest.length !== 1 || !rest[0] || rest[0].startsWith("-")) return false;
+    const revision = rest[0].split(":")[0] ?? "";
+    return isFullGitObject(revision);
+  }
+  if (command === "cat-file") {
+    const operands = rest.filter((arg) => !arg.startsWith("-"));
+    if (operands.length !== 1 || !operands[0]) return false;
+    const object = operands[0].replace(/\^\{commit\}$/, "").split(":")[0] ?? "";
+    return isFullGitObject(object);
+  }
+  if (command === "ls-tree") {
+    const first = rest.findIndex((arg) => !arg.startsWith("-"));
+    if (first < 0 || rest[first] === "--") return false;
+    const revision = rest[first]!.split(":")[0] ?? "";
+    return isFullGitObject(revision);
+  }
+  if (command === "merge-base") {
+    const operands = rest.filter((arg) => !arg.startsWith("-"));
+    return rest.includes("--is-ancestor") && operands.length === 2 && operands.every(isFullGitObject);
+  }
+  if (command === "rev-list") {
+    const operands = rest.filter((arg) => !arg.startsWith("-"));
+    return operands.length > 0 && operands.every((operand) => operand.split("..").every(isFullGitObject));
+  }
+  return false;
+}
+
+function gitLookupKey(file: string, args: readonly string[], options?: ExecFileOptions): string {
+  const env = options?.env ?? process.env;
+  const relevantEnv = Object.fromEntries(Object.entries(env)
+    .filter(([key]) => /^(?:GIT_|LC_ALL$|LANG$|PATH$)/.test(key)).sort(([left], [right]) => left.localeCompare(right)));
+  return JSON.stringify([
+    safeIdentity(file),
+    resolve(String(options?.cwd ?? process.cwd())),
+    [...args],
+    relevantEnv,
+    options?.encoding ?? "utf8",
+    options?.maxBuffer ?? null,
+    options?.timeout ?? null,
+  ]);
+}
 
 // Node does not expose a process-start hrtime directly. At module evaluation,
 // reconstruct the monotonic boundary from the current monotonic clock and the
@@ -339,6 +399,8 @@ export async function runWithPerfInvocation<T>(
   action: () => Promise<T>,
   clock: PerfClock = monotonicClock,
 ): Promise<T> {
+  if (gitLookupScope.getStore()) return action();
+  return gitLookupScope.run(new Map(), async () => {
   if (activeInvocation) return action();
   const session = await readActiveSession(rootDirectory);
   if (!session) return action();
@@ -377,6 +439,7 @@ export async function runWithPerfInvocation<T>(
       },
     });
   }
+  });
 }
 
 export async function withPerfSpan<T>(
@@ -438,10 +501,31 @@ export async function observedExecFile(
   const inferred = classifyFile(file);
   const category = metadata?.category ?? inferred.category;
   const commandKind = metadata?.commandKind ?? inferred.commandKind;
-  return withPerfSpan(category, commandKind, () => execFileAsync(file, [...args], options), {
+  const execute = () => withPerfSpan(category, commandKind, () => execFileAsync(file, [...args], options), {
     normalizedIdentity: metadata?.normalizedIdentity ?? safeIdentity(file),
     spanKind: "subprocess",
   });
+  const scope = gitLookupScope.getStore();
+  if (scope && inferred.category === "git" && immutableGitLookup(args)) {
+    const key = gitLookupKey(file, args, options);
+    let pending = scope.get(key);
+    if (!pending) {
+      pending = execute().catch((error: unknown) => {
+        if (scope.get(key) === pending) scope.delete(key);
+        throw error;
+      });
+      if (scope.size >= MAX_GIT_LOOKUP_ENTRIES) {
+        const oldest = scope.keys().next().value;
+        if (oldest !== undefined) scope.delete(oldest);
+      }
+      scope.set(key, pending);
+    }
+    return pending.then((result) => ({
+      stdout: typeof result.stdout === "string" ? result.stdout : Buffer.from(result.stdout),
+      stderr: typeof result.stderr === "string" ? result.stderr : Buffer.from(result.stderr),
+    }));
+  }
+  return execute();
 }
 
 function classifyShell(command: string): string {

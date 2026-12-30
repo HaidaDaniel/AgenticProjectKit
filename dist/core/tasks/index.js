@@ -4247,7 +4247,7 @@ export function taskContractHash(task) {
  * amendment epoch; an unprovable legacy baseline stays recoverable with a
  * diagnostic instead of blocking every historical task forever.
  */
-export async function assessTaskContractPin(rootDirectory, task, baseline) {
+export async function assessTaskContractPin(rootDirectory, task, baseline, diagnosticSnapshot) {
     if (!baseline)
         return {};
     const currentHash = taskContractHash(task);
@@ -4262,7 +4262,7 @@ export async function assessTaskContractPin(rootDirectory, task, baseline) {
     }
     if (baseline.repository === "git" && baseline.headSha && baseline.taskFile) {
         try {
-            const historicalMarkdown = await gitOutput(rootDirectory, ["show", `${baseline.headSha}:${baseline.taskFile}`]);
+            const historicalMarkdown = await gitOutput(rootDirectory, ["show", `${baseline.headSha}:${baseline.taskFile}`], diagnosticSnapshot);
             const historicalHash = taskContractHash(parseTaskMarkdown(historicalMarkdown));
             if (historicalHash === currentHash)
                 return {};
@@ -7822,32 +7822,91 @@ export async function verifyTask(options) {
     });
 }
 async function verifyAdmittedTask(options) {
-    const taskPath = await findTaskFile(options.rootDirectory, options.taskId, options.taskDirectory);
-    const { task } = await loadTaskFile(taskPath);
-    const issue = verificationCommandIssue(task);
-    if (issue) {
-        throw new Error(`${issue} No checks started. Inspect prior runs for side effects before retrying.`);
-    }
-    const baseline = await readTaskBaseline(options.rootDirectory, task.id);
-    const ownerAgent = options.owner
-        ? await requireAgent(options.rootDirectory, options.owner)
-        : undefined;
-    const contractPin = await assessTaskContractPin(options.rootDirectory, task, baseline);
-    if (contractPin.mismatch) {
-        throw new Error(contractPin.mismatch);
-    }
-    const ownerMismatch = Boolean(ownerAgent) && task.owner !== "none" && task.owner !== ownerAgent.id;
-    const ownerlessTask = task.owner === "none";
-    const beforeSnapshot = await captureTaskScope({
-        rootDirectory: options.rootDirectory,
-        task,
-        taskPath,
-        baseline,
-        changedFiles: options.changedFiles,
+    const prepared = await withDiagnosticSnapshot(options.rootDirectory, options.taskDirectory, async (snapshot) => {
+        const taskPath = await findTaskFile(options.rootDirectory, options.taskId, options.taskDirectory, snapshot);
+        const { task } = await loadTaskFile(taskPath, snapshot);
+        const issue = verificationCommandIssue(task);
+        if (issue) {
+            throw new Error(`${issue} No checks started. Inspect prior runs for side effects before retrying.`);
+        }
+        const baseline = await readTaskBaseline(options.rootDirectory, task.id, snapshot);
+        const ownerAgent = options.owner
+            ? await requireAgent(options.rootDirectory, options.owner, snapshot)
+            : undefined;
+        const contractPin = await assessTaskContractPin(options.rootDirectory, task, baseline, snapshot);
+        if (contractPin.mismatch) {
+            throw new Error(contractPin.mismatch);
+        }
+        const ownerMismatch = Boolean(ownerAgent) && task.owner !== "none" && task.owner !== ownerAgent.id;
+        const ownerlessTask = task.owner === "none";
+        const beforeSnapshot = await captureTaskScope({
+            rootDirectory: options.rootDirectory,
+            task,
+            taskPath,
+            baseline,
+            changedFiles: options.changedFiles,
+            diagnosticSnapshot: snapshot,
+        });
+        let capturedSubject;
+        let captureError;
+        try {
+            capturedSubject = await captureTaskEvidenceSubject(options.rootDirectory, task, beforeSnapshot.changedFiles, baseline, {
+                allowUnresolvedLineage: true,
+                taskPath: relative(options.rootDirectory, taskPath),
+                diagnosticSnapshot: snapshot,
+            });
+        }
+        catch (error) {
+            captureError = error instanceof Error ? error.message : String(error);
+        }
+        const attributionApproval = await currentTaskAttributionApproval({
+            rootDirectory: options.rootDirectory,
+            task,
+            baseline,
+            subject: baseline && capturedSubject ? { ...capturedSubject, baselineId: baseline.baselineId } : capturedSubject
+                ?? unknownTaskEvidenceSubject(task, baseline),
+            changedFiles: beforeSnapshot.changedFiles,
+            outOfScopeFiles: beforeSnapshot.outOfScopeFiles,
+            forbiddenTouchedFiles: beforeSnapshot.forbiddenTouchedFiles,
+            diagnosticSnapshot: snapshot,
+        });
+        const reusableChecks = new Map();
+        if (options.resume && ownerAgent && !ownerMismatch) {
+            const records = await readTaskEvidence(options.rootDirectory, task.id, snapshot);
+            const { readTaskReconciliation } = await import("./reconciliation.js");
+            const reconciliation = (await readTaskReconciliation(options.rootDirectory, task.id, undefined, snapshot)).record;
+            const subjectForReuse = baseline && capturedSubject
+                ? { ...capturedSubject, baselineId: baseline.baselineId }
+                : capturedSubject ?? unknownTaskEvidenceSubject(task, baseline);
+            for (const check of getTaskVerification(task)) {
+                const reusable = findReusableVerificationEvidence({
+                    check,
+                    records,
+                    subject: subjectForReuse,
+                    task,
+                    ...(reconciliation?.time ? { reconciliationTime: reconciliation.time } : {}),
+                });
+                if (reusable)
+                    reusableChecks.set(check.id, reusable);
+            }
+        }
+        return {
+            taskPath,
+            task,
+            baseline,
+            ownerAgent,
+            contractPin,
+            ownerMismatch,
+            ownerlessTask,
+            beforeSnapshot,
+            capturedSubject,
+            captureError,
+            attributionApproval,
+            reusableChecks,
+        };
     });
-    const scope = beforeSnapshot;
+    const { taskPath, task, baseline, ownerAgent, contractPin, ownerMismatch, ownerlessTask, beforeSnapshot, captureError, attributionApproval, reusableChecks, } = prepared;
     const runId = verificationRunId();
-    let capturedSubject;
     const diagnostics = [...beforeSnapshot.diagnostics];
     if (contractPin.diagnostic)
         diagnostics.push(contractPin.diagnostic);
@@ -7857,13 +7916,14 @@ async function verifyAdmittedTask(options) {
     if (ownerlessTask && ownerAgent) {
         diagnostics.push(`Task ${task.id} has no owner; automated verification evidence is diagnostic-only. Claim the task with a registered owner before recording gate-eligible evidence.`);
     }
-    try {
-        capturedSubject = await captureTaskEvidenceSubject(options.rootDirectory, task, scope.changedFiles, baseline, { allowUnresolvedLineage: true, taskPath: relative(options.rootDirectory, taskPath) });
-    }
-    catch (error) {
-        diagnostics.push(error instanceof Error ? error.message : String(error));
+    let capturedSubject;
+    if (captureError || !prepared.capturedSubject) {
+        diagnostics.push(captureError ?? "Task evidence subject capture failed.");
         beforeSnapshot.comparisonKnown = false;
         capturedSubject = unknownTaskEvidenceSubject(task, baseline);
+    }
+    else {
+        capturedSubject = prepared.capturedSubject;
     }
     const subject = baseline
         ? { ...capturedSubject, baselineId: baseline.baselineId }
@@ -7877,10 +7937,6 @@ async function verifyAdmittedTask(options) {
     const linuxGuarded = process.platform === "linux" && !options.runCommand && !options.checkFilesOnly
         && checks.some((check) => check.type === "automated" && check.environment !== "live"
             && !!check.command && !check.apkOperation && isSelectedVerificationProfile(check, options.profile));
-    // Admission is fenced against workspace removal: the durable started record
-    // and the guardian receipt become visible under the same task lock cleanup
-    // holds through native worktree removal. Cleanup therefore either observes
-    // an unsettled run and refuses, or completes before this block can begin.
     await resolveValidatedOutputLogPath(options);
     const verificationLock = { timeoutMs: 60_000 };
     const settlement = await withCommonTaskLock(options.rootDirectory, task.id, "verification-admission", () => (startVerificationRun(options.rootDirectory, {
@@ -7893,23 +7949,11 @@ async function verifyAdmittedTask(options) {
         ...(linuxGuarded ? { linuxGuarded: true } : {}),
     })), verificationLock);
     diagnostics.push(...settlement.diagnostics);
-    // Keep live concurrent runs admissible. A known dead verify with an
-    // unresolved Linux session is different: its old check can still mutate
-    // the same checkout without an owning APK process.
     const priorContainmentUnresolved = !options.checkFilesOnly
         && settlement.unsettled.some((entry) => entry.linuxContainmentUnresolved);
     if (priorContainmentUnresolved) {
         diagnostics.push("New checks were not launched: a dead verification run has unresolved Linux process containment. Rerun file-only verification after inspecting the originating host.");
     }
-    const attributionApproval = await currentTaskAttributionApproval({
-        rootDirectory: options.rootDirectory,
-        task,
-        baseline,
-        subject,
-        changedFiles: scope.changedFiles,
-        outOfScopeFiles: scope.outOfScopeFiles,
-        forbiddenTouchedFiles: scope.forbiddenTouchedFiles,
-    });
     const attributionApproved = attributionApproval?.valid === true;
     if (attributionApproval && !attributionApproved) {
         diagnostics.push(...attributionApproval.diagnostics);
@@ -7919,24 +7963,7 @@ async function verifyAdmittedTask(options) {
     const checkResults = [];
     let passed = !priorContainmentUnresolved && (beforeSnapshot.comparisonKnown || attributionApproved)
         && (attributionApproved
-            || (scope.outOfScopeFiles.length === 0 && scope.forbiddenTouchedFiles.length === 0));
-    const reusableChecks = new Map();
-    if (options.resume && ownerAgent && !ownerMismatch) {
-        const records = await readTaskEvidence(options.rootDirectory, task.id);
-        const { readTaskReconciliation } = await import("./reconciliation.js");
-        const reconciliation = (await readTaskReconciliation(options.rootDirectory, task.id)).record;
-        for (const check of checks) {
-            const reusable = findReusableVerificationEvidence({
-                check,
-                records,
-                subject,
-                task,
-                ...(reconciliation?.time ? { reconciliationTime: reconciliation.time } : {}),
-            });
-            if (reusable)
-                reusableChecks.set(check.id, reusable);
-        }
-    }
+            || (beforeSnapshot.outOfScopeFiles.length === 0 && beforeSnapshot.forbiddenTouchedFiles.length === 0));
     const commandTimeoutMs = options.commandTimeoutMs ?? DEFAULT_TASK_COMMAND_TIMEOUT_MS;
     if (!Number.isInteger(commandTimeoutMs) || commandTimeoutMs <= 0 || commandTimeoutMs > MAX_TASK_COMMAND_TIMEOUT_MS) {
         throw new Error(`commandTimeoutMs must be a positive finite integer of at most ${MAX_TASK_COMMAND_TIMEOUT_MS}; set --command-timeout-ms or taskVerification.commandTimeoutMs.`);
@@ -8088,25 +8115,38 @@ async function verifyAdmittedTask(options) {
             ...(reusedFromEvidenceId ? { reusedFromEvidenceId } : {}),
         });
     }
-    let afterSnapshot = await captureTaskScope({
-        rootDirectory: options.rootDirectory,
-        task,
-        taskPath,
-        baseline,
-        changedFiles: baseline?.repository === "none" ? options.changedFiles : undefined,
+    const afterCapture = await withDiagnosticSnapshot(options.rootDirectory, options.taskDirectory, async (snapshot) => {
+        const scope = await captureTaskScope({
+            rootDirectory: options.rootDirectory,
+            task,
+            taskPath,
+            baseline,
+            changedFiles: baseline?.repository === "none" ? options.changedFiles : undefined,
+            diagnosticSnapshot: snapshot,
+        });
+        let subjectAfter;
+        let errorMessage;
+        try {
+            subjectAfter = await captureTaskEvidenceSubject(options.rootDirectory, task, scope.changedFiles, baseline, { allowUnresolvedLineage: true, taskPath: relative(options.rootDirectory, taskPath), diagnosticSnapshot: snapshot });
+        }
+        catch (error) {
+            errorMessage = error instanceof Error ? error.message : String(error);
+        }
+        return { scope, subjectAfter, errorMessage };
     });
+    let afterSnapshot = afterCapture.scope;
     if (!afterSnapshot.comparisonKnown && options.changedFiles !== undefined && baseline === undefined) {
         afterSnapshot = beforeSnapshot;
     }
     diagnostics.push(...afterSnapshot.diagnostics);
     let afterSubject;
-    try {
-        afterSubject = await captureTaskEvidenceSubject(options.rootDirectory, task, afterSnapshot.changedFiles, baseline, { allowUnresolvedLineage: true, taskPath: relative(options.rootDirectory, taskPath) });
-    }
-    catch (error) {
-        diagnostics.push(error instanceof Error ? error.message : String(error));
+    if (afterCapture.errorMessage || !afterCapture.subjectAfter) {
+        diagnostics.push(afterCapture.errorMessage ?? "Task evidence subject capture failed.");
         afterSnapshot.comparisonKnown = false;
         afterSubject = unknownTaskEvidenceSubject(task, baseline);
+    }
+    else {
+        afterSubject = afterCapture.subjectAfter;
     }
     if (!afterSnapshot.comparisonKnown && !attributionApproved) {
         for (const check of checkResults) {

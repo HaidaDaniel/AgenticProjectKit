@@ -23543,3 +23543,40 @@ test("0613-0469 preserves unrelated archive collision progress and incomplete re
     assert.ok(await readFile(join(directory, ".tasks/0001-done.md")));
   });
 });
+
+test("0613-0470 valid resume reuses current evidence without launching commands and changed candidates cannot inherit it", async () => {
+  await withTempDirectory(async (directory) => {
+    await setupClaimedVerificationTask(directory, [
+      { id: "unit", type: "automated", required: true, environment: "local", profile: "deterministic", command: "node check.cjs" },
+    ]);
+    const options = { rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a" };
+    const plan = () => planTaskVerification({ ...options, resume: true });
+    let calls = 0;
+    const runCommand = async () => { calls += 1; return 0; };
+    const initialPlan = await plan();
+    assert.equal(initialPlan.checks[0]?.action, "run");
+    const verified = await verifyTask({ ...options, runCommand });
+    assert.equal(verified.passed, true);
+    assert.equal(calls, 1);
+    const reusablePlan = await plan();
+    assert.equal(reusablePlan.checks[0]?.action, "reuse");
+    const firstEvidence = (await readTaskEvidence(directory, "0007"))[0]!;
+    assert.equal((reusablePlan.checks[0] as { evidenceId?: string }).evidenceId, firstEvidence.id);
+    const resumed = await verifyTask({ ...options, resume: true, expectedPlanId: reusablePlan.planId, runCommand });
+    assert.equal(resumed.passed, true);
+    assert.equal(calls, 1, "valid resume must launch zero already-proven commands");
+    assert.equal(resumed.checkResults[0]?.reusedFromEvidenceId, firstEvidence.id);
+    assert.equal(resumed.checkResults[0]?.command, verified.checkResults[0]?.command);
+    await mkdir(join(directory, "src/core/tasks"), { recursive: true });
+    await writeFile(join(directory, "src/core/tasks/changed.ts"), "export const changed = true;\n");
+    const stalePlan = await plan();
+    assert.equal(stalePlan.checks[0]?.action, "run");
+    assert.notEqual(stalePlan.planId, reusablePlan.planId);
+    const fresh = await verifyTask({ ...options, resume: true, expectedPlanId: stalePlan.planId, runCommand });
+    assert.equal(fresh.passed, true);
+    assert.equal(calls, 2, "a changed candidate cannot inherit a prior pass");
+    const evidence = await readTaskEvidence(directory, "0007");
+    assert.deepEqual(evidence.map((record) => record.result), ["pass", "pass"]);
+    assert.notEqual(evidence[0]?.subject.candidateId, evidence[1]?.subject.candidateId);
+  });
+});

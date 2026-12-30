@@ -188,18 +188,23 @@ function provenanceRun(event: RunLogEvent): TaskProvenanceRun {
 }
 
 async function gitLines(rootDirectory: string, args: string[], diagnosticSnapshot?: TaskDiagnosticSnapshot): Promise<string[] | undefined> {
-  try {
-    rejectGitAuthorityOverrides(diagnosticSnapshot !== undefined);
-    const result = await observedExecFile("git", lifecycleGitArgs(args), {
-      cwd: rootDirectory,
-      maxBuffer: 2 * 1024 * 1024,
-      windowsHide: true,
-      env: lifecycleGitEnvironment(),
-    });
-    return result.stdout.split(/\r?\n/).filter((line) => line.length > 0);
-  } catch {
-    return undefined;
-  }
+  const load = async () => {
+    try {
+      rejectGitAuthorityOverrides(diagnosticSnapshot !== undefined);
+      const result = await observedExecFile("git", lifecycleGitArgs(args), {
+        cwd: rootDirectory,
+        maxBuffer: 2 * 1024 * 1024,
+        windowsHide: true,
+        env: lifecycleGitEnvironment(),
+      });
+      return result.stdout.split(/\r?\n/).filter((line) => line.length > 0);
+    } catch {
+      return undefined;
+    }
+  };
+  return diagnosticSnapshot
+    ? diagnosticSnapshot.memo(rootDirectory, `provenance-git-lines:${JSON.stringify(args)}`, load)
+    : load();
 }
 
 function parseCommits(lines: readonly string[] | undefined): TaskProvenanceCommit[] {
@@ -546,7 +551,17 @@ export async function buildTaskProvenance(
   const workerRuns = await readWorkerRuns(rootDirectory, taskId, records, diagnostics);
   let workspaces: WorkspaceStatusEntry[] = [];
   try {
-    workspaces = (await listWorkspaceStatuses(rootDirectory)).filter((workspace) => workspace.taskId === taskId);
+    const statusResult = diagnosticSnapshot
+      ? await diagnosticSnapshot.memo(rootDirectory, "workspace-statuses", async () => {
+        try {
+          return { ok: true as const, value: await listWorkspaceStatuses(rootDirectory) };
+        } catch (error: unknown) {
+          return { ok: false as const, error: error instanceof Error ? error.message : String(error) };
+        }
+      })
+      : { ok: true as const, value: await listWorkspaceStatuses(rootDirectory) };
+    if (!statusResult.ok) throw new Error(statusResult.error);
+    workspaces = statusResult.value.filter((workspace) => workspace.taskId === taskId);
   } catch (error: unknown) {
     diagnostics.push(`Workspace provenance unavailable for ${taskId}: ${error instanceof Error ? error.message : String(error)}.`);
   }
