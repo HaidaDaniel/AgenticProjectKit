@@ -7,7 +7,7 @@ Lane: maintenance
 Scope: packaging,standalone,qualification
 Risk: high
 Parallel: false
-Depends on: 0477,0478,0479
+Depends on: 0477,0478,0479,0484
 Tags: v0613,integration,provenance
 
 ## Goal
