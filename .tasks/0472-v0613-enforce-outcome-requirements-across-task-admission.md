@@ -1,7 +1,7 @@
 # Task 0472 - v0.6.13 Enforce outcome requirements across task admission
 
-State: todo
-Owner: none
+State: done
+Owner: apk-v0613
 Mode: maintenance
 Lane: maintenance
 Scope: dependencies,admission,workspaces
