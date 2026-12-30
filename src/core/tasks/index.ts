@@ -1359,6 +1359,14 @@ function archivePlanError(plan: TaskArchivePlan): Error {
 }
 
 const MAX_ARCHIVE_TASK_CARD_BYTES = 1024 * 1024;
+const MAX_ARCHIVE_PREFLIGHT_BYTES = 64 * 1024 * 1024;
+const MAX_ARCHIVE_TASK_CARD_COUNT = 65536;
+const ARCHIVE_SCAN_TIMEOUT_MS = 120000;
+interface ArchivePreflight {
+  checkTime: () => void;
+  count: number;
+  bytes: number;
+}
 
 async function pathIdentity(path: string): Promise<{ dev: string; ino: string } | undefined> {
   try {
@@ -1374,11 +1382,21 @@ function archiveFileFingerprint(info: { dev: bigint; ino: bigint; mode: bigint; 
   return [info.dev, info.ino, info.mode, info.size, info.mtimeNs, info.ctimeNs].join(":");
 }
 
-async function readArchiveTaskFile(path: string, maxBytes: number): Promise<ProjectTaskFile> {
+async function readArchiveTaskFile(path: string, maxBytes: number, preflight: ArchivePreflight): Promise<ProjectTaskFile> {
+  preflight.checkTime();
+  if (++preflight.count > MAX_ARCHIVE_TASK_CARD_COUNT) {
+    throw new Error(`Archive task card inventory exceeds the ${MAX_ARCHIVE_TASK_CARD_COUNT}-card safety limit.`);
+  }
   const inspected = await lstat(path, { bigint: true });
+  preflight.checkTime();
   if (inspected.isSymbolicLink()) throw new Error(`Refusing to follow symbolic link for task storage: ${path}.`);
   if (!inspected.isFile()) throw new Error(`Task storage path is not a regular file: ${path}.`);
   if (inspected.size > BigInt(maxBytes)) throw new Error(`Task file exceeds the ${maxBytes}-byte safety limit: ${path}.`);
+  const nextBytes = preflight.bytes + Number(inspected.size);
+  if (nextBytes > MAX_ARCHIVE_PREFLIGHT_BYTES) {
+    throw new Error(`Archive task card preflight exceeds the ${MAX_ARCHIVE_PREFLIGHT_BYTES}-byte aggregate safety limit.`);
+  }
+  preflight.bytes = nextBytes;
   const noFollow = typeof constants.O_NOFOLLOW === "number" ? constants.O_NOFOLLOW : 0;
   let handle;
   try {
@@ -1390,6 +1408,7 @@ async function readArchiveTaskFile(path: string, maxBytes: number): Promise<Proj
     throw error;
   }
   try {
+    preflight.checkTime();
     const before = await handle.stat({ bigint: true });
     if (!before.isFile()) throw new Error(`Task storage path is not a regular file: ${path}.`);
     if (archiveFileFingerprint(before) !== archiveFileFingerprint(inspected)) {
@@ -1399,6 +1418,7 @@ async function readArchiveTaskFile(path: string, maxBytes: number): Promise<Proj
     const buffer = Buffer.alloc(64 * 1024);
     let total = 0;
     for (;;) {
+      preflight.checkTime();
       const { bytesRead } = await handle.read(buffer, 0, buffer.length, null);
       if (!bytesRead) break;
       total += bytesRead;
@@ -1409,6 +1429,7 @@ async function readArchiveTaskFile(path: string, maxBytes: number): Promise<Proj
     if (archiveFileFingerprint(after) !== archiveFileFingerprint(before) || total !== Number(before.size)) {
       throw new Error(`Task file changed during archival preflight: ${path}.`);
     }
+    preflight.checkTime();
     return { path, task: parseTaskMarkdown(Buffer.concat(chunks).toString("utf8")) };
   } finally {
     await handle.close();
@@ -1416,16 +1437,18 @@ async function readArchiveTaskFile(path: string, maxBytes: number): Promise<Proj
 }
 
 async function listArchiveTaskFilesBounded(
-  rootDirectory: string, taskDirectory: string, archived: boolean, excludedPaths: readonly string[] = [],
+  rootDirectory: string, taskDirectory: string, archived: boolean, excludedPaths: readonly string[],
+  preflight: ArchivePreflight,
 ): Promise<ProjectTaskFile[]> {
   const directory = archived ? join(rootDirectory, taskDirectory, "archive") : join(rootDirectory, taskDirectory);
   const excluded = new Set(excludedPaths.map((path) => normalizeRepoPath(path)));
   const entries = await readTaskInventoryDirectory(rootDirectory, directory);
+  preflight.checkTime();
   const files: ProjectTaskFile[] = [];
   for (const entry of entries.filter((name) => name.endsWith(".md")).sort()) {
     const path = join(directory, entry);
     if (archived && excluded.has(normalizeRepoPath(path))) continue;
-    files.push(await readArchiveTaskFile(path, MAX_ARCHIVE_TASK_CARD_BYTES));
+    files.push(await readArchiveTaskFile(path, MAX_ARCHIVE_TASK_CARD_BYTES, preflight));
   }
   return files.sort((left, right) => {
     const byId = taskSortValue(left.task) - taskSortValue(right.task);
@@ -1496,6 +1519,7 @@ async function moveArchiveFile(
       if (sourcePreserved) {
         try {
           await verifyArchiveMovedFile(root, destinationPath, identity, digest);
+          await verifyArchiveMovedFile(root, sourcePath, identity, digest);
           await unlink(destination);
         } catch (cleanupError: unknown) {
           throw new Error(`${archiveErrorMessage(error)}; conflicting archive material preserved at ${destinationPath}: ${archiveErrorMessage(cleanupError)}`);
@@ -1528,17 +1552,31 @@ export async function previewArchiveTasks(
   taskIds?: readonly string[],
   progress?: ArchiveProgress,
 ): Promise<TaskArchivePreviewResult> {
-  const { plans } = await inspectArchiveTasks(rootDirectory, taskDirectory, taskIds, progress);
-  return { plans };
+  try {
+    const { plans } = await inspectArchiveTasks(rootDirectory, taskDirectory, taskIds, progress);
+    return { plans };
+  } catch (error: unknown) {
+    const message = archiveErrorMessage(error);
+    if (/check inputs and re-run preview/i.test(message)) throw new Error(message);
+    throw new Error(`${message} Check inputs and re-run preview.`);
+  }
 }
 
 async function inspectArchiveTasks(
   rootDirectory: string, taskDirectory: string, taskIds?: readonly string[], progress?: ArchiveProgress,
 ) {
+  assertTaskDirectoryInput(taskDirectory);
+  const started = performance.now();
+  const checkTime = () => {
+    if (performance.now() - started > ARCHIVE_SCAN_TIMEOUT_MS) {
+      throw new Error("Archive scan time limit exceeded. Check inputs and re-run preview.");
+    }
+  };
   const root = await realpath(rootDirectory);
+  const preflight: ArchivePreflight = { checkTime, count: 0, bytes: 0 };
   let activeFiles: ProjectTaskFile[];
   try {
-    activeFiles = await listArchiveTaskFilesBounded(root, taskDirectory, false);
+    activeFiles = await listArchiveTaskFilesBounded(root, taskDirectory, false, [], preflight);
   } catch (error: unknown) {
     throw new Error(`Archive task inventory cannot be read safely: ${archiveErrorMessage(error)} Check inputs and re-run preview.`);
   }
@@ -1560,37 +1598,55 @@ async function inspectArchiveTasks(
   }
   let archivedFiles: ProjectTaskFile[] = [];
   const archiveBlockers: string[] = [];
+  const activeIdCounts = new Map<string, number>();
+  for (const file of activeFiles) activeIdCounts.set(file.task.id, (activeIdCounts.get(file.task.id) ?? 0) + 1);
+  for (const [taskId, count] of activeIdCounts) {
+    if (count > 1) {
+      archiveBlockers.push(`Multiple active task files share task id ${taskId}; archive preview cannot safely choose one.`);
+    }
+  }
   try {
     archivedFiles = candidates.length === 0
       ? []
-      : await listArchiveTaskFilesBounded(root, taskDirectory, true, existingArchivePaths);
+      : await listArchiveTaskFilesBounded(root, taskDirectory, true, existingArchivePaths, preflight);
   } catch (error: unknown) {
     archiveBlockers.push(`Archive preview cannot parse existing archive files: ${archiveErrorMessage(error)}; repair the archive before moving terminal tasks.`);
   }
   const name = (file: ProjectTaskFile) => archiveRelativePath(root, file.path);
   const scan = await scanArchiveReferences(root, normalizeRepoPath(taskDirectory).replace(/\/$/, ""),
     candidates.map(file => ({ taskId: file.task.id, source: name(file) })),
-    activeFiles.map(name), archivedFiles.map(name), progress);
+    activeFiles.map(name), archivedFiles.map(name), progress, started);
   const gitSafety = await inspectArchiveGitSafety(root, candidates.map(archivePathForFile));
   const verifiedTasks = new Map<string, ProjectTask>();
   const sourceBlockers = new Map<string, string[]>();
   if (scan.stats.complete) {
-    for (const file of candidates) {
-      const sourcePath = archiveRelativePath(root, file.path);
-      try {
+    try {
+      for (const file of candidates) {
+        checkTime();
+        const sourcePath = archiveRelativePath(root, file.path);
         const expectedHash = scan.contents.get(sourcePath);
         if (!expectedHash) throw new Error("Scanned source digest is missing.");
         const identity = scan.fileIdentity(sourcePath);
-        const { version, bytes } = await readVerifiedArchiveFile(root, sourcePath, identity, expectedHash);
+        const size = Number(identity.split(":")[3]);
+        if (!Number.isFinite(size) || size > MAX_ARCHIVE_TASK_CARD_BYTES) {
+          throw new Error(`Task file exceeds the ${MAX_ARCHIVE_TASK_CARD_BYTES}-byte safety limit: ${sourcePath}.`);
+        }
+        const { version, bytes } = await readVerifiedArchiveFile(
+          root, sourcePath, identity, expectedHash, MAX_ARCHIVE_TASK_CARD_BYTES,
+        );
+        checkTime();
         if (version !== identity) throw new Error("Scanned source metadata changed during verification.");
         const task = parseTaskMarkdown(bytes.toString("utf8"));
         if (task.id !== file.task.id) throw new Error(`Task id changed from ${file.task.id} to ${task.id}.`);
+        if (JSON.stringify(task) !== JSON.stringify(file.task)) {
+          throw new Error(`Archive task card changed between parsing and verified scan: ${sourcePath}.`);
+        }
         verifiedTasks.set(file.path, task);
-      } catch (error: unknown) {
-        const blockers = sourceBlockers.get(file.path) ?? [];
-        blockers.push(`Archive source verification failed for ${sourcePath}: ${archiveErrorMessage(error)} Re-run preview.`);
-        sourceBlockers.set(file.path, blockers);
       }
+      checkTime();
+    } catch (error: unknown) {
+      scan.stats.complete = false;
+      scan.blockers.push(`Archive eligibility verification incomplete: ${archiveErrorMessage(error)} Check inputs and re-run preview.`);
     }
   }
   const plans = await Promise.all(candidates.map(async (file): Promise<TaskArchivePlan> => {
@@ -1734,7 +1790,7 @@ async function applyArchiveTasks(
         const finalSafety = await inspectArchiveGitSafety(root, archived.map((entry) => entry.archivePath));
         const finalBlocker = [...finalSafety.values()].find((entry) => entry.blocker)?.blocker;
         if (finalBlocker) throw new Error(finalBlocker);
-        for (const entry of moved) {
+        const verifyDestination = async (entry: typeof moved[number]) => {
           await resolveContainedRepositoryPath(root, entry.result.archivePath, "file");
           const currentVersion = await verifyArchiveMovedFile(
             root, entry.result.archivePath, entry.sourceIdentity, entry.expectedHash,
@@ -1742,11 +1798,18 @@ async function applyArchiveTasks(
           if (entry.destinationVersion && currentVersion !== entry.destinationVersion) {
             throw new Error(`Archive destination changed after move: ${entry.result.archivePath}`);
           }
-        }
+        };
+        for (const entry of moved) await verifyDestination(entry);
+        for (const entry of [...moved].reverse()) await verifyDestination(entry);
+        await currentPreview.scan.verifyContents();
+        await currentPreview.scan.validate();
+        await currentPreview.scan.verifyContents();
+        const closingSafety = await inspectArchiveGitSafety(root, archived.map((entry) => entry.archivePath));
+        const closingBlocker = [...closingSafety.values()].find((entry) => entry.blocker)?.blocker;
+        if (closingBlocker) throw new Error(closingBlocker);
         currentPreview.scan.assertTime();
       };
       if (moved.length > 0) {
-        await verifyCompletedBatch();
         await verifyCompletedBatch();
       }
     } catch (error: unknown) {

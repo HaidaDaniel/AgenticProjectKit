@@ -21,70 +21,46 @@ The first implementation still scanned every repository file once per
 moved task during `--all` apply. A 1,024-file fixture with 1,10 and 100
 terminal tasks measured 3,12 and 102 full content-scan progress events
 (times 0.71, 2.39 and 21.93 s; peak RSS 163,100, 167,632 and 193,580
-KiB on Node 26.15.0). The corrected batch apply keeps two content scans
-(preview and final revalidation) for all three batch sizes: 2,2 and 2
-events, 1.60, 2.15 and 11.01 s, peak RSS 171,176, 175,084 and 197,072
-KiB. Per-move checks revalidate inventory including ignored cards,
-metadata, Git index, destination ignore rules and exact source bytes
-after the metadata walk without rereading every repository file, verify
-the moved destination before accepting it, and verify rollback conflicts
-before restoring. These local timings are illustrative; no large
-fixture is checked into Git.
+KiB on Node 26.15.0). The corrected batch apply keeps four content
+passes (two streamed scan events plus two final content-verification
+passes) for all three batch sizes: 2,2 and 2 scan events, 4,4 and 4
+full content passes, 1.20, 1.90 and 10.46 s, peak RSS 196,032, 199,588
+and 211,652 KiB. Per-move checks revalidate inventory including ignored
+cards, metadata, Git index, destination ignore rules and exact source
+bytes after the metadata walk without rereading every repository file,
+verify the moved destination before accepting it, and verify rollback
+conflicts before restoring. These local timings are illustrative; no
+large fixture is checked into Git.
 
-Independent Codex review found seven issues in the first candidate:
-destination bytes were not verified before advancing, final source and
-ignore checks preceded the metadata walk, rollback could restore a
-replaced archive file, late Git-ignored cards were not re-enumerated,
-self-reference occurrences counted against the match ceiling, a
-relative API root mixed with the absolute snapshot, and second-scan or
-timeout errors lost retry diagnostics. The corrected implementation
-verifies moved identity and bytes, rechecks source and ignore rules
-after validation and validates the completed batch, preserves rollback
-conflicts, re-enumerates ignored cards, excludes self hits before
-counting without caching self-matching content, canonicalizes the root,
-and preserves incomplete-scan guidance. Named core and CLI regressions
-cover all three legacy thresholds, cross-chunk matches in binary files
-and the last file with both path separators, unreadable paths,
-interrupted reads, changed indexes, modified/untracked/duplicate blobs,
-non-Git fallback, stale previews, concurrent edits during batch apply,
-Git ignore changes with rollback, late ignored cards, mid-validation
-edits, destination tampering/removal, rollback conflicts, 257 self
-references, relative roots, second-scan diagnostics, progress output
-and incomplete previews. All existing archive tests passed after
-updating the Git wrapper probe count to match the reduced final probes.
-A second independent review found six more issues in that fix: active
-card replacement after link could be deleted, failed-unlink cleanup
-could remove a replacement destination, final batch validation preceded
-the last ignore/card checks, parsed eligibility was separate from the
-scanned bytes, hard-link aliases changed inode ctime, preflight EIO and
-deadline checks lacked consistent guidance, and match-ceiling failures
-retained zero known references. The corrected implementation verifies
-both linked paths before unlinking, preserves conflicting material on
-failure and rollback, binds eligibility to verified source bytes,
-re-enumerates ignored cards and rechecks ignore/destinations after the
-completed-batch validation, refreshes only verified hard-link aliases,
-checks the deadline immediately before mutation, wraps preflight errors
-with retry guidance, and retains the first 256 known references while
-reporting an incomplete scan. Regressions cover those counterexamples.
-A third independent review found seven further issues in that fix:
-post-link destination replacement could still allow unlink of the last
-original copy, cleanup could delete a sole surviving link after the
-source name disappeared, post-unlink verification errors happened
-outside rollback, the fourth post-move lstat could create a late card
-after the last inventory check, edits to earlier-sorted files during a
-forward-only witness escaped, deadline expiry during helper reads or
-final destination verification escaped, archive preflight task reads
-were unbounded/eager and could block on FIFOs, and match-ceiling
-selection used needle order instead of earliest offsets. The corrected
-implementation verifies linked identity pairs before unlink, only
-removes a created link when the other name preserves material, records
-the completed unlink for verified rollback recovery, uses forward and
-reverse metadata witnesses plus repeated final batch checks, adds
-deadline hooks before link and after post-move verification, bounds
-preflight task reads to 1 MiB with non-blocking regular-file checks and
-retry guidance, and retains the earliest 256 locations across needles.
-Regressions cover those counterexamples. Fresh review and gate remain
-open. No model, remote service or release mutation ran.
+Four independent Codex review rounds found and corrected: unverified
+moved destinations, final checks preceding long metadata walks,
+rollback conflict deletion, missed ignored cards, self-reference
+counting, relative-root mixing, second-scan diagnostics, link/unlink
+cleanup deleting the last original, post-unlink rollback registration,
+reverse-witness ordering, preflight task-card bounds and FIFO blocking,
+duplicate hard-linked active cards, shared deadlines, partial-reference
+retention on interruption and read-boundary eligibility mutation
+coverage. The final implementation verifies linked pairs before
+unlink, rechecks cleanup source before deleting a link, records
+completed unlinks for verified recovery, uses forward/reverse metadata
+witnesses plus two final content-verification passes and closing ignore
+checks, enforces 1 MiB card, 64 MiB aggregate preflight, 65,536-card
+and shared 120-second budgets, rejects duplicate active ids, wraps
+preview failures with retry guidance, marks failed source verification
+incomplete for all plans, publishes partial hits before interruption,
+retains the earliest 256 locations across needles, and excludes
+self-references before the ceiling without caching self-matching
+content. Named core and CLI regressions cover all legacy thresholds,
+cross-chunk binary and separator matches, last-file references,
+unreadable/interrupted reads, changed indexes, modified/untracked/
+duplicate blobs, non-Git fallback, stale previews, concurrent edits,
+Git ignore changes, destination/source replacement and removal,
+rollback conflicts, ignored late cards, mid-validation and final-phase
+edits, self references, relative roots, card growth, duplicate cards,
+preflight bounds/FIFO/EIO, shared deadlines, partial hits, real
+read-boundary eligibility changes, progress output and incomplete
+previews. All existing archive tests passed. Fresh review and gate
+remain open. No model, remote service or release mutation ran.
 
 ### 0468 · Worker preview and guarded issuance
 

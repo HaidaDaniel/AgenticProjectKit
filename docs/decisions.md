@@ -3201,9 +3201,13 @@ interrupted, missing, changed, or exhausted scan fails closed and
 blocks all candidates.
 
 A snapshot witnesses file and parent metadata plus the Git index.
-Archive preflight task-card reads are bounded to 1 MiB per card with
-lstat regular-file/no-follow checks and non-blocking opens, refusing
-oversized cards, FIFOs and first-card read failures with retry guidance.
+Archive preflight task-card reads are bounded to 1 MiB per card, 64 MiB
+aggregate card bytes and 65,536 cards within the shared 120-second
+operation budget, with lstat regular-file/no-follow checks and
+non-blocking opens, refusing oversized cards, FIFOs, exhausted budgets
+and first-card read failures with retry guidance; verified eligibility
+reads enforce the 1 MiB bound and duplicate active task ids are rejected
+before mutation.
 Parsed candidate eligibility is bound to the same identity- and
 digest-verified source bytes that feed the scan. Preview and final apply
 share the same content scan and each move revalidates that snapshot,
@@ -3212,17 +3216,20 @@ cards, then rechecks destination ignore safety, the deadline and exact
 source identity/bytes after the metadata walk and immediately before
 mutation; preflight read/parse errors preserve retry guidance, and the
 completed batch is validated again with fresh ignore and destination
-checks before returning. Metadata witnesses walk forward and in reverse
-so earlier-sorted edits during the walk are detected. Moves verify both
-linked paths as the same regular-file identity and bytes both before
-linking and before unlinking, accept a destination only after its
-identity and bytes match the source, record the completed unlink before
-fallible post-move verification for rollback recovery, and account for
-hard-link aliases whose inode ctime legitimately changed. Cleanup only
-removes the link it created while the other name still preserves the
-original material; rollback verifies and preserves conflicts instead of
-moving unrelated bytes into the active task path. Deadline checks run
-inside the move helper before linking and after post-move verification.
+checks before returning; two final content-verification passes complement
+forward and reverse metadata witnesses so edits to earlier-sorted files
+or moved destinations during the walk are detected. Partial known
+reference locations are published before an interrupted read fails the
+scan. Moves verify both linked paths as the same regular-file identity
+and bytes both before linking and before unlinking, accept a destination
+only after its identity and bytes match the source, record the completed
+unlink before fallible post-move verification for rollback recovery, and
+account for hard-link aliases whose inode ctime legitimately changed.
+Cleanup re-verifies the other name before removing the link it created
+and otherwise preserves the surviving material; rollback verifies and
+preserves conflicts instead of moving unrelated bytes into the active
+task path. Deadline checks run inside the move helper before linking and
+after post-move verification.
 Batch apply therefore performs two content scans regardless of the number
 of moved tasks instead of one full scan per task; per-move metadata and
 Git checks remain proportional to moved tasks. Freshness and

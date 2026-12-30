@@ -153,7 +153,7 @@ async function taskCardPaths(root, taskDirectory, checkTime) {
     }
     return cards;
 }
-async function inspectVerifiedArchiveFile(rootDirectory, relativePath, expectedIdentity, expectedDigest, collect) {
+async function inspectVerifiedArchiveFile(rootDirectory, relativePath, expectedIdentity, expectedDigest, collect, maxBytes = Number.POSITIVE_INFINITY) {
     if (isAbsolute(relativePath) || relativePath.includes("\\")
         || relativePath.split("/").some(part => !part || part === "." || part === "..")) {
         throw new Error("Unrepresentable archive file path.");
@@ -163,6 +163,9 @@ async function inspectVerifiedArchiveFile(rootDirectory, relativePath, expectedI
         const info = await handle.stat({ bigint: true });
         if (!info.isFile())
             throw new Error(`Archive file ${JSON.stringify(relativePath)} is not a regular file.`);
+        if (Number.isFinite(maxBytes) && info.size > BigInt(maxBytes)) {
+            throw new Error(`Archive file ${JSON.stringify(relativePath)} exceeds the ${maxBytes}-byte safety limit.`);
+        }
         const expected = expectedIdentity.split(":");
         const actual = [info.dev, info.ino, info.mode, info.size, info.mtimeNs].map(String);
         if (expected.length !== 6 || actual.some((value, index) => value !== expected[index])) {
@@ -178,7 +181,7 @@ async function inspectVerifiedArchiveFile(rootDirectory, relativePath, expectedI
             if (!bytesRead)
                 break;
             total += bytesRead;
-            if (total > size)
+            if (total > size || total > maxBytes)
                 throw new Error(`Archive file ${JSON.stringify(relativePath)} changed during verification.`);
             hash.update(buffer.subarray(0, bytesRead));
             if (collect)
@@ -204,8 +207,8 @@ export async function verifyArchiveMovedFile(rootDirectory, relativePath, expect
     return (await inspectVerifiedArchiveFile(rootDirectory, relativePath, expectedIdentity, expectedDigest, false)).version;
 }
 /** Read task bytes only when they match the scanned identity and digest. */
-export async function readVerifiedArchiveFile(rootDirectory, relativePath, expectedIdentity, expectedDigest) {
-    const result = await inspectVerifiedArchiveFile(rootDirectory, relativePath, expectedIdentity, expectedDigest, true);
+export async function readVerifiedArchiveFile(rootDirectory, relativePath, expectedIdentity, expectedDigest, maxBytes = Number.POSITIVE_INFINITY) {
+    const result = await inspectVerifiedArchiveFile(rootDirectory, relativePath, expectedIdentity, expectedDigest, true, maxBytes);
     if (!result.bytes)
         throw new Error(`Archive file ${JSON.stringify(relativePath)} could not be read.`);
     return { version: result.version, bytes: result.bytes };
@@ -387,7 +390,7 @@ class ArchiveSnapshot {
         return destinationVersion;
     }
 }
-export async function scanArchiveReferences(directory, taskDirectory, targets, active, archived, progress) {
+export async function scanArchiveReferences(directory, taskDirectory, targets, active, archived, progress, startedAt) {
     const stats = { complete: false, files: 0, bytes: 0, reused: 0 };
     const references = new Map();
     const blockers = [];
@@ -395,6 +398,7 @@ export async function scanArchiveReferences(directory, taskDirectory, targets, a
     const result = {
         stats, references, blockers, contents, index: undefined,
         validate: async () => { },
+        verifyContents: async () => { },
         assertTime: () => { },
         acceptDirectory: async () => { },
         advanceMove: async () => { throw new Error("Archive scan has no candidates."); },
@@ -404,7 +408,7 @@ export async function scanArchiveReferences(directory, taskDirectory, targets, a
         stats.complete = true;
         return result;
     }
-    const started = performance.now();
+    const started = startedAt ?? performance.now();
     const checkTime = () => {
         if (performance.now() - started > limits.millis)
             throw new Error("Archive scan time limit exceeded. Check inputs and re-run preview.");
@@ -429,7 +433,42 @@ export async function scanArchiveReferences(directory, taskDirectory, targets, a
         const cache = new Map();
         let count = 0;
         let nextBytes = 64 * 1024 * 1024;
+        const publishHits = (path, hits) => {
+            let stopped = false;
+            for (const { target, literal, line } of hits) {
+                if (target.source === path)
+                    continue;
+                if (count >= limits.hits) {
+                    stopped = true;
+                    break;
+                }
+                count += 1;
+                const group = references.get(target.taskId) ?? [];
+                if (group.some(hit => hit.path === path && hit.line === line && hit.literal === literal))
+                    continue;
+                const kind = activePaths.has(path) ? "active-task"
+                    : path.startsWith(taskDirectory + "/archive/") || path.startsWith("docs/releases/")
+                        || path.startsWith("docs/history/") ? "immutable-history" : "tracked-text";
+                group.push({ path, line, literal, kind });
+                references.set(target.taskId, group);
+            }
+            return stopped;
+        };
         result.assertTime = () => { checkTime(); };
+        result.verifyContents = async () => {
+            if (!snapshot)
+                throw new Error("Archive scan is incomplete.");
+            checkTime();
+            for (const path of snapshot.paths) {
+                const digest = contents.get(path);
+                if (!digest)
+                    throw new Error(`Archive inputs changed for ${JSON.stringify(path)}. Re-run preview and apply.`);
+                const identity = snapshot.fileIdentity(path);
+                await verifyArchiveMovedFile(root, path, identity, digest);
+                checkTime();
+            }
+            checkTime();
+        };
         result.validate = async () => {
             checkTime();
             if (!snapshot || await realpath(directory) !== root || !await snapshot.current(checkTime)
@@ -465,77 +504,70 @@ export async function scanArchiveReferences(directory, taskDirectory, targets, a
             const full = join(root, path);
             if (!await snapshot.observe(full))
                 throw new Error("Missing file.");
-            const handle = await open(full, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
             let hits = [];
             const selfState = { referenced: false, overflow: false };
             try {
-                const info = await handle.stat({ bigint: true });
-                if (!info.isFile() || !snapshot.matches(full, info))
-                    throw new Error("Changed or nonregular input.");
-                if (info.size > limits.bytes - stats.bytes)
-                    throw new Error("512 MiB aggregate byte limit exceeded.");
-                const size = Number(info.size);
-                const hash = createHash("sha256");
-                let total = 0;
-                let carry = 0;
-                let line = 1;
-                while (total < size) {
-                    checkTime();
-                    const { bytesRead } = await handle.read(data, carry, Math.min(chunk, size - total), null);
-                    if (!bytesRead)
-                        throw new Error("Short read.");
-                    hash.update(data.subarray(carry, carry + bytesRead));
-                    total += bytesRead;
-                    stats.bytes += bytesRead;
-                    const length = carry + bytesRead;
-                    if (size > chunk) {
-                        const committed = total === size ? length : Math.max(0, length - overlap);
-                        line = search(data.subarray(0, length), committed, line, hits, path, selfState);
-                        data.copyWithin(0, committed, length);
-                        carry = length - committed;
+                const handle = await open(full, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+                try {
+                    const info = await handle.stat({ bigint: true });
+                    if (!info.isFile() || !snapshot.matches(full, info))
+                        throw new Error("Changed or nonregular input.");
+                    if (info.size > limits.bytes - stats.bytes)
+                        throw new Error("512 MiB aggregate byte limit exceeded.");
+                    const size = Number(info.size);
+                    const hash = createHash("sha256");
+                    let total = 0;
+                    let carry = 0;
+                    let line = 1;
+                    while (total < size) {
+                        checkTime();
+                        const { bytesRead } = await handle.read(data, carry, Math.min(chunk, size - total), null);
+                        if (!bytesRead)
+                            throw new Error("Short read.");
+                        hash.update(data.subarray(carry, carry + bytesRead));
+                        total += bytesRead;
+                        stats.bytes += bytesRead;
+                        const length = carry + bytesRead;
+                        if (size > chunk) {
+                            const committed = total === size ? length : Math.max(0, length - overlap);
+                            line = search(data.subarray(0, length), committed, line, hits, path, selfState);
+                            data.copyWithin(0, committed, length);
+                            carry = length - committed;
+                        }
+                        else
+                            carry = length;
+                        if (stats.bytes >= nextBytes) {
+                            nextBytes += 64 * 1024 * 1024;
+                            progress?.({ ...stats });
+                        }
                     }
-                    else
-                        carry = length;
-                    if (stats.bytes >= nextBytes) {
-                        nextBytes += 64 * 1024 * 1024;
-                        progress?.({ ...stats });
+                    if ((await handle.read(data, data.length - 1, 1, null)).bytesRead || !snapshot.matches(full, await handle.stat({ bigint: true }))) {
+                        throw new Error("File changed during scan.");
+                    }
+                    const digest = hash.digest("hex");
+                    contents.set(path, digest);
+                    const prior = cache.get(digest);
+                    if (prior) {
+                        hits = prior.filter(hit => hit.target.source !== path);
+                        stats.reused++;
+                    }
+                    else {
+                        if (size <= chunk)
+                            search(data.subarray(0, size), size, 1, hits, path, selfState);
+                        if (!selfState.referenced && !selfState.overflow && cache.size < limits.cache)
+                            cache.set(digest, hits);
                     }
                 }
-                if ((await handle.read(data, data.length - 1, 1, null)).bytesRead || !snapshot.matches(full, await handle.stat({ bigint: true }))) {
-                    throw new Error("File changed during scan.");
-                }
-                const digest = hash.digest("hex");
-                contents.set(path, digest);
-                const prior = cache.get(digest);
-                if (prior) {
-                    hits = prior.filter(hit => hit.target.source !== path);
-                    stats.reused++;
-                }
-                else {
-                    if (size <= chunk)
-                        search(data.subarray(0, size), size, 1, hits, path, selfState);
-                    if (!selfState.referenced && !selfState.overflow && cache.size < limits.cache)
-                        cache.set(digest, hits);
+                finally {
+                    await handle.close();
                 }
             }
-            finally {
-                await handle.close();
+            catch (error) {
+                publishHits(path, hits);
+                throw error;
             }
-            for (const { target, literal, line } of hits) {
-                if (target.source === path)
-                    continue;
-                if (++count > limits.hits)
-                    throw new Error("Reference match limit exceeded.");
-                const group = references.get(target.taskId) ?? [];
-                if (group.some(hit => hit.path === path && hit.line === line && hit.literal === literal))
-                    continue;
-                const kind = activePaths.has(path) ? "active-task"
-                    : path.startsWith(taskDirectory + "/archive/") || path.startsWith("docs/releases/")
-                        || path.startsWith("docs/history/") ? "immutable-history" : "tracked-text";
-                group.push({ path, line, literal, kind });
-                references.set(target.taskId, group);
-            }
-            if (selfState.overflow)
+            const hitLimit = publishHits(path, hits);
+            if (selfState.overflow || hitLimit)
                 throw new Error("Reference match limit exceeded.");
             if (++stats.files % 1024 === 0)
                 progress?.({ ...stats });

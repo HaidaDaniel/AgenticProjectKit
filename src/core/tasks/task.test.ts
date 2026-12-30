@@ -22894,13 +22894,21 @@ const result=spawnSync(${JSON.stringify(realGit)},process.argv.slice(2),{stdio:'
     const done = renderTaskMarkdown({ ...TASK, id: "0001", title: "Bind", state: "done", owner: "archive", dependsOn: [] } as ProjectTask);
     const todo = renderTaskMarkdown({ ...TASK, id: "0001", title: "Bind", state: "todo", owner: "archive", dependsOn: [] } as ProjectTask);
     await mkdir(join(directory, ".tasks"), { recursive: true });
-    await writeFile(taskPath, todo);
+    await writeFile(taskPath, done);
     const originalOpen = fsPromises.open;
     let opens = 0;
+    let mutations = 0;
     fsPromises.open = (async (...args: Parameters<typeof originalOpen>) => {
+      const isTask = String(args[0]) === taskPath;
+      const position = isTask ? ++opens : 0;
       const handle = await originalOpen(...args);
-      if (String(args[0]) === taskPath && (++opens === 1 || opens === 4)) {
-        handle.readFile = (async () => done) as typeof handle.readFile;
+      if (position === 1 || position === 3 || position === 4) {
+        const close = handle.close.bind(handle);
+        handle.close = (async () => {
+          await close();
+          mutations += 1;
+          await writeFile(taskPath, position === 3 ? done : todo);
+        }) as typeof handle.close;
       }
       return handle;
     }) as typeof originalOpen;
@@ -22908,12 +22916,13 @@ const result=spawnSync(${JSON.stringify(realGit)},process.argv.slice(2),{stdio:'
     try {
       await assert.rejects(
         () => archiveTask(directory, ".tasks", "0001"),
-        /cannot be archived safely|Archive preview or revalidation scan|changed before mutation|state is todo/,
+        /cannot be archived safely|Archive preview or revalidation scan|changed between parsing and verified scan|state is todo/,
       );
     } finally {
       fsPromises.open = originalOpen;
       syncBuiltinESMExports();
     }
+    assert.equal(mutations, 3);
     assert.match(await readFile(taskPath, "utf8"), /State: todo/);
     await assert.rejects(() => stat(join(directory, ".tasks/archive/0001-bind.md")), /ENOENT/);
   });
@@ -23264,4 +23273,225 @@ test("0613-0469 detects late final-phase card and earlier-file edits with revers
       if (kind === "earlier-file") assert.match(await readFile(earlyFile, "utf8"), /0001-final/);
     });
   }
+});
+
+test("0613-0469 rechecks cleanup source, validates taskDirectory and preserves partial hits", { timeout: 60_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    const taskPath = join(directory, ".tasks", "0001-cleanup.md");
+    const archived = join(directory, ".tasks/archive/0001-cleanup.md");
+    await writeTaskFile(taskPath, { ...TASK, id: "0001", title: "Cleanup", state: "done", owner: "archive", dependsOn: [] });
+    const originalBytes = await readFile(taskPath, "utf8");
+    const originalOpen = fsPromises.open;
+    let destinationOpens = 0;
+    fsPromises.open = (async (...args: Parameters<typeof originalOpen>) => {
+      if (String(args[0]) === archived) {
+        destinationOpens += 1;
+        if (destinationOpens === 1) throw Object.assign(new Error("post-link destination EIO"), { code: "EIO" });
+        if (destinationOpens === 2) await fsPromises.unlink(taskPath);
+      }
+      return originalOpen(...args);
+    }) as typeof originalOpen;
+    syncBuiltinESMExports();
+    try {
+      await assert.rejects(
+        () => archiveTask(directory, ".tasks", "0001"),
+        /not preserved|conflicting archive material preserved|EIO/,
+      );
+    } finally {
+      fsPromises.open = originalOpen;
+      syncBuiltinESMExports();
+    }
+    assert.equal(destinationOpens, 2);
+    await assert.rejects(() => stat(taskPath), /ENOENT/);
+    assert.equal(await readFile(archived, "utf8"), originalBytes);
+  });
+
+  await withTempDirectory(async (directory) => {
+    const outside = join(directory, "outside");
+    await mkdir(outside, { recursive: true });
+    await writeFile(join(outside, "0001-outside.md"), renderTaskMarkdown({ ...TASK, id: "0001", title: "Outside", state: "done", owner: "archive", dependsOn: [] } as ProjectTask));
+    const root = join(directory, "root");
+    await mkdir(join(root, ".tasks"), { recursive: true });
+    await assert.rejects(
+      () => previewArchiveTasks(root, "../outside"),
+      /Invalid taskDirectory|outside|re-run preview/i,
+    );
+    await assert.rejects(
+      () => archiveTask(root, "../outside", "0001"),
+      /Invalid taskDirectory|outside|re-run preview/i,
+    );
+  });
+
+  await withTempDirectory(async (directory) => {
+    const taskPath = join(directory, ".tasks", "0001-partial.md");
+    await writeTaskFile(taskPath, { ...TASK, id: "0001", title: "Partial", state: "done", owner: "archive", dependsOn: [] });
+    await mkdir(join(directory, "src"), { recursive: true });
+    const literal = ".tasks/0001-partial.md";
+    const content = Buffer.from(Array.from({ length: 257 }, (_, index) => `${index}: ${literal}`).join("\n")
+      + "\n" + "x".repeat(64 * 1024) + "\n");
+    const file = join(directory, "src", "partial.txt");
+    await writeFile(file, content);
+    const originalOpen = fsPromises.open;
+    fsPromises.open = (async (...args: Parameters<typeof originalOpen>) => {
+      const handle = await originalOpen(...args);
+      if (String(args[0]) === file) {
+        const read = handle.read.bind(handle);
+        let calls = 0;
+        handle.read = (async (...input: Parameters<typeof read>) => {
+          calls += 1;
+          if (calls === 2) throw Object.assign(new Error("interrupted after first chunk"), { code: "EIO" });
+          return read(...input);
+        }) as typeof handle.read;
+      }
+      return handle;
+    }) as typeof originalOpen;
+    syncBuiltinESMExports();
+    try {
+      const preview = await previewArchiveTask(directory, ".tasks", "0001");
+      assert.equal(preview.scan.complete, false);
+      assert.equal(preview.canArchive, false);
+      assert.match(preview.blockers.join("\n"), /interrupted after first chunk/);
+      assert.equal(preview.references.length, 256);
+      assert.equal(preview.references[0]?.line, 1);
+    } finally {
+      fsPromises.open = originalOpen;
+      syncBuiltinESMExports();
+    }
+  });
+});
+
+test("0613-0469 rejects grown task cards, duplicate hard-linked cards and preview diagnostics", { timeout: 60_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    const taskPath = join(directory, ".tasks", "0001-grow.md");
+    const done = renderTaskMarkdown({ ...TASK, id: "0001", title: "Grow", state: "done", owner: "archive", dependsOn: [] } as ProjectTask);
+    await mkdir(join(directory, ".tasks"), { recursive: true });
+    await writeFile(taskPath, done);
+    const originalOpen = fsPromises.open;
+    let opens = 0;
+    fsPromises.open = (async (...args: Parameters<typeof originalOpen>) => {
+      const handle = await originalOpen(...args);
+      if (String(args[0]) === taskPath && ++opens === 1) {
+        const close = handle.close.bind(handle);
+        handle.close = (async () => {
+          await close();
+          await appendFile(taskPath, " ".repeat(1024 * 1024));
+        }) as typeof handle.close;
+      }
+      return handle;
+    }) as typeof originalOpen;
+    syncBuiltinESMExports();
+    try {
+      const preview = await previewArchiveTask(directory, ".tasks", "0001");
+      assert.equal(preview.scan.complete, false);
+      assert.equal(preview.canArchive, false);
+      assert.match(preview.blockers.join("\n"), /safety limit|eligibility verification incomplete/);
+      await assert.rejects(() => archiveTask(directory, ".tasks", "0001"), /cannot be archived safely|safety limit|incomplete/);
+    } finally {
+      fsPromises.open = originalOpen;
+      syncBuiltinESMExports();
+    }
+    await assert.rejects(() => stat(join(directory, ".tasks/archive/0001-grow.md")), /ENOENT/);
+  });
+
+  await withTempDirectory(async (directory) => {
+    const first = join(directory, ".tasks", "0001-first.md");
+    const second = join(directory, ".tasks", "0001-second.md");
+    await writeTaskFile(first, { ...TASK, id: "0001", title: "Linked", state: "done", owner: "archive", dependsOn: [] });
+    await fsPromises.link(first, second);
+    const preview = await previewArchiveTasks(directory, ".tasks");
+    assert.equal(preview.plans.length, 2);
+    assert.ok(preview.plans.every((plan) => !plan.canArchive));
+    assert.ok(preview.plans.every((plan) => plan.blockers.some((blocker) => /share task id 0001/.test(blocker))));
+    const result = await archiveAllTasks(directory, ".tasks");
+    assert.deepEqual(result.archived, []);
+    assert.ok(await readFile(first));
+    assert.ok(await readFile(second));
+  });
+
+  await withTempDirectory(async (directory) => {
+    const taskPath = join(directory, ".tasks", "0001-preview.md");
+    await writeTaskFile(taskPath, { ...TASK, id: "0001", title: "Preview", state: "done", owner: "archive", dependsOn: [] });
+    const archived = join(directory, ".tasks/archive/0001-preview.md");
+    const originalStat = fsPromises.stat;
+    fsPromises.stat = (async (...args: Parameters<typeof originalStat>) => {
+      if (String(args[0]) === archived) throw Object.assign(new Error("destination stat EIO"), { code: "EIO" });
+      return originalStat(...args);
+    }) as typeof originalStat;
+    syncBuiltinESMExports();
+    try {
+      await assert.rejects(
+        () => previewArchiveTask(directory, ".tasks", "0001"),
+        (error: unknown) => {
+          const message = error instanceof Error ? error.message : String(error);
+          assert.match(message, /destination stat EIO/);
+          assert.match(message, /Check inputs and re-run preview/);
+          return true;
+        },
+      );
+    } finally {
+      fsPromises.stat = originalStat;
+      syncBuiltinESMExports();
+    }
+  });
+
+  await withTempDirectory(async (directory) => {
+    const first = join(directory, ".tasks", "0001-first.md");
+    const second = join(directory, ".tasks", "0002-second.md");
+    await writeTaskFile(first, { ...TASK, id: "0001", title: "First", state: "done", owner: "archive", dependsOn: [] });
+    await writeTaskFile(second, { ...TASK, id: "0002", title: "Second", state: "done", owner: "archive", dependsOn: [] });
+    const originalOpen = fsPromises.open;
+    let opens = 0;
+    fsPromises.open = (async (...args: Parameters<typeof originalOpen>) => {
+      if (String(args[0]) === first && (++opens === 3 || opens === 6)) {
+        throw Object.assign(new Error("verified read EIO"), { code: "EIO" });
+      }
+      return originalOpen(...args);
+    }) as typeof originalOpen;
+    syncBuiltinESMExports();
+    try {
+      try {
+        const result = await archiveAllTasks(directory, ".tasks");
+        assert.deepEqual(result.archived, []);
+        assert.equal(result.skipped.length, 2);
+        assert.ok(result.skipped.every((plan) => plan.blockers.some((blocker) => /verified read EIO|re-run preview/i.test(blocker))));
+      } catch (error: unknown) {
+        assert.match(error instanceof Error ? error.message : String(error), /verified read EIO|re-run preview/i);
+      }
+    } finally {
+      fsPromises.open = originalOpen;
+      syncBuiltinESMExports();
+    }
+    assert.ok(await readFile(first));
+    assert.ok(await readFile(second));
+    await assert.rejects(() => stat(join(directory, ".tasks/archive/0001-first.md")), /ENOENT/);
+    await assert.rejects(() => stat(join(directory, ".tasks/archive/0002-second.md")), /ENOENT/);
+  });
+
+  await withTempDirectory(async (directory) => {
+    const taskPath = join(directory, ".tasks", "0001-deadline.md");
+    await writeTaskFile(taskPath, { ...TASK, id: "0001", title: "Deadline", state: "done", owner: "archive", dependsOn: [] });
+    const originalOpen = fsPromises.open;
+    const originalNow = performance.now.bind(performance);
+    let opens = 0;
+    let jumped = false;
+    fsPromises.open = (async (...args: Parameters<typeof originalOpen>) => {
+      if (String(args[0]) === taskPath && ++opens === 3 && !jumped) {
+        jumped = true;
+        performance.now = () => originalNow() + 120_001;
+      }
+      return originalOpen(...args);
+    }) as typeof originalOpen;
+    syncBuiltinESMExports();
+    try {
+      const preview = await previewArchiveTask(directory, ".tasks", "0001");
+      assert.equal(jumped, true);
+      assert.equal(preview.scan.complete, false);
+      assert.equal(preview.canArchive, false);
+      assert.match(preview.blockers.join("\n"), /time limit exceeded/i);
+    } finally {
+      performance.now = originalNow;
+      fsPromises.open = originalOpen;
+      syncBuiltinESMExports();
+    }
+  });
 });
