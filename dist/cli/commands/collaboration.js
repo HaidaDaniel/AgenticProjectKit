@@ -58,7 +58,7 @@ async function inspect(root, command, args) {
 }
 export async function runCollaborationCommand(argv) {
     if (!argv.length || argv.includes("--help") || argv.includes("-h")) {
-        console.log(collaborationVariants.map(item => "  apkit " + item.usage).join("\n"));
+        console.log(["Usage:", ...collaborationVariants.map(item => "  apkit " + item.usage)].join("\n"));
         return 0;
     }
     try {

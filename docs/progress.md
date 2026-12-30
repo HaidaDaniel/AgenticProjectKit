@@ -7,6 +7,11 @@ The [updated plan](roadmap.md#targets-through-v0612) requires one
 upgrade and rollback cycle from v0.6.9, fresh remote qualification,
 explicit tag approval, post-tag checks and separate stable promotion.
 
+The first run at `f98bd99` failed the public CLI help test and was
+interrupted before qualification finished. The corrected candidate
+restores the `Usage:` heading for all five collaboration forms and
+requires a clean rebuild and fresh qualification under 0454.
+
 ## Linux process inspection
 
 0453 addresses two workspace cleanup failures in

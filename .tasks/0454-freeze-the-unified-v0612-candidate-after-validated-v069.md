@@ -37,6 +37,7 @@ Combine the reviewed pnpm, Git collaboration and Linux recovery work on one nume
 - docs/progress.md
 - src/cli/backlog-integration.test.ts
 - src/cli/commands/collaboration.ts
+- src/cli/cli.test.ts
 
 ## Files allowed to edit
 
@@ -48,13 +49,14 @@ Combine the reviewed pnpm, Git collaboration and Linux recovery work on one nume
 - docs/releases/v0.6.12.md
 - package.json
 - scripts/qualify-collaboration.mjs
+- src/cli/commands/collaboration.ts
+- dist/**
 
 ## Files forbidden to edit
 
 - .agentic/**
 - .github/**
-- src/**
-- dist/**
+- src/cli/cli.test.ts
 - pnpm-lock.yaml
 - docs/releases/v0.6.10.md
 
@@ -64,6 +66,7 @@ Combine the reviewed pnpm, Git collaboration and Linux recovery work on one nume
 2. Record one package identity and release note. Include all five installed collaboration commands in a repeatable supplementary smoke test. Check stale inputs, redaction, invalid digests and inert proposals. Limit changes to the approved release files.
 3. Run local qualification at the committed candidate, with the actual frozen dependency install and full source and documentation coverage. Check tracked distribution parity and empty drift, standalone outcomes, offline operation, old and new workers, upgrade and rollback from v0.6.9.
 4. Preserve reviewed candidate and separate lifecycle commit. Stop on uncertainty. Hold publication until independent remote checks and explicit tag authority.
+5. Restore the Usage: heading required by the unmodified public dispatch test for collaboration help. Only src/cli/commands/collaboration.ts and its generated dist/cli/commands/collaboration.js may change in the shipped implementation. Preserve the five forms, refusal behavior and all existing checks. Retain failed f98bd99 and repeat qualification at the corrected SHA.
 
 ## Acceptance criteria
 
@@ -72,6 +75,7 @@ Combine the reviewed pnpm, Git collaboration and Linux recovery work on one nume
 
 ## Verification
 
+- `{"id":"build-current","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"rm -rf dist && pnpm build && dist_status=$(git status --porcelain --untracked-files=all --ignored=matching -- dist) && test -z \"$dist_status\""}`
 - `{"id":"harness","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"node --test scripts/standalone-qualification.test.mjs >tmp/apk/u612/harness.log 2>&1"}`
 - `{"id":"manager","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"test $(pnpm --version) = 12.31.0 && pnpm install --frozen-lockfile && git diff --exit-code -- pnpm-lock.yaml"}`
 - `{"id":"installed-collaboration","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"node scripts/qualify-collaboration.mjs >tmp/apk/u612/collaboration.log"}`
