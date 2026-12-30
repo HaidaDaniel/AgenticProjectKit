@@ -395,3 +395,11 @@ For v0.6.12, also follow the [installed collaboration checks](releases/intermedi
 Use `--prior-ref v0.6.9` for all three replays shown above.
 
 The harness records redacted `apk-standalone-qualification-v1` JSON evidence, rejects missing evidence and failed commands, detects stale `dist`, and documents mode, matrix coverage and actual toolchain limits in [the standalone qualification policy](releases/intermediate.md#standalone-qualification-harness).
+
+## Reclaim after interruption
+
+Use `apkit task provenance <task-id>` and `apkit task gate <task-id>`
+before `apkit claim <task-id> --owner <agent-id>`. A mixed completion
+refusal includes the full offending commit and example paths. Preserve
+the branch and review the [recovery procedure](guides/dag-integration-recovery.md#mixed-completion-during-a-pause).
+No command splits the commit or infers ownership of shared progress.

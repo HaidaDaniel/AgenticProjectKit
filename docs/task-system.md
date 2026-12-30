@@ -100,6 +100,16 @@ pnpm exec apkit done B --owner <agent>
 pnpm exec apkit claim A --owner <agent>
 ```
 
+Commit independent progress in B's candidate. When A has edits to the
+same file, defer B's note until A settles. Commit B's terminal card
+alone. Before reclaim, inspect A's provenance and gate. A mixed
+completion during the paused interval blocks the claim before the
+reservation, owner and baseline change. The diagnostic names the commit
+and a bounded sample of paths. An incoming mixed commit remains visible
+through a merge. Inherited parent differences alone are insufficient to
+diagnose one. Preserve the original tips and follow the
+[recovery procedure](guides/dag-integration-recovery.md#mixed-completion-during-a-pause).
+
 Release does not reset A's original baseline or waive scope attribution. Commit
 owned changes and preserve unrelated dirty work before switching; verification
 on reclaim still fails closed on ambiguous ownership or material contract changes.

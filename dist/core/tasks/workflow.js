@@ -9,7 +9,7 @@ import { appendTaskEvidence, readTaskEvidence } from "./evidence.js";
 import { captureTaskCompletionCandidate, evaluateTaskCompletionGate, TaskCompletionGateError, } from "./gate.js";
 import { listTaskHumanDecisions } from "./review.js";
 import { readTaskReconciliation } from "./reconciliation.js";
-import { allTaskFiles, assessTaskContractPin, parseTaskContractSnapshot, readTaskBaseline, findTaskFile, ensureTaskBaseline, loadTaskFile, normalizeRepoPath, proveTaskCompletionOwner, readMergedTaskBaselineHistory, recordTaskHandoff, startTaskVerificationEpoch, taskContractHash, taskContractSnapshot, withTaskMutationLock, writeTaskFile, } from "./index.js";
+import { allTaskFiles, assessTaskContractPin, parseTaskContractSnapshot, readTaskBaseline, readTaskBaselineHistory, pausedCompletionIssue, findTaskFile, ensureTaskBaseline, loadTaskFile, normalizeRepoPath, proveTaskCompletionOwner, readMergedTaskBaselineHistory, recordTaskHandoff, startTaskVerificationEpoch, taskContractHash, taskContractSnapshot, withTaskMutationLock, writeTaskFile, } from "./index.js";
 import { resolveContainedRepositoryPath } from "../config/paths.js";
 import { requireLifecycleCheckoutRoot } from "../repository/lifecycle-sources.js";
 async function withTaskLock(rootDirectory, taskDirectory, command, taskId, run) {
@@ -141,6 +141,10 @@ async function transitionLocked(options, event, update) {
         const taskPath = await findTaskFile(options.rootDirectory, options.taskId, options.taskDirectory);
         const { task } = await loadTaskFile(taskPath);
         if (event === "claim") {
+            const history = await readTaskBaselineHistory(options.rootDirectory, task.id);
+            const issue = await pausedCompletionIssue(options.rootDirectory, history);
+            if (issue)
+                throw new Error(issue);
             await requireNoOtherMutableTask(options.rootDirectory, options.taskDirectory, task.id);
         }
         else if (task.owner !== "none") {

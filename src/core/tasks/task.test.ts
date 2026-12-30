@@ -21708,3 +21708,81 @@ test("branch policy reserves a folded prefix in the initial task reservation bef
     assert.equal(result.record.branchSelection?.planId, prior?.branchSelection?.planId);
   });
 });
+
+test("0613-0463 mixed progress refuses reclaim without mutation and a preserved card-only recovery replays both gates", async () => {
+  await withTempDirectory(async directory => {
+    await setupReclaimRepo(directory);
+    const git = async (...args: string[]) => (await execFileAsync("git", args, { cwd: directory })).stdout.trim();
+    const a = { rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a" };
+    const b = { ...a, taskId: "0008", owner: "agent-b" };
+    const card = ".tasks/0007-scoped-task.md";
+    const other = ".tasks/0008-bounded-task.md";
+    const progress = "docs/progress.md";
+    const source = "src/core/tasks/owned.ts";
+    for (const path of [card, other]) {
+      const { task } = await loadTaskFile(join(directory, path));
+      await writeTaskFile(join(directory, path), { ...task, allowedFiles: [...task.allowedFiles, progress] });
+    }
+    await git("add", "--", card, other);
+    await git("commit", "-qm", "declare shared progress");
+    const branch = await git("branch", "--show-current");
+    await claimTask(a);
+    const original = await readTaskBaseline(directory, a.taskId);
+    await writeFile(join(directory, source), "export {};\n");
+    await writeFile(join(directory, progress), "A\n");
+    await git("add", "--", source, progress);
+    await git("commit", "-qm", "A work");
+    const { candidateSha, bookkeepingSha } = await completeBoundedTaskB(directory, {
+      afterDone: async () => {
+        await writeFile(join(directory, progress), "A\nB\n");
+        await git("add", "--", progress);
+      },
+    });
+    const beforeB = await evaluateTaskCompletionGate(b);
+    assert.equal(beforeB.passed, true, renderTaskCompletionGate(beforeB));
+    assert.equal(beforeB.subject.headSha, candidateSha);
+    const snapshot = () => Promise.all([card, TASK_BASELINES_PATH, TASK_EVIDENCE_PATH].map(path => readFile(join(directory, path))));
+    const before = await snapshot();
+    const inspection = await buildTaskProvenance(directory, ".tasks", a.taskId);
+    const gate = await evaluateTaskCompletionGate(a);
+    for (const text of [renderTaskProvenance(inspection), renderTaskCompletionGate(gate)]) {
+      assert.ok(text.includes(bookkeepingSha), text);
+      assert.match(text, /card-only recovery/);
+      assert.ok(text.includes(progress) && text.includes(other));
+    }
+    assert.equal(await readTaskReservation(directory, a.taskId), undefined);
+    await assert.rejects(claimTask(a), new RegExp("Mixed completion " + bookkeepingSha));
+    assert.equal(await readTaskReservation(directory, a.taskId), undefined);
+    assert.deepEqual(await snapshot(), before);
+    assert.equal(await git("rev-parse", "HEAD"), bookkeepingSha);
+
+    // Operator-authorized fixture branch. Retain the mixed tip and its
+    // progress note. Restore only the exact terminal card, never journals.
+    await git("switch", "-qc", "recover/fixture", candidateSha);
+    await git("restore", "--source=" + bookkeepingSha, "--staged", "--worktree", "--", other);
+    await git("commit", "-qm", "terminal card only");
+    const terminal = await git("rev-parse", "HEAD");
+    assert.equal(await git("rev-parse", "HEAD^"), candidateSha);
+    assert.equal(await git("rev-parse", branch), bookkeepingSha);
+    assert.equal(await git("diff", "--name-only", candidateSha, terminal), other);
+    assert.equal(await readFile(join(directory, progress), "utf8"), "A\n");
+    await claimTask(a);
+    const verified = await verifyTask({ ...a, runCommand: async () => 0 });
+    assert.equal(verified.passed, true, verified.diagnostics.join("; "));
+    assert.equal(verified.subject.baselineId, original?.baselineId);
+    const live = await evaluateTaskCompletionGate(a);
+    assert.equal(live.passed, true, renderTaskCompletionGate(live));
+    assert.deepEqual(live.subject.excludedCommitShas, [candidateSha, terminal].sort());
+    await doneTask(a);
+    await git("add", "--", card);
+    await git("commit", "-qm", "A done");
+    for (const [task, expected] of [[a, live], [b, beforeB]] as const) {
+      const historical = await evaluateTaskCompletionGate(task);
+      assert.equal(historical.passed, true, renderTaskCompletionGate(historical));
+      assert.equal(historical.subject.headSha, expected.subject.headSha);
+      assert.equal(historical.subject.candidateId, expected.subject.candidateId);
+      assert.deepEqual(historical.subject.excludedCommitShas, expected.subject.excludedCommitShas);
+      for (const id of expected.evidenceIds) assert.ok(historical.evidenceIds.includes(id));
+    }
+  });
+});

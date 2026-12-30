@@ -29,6 +29,8 @@ import {
   assessTaskContractPin,
   parseTaskContractSnapshot,
   readTaskBaseline,
+  readTaskBaselineHistory,
+  pausedCompletionIssue,
   findTaskFile,
   ensureTaskBaseline,
   loadTaskFile,
@@ -234,6 +236,9 @@ async function transitionLocked(
     );
     const { task } = await loadTaskFile(taskPath);
     if (event === "claim") {
+      const history = await readTaskBaselineHistory(options.rootDirectory, task.id);
+      const issue = await pausedCompletionIssue(options.rootDirectory, history);
+      if (issue) throw new Error(issue);
       await requireNoOtherMutableTask(options.rootDirectory, options.taskDirectory, task.id);
     } else if (task.owner !== "none") {
       await requireReservationOwner(options.rootDirectory, task.id, options.owner);

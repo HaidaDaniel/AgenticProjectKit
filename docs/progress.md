@@ -6,6 +6,17 @@ The [implementation handoff](handoff/v0.6.13.md) covers 0458–0483.
 Keep v0.6.12 as the validated installation until separate qualification
 and promotion. Require consumer scenarios and paired measurements before freeze.
 
+### 0463 · Interrupted task recovery
+
+Six isolated interruptions reproduced three unsafe reclaims on v0.6.12.
+The new reader accepted the card-only and early progress controls.
+With an extra path, mixed progress or prior work by A on progress,
+it identified B's commit and preserved A's card and baseline. All six
+historical B gates passed. The four named tests cover recovery on a
+preserved branch, merges, conflict resolution and a block followed by
+release. Another 25 attribution and compatibility tests passed. Recovery
+is manual and limited to the proved history described in the guide.
+
 ### 0462 · Upgrade preflight
 
 v0.6.12 rejected the upgrade command. Its lint accepted 240 UTF-16 units

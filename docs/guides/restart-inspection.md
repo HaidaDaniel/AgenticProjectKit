@@ -86,3 +86,11 @@ hosts. The [earlier permission trials](../research/v067-removal-baseline.md)
 cover a known stopped process. Neither test cuts power or establishes
 write durability, filesystem repair or recovery on a different host.
 Keep physical interruption trials and the 0415 experiment separate.
+
+## Returning to a paused task
+
+Inspect the paused task's provenance and gate before reclaim. A mixed
+completion identifies another task's terminal commit with extra changes.
+Keep the original branch and journals. Inspect the complete diff and
+follow [card-only recovery](dag-integration-recovery.md#mixed-completion-during-a-pause)
+with operator approval. Settle unresolved conflicts first.

@@ -396,7 +396,7 @@ async function claimAndReleaseReader(directory: string): Promise<void> {
 
 async function completeTaskB(
   directory: string,
-  options: { files?: readonly string[]; commits?: number; beforeClaim?: () => Promise<void> } = {},
+  options: { files?: readonly string[]; commits?: number; beforeClaim?: () => Promise<void>; afterDone?: () => Promise<void> } = {},
 ): Promise<{ candidateSha: string; bookkeepingSha: string; files: string[] }> {
   const files = [...(options.files ?? ["docs/task-b/change.md"])];
   await options.beforeClaim?.();
@@ -421,6 +421,7 @@ async function completeTaskB(
   });
   assert.equal(verification.passed, true, verification.diagnostics.join("; "));
   await doneTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0008", owner: "agent-b" });
+  await options.afterDone?.();
   await git(directory, "add", ".tasks/0008-bounded-task.md");
   await git(directory, "commit", "--quiet", "-m", "task B completion bookkeeping");
   const bookkeepingSha = await git(directory, "rev-parse", "HEAD");
@@ -1366,5 +1367,86 @@ test("branch policy serializes parallel prepare and same-task races with distinc
       assert.equal(task.owner, "agent-a");
       assert.equal(record.baselineHeadSha, observed.baselineHeadSha);
     }
+  });
+});
+
+test("0613-0463 inspect incoming completion commits without mistaking a clean merge for a mixed closure", async () => {
+  for (const mixed of [false, true]) {
+    await withTempDirectory(async directory => {
+      await setupLineageRepository(directory);
+      await claimAndReleaseReader(directory);
+      const base = await git(directory, "branch", "--show-current");
+      await git(directory, "switch", "-qc", "producer");
+      const extra = "docs/unrelated.md";
+      const { bookkeepingSha, candidateSha } = await completeTaskB(directory, {
+        afterDone: mixed ? async () => {
+          await writeFile(join(directory, extra), "unrelated\n");
+          await git(directory, "add", "--", extra);
+        } : undefined,
+      });
+      await git(directory, "switch", "-q", base);
+      await git(directory, "merge", "--no-ff", "-qm", "integrate producer", "producer");
+      const b = await evaluateTaskCompletionGate({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0008" });
+      assert.equal(b.passed, true, renderTaskCompletionGate(b));
+      assert.equal(b.subject.headSha, candidateSha);
+      const history = await readBaselineLines(directory);
+      if (mixed) {
+        await assert.rejects(reclaimReader(directory), new RegExp(bookkeepingSha + ".*unrelated.md"));
+        assert.deepEqual(await readBaselineLines(directory), history);
+      } else {
+        await reclaimReader(directory);
+        const result = await verifyReaderFilesOnly(directory);
+        assert.equal(result.passed, true, result.diagnostics.join("; "));
+      }
+    });
+  }
+});
+
+test("0613-0463 mixed completion during a block remains visible across the following release", async () => {
+  await withTempDirectory(async directory => {
+    await setupLineageRepository(directory);
+    const owner = { rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a" };
+    await claimTask(owner);
+    await blockTask(owner);
+    const { bookkeepingSha } = await completeTaskB(directory, {
+      afterDone: async () => {
+        await writeFile(join(directory, "docs/progress.md"), "mixed\n");
+        await git(directory, "add", "--", "docs/progress.md");
+      },
+    });
+    await releaseTask(owner);
+    const history = await readBaselineLines(directory);
+    await assert.rejects(reclaimReader(directory), new RegExp(bookkeepingSha));
+    assert.deepEqual(await readBaselineLines(directory), history);
+  });
+});
+
+test("0613-0463 a manual conflict resolution introducing a terminal card cannot prove closure", async () => {
+  await withTempDirectory(async directory => {
+    await setupLineageRepository(directory);
+    await claimAndReleaseReader(directory);
+    const branch = await git(directory, "branch", "--show-current");
+    const card = ".tasks/0008-bounded-task.md";
+    const file = join(directory, card);
+    const { task } = await loadTaskFile(file);
+    await git(directory, "switch", "-qc", "other");
+    for (const name of ["other", branch]) {
+      await git(directory, "switch", "-q", name);
+      await writeTaskFile(file, { ...task, title: "Branch " + name });
+      await git(directory, "add", "--", card);
+      await git(directory, "commit", "-qm", name);
+    }
+    await assert.rejects(git(directory, "merge", "--no-ff", "other"));
+    const beforeResolution = await readBaselineLines(directory);
+    await assert.rejects(reclaimReader(directory), /Unresolved conflict.*0008-bounded-task.md/);
+    assert.deepEqual(await readBaselineLines(directory), beforeResolution);
+    await writeTaskFile(file, { ...task, state: "done", owner: "agent-b" });
+    await writeFile(join(directory, "docs/progress.md"), "resolution\n");
+    await git(directory, "add", "--", card, "docs/progress.md");
+    await git(directory, "commit", "-qm", "resolve");
+    const sha = await git(directory, "rev-parse", "HEAD");
+    const history = await readBaselineLines(directory);
+    await assert.rejects(reclaimReader(directory), new RegExp(sha));
+    assert.deepEqual(await readBaselineLines(directory), history);
   });
 });

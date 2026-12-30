@@ -2,6 +2,39 @@
 
 Status: Task 0350 is complete and released in v0.6.5. v0.6.4 and older do not support this recovery. The real Nuts Garden task remains unchanged; its exact recovery procedure is in [Recovering the real Nuts Garden 0210](#recovering-the-real-nuts-garden-0210).
 
+## Mixed completion during a pause
+
+A releases work and B finishes in the same checkout. If B combines
+its terminal card with another change, the history can still prove B's
+reviewed candidate while failing to establish ownership of that commit
+for A. The branch name, author and progress wording cannot settle this.
+
+1. Stop writers. Inspect `apk task provenance A` and `apk task gate A`.
+   Preserve all tips, worktree edits, the index and lifecycle sources.
+   Inspect the full reported commit and both parents of any merge. A
+   conflict or a manual resolution needs separate review.
+2. For a linear mixed child, use B's historical gate and original review
+   evidence to verify the exact candidate. Check that it is the child's
+   sole parent and already includes all A's committed work. Compare B's
+   terminal card with the contract and completing owner. Keep the mixed
+   tip reachable under its existing name.
+3. With explicit approval, in the same clean checkout create a new
+   recovery branch at that candidate. Restore only B's completed card
+   from the mixed tip and commit only that file. Compare the parent,
+   card bytes and one-path delta. Recheck B's original historical gate.
+4. Inspect A again. Reclaim only when the handoff agrees. Verify on
+   the new candidate, repeat required review and gate, then complete
+   A and recheck both historical subjects. Defer B's separate progress
+   note until A settles and submit it through a scoped change.
+
+This narrow procedure assumes the exact parent and no intervening work
+to replay. Stop if either condition fails. Historical reconciliation is
+limited to the task's own proved linear range. It cannot adopt another
+task's card or split overlapping edits. Preserve all original SHAs and
+evidence. No automatic branch switch, journal edit or attribution
+approval occurs. The separate historical investigation 0218 remains open
+on its own terms.
+
 ## Observed baseline
 
 The fetched canonical `origin/main` was `e8b541eb99054c85eb785c8c03c929d1b9de2fdb`; the latest remote tag was v0.6.4 (tag object `2e8785fb2961b6c9565c80f1b038cada6337cc5f`, peeled commit `f52d3d63afef8f54eaafe8b488e6ad298a30861a`). The public npm registry returned 404 for the package name; the validated release is the Git tag described in the repository's release record. Existing unrelated untracked adoption files were left untouched.

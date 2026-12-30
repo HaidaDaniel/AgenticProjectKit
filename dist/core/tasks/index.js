@@ -6024,6 +6024,76 @@ async function validateMergedEpochPredecessors(rootDirectory, records, diagnosti
         }
     }
 }
+// Diagnose a mixed terminal commit while the interrupted task still has no
+// owner. This is a refusal only. The positive proof for bookkeeping remains
+// the single-parent, single-card transition in resolveCompletionBookkeepingCommit.
+export async function pausedCompletionIssue(rootDirectory, records, snapshot) {
+    // A block can be followed by a release without another claim. Inspect
+    // the whole unowned suffix, including commits before that last release.
+    let start = records.length;
+    while (start && ["block", "release"].includes(records[start - 1].phase ?? ""))
+        start--;
+    const pause = records[start];
+    if (!pause?.headSha || pause.repository !== "git")
+        return undefined;
+    const directory = normalizeRepoPath(dirname(pause.taskFile));
+    try {
+        await requireTaskGitHistory(rootDirectory, snapshot);
+        const head = (await gitOutput(rootDirectory, ["rev-parse", "HEAD"], snapshot)).trim();
+        const conflicts = await gitPathsBounded(rootDirectory, [
+            "diff", "--name-only", "-z", "--no-ext-diff", "--diff-filter=U", "--ignore-submodules=none",
+        ], MAX_TASK_ATTRIBUTION_FILES);
+        if (conflicts.length)
+            return `Unresolved conflict at ${JSON.stringify(conflicts[0].slice(0, 180))}. Preserve the index and resolve the integration before reclaim.`;
+        const range = await listGitDagCommits(rootDirectory, pause.headSha, head);
+        if (!range.commits)
+            return `Cannot inspect the paused interval before reclaim. ${range.diagnostic}`;
+        for (const commit of range.commits) {
+            // A merge's files include ordinary inherited differences against
+            // both parents. Inspect incoming commits themselves and only actual
+            // merge resolutions here.
+            const merge = commit.parents.length === 2;
+            if (commit.mergeAmbiguity)
+                return commit.mergeAmbiguity;
+            if (!merge && commit.files.length < 2)
+                continue;
+            const paths = merge ? commit.mergeResolutionFiles ?? [] : commit.files;
+            for (const path of paths) {
+                if (!path.endsWith(".md") || normalizeRepoPath(dirname(path)) !== directory || path === pause.taskFile)
+                    continue;
+                const read = async (sha) => {
+                    const bytes = await gitRevisionBlob(rootDirectory, sha, path);
+                    if (!bytes)
+                        return undefined;
+                    try {
+                        return parseTaskMarkdown(bytes.toString("utf8"));
+                    }
+                    catch {
+                        return undefined;
+                    } // Invalid contracts remain subject to ordinary scope and lint.
+                };
+                const after = await read(commit.sha);
+                if (!after || after.id === pause.taskId || after.state !== "done")
+                    continue;
+                const parents = await Promise.all(commit.parents.map(read));
+                if (parents.every(task => task?.id === after.id && task.state === "done"))
+                    continue;
+                const extras = commit.files.filter(file => file !== path);
+                const sample = [path, ...extras.slice(0, 3)].map(file => JSON.stringify(file.slice(0, 65))).join(", ");
+                return `Mixed completion ${commit.sha} for task ${after.id} during pause of ${pause.taskId}. `
+                    + `Preserve both tips. Inspect git show and obtain approval for card-only recovery before reclaim. `
+                    + `Paths: ${sample}${extras.length > 3 ? " (truncated)" : ""}`;
+            }
+        }
+        if ((await gitOutput(rootDirectory, ["rev-parse", "HEAD"])).trim() !== head) {
+            return "HEAD changed during paused interval inspection. Retry before reclaim.";
+        }
+    }
+    catch {
+        return "Cannot inspect complete Git history for the paused interval. Restore the original history before reclaim.";
+    }
+    return undefined;
+}
 export async function readTaskBaseline(rootDirectory, taskId, diagnosticSnapshot) {
     const load = async () => {
         const allRecords = await readAllTaskBaselineRecords(rootDirectory, diagnosticSnapshot);
@@ -6072,6 +6142,9 @@ export async function readTaskBaseline(rootDirectory, taskId, diagnosticSnapshot
                     lineageDiagnostic: `Trailing ${lastRecord.phase} handoff exists while task ${taskId} is ${state}; expected ${expectedState}.`,
                 };
             }
+            const issue = await pausedCompletionIssue(rootDirectory, currentRecords, diagnosticSnapshot);
+            if (issue)
+                return { ...authoritative, ...lineageFailure(issue) };
             return { ...authoritative, lineageStatus: "clean" };
         }
         const lineage = await resolveTaskBaselineLineage(rootDirectory, authoritative, currentRecords, diagnosticSnapshot);
