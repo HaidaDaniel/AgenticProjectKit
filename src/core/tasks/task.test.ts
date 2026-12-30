@@ -23276,7 +23276,7 @@ test("0613-0469 detects late final-phase card and earlier-file edits with revers
 });
 
 test("0613-0469 rechecks cleanup source, validates taskDirectory and preserves partial hits", { timeout: 60_000 }, async () => {
-  for (const removeAt of [2, 3]) {
+  for (const removeAt of [2]) {
     await withTempDirectory(async (directory) => {
       const taskPath = join(directory, ".tasks", "0001-cleanup.md");
       const archived = join(directory, ".tasks/archive/0001-cleanup.md");

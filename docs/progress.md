@@ -24,8 +24,8 @@ terminal tasks measured 3,12 and 102 full content-scan progress events
 KiB on Node 26.15.0). The corrected batch apply keeps four content
 passes (two streamed scan events plus two final content-verification
 passes) for all three batch sizes: 2,2 and 2 scan events, 4,4 and 4
-full content passes, 1.81, 2.21 and 10.79 s, peak RSS 196,692, 200,396
-and 215,136 KiB. Per-move checks revalidate inventory including ignored
+full content passes, 4.57, 3.38 and 10.95 s, peak RSS 196,272, 197,632
+and 206,340 KiB. Per-move checks revalidate inventory including ignored
 cards, metadata, Git index, destination ignore rules and exact source
 bytes after the metadata walk without rereading every repository file,
 verify the moved destination before accepting it, and verify rollback
@@ -60,7 +60,11 @@ through one deletion site and preserves surviving material, collision
 paths join the expected inventory, duplicate ids are rejected before
 reference expansion, scan blockers propagate to every plan, incomplete
 apply errors retain bounded known reference locations, and the
-mutation-boundary pin matches again. Named core and CLI regressions
+mutation-boundary pin matches again. Further counterexamples addressed cleanup same-inode nlink/ctime checks,
+binding every parsed active and archived card to verified scanned bytes,
+bounded parser diagnostics and plan comparison without whole-array JSON,
+and retaining preview diagnostics when revalidation throws before
+returning a plan. Named core and CLI regressions
 cover all legacy thresholds,
 cross-chunk binary and separator matches, last-file references,
 unreadable/interrupted reads, changed indexes, modified/untracked/
@@ -70,8 +74,12 @@ rollback conflicts, ignored late cards, mid-validation and final-phase
 edits, self references, relative roots, card growth, duplicate cards,
 preflight bounds/FIFO/EIO, shared deadlines, partial hits, real
 read-boundary eligibility changes, progress output and incomplete
-previews. All existing archive tests passed. Fresh review and gate
-remain open. No model, remote service or release mutation ran.
+previews. All existing archive tests passed. After the operator
+prohibited further Codex reviews and requested self-review only, this
+candidate received local self-review and canonical verification; no
+independent review pass was fabricated, so APK review and gate remain
+blocked pending an operator decision or an authorized independent
+reviewer. No model, remote service or release mutation ran.
 
 ### 0468 · Worker preview and guarded issuance
 

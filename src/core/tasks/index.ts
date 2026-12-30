@@ -1351,6 +1351,10 @@ function archiveErrorMessage(error: unknown): string {
   return String(error);
 }
 
+function boundedArchiveDiagnostic(text: string, max = 320): string {
+  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+}
+
 function archivePlanError(plan: TaskArchivePlan): Error {
   return new Error([
     `Task ${plan.taskId} cannot be archived safely.`,
@@ -1368,14 +1372,39 @@ interface ArchivePreflight {
   bytes: number;
 }
 
-async function pathIdentity(path: string): Promise<{ dev: string; ino: string } | undefined> {
+interface PathLinkIdentity {
+  fingerprint: string;
+  dev: string;
+  ino: string;
+  nlink: bigint;
+}
+
+async function pathIdentity(path: string): Promise<PathLinkIdentity | undefined> {
   try {
     const info = await lstat(path, { bigint: true });
-    return info.isFile() ? { dev: String(info.dev), ino: String(info.ino) } : undefined;
+    if (!info.isFile()) return undefined;
+    return {
+      fingerprint: [info.dev, info.ino, info.mode, info.size, info.mtimeNs, info.ctimeNs, info.nlink].join(":"),
+      dev: String(info.dev),
+      ino: String(info.ino),
+      nlink: info.nlink,
+    };
   } catch (error: unknown) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
     throw error;
   }
+}
+
+async function sameLinkedPathState(left: string, right: string): Promise<boolean> {
+  const leftInfo = await pathIdentity(left);
+  const rightInfo = leftInfo ? await pathIdentity(right) : undefined;
+  const leftAgain = rightInfo ? await pathIdentity(left) : undefined;
+  const rightAgain = leftAgain ? await pathIdentity(right) : undefined;
+  return Boolean(leftInfo && rightInfo && leftAgain && rightAgain
+    && leftInfo.nlink >= 2n && rightInfo.nlink >= 2n
+    && leftInfo.fingerprint === rightInfo.fingerprint
+    && leftAgain.fingerprint === leftInfo.fingerprint
+    && rightAgain.fingerprint === leftInfo.fingerprint);
 }
 
 function archiveFileFingerprint(info: { dev: bigint; ino: bigint; mode: bigint; size: bigint; mtimeNs: bigint; ctimeNs: bigint }): string {
@@ -1467,8 +1496,10 @@ async function verifyLinkedArchivePair(
     lstat(join(root, destinationPath), { bigint: true }),
   ]);
   if (!sourceInfo.isFile() || !destinationInfo.isFile()
+    || sourceInfo.nlink < 2n || destinationInfo.nlink < 2n
     || archiveFileFingerprint(sourceInfo) !== destinationVersion
-    || archiveFileFingerprint(destinationInfo) !== destinationVersion) {
+    || archiveFileFingerprint(destinationInfo) !== destinationVersion
+    || archiveFileFingerprint(sourceInfo) !== archiveFileFingerprint(destinationInfo)) {
     throw new Error("Archive linked paths changed during verification.");
   }
   const expected = identity.split(":");
@@ -1520,24 +1551,13 @@ async function moveArchiveFile(
       let cleanupDetail = "";
       if (sourcePreserved) {
         try {
-          await verifyArchiveMovedFile(root, destinationPath, identity, digest);
-          await verifyArchiveMovedFile(root, sourcePath, identity, digest);
-          await verifyArchiveMovedFile(root, destinationPath, identity, digest);
-          await verifyArchiveMovedFile(root, sourcePath, identity, digest);
-          canRemoveDestination = true;
+          await verifyLinkedArchivePair(root, sourcePath, destinationPath, identity, digest);
+          canRemoveDestination = await sameLinkedPathState(source, destination);
         } catch (cleanupError: unknown) {
           cleanupDetail = archiveErrorMessage(cleanupError);
         }
       } else {
-        const destinationInfo = await pathIdentity(destination);
-        const sourceInfo = destinationInfo ? await pathIdentity(source) : undefined;
-        if (destinationInfo && sourceInfo && sourceInfo.dev === destinationInfo.dev && sourceInfo.ino === destinationInfo.ino) {
-          const sourceAgain = await pathIdentity(source);
-          const destinationAgain = await pathIdentity(destination);
-          canRemoveDestination = Boolean(sourceAgain && destinationAgain
-            && sourceAgain.dev === sourceInfo.dev && sourceAgain.ino === sourceInfo.ino
-            && destinationAgain.dev === sourceInfo.dev && destinationAgain.ino === sourceInfo.ino);
-        }
+        canRemoveDestination = await sameLinkedPathState(source, destination);
       }
       if (canRemoveDestination) {
         try {
@@ -1590,7 +1610,7 @@ async function inspectArchiveTasks(
   try {
     activeFiles = await listArchiveTaskFilesBounded(root, taskDirectory, false, [], preflight);
   } catch (error: unknown) {
-    throw new Error(`Archive task inventory cannot be read safely: ${archiveErrorMessage(error)} Check inputs and re-run preview.`);
+    throw new Error(`Archive task inventory cannot be read safely: ${boundedArchiveDiagnostic(archiveErrorMessage(error))} Check inputs and re-run preview.`);
   }
   const activeIdCounts = new Map<string, number>();
   for (const file of activeFiles) activeIdCounts.set(file.task.id, (activeIdCounts.get(file.task.id) ?? 0) + 1);
@@ -1622,7 +1642,7 @@ async function inspectArchiveTasks(
       ? []
       : await listArchiveTaskFilesBounded(root, taskDirectory, true, existingArchivePaths, preflight);
   } catch (error: unknown) {
-    archiveBlockers.push(`Archive preview cannot parse existing archive files: ${archiveErrorMessage(error)}; repair the archive before moving terminal tasks.`);
+    archiveBlockers.push(`Archive preview cannot parse existing archive files: ${boundedArchiveDiagnostic(archiveErrorMessage(error))}; repair the archive before moving terminal tasks.`);
   }
   const name = (file: ProjectTaskFile) => archiveRelativePath(root, file.path);
   const scan = await scanArchiveReferences(root, normalizeRepoPath(taskDirectory).replace(/\/$/, ""),
@@ -1656,9 +1676,10 @@ async function inspectArchiveTasks(
   noteDeadline();
   const verifiedTasks = new Map<string, ProjectTask>();
   const sourceBlockers = new Map<string, string[]>();
-  if (scan.stats.complete) {
+  if (scan.stats.complete && candidates.length > 0) {
     try {
-      for (const file of candidates) {
+      const parsedFiles = [...activeFiles, ...archivedFiles];
+      for (const file of parsedFiles) {
         checkTime();
         const sourcePath = archiveRelativePath(root, file.path);
         const expectedHash = scan.contents.get(sourcePath);
@@ -1679,6 +1700,17 @@ async function inspectArchiveTasks(
           throw new Error(`Archive task card changed between parsing and verified scan: ${sourcePath}.`);
         }
         verifiedTasks.set(file.path, task);
+      }
+      const verifiedActiveCounts = new Map<string, number>();
+      for (const file of activeFiles) {
+        const verified = verifiedTasks.get(file.path);
+        if (!verified) throw new Error(`Verified task card is missing for ${file.path}.`);
+        verifiedActiveCounts.set(verified.id, (verifiedActiveCounts.get(verified.id) ?? 0) + 1);
+      }
+      const verifiedDuplicates = [...verifiedActiveCounts].filter(([, count]) => count > 1).map(([taskId]) => taskId);
+      if (verifiedDuplicates.length > 0) {
+        const shown = verifiedDuplicates.slice(0, 8).join(", ");
+        throw new Error(`Multiple active task files share ${verifiedDuplicates.length} task id(s) after verified scan: ${shown}${verifiedDuplicates.length > 8 ? ", ..." : ""}.`);
       }
       checkTime();
     } catch (error: unknown) {
@@ -1733,6 +1765,32 @@ async function inspectArchiveTasks(
 
 type ArchiveScan = Awaited<ReturnType<typeof scanArchiveReferences>>;
 
+function archivePlansEquivalent(left: readonly TaskArchivePlan[], right: readonly TaskArchivePlan[]): boolean {
+  if (left.length !== right.length) return false;
+  for (let index = 0; index < left.length; index += 1) {
+    const a = left[index]!;
+    const b = right[index]!;
+    if (a.taskId !== b.taskId || a.state !== b.state || a.sourcePath !== b.sourcePath
+      || a.archivePath !== b.archivePath || a.canArchive !== b.canArchive
+      || a.scan.complete !== b.scan.complete || a.scan.files !== b.scan.files
+      || a.scan.bytes !== b.scan.bytes || a.scan.reused !== b.scan.reused) return false;
+    if (a.blockers.length !== b.blockers.length || a.blockers.some((value, item) => value !== b.blockers[item])) return false;
+    if (a.references.length !== b.references.length || a.references.some((reference, item) => {
+      const other = b.references[item];
+      return !other || reference.path !== other.path || reference.line !== other.line
+        || reference.literal !== other.literal || reference.kind !== other.kind;
+    })) return false;
+    if (JSON.stringify(a.dependents) !== JSON.stringify(b.dependents)) return false;
+  }
+  return true;
+}
+
+function knownReferenceDiagnostics(plans: readonly TaskArchivePlan[]): string[] {
+  return [...new Set(plans.flatMap((plan) => plan.references.map((reference) => (
+    `literal reference ${reference.path}:${reference.line} (${reference.kind}) uses ${reference.literal}`
+  ))))].slice(0, 16);
+}
+
 function requireSameArchiveInputs(expected: ArchiveScan, actual: ArchiveScan): void {
   if (!expected.stats.complete || !actual.stats.complete || actual.index !== expected.index
     || actual.contents.size !== expected.contents.size
@@ -1750,18 +1808,18 @@ async function applyArchiveTasks(
   const root = await realpath(rootDirectory);
   const operationStarted = performance.now();
   return withTaskMutationLock(root, taskDirectory, "task archive", undefined, async () => {
+    let previewDiagnostics: string[] = [];
+    let previewReferences: string[] = [];
     const preflight = await (async () => {
       const preview = await inspectArchiveTasks(root, taskDirectory, taskIds, progress, operationStarted);
+      previewDiagnostics = [...preview.scan.blockers];
+      previewReferences = knownReferenceDiagnostics(preview.plans);
       const finalPreview = await inspectArchiveTasks(root, taskDirectory, taskIds, progress, operationStarted);
-      const samePlans = JSON.stringify(preview.plans) === JSON.stringify(finalPreview.plans);
+      const samePlans = archivePlansEquivalent(preview.plans, finalPreview.plans);
       if (!samePlans) {
         if (!preview.scan.stats.complete || !finalPreview.scan.stats.complete) {
           const blockers = [...new Set([...preview.scan.blockers, ...finalPreview.scan.blockers])];
-          const references = [...new Set([...preview.plans, ...finalPreview.plans].flatMap((plan) => (
-            plan.references.map((reference) => (
-              `literal reference ${reference.path}:${reference.line} (${reference.kind}) uses ${reference.literal}`
-            ))
-          )))].slice(0, 16);
+          const references = knownReferenceDiagnostics([...preview.plans, ...finalPreview.plans]);
           throw new Error(`Archive preview or revalidation scan incomplete. ${blockers.join(" ")}${references.length ? ` Known references: ${references.join("; ")}` : ""}`);
         }
         const blockers = [...new Set([
@@ -1797,7 +1855,8 @@ async function applyArchiveTasks(
       }
       return { currentPreview, skipped, candidates };
     })().catch((error: unknown) => {
-      throw new Error(`${archiveErrorMessage(error)} Re-run the preview and apply the current plan.`);
+      const details = [...new Set([...previewDiagnostics, ...previewReferences])].slice(0, 16);
+      throw new Error(`${archiveErrorMessage(error)}${details.length ? ` Known diagnostics: ${details.join("; ")}` : ""} Re-run the preview and apply the current plan.`);
     });
     const { currentPreview, skipped, candidates } = preflight;
     const archived: TaskArchiveResult[] = [];
