@@ -81,7 +81,7 @@ Use [W2 qualification](orchestration-pin.md) and [prior publication evidence](..
 | `pre-tag-sha` | `github:...#<sha>` using the full 40-character candidate SHA | Candidate qualification before tag creation, run from the clean checkout at that exact SHA with matching committed `dist/`. |
 | `post-tag-ref` | `github:...#<tag>` using an explicit release tag | Post-publication qualification against the actual annotated tag; the local tag object and peeled commit must agree with the installed lock resolution. |
 
-For the next release after v0.6.9, pass `--prior-ref v0.6.9` explicitly
+For the v0.6.10 candidate, pass `--prior-ref v0.6.9` explicitly
 in all three modes. Use the full frozen SHA for `pre-tag-sha`. Run
 `post-tag-ref` only after approval and publication of that exact commit.
 Keep reports outside the frozen tree.
@@ -169,7 +169,7 @@ distribution and hosted checkout checks bound to the original release.
 
 ## Publication procedure
 
-Use the exact frozen commit throughout (0431 for v0.6.8, 0440 for the patch). In post-tag-ref mode the
+Use the exact frozen commit throughout (0431 for v0.6.8, 0440 for v0.6.9, 0446 for v0.6.10). In post-tag-ref mode the
 harness disables Git object replacements, reads the exact local annotated
 ref with `git show-ref --verify --hash`, peels that object,
 requires matching HEAD and a clean checkout, and confirms both refs again.

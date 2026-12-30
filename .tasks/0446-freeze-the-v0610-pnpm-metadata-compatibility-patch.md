@@ -1,7 +1,7 @@
 # Task 0446 - Freeze the v0.6.10 pnpm metadata compatibility patch
 
-State: todo
-Owner: none
+State: doing
+Owner: apk-collaboration
 Mode: maintenance
 Lane: maintenance
 Scope: packaging,qualification,documentation

@@ -44,13 +44,31 @@ checkout and installation by SHA, 0442 published and tested v0.6.9.
 0443 updates the installation guidance separately. Changes to the
 [supervised pin](releases/orchestration-pin.md) still require their own review.
 
-Three ideas originally targeted the v0.6.9 planning window. Carry them
-forward to the next collaboration planning session without assigning a
-release number. Start with [shared backlog and research discovery](../.tasks/backlog/git-shared-knowledge.md).
-Assess an [advisory development snapshot](../.tasks/backlog/git-development-snapshot.md)
-after discovery. Include the interface for [external contributions](../.tasks/backlog/external-agent-contributions.md)
-in the design review. Keep the experimental pilot separate. Each card
-retains its original rationale, status and promotion criteria.
+### Targets through v0.6.12
+
+The operator selected the following sequence on 2026-12-30. The three
+collaboration ideas from the v0.6.9 planning window retain their original
+rationale, status and human promotion criteria. Each implementation needs
+its own reviewed task contract. The planning handoff is
+`ace56ac0271b57a65fec8a41e61c7608cf11945d:docs/handoff/apk-through-v0612.md`
+on the separate local planning branch.
+
+| Target | Scope | Required demonstration |
+| --- | --- | --- |
+| [v0.6.10 candidate](releases/v0.6.10.md) | Preserve diagnosis when plain pnpm warnings contain quotes | Reproduce the earlier refusal, match four generated locks, preserve strict identity checks and qualify upgrade and rollback with v0.6.9 |
+| v0.6.11 | [Shared backlog and research](../.tasks/backlog/git-shared-knowledge.md) | Compare one and two refs. A new reader finds a problem and its evidence offline at a pinned revision. Concurrent corrections preserve both authors' work. |
+| v0.6.12 | Manual [development snapshot](../.tasks/backlog/git-development-snapshot.md) and [external contribution interface](../.tasks/backlog/external-agent-contributions.md) | Demonstrate redaction, stale and divergent views, and bounded packet inspection. Require live ownership checks. No automatic acceptance. |
+
+Each release requires a distinct frozen commit, [standalone qualification](releases/intermediate.md),
+exact hosted checkout, independent review, explicit publication approval
+for that SHA, post-tag evidence and separate promotion. Discovery may
+continue while a previous release awaits external evidence. Reintegrate
+all reviewed records before freezing the next candidate. Consumer rollout
+requires its own reviewed lock changes, checks and rollback plan.
+
+Keep the 0415 manual delegation pilot separate for evaluation in v0.7.0.
+Reconsider automatic status publication in v0.7.1 after the manual trial.
+Neither experiment changes the supervised pin or authorizes a rollout.
 
 ## Current state
 

@@ -2,7 +2,9 @@
 
 <!-- APK_VALIDATED_RELEASE: v0.6.9 -->
 
-The current package/candidate version is `0.6.9`.
+The current package/candidate version is `0.6.10`.
+The [patch candidate](v0.6.10.md) covers plain pnpm deprecation messages.
+
 The latest validated tagged release is [v0.6.9](v0.6.9.md).
 The annotated tag `7e21115352a6c6300d96af5a92d64963bcf86f76` peels to
 `d269bd06b674861f04fa33e8ba886b03fee93159`. The release note preserves

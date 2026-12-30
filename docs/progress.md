@@ -1,5 +1,13 @@
 # Progress
 
+## v0.6.10 candidate
+
+0446 prepares the [patch candidate](releases/v0.6.10.md) after independent
+review and completion of 0445. Keep installation guidance on v0.6.9 until
+the [release procedure](releases/intermediate.md#publication-procedure)
+and a separate promotion. The [next milestones](roadmap.md#targets-through-v0612)
+keep collaboration features outside this patch.
+
 ## Workspace diagnostics
 
 0445 extends the [bounded reader](guides/installation-identity.md#supported-workspace-metadata).
