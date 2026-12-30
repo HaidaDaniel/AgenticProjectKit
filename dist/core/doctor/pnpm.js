@@ -41,6 +41,24 @@ function flow(raw) {
     }
     return result;
 }
+// Only unrelated package metadata can contain block lists. A set is never
+// usable as an identity scalar or as a mapping of dependency resolutions.
+function dependencyListField(stack, record, key) {
+    if (stack.length !== 3 || record.startsWith(PACKAGE_PREFIX) ||
+        !/^(?:@[\w.-]+\/)?[\w.-]+@\S+$/.test(record))
+        return false;
+    return (key === "bundledDependencies" && stack[0].get("packages") === stack[1]) ||
+        (key === "transitivePeerDependencies" && stack[0].get("snapshots") === stack[1]);
+}
+function addDependencyName(names, content) {
+    if (!content.startsWith("- "))
+        throw new Error("expected a dependency name");
+    const name = scalar(content.slice(2));
+    if (name.length > 214 || !/^(?:@[a-z][a-z0-9._-]*\/)?[a-z][a-z0-9._-]*$/i.test(name) ||
+        /^(?:false|true|null)$/i.test(name) || names.has(name))
+        throw new Error("invalid dependency name");
+    names.add(name);
+}
 function documents(text) {
     text = text.replace(/\r\n/g, "\n");
     const lines = text.split("\n");
@@ -51,6 +69,9 @@ function documents(text) {
     const result = [];
     const stack = [];
     let requiredIndent = 0;
+    let record = "";
+    let list;
+    let hasLists = false;
     for (const line of lines) {
         if (line.length > 8192)
             throw new Error("oversize line");
@@ -60,7 +81,16 @@ function documents(text) {
         if (requiredIndent && indent !== requiredIndent)
             throw new Error("missing block value");
         requiredIndent = 0;
+        if (list && indent >= list.indent) {
+            if (indent !== list.indent)
+                throw new Error("nested dependency list");
+            addDependencyName(list.names, line.slice(indent).trimEnd());
+            continue;
+        }
+        list = undefined;
         if (!stack.length || line === "---") {
+            if (hasLists)
+                throw new Error("unexpected list in manager preface");
             if (result.length >= 2)
                 throw new Error("extra document");
             stack.length = 0;
@@ -78,11 +108,19 @@ function documents(text) {
         if (split <= 0)
             throw new Error("unsupported entry");
         const key = scalar(content.slice(0, split).trimEnd());
+        if (depth === 1)
+            record = key;
         const raw = content.slice(split + 1).trim();
         if (!raw) {
+            requiredIndent = indent + 2;
+            if (dependencyListField(stack, record, key)) {
+                list = { indent: requiredIndent, names: new Set() };
+                hasLists = true;
+                insert(stack[depth], key, list.names);
+                continue;
+            }
             // A bare key is null unless a child follows. Only an explicit {}
             // can denote an empty mapping in this subset.
-            requiredIndent = indent + 2;
             const children = new Map();
             insert(stack[depth], key, children);
             stack.push(children);

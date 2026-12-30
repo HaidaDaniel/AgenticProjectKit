@@ -23,7 +23,55 @@ Start with `result`. For `mismatch`, inspect `reasons` for a different launcher 
 
 The manifest digest is SHA-256 over raw installed `package.json` bytes. For each regular file below `dist`, record its slash-separated relative path, one NUL byte, its lowercase hex SHA-256 and one LF byte. Sort by relative path in byte order. SHA-256 over the concatenated records gives `distSha256`. The reader supports portable ASCII path components made of letters, digits, dots, underscores, hyphens and `@`. It refuses links and partial trees. Bounds are 64 KiB per manifest or instruction file, 1 MiB per lock, 2,048 tree entries, 16 nested directories, 4 MiB per file and 16 MiB total per distribution.
 
-The reader accepts a conventional pnpm v9 mapping subset with printable ASCII and LF or CRLF, either alone or after one v9 pnpm manager document with its own package and snapshot sections. The project document supplies a unique root dependency, package key, release version, resolution and canonical SHA-512 integrity. A snapshots section must reference the same locator if present. Git pins require an exact matching codeload tarball and any declared SHA must agree. The explicit letter tags a through d map to build metadata, for example `v0.6.6a` to `0.6.6+a`. Duplicate fields, ambiguous locators, block sequences, null mappings, non-ASCII whitespace, YAML aliases and split evidence cannot establish a match. Use `{}` for an empty snapshot. The reader limits locks to 32,768 lines, 8,192 characters per line and 16 levels of two-space indentation.
+## When a Git install returns unknown
+
+1. Inspect the APK package resolution in the project lock. In isolated
+   upgrades to v0.6.8 with the same dependency declaration, pnpm 10.30.3
+   recorded a Git tarball without its SHA-512 integrity. pnpm 12.29.0
+   recorded both and the installed CLI reported `observed`. Use the
+   [project upgrade procedure](../getting-started.md#upgrading-an-existing-installation).
+   Let pnpm generate integrity and compare it to the reviewed archive.
+   Never hand-edit the checksum.
+2. If the integrity is present, check for the workspace lists below.
+   The v0.6.8 reader can refuse these even with a complete resolution.
+   Keep all entries. Unsupported documents remain `unknown`.
+
+## Supported workspace metadata
+
+The reader accepts a conventional pnpm v9 mapping subset with printable
+ASCII and LF or CRLF. The project document can follow one v9 pnpm
+manager document with its own package and snapshot sections. Require a
+unique root dependency, package key, release version, resolution and
+canonical SHA-512 integrity in the project document. A snapshots section
+must reference the same locator if present. Git pins require an exact
+matching codeload tarball and any declared SHA must agree. Explicit
+letter tags a through d map to build metadata, for example `v0.6.6a` to
+`0.6.6+a`. Use `{}` for an empty snapshot.
+
+The published v0.6.8 CLI returns `unknown` for YAML block lists.
+[v0.6.9](../delivery/workflow-v0.6.9-post-release.md#workspace-diagnosis)
+accepts two lists on other packages in the project document. The
+published installation used Node.js 22.24.0 and pnpm 12.31.0.
+
+- `packages.<package>.bundledDependencies` lists bundled packages.
+- `snapshots.<package>.transitivePeerDependencies` lists indirect peers.
+
+Use nonempty lists with six spaces before each `- `. Names must be
+unique within a list and at most 214 characters. Each name component
+starts with an ASCII letter and continues with letters, digits, periods,
+underscores or hyphens. Quote scoped names such as `'@scope/native'`.
+The reader rejects `true`, `false` and `null` as package names.
+These lists carry no APK identity evidence. The reader still rejects
+lists on APK records, other block lists, mixed lists and mappings,
+aliases, duplicate keys, null mappings and split evidence.
+
+Bounds are 1 MiB per lock, 32,768 lines, 8,192 characters per line
+and 16 levels of two-space indentation. Recheck the original lock if
+`locked.status` is `unknown`. A missing integrity field still leaves
+the lock unresolved. Never delete metadata to obtain a match.
+An external build may report a matched lock and a different running
+CLI at the same time. Check both observations before relying on the
+installed package.
 
 ## Four isolated builds
 

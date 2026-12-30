@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
+import { inspectLock } from "./pnpm.js";
 import { runDoctor } from "./index.js";
 import { APK_OPERATIONAL_IGNORE_ENTRIES, inspectApkGitignore } from "../init/index.js";
 import { inspectInstallationIdentity } from "./identity.js";
@@ -144,6 +145,91 @@ snapshots:
       handlebars: 4.7.10
 `;
 }
+
+const bundled = `    bundledDependencies:
+      - '@scope/native'
+      - helper
+`;
+const peers = `    transitivePeerDependencies:
+      - supports-color
+      - "@other/runtime"
+`;
+
+function workspaceLock(bundle = bundled, peer = peers): string {
+  return lockFixture()
+    .replace("packages:", `  web:
+    dependencies:
+      widget:
+        specifier: 1.0.0
+        version: 1.0.0
+packages:
+  '@scope/engine@1.1.0':
+    cpu: [wasm32]
+    os: [linux, darwin]
+${bundle}    hasBin: true`)
+    .replace("  unrelated@1.1.1: {}", `  widget@1.0.0(peer@2.0.0):
+${peer}    dependencies:
+      peer: 2.0.0`);
+}
+
+test("pnpm workspace metadata lists preserve complete APK lock evidence", async () => {
+  await fixture(async root => {
+    await pinnedFixture(root);
+    for (const lock of [workspaceLock(bundled, ""), workspaceLock("", peers), workspaceLock(),
+      (preface + workspaceLock()).replaceAll("\n", "\r\n"),
+      workspaceLock().replace("      - helper", "      # package name\n\n      - helper"),
+      workspaceLock() + `  another@2.0.0:\n${peers}`]) {
+      await writeFile(join(root, "pnpm-lock.yaml"), lock);
+      const report = await inspectInstallationIdentity(root);
+      assert.equal(report.locked.status, "matched");
+      assert.equal(report.locked.commit, "a".repeat(40));
+      assert.equal(report.locked.integrity, integrity);
+      assert.equal(report.result, "unknown"); // This fixture has no installed package.
+      assert.equal(report.admission.status, "unknown");
+    }
+  });
+});
+
+test("pnpm workspace metadata lists never supply or hide identity fields", () => {
+  const lock = workspaceLock();
+  const inspect = (text: string) => inspectLock(text, apkPin, "devDependencies");
+  const other = apkResolution.replace("a".repeat(40), "f".repeat(40));
+  for (const invalid of [
+    "    bundledDependencies:\n", bundled + bundled, bundled + peers,
+    "    bundledDependencies:\n      # missing first name\n",
+    ...["-: value", "helper: true", "- name: helper", "- *alias", "- &anchor item",
+      "- null", "- false", "- 42", "- [x]", "- {name: test}", "- '@bad'", "- @invalid/unquoted",
+      "- helper\n      - 'helper'", "- helper\n        nested: bad", "- helper\n      key: value",
+      "- helper\n     - next", "- helper\n      -", "- \u00a0helper", "- " + "a".repeat(215)]
+      .map(value => `    bundledDependencies:\n      ${value}\n`),
+  ]) assert.equal(inspect(workspaceLock(invalid)).status, "unknown", invalid);
+
+  for (const invalid of [
+    lock.replace(peers, bundled), lock.replace(peers, peers + peers),
+    lock.replace("bundledDependencies:", "dependencies:"),
+    lock.replace("    devDependencies:", peers + "    devDependencies:"),
+    lock.replace("    version: 0.5.1", bundled + "    version: 0.5.1"),
+    lock.replace("    dependencies:\n      handlebars:", peers + "    dependencies:\n      handlebars:"),
+    lock.replace("  web:", "  web:\n" + bundled),
+    lock.replace("    cpu: [wasm32]", "    cpu: [wasm32]\n    bundledDependencies: {}"),
+    lock.replace("      - helper", "      - helper\n      - agentic-project-kit: {}"),
+    lock.replace("      - supports-color", "      - supports-color\n      resolution: {integrity: bad}"),
+    lock.replace("      - helper", "      - helper\n      - " + "z".repeat(8192)),
+    preface.replace("  pnpm@12.29.0: {}", "  pnpm@12.29.0:\n" + peers) + lock,
+    lock.replace("snapshots:", "---\nsnapshots:"),
+    lock + `  agentic-project-kit@${other}: {}\n`,
+    lock + "importers: {}\n",
+    lock.replace("gitHosted: true, integrity: " + integrity, "gitHosted: true"),
+    lock.replace("gitHosted: true,", "integrity: bad,"),
+    lock.replace("    hasBin: true", "    hasBin: true\n    'bundledDependencies': {}"),
+  ]) {
+    const result = inspect(invalid);
+    assert.equal(result.status, "unknown", invalid);
+    assert.equal(result.commit, undefined);
+  }
+  assert.equal(inspect(lock.replace("tarball: " + apkResolution, "tarball: " + other)).status, "mismatch");
+  assert.equal(inspect(lock.replace("specifier: " + apkPin, "specifier: 0.0.1")).status, "mismatch");
+});
 
 test("installation identity accepts a bounded v9 project alone or after pnpm's manager preface", async () => {
   await fixture(async root => {

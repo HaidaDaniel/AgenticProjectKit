@@ -4,7 +4,7 @@ The standalone requirements of ADR-0149 continue under [ADR-0150](../decisions.m
 
 ## Release identity
 
-The [active plan](../delivery/consolidation-v068.md) targets one numeric v0.6.8. The following retired pairs document historical intent and supported parsing only. They authorize no work. All standalone requirements below apply to numeric candidates, including the exact checked-out SHA, separate publication authority and post-tag evidence.
+The [consolidation plan](../delivery/consolidation-v068.md) delivered numeric v0.6.8. The following retired pairs document historical intent and supported parsing only. They authorize no work. All standalone requirements below apply to numeric candidates, including the exact checked-out SHA, separate publication authority and post-tag evidence.
 
 | Git tag | Literal package version | Former scope |
 | --- | --- | --- |
@@ -13,7 +13,7 @@ The [active plan](../delivery/consolidation-v068.md) targets one numeric v0.6.8.
 | `v0.6.6c` | `0.6.6+c` | W5 resource observations and failure classification |
 | `v0.6.6d` | `0.6.6+d` | W6 report-only risk |
 
-The numeric plan includes the v0.6.7 milestone. Keep the validated stable marker and default installation at v0.6.6 pending successful v0.6.8 post-tag proof and 0435. Track intermediate candidates and validated builds in the [index](index.md#intermediate-git-builds). Use explicit pairs and exact Git refs. Build metadata has equal SemVer precedence. Never use ranges, sorting, package version alone or patch/minor/major bump helpers to choose these builds. Keep published tags immutable. A replacement needs a new agreed identity and approval.
+The numeric plan includes the v0.6.7 milestone. 0435 moved the stable marker and default installation to v0.6.8. After [post-tag validation](../delivery/workflow-v0.6.9-post-release.md), 0443 moves them to v0.6.9. Track intermediate candidates and validated builds in the [index](index.md#intermediate-git-builds). Use explicit pairs and exact Git refs. Build metadata has equal SemVer precedence. Never use ranges, sorting, package version alone or patch/minor/major bump helpers to choose these builds. Keep published tags immutable. A replacement needs a new agreed identity and approval.
 
 ## Candidate and validation records
 
@@ -81,7 +81,31 @@ Use [W2 qualification](orchestration-pin.md) and [prior publication evidence](..
 | `pre-tag-sha` | `github:...#<sha>` using the full 40-character candidate SHA | Candidate qualification before tag creation, run from the clean checkout at that exact SHA with matching committed `dist/`. |
 | `post-tag-ref` | `github:...#<tag>` using an explicit release tag | Post-publication qualification against the actual annotated tag; the local tag object and peeled commit must agree with the installed lock resolution. |
 
-Documented invocations (use `--output tmp/apk/<file>.json` for scratch evidence or a durable external evidence location for release records):
+For the next release after v0.6.9, pass `--prior-ref v0.6.9` explicitly
+in all three modes. Use the full frozen SHA for `pre-tag-sha`. Run
+`post-tag-ref` only after approval and publication of that exact commit.
+Keep reports outside the frozen tree.
+
+To [repeat the v0.6.9 checks](../cli-commands.md#standalone-qualification-harness),
+use `--prior-ref v0.6.8`, pnpm `12.31.0` and the 0440 checkout at
+`d269bd06b674861f04fa33e8ba886b03fee93159`. The [pre-tag report](../delivery/v069-remote-qualification.md)
+and [published object](../delivery/workflow-v0.6.9-post-release.md#publication)
+identify the two remote sources.
+
+### Preparing a prior workspace
+
+In local mode pnpm compares the frozen lock with the overrides in
+`pnpm-workspace.yaml`. The first 0440 run omitted that file from the
+v0.6.8 snapshot and stopped with `ERR_PNPM_LOCKFILE_CONFIG_MISMATCH`.
+The harness now checks the workspace entry in the resolved commit and
+compares the extracted bytes with the original Git blob before installing.
+Check `snapshot-workspace-entry`, `snapshot-workspace-blob` and
+`snapshot-prior-production-install` in the upgrade evidence for v0.6.8.
+For v0.6.6 the entry lookup succeeds with empty output and no blob is
+expected. Keep the lock frozen. A preinstalled directory can help diagnose
+a failure but cannot prove that extraction from the tag worked.
+
+Historical v0.6.8 invocations (use `--output tmp/apk/<file>.json` for scratch evidence or a durable external evidence location for release records):
 
 ```sh
 node scripts/standalone-qualification.mjs --mode local --package-dir . --prior-ref v0.6.6 --output tmp/apk/standalone-local.json
@@ -104,7 +128,7 @@ The harness covers every matrix row as follows:
 
 Every command records a redacted command/cwd, expected and observed exit, duration, and stdout/stderr SHA-256 plus bounded redacted summaries; missing observations, evidence fields, toolchain identity or limitations fail closed. A failed command propagates a non-zero exit and is written into the failed row; it never becomes a pass. The harness creates no Git tags, pushes no refs and edits no consumer repository.
 
-Actual toolchain limits: the harness is qualified on Linux with Node.js satisfying the package engine (`>=22.22.1`; evidence records the observed Node, pnpm and Git), pnpm `12.29.0` invoked as the pinned toolchain, Git, `tar` for local ref snapshots, and a C compiler (`cc` or `gcc`) to build the temporary `LD_PRELOAD` socket shim that denies `AF_INET`/`AF_INET6` connections during local-operation commands while preserving `fsync`. Offline npm configuration and a dead proxy provide additional guidance, not the primary boundary. macOS, Windows, musl/static binaries and environments without a C compiler are not blanket-supported by this harness; without the shim it fails closed unless the operator explicitly records the non-authoritative `--allow-network-fallback` limitation. A materialized prior/preceding local snapshot whose exact locked production dependencies are not already present needs registry access for its frozen production install; supply preinstalled snapshot directories for fully offline replay. The harness self-tests cover mode-sensitive upgrade environment selection, lockfile and remote provenance validation, JSON-capable prior gate probes, pre-tag checkout drift, stale `dist`, network-isolation fallback and evidence redaction.
+Actual toolchain limits: the harness is qualified on Linux with Node.js satisfying the package engine (`>=22.22.1`; evidence records the observed Node, pnpm and Git), the pinned pnpm toolchain (`12.29.0` for v0.6.8 and `12.31.0` for v0.6.9), Git, `tar` for local ref snapshots, and a C compiler (`cc` or `gcc`) to build the temporary `LD_PRELOAD` socket shim that denies `AF_INET`/`AF_INET6` connections during local-operation commands while preserving `fsync`. Offline npm configuration and a dead proxy provide additional guidance, not the primary boundary. macOS, Windows, musl/static binaries and environments without a C compiler are not blanket-supported by this harness; without the shim it fails closed unless the operator explicitly records the non-authoritative `--allow-network-fallback` limitation. A materialized prior/preceding local snapshot whose exact locked production dependencies are not already present needs registry access for its frozen production install; supply preinstalled snapshot directories for fully offline replay. The harness self-tests cover mode-sensitive upgrade environment selection, lockfile and remote provenance validation, JSON-capable prior gate probes, pre-tag checkout drift, stale `dist`, network-isolation fallback and evidence redaction.
 
 ### Prior work help
 
@@ -145,7 +169,7 @@ distribution and hosted checkout checks bound to the original release.
 
 ## Publication procedure
 
-Use the exact frozen 0431 commit throughout. In post-tag-ref mode the
+Use the exact frozen commit throughout (0431 for v0.6.8, 0440 for the patch). In post-tag-ref mode the
 harness disables Git object replacements, reads the exact local annotated
 ref with `git show-ref --verify --hash`, peels that object,
 requires matching HEAD and a clean checkout, and confirms both refs again.
@@ -157,10 +181,8 @@ SHA and require empty `git status --porcelain --untracked-files=all` and
 `git status --porcelain --untracked-files=all --ignored=matching -- dist`
 before every qualification. Reject a different checkout even when its
 package bytes match. For R2 compare the local annotated object and commit
-to both records from `git ls-remote origin refs/tags/v0.6.8 'refs/tags/v0.6.8^{}'`.
-Keep private approvals outside the public repository. In 0435 record the
-new authority reference and tested target in native evidence, preserving
-the immutable 0434 report.
+to both records from `git ls-remote origin "refs/tags/$tag" "refs/tags/$tag^{}"` for the approved tag.
+Keep private approvals outside the public repository. Record the authority reference and tested target in native evidence. Preserve the original post-tag reports.
 
 
 1. Freeze the candidate and release note. Preserve release:check, coverage, build parity, drift checks and the hosted exact-candidate job. Confirm its checked-out SHA on the designated same-repository PR. A skipped job or merge-only result is insufficient. Requalify after any candidate change.

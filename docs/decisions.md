@@ -3067,3 +3067,14 @@ through recovery and settlement. The local report, branch plan and gate
 answer different questions. No APK command requires a coordinator.
 [Compatibility tests and rollout](guides/consumer-migration.md) use synthetic
 operations. A real enrollment or deployment requires separate evidence.
+
+## ADR-0155 - Parse dependency name lists separately from lock identity
+
+Task 0439 extends ADR-0151 for two pnpm v9 workspace fields. The bounded
+reader validates `bundledDependencies` on unrelated package records and
+`transitivePeerDependencies` on unrelated snapshots. It keeps each list
+as a set of unique package names. Identity readers can consume only
+scalars and mappings. Parsing the entire document preserves duplicate
+key detection and refuses malformed entries before identity lookup.
+Missing integrity, inconsistent source and different launcher bytes
+retain their previous meanings. No protocol or admission policy changes.

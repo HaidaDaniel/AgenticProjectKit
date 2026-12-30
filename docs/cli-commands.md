@@ -149,6 +149,14 @@ Structured task verification may use `apkOperation` with `lint`, `doctor`, `sync
 
 Use `apkit doctor --json` from a trusted CLI for the offline [installation report](guides/installation-identity.md). It separates the repository declaration, lock metadata, installed files and running CLI. Exit 0 means APK produced a report. Admission remains a separate consumer decision. Omit `--json` to run the normal workflow health checks and receive their usual exit status.
 
+For workspace locks check the [supported metadata](guides/installation-identity.md#supported-workspace-metadata).
+A lock can match while the running CLI differs from the installed package.
+[v0.6.9](delivery/workflow-v0.6.9-post-release.md#workspace-diagnosis)
+supports bundled and transitive peer name lists on unrelated packages.
+The v0.6.8 reader reports `unknown` for those lists. Missing archive
+integrity still yields `unknown`. Check the installed and launcher
+digests separately if the report says `mismatch`.
+
 ### Doctor ignore-entry diagnostic
 
 `apkit doctor` includes a read-only `ignore-entries` check for the canonical APK operational ignore entries. It first compares the exact entry strings with the root `.gitignore`. Entries already present require no further proof. For each *absent literal entry*, doctor constructs its own probe path and checks that exact path in a single bounded `git check-ignore --no-index --verbose --non-matching -z --stdin` invocation; paths are passed only through stdin. A result for one entry never proves a different entry, even when both share a directory prefix. A positive matching rule proves effective ignore for that entry, while the two `!.agentic/.../.gitkeep` entries are evaluated as re-include rules: the exact `.gitkeep` path must be matched by a negation pattern. An equivalent rule from a nested `.gitignore`, `.git/info/exclude`, or a global exclude file is accepted: doctor reports `source:line:pattern` as an informational pass note, not a leak warning. A missing literal entry without proven effective behavior produces a warning naming the entry and the safe fix path through `apk init` or `apk adopt`. Doctor never writes `.gitignore` or any other file, never fails solely for a missing or differently expressed ignore rule, and reports `warn` rather than `pass` when Git is absent, `git check-ignore` exits 128, or its output is malformed.
@@ -305,16 +313,27 @@ Sync targets use the same canonical set and aliasing as export targets.
 
 On main, submit a clean v1 review with `--role review --status completed` and no reason or findings. On pass each optional finding or reason must be a single line beginning with `advisory: ` and nonblank content. Plain LGTM prose, conflicting evidence and extra verdict fields are rejected. Report defects as `changes_requested` with a reason. Never relabel a blocker as advisory. The standalone review command enforces the same rule on pass findings. `apk --help`, `apk work --help` and `apk review --help` print this migration guidance, while historical records remain readable and normal statuses, text gate output and exit codes stay unchanged.
 
-Choose either a complete worker result JSON or individual result fields. Avoid duplicate scalar options. A rejected submission has no new verdict. Check the run before correction. Default gate text and exit codes remain available. The old tag lacks gate JSON. A fix may now hold for incomplete provenance or ambiguous ordering. See [examples](assurance-campaign.md).
+Choose either a complete worker result JSON or individual result fields. Avoid duplicate scalar options. A rejected submission has no new verdict. Check the run before correction. Default gate text and exit codes remain available. The v0.6.6 tag lacks gate JSON. Both v0.6.8 and v0.6.9 support it. A fix may now hold for incomplete provenance or ambiguous ordering. See [examples](assurance-campaign.md).
 
 ## Standalone qualification harness
 
-Use installed aliases in isolated disposable Git fixtures for every release candidate. The repeatable harness is `scripts/standalone-qualification.mjs`; run it alongside `pnpm release:check`, never instead of it:
+Run `scripts/standalone-qualification.mjs` alongside `pnpm release:check`.
+It exercises installed aliases in isolated disposable Git fixtures.
+For a new candidate after v0.6.9, explicitly pass `--prior-ref v0.6.9`.
+The default remains v0.6.6. For a replay of the published v0.6.9
+checks, use a clean full-history checkout with both annotated tags
+available. Use Node.js 22.24.0 and pnpm 12.31.0. Set `reports` to the
+absolute path of a new directory outside the checkout.
 
 ```sh
-node scripts/standalone-qualification.mjs --mode local --package-dir . --prior-ref v0.6.6 --output tmp/apk/standalone-local.json
-node scripts/standalone-qualification.mjs --mode pre-tag-sha --ref <40-character-candidate-sha> --package-dir . --prior-ref v0.6.6 --output tmp/apk/standalone-pretag.json
-node scripts/standalone-qualification.mjs --mode post-tag-ref --ref v0.6.8 --package-dir . --prior-ref v0.6.6 --output tmp/apk/standalone-posttag.json
+set -eu
+export GIT_NO_REPLACE_OBJECTS=1
+candidate=d269bd06b674861f04fa33e8ba886b03fee93159
+test "$(git rev-parse HEAD)" = "$candidate" || exit 1
+pnpm install --frozen-lockfile
+node scripts/standalone-qualification.mjs --mode local --package-dir . --prior-ref v0.6.8 --output "${reports:?}/local.json"
+node scripts/standalone-qualification.mjs --mode pre-tag-sha --ref "$candidate" --package-dir . --prior-ref v0.6.8 --output "${reports:?}/pre-tag.json"
+node scripts/standalone-qualification.mjs --mode post-tag-ref --ref v0.6.9 --package-dir . --prior-ref v0.6.8 --output "${reports:?}/post-tag.json"
 ```
 
 It records redacted `apk-standalone-qualification-v1` JSON evidence, rejects missing evidence and failed commands, detects stale `dist`, and documents mode, matrix coverage and actual toolchain limits in [the standalone qualification policy](releases/intermediate.md#standalone-qualification-harness).

@@ -1,6 +1,7 @@
 // A deliberately small pnpm v9 reader. Parse the shape before looking up APK,
 // so a duplicate or a second document can never replace an earlier observation.
-type Mapping = Map<string, string | Mapping>;
+type Value = string | Mapping | Set<string>;
+type Mapping = Map<string, Value>;
 const APK = "agentic-project-kit";
 const PACKAGE_PREFIX = APK + "@";
 
@@ -25,7 +26,7 @@ function scalar(raw: string): string {
   return raw;
 }
 
-function insert(tree: Mapping, key: string, value: string | Mapping) {
+function insert(tree: Mapping, key: string, value: Value) {
   if (!key || key === "<<" || tree.has(key)) throw new Error("ambiguous field");
   tree.set(key, value);
 }
@@ -43,6 +44,23 @@ function flow(raw: string): Mapping {
   return result;
 }
 
+// Only unrelated package metadata can contain block lists. A set is never
+// usable as an identity scalar or as a mapping of dependency resolutions.
+function dependencyListField(stack: Mapping[], record: string, key: string): boolean {
+  if (stack.length !== 3 || record.startsWith(PACKAGE_PREFIX) ||
+      !/^(?:@[\w.-]+\/)?[\w.-]+@\S+$/.test(record)) return false;
+  return (key === "bundledDependencies" && stack[0].get("packages") === stack[1]) ||
+    (key === "transitivePeerDependencies" && stack[0].get("snapshots") === stack[1]);
+}
+
+function addDependencyName(names: Set<string>, content: string): void {
+  if (!content.startsWith("- ")) throw new Error("expected a dependency name");
+  const name = scalar(content.slice(2));
+  if (name.length > 214 || !/^(?:@[a-z][a-z0-9._-]*\/)?[a-z][a-z0-9._-]*$/i.test(name) ||
+      /^(?:false|true|null)$/i.test(name) || names.has(name)) throw new Error("invalid dependency name");
+  names.add(name);
+}
+
 function documents(text: string): Mapping[] {
   text = text.replace(/\r\n/g, "\n");
   const lines = text.split("\n");
@@ -52,13 +70,23 @@ function documents(text: string): Mapping[] {
   const result: Mapping[] = [];
   const stack: Mapping[] = [];
   let requiredIndent = 0;
+  let record = "";
+  let list: { indent: number; names: Set<string> } | undefined;
+  let hasLists = false;
   for (const line of lines) {
     if (line.length > 8192) throw new Error("oversize line");
     if (!line.trim() || line.trimStart().startsWith("#")) continue;
     const indent = line.length - line.trimStart().length;
     if (requiredIndent && indent !== requiredIndent) throw new Error("missing block value");
     requiredIndent = 0;
+    if (list && indent >= list.indent) {
+      if (indent !== list.indent) throw new Error("nested dependency list");
+      addDependencyName(list.names, line.slice(indent).trimEnd());
+      continue;
+    }
+    list = undefined;
     if (!stack.length || line === "---") {
+      if (hasLists) throw new Error("unexpected list in manager preface");
       if (result.length >= 2) throw new Error("extra document");
       stack.length = 0;
       stack.push(new Map());
@@ -72,11 +100,18 @@ function documents(text: string): Mapping[] {
     const split = content.search(/:(?: |$)/);
     if (split <= 0) throw new Error("unsupported entry");
     const key = scalar(content.slice(0, split).trimEnd());
+    if (depth === 1) record = key;
     const raw = content.slice(split + 1).trim();
     if (!raw) {
+      requiredIndent = indent + 2;
+      if (dependencyListField(stack, record, key)) {
+        list = { indent: requiredIndent, names: new Set() };
+        hasLists = true;
+        insert(stack[depth], key, list.names);
+        continue;
+      }
       // A bare key is null unless a child follows. Only an explicit {}
       // can denote an empty mapping in this subset.
-      requiredIndent = indent + 2;
       const children: Mapping = new Map();
       insert(stack[depth], key, children);
       stack.push(children);
@@ -128,7 +163,7 @@ function canonicalIntegrity(value: string): boolean {
     Buffer.from(value.slice(7), "base64").toString("base64") === value.slice(7);
 }
 
-function scalarFields(value: string | Mapping): boolean {
+function scalarFields(value: Value): boolean {
   return value instanceof Map && [...value.values()].every(item => typeof item === "string" && item.length > 0);
 }
 

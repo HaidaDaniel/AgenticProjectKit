@@ -15,6 +15,7 @@ import { createHash } from "node:crypto";
 import {
   access,
   cp,
+  lstat,
   mkdir,
   mkdtemp,
   readdir,
@@ -754,7 +755,8 @@ async function resolveLocalRef(context, repoDir, ref, row) {
   };
 }
 
-async function materializeLocalRef(context, repoDir, ref, destination, row) {
+export async function materializeLocalRef(input, repoDir, ref, destination, row) {
+  const context = { ...input, gitEnv: { ...input.gitEnv, GIT_NO_REPLACE_OBJECTS: "1" } };
   const resolved = await resolveLocalRef(context, repoDir, ref, row);
   await mkdir(destination, { recursive: true });
   const candidates = ["package.json", "pnpm-lock.yaml", "README.md", "LICENSE", "dist"];
@@ -769,6 +771,15 @@ async function materializeLocalRef(context, repoDir, ref, destination, row) {
     if (check.exitCode === 0) available.push(candidate);
   }
   ensure(available.includes("package.json") && available.includes("dist"), `Cannot materialize ${ref}: package.json or dist is missing.`);
+  // pnpm checks overrides in the lock against the workspace from that same
+  // revision. Only a successful empty lookup proves a legacy ref lacks it.
+  const workspace = "pnpm-workspace.yaml";
+  const entry = await gitOutput(context, ["ls-tree", resolved.commit, "--", workspace], {
+    cwd: repoDir, row, stepId: "snapshot-workspace-entry",
+  });
+  const blob = /^100(?:644|755) blob ([0-9a-f]{40})\tpnpm-workspace\.yaml$/.exec(entry)?.[1];
+  ensure(!entry || blob, "Snapshot pnpm-workspace.yaml must be a regular file.");
+  if (blob) available.push(workspace);
   const archivePath = join(context.workRoot, "artifacts", `${basename(destination)}.tar`);
   await mkdir(dirname(archivePath), { recursive: true });
   await executeStep(context, row, "git-archive-ref", context.gitBin, [
@@ -777,6 +788,14 @@ async function materializeLocalRef(context, repoDir, ref, destination, row) {
   await executeStep(context, row, "extract-ref-archive", "tar", ["-xf", archivePath, "-C", destination], {
     env: context.baseEnv,
   });
+  if (blob) {
+    const path = join(destination, workspace);
+    ensure((await lstat(path)).isFile(), "Extracted pnpm-workspace.yaml must be a regular file.");
+    const actual = await gitOutput(context, ["hash-object", "--no-filters", "--", path], {
+      cwd: repoDir, row, stepId: "snapshot-workspace-blob",
+    });
+    ensure(actual === blob, "Extracted pnpm-workspace.yaml differs from the resolved Git blob.");
+  }
   const manifest = await readJson(join(destination, "package.json"));
   return { dir: destination, commit: resolved.commit, annotatedTag: resolved.annotatedTag, tagObject: resolved.tagObject, manifest };
 }

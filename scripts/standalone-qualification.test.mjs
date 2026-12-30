@@ -18,6 +18,7 @@ import {
   detectNetworkIsolation,
   expectedVersionFromTag,
   hasWorkUsage,
+  materializeLocalRef,
   packLocalPackage,
   parseGateJsonProbe,
   parseLockedDirectDependencies,
@@ -262,6 +263,63 @@ test("pre-tag checkout inspection requires exact HEAD and rejects undeclared unt
     await writeFile(join(directory, "file.txt"), "modified\n");
     await assert.rejects(() => assertPreTagCheckout(context, directory, head), /must be clean.*tracked/);
   });
+});
+
+test("prior snapshot preserves the resolved workspace blob or its absence before frozen install", async t => {
+  const scratch = join(root, "tmp/apk");
+  await mkdir(scratch, { recursive: true });
+  const directory = await mkdtemp(join(scratch, "prior-workspace-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const repo = join(directory, "source");
+  await mkdir(repo);
+  const env = { PATH: process.env.PATH, HOME: directory, GIT_CONFIG_NOSYSTEM: "1" };
+  const git = (...args) => execFileSync("git", args, { cwd: repo, env, encoding: "utf8" }).trim();
+  git("init", "--quiet");
+  git("config", "user.email", "fixture@example.test");
+  git("config", "user.name", "Fixture");
+  const context = { gitBin: "git", gitEnv: env, baseEnv: env, workRoot: directory, redactor: value => value };
+  const snapshot = ref => materializeLocalRef(context, repo, ref, join(directory, ref), { observations: [] });
+  const commit = (ref, ...paths) => {
+    git("add", "--", ...paths);
+    git("commit", "-qm", ref);
+    git("tag", "-a", ref, "-m", ref);
+  };
+  await mkdir(join(repo, "dist"));
+  await writeFile(join(repo, "dist/index.js"), "");
+  await writeFile(join(repo, "package.json"), "{}");
+  await writeFile(join(repo, "pnpm-lock.yaml"), "lockfileVersion: '9.0'\n");
+  await writeFile(join(repo, ".gitattributes"), "");
+  commit("legacy", "package.json", "dist", "pnpm-lock.yaml", ".gitattributes");
+  const name = "pnpm-workspace.yaml";
+  const path = join(repo, name);
+  const overrides = "packages: ['.']\noverrides:\n  example: 1.0.0\n";
+  await writeFile(path, overrides);
+  commit("configured", name);
+  await writeFile(path, "overrides: {}\n");
+  const configured = await snapshot("configured");
+  assert.equal(configured.tagObject, git("rev-parse", "refs/tags/configured"));
+  assert.equal(await readFile(join(configured.dir, name), "utf8"), overrides);
+  const legacy = await snapshot("legacy");
+  await assert.rejects(access(join(legacy.dir, name)), { code: "ENOENT" });
+
+  await rm(path);
+  await symlink("pnpm-lock.yaml", path);
+  commit("linked", name);
+  await assert.rejects(snapshot("linked"), /pnpm-workspace\.yaml.*regular/);
+  await rm(path);
+  await mkdir(path);
+  await writeFile(join(path, "other"), "");
+  commit("tree", name);
+  await assert.rejects(snapshot("tree"), /pnpm-workspace\.yaml.*regular/);
+  await rm(path, { recursive: true });
+  await writeFile(path, overrides);
+  await writeFile(join(repo, ".gitattributes"), name + " export-ignore\n");
+  commit("omitted", name, ".gitattributes");
+  await assert.rejects(snapshot("omitted"), /pnpm-workspace\.yaml/);
+  await writeFile(path, overrides + "# $Format:%H$\n");
+  await writeFile(join(repo, ".gitattributes"), name + " export-subst\n");
+  commit("substituted", name, ".gitattributes");
+  await assert.rejects(snapshot("substituted"), /differs from the resolved Git blob/);
 });
 
 test("post-tag source requires a clean checkout at the annotated tag's exact commit", async t => {
