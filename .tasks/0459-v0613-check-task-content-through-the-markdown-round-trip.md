@@ -1,6 +1,6 @@
 # Task 0459 - v0.6.13 Check task content through the Markdown round trip
 
-State: doing
+State: done
 Owner: apk-v0613
 Mode: maintenance
 Lane: maintenance
