@@ -1,6 +1,6 @@
 # Task 0445 - Read quoted fragments of plain pnpm package deprecation notices
 
-State: doing
+State: done
 Owner: apk-collaboration
 Mode: maintenance
 Lane: maintenance
