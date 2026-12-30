@@ -1,6 +1,6 @@
 # Task 0484 - v0613 Restore upgrade check subcommand help
 
-State: doing
+State: done
 Owner: apk-v0613
 Mode: maintenance
 Lane: maintenance
