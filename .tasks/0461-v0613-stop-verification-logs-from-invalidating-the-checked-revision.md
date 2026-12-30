@@ -1,6 +1,6 @@
 # Task 0461 - v0.6.13 Stop verification logs from invalidating the checked revision
 
-State: doing
+State: done
 Owner: apk-v0613
 Mode: maintenance
 Lane: maintenance
