@@ -1,13 +1,13 @@
 import { resolveContainedRepositoryPath } from "../config/paths.js";
 import { isOperationalContextPath, inspectVerificationPaths } from "../init/operational-paths.js";
 import { inspectTrackedApkOperationalArtifacts } from "../init/index.js";
-import { readFile, stat } from "node:fs/promises";
+import { lstat, readFile, stat } from "node:fs/promises";
 import { join, relative } from "node:path";
 
 import { listAgents } from "../agents/index.js";
 import { readAgenticConfigFile } from "../config/index.js";
 import { inspectTaskContracts, renderTaskContractInspection, TASK_MANUAL_MIGRATION, type TaskContractInspection } from "../config/compatibility.js";
-import { selectTaskContext } from "../docs/context.js";
+import { contextByteUnits, selectTaskContext } from "../docs/context.js";
 import { classifyLegacyAgentExports } from "../exporters/index.js";
 import { syncAgentExports } from "../sync/index.js";
 import { inspectArchiveGitSafety } from "../tasks/archive-git-safety.js";
@@ -277,8 +277,9 @@ async function estimateFileUnits(
   unavailable: Set<string>,
 ): Promise<number> {
   try {
-    const content = await readFile(await resolveContainedRepositoryPath(rootDirectory, path, "file"), "utf8");
-    return Math.max(1, Math.ceil(Buffer.byteLength(content, "utf8") / 4));
+    const entry = await lstat(await resolveContainedRepositoryPath(rootDirectory, path, "file"));
+    if (!entry.isFile()) throw new Error("Unavailable context file.");
+    return contextByteUnits(entry.size);
   } catch (error: unknown) {
     if (!isMissingFileError(error)) unavailable.add(path);
     return 0;

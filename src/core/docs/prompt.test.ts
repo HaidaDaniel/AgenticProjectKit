@@ -1,9 +1,16 @@
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { renderTaskMarkdown } from "../tasks/index.js";
+import { inspectTasks } from "../tasks/inspect.js";
+import { buildTaskContextPack } from "./context.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 
 import type { ProjectTask } from "../tasks/index.js";
 import {
   buildTaskPromptInput,
+  buildTaskPromptInputFromRepository,
   parsePromptAgent,
   PromptAgentError,
   renderTaskPrompt,
@@ -351,4 +358,31 @@ test("renderTaskPrompt carries the resolved human communication language without
 test("renderTaskPrompt omits language guidance when no language is resolved", () => {
   const prompt = renderTaskPrompt(buildTaskPromptInput("codex", TASK, 1));
   assert.doesNotMatch(prompt, /Human communication language:/);
+});
+
+test("0613-0467 prompt follows the same budget and bulk inspection retains plain paths", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "apk-prompt-"));
+  try {
+    const taskFile = ".tasks/0014-prompt.md";
+    const task = { ...TASK, contextFiles: ["AGENTS.md", "docs/decisions.md", "docs/decisions.md"] };
+    await mkdir(join(directory, ".tasks"));
+    await mkdir(join(directory, "docs"));
+    await writeFile(join(directory, taskFile), renderTaskMarkdown(task));
+    await writeFile(join(directory, "docs/decisions.md"), "π".repeat(22839) + "\n");
+    await writeFile(join(directory, "unused.bin"), Buffer.alloc(131072, 255));
+    const plain = await buildTaskContextPack(directory, task, 3, { taskFile });
+    const bulk = await inspectTasks(directory, { all: true, include: ["context"] });
+    assert.equal(bulk.complete, true);
+    assert.deepEqual(bulk.tasks[0].context, plain);
+    for (const budget of [10, 13000]) {
+      const options = { taskFile, budget };
+      const input = await buildTaskPromptInputFromRepository(directory, "codex", task, 3, options);
+      assert.deepEqual(input.context, await buildTaskContextPack(directory, task, 3, { ...options, includeModeGuidance: true }));
+      assert.deepEqual(input.context.entries?.filter(entry => entry.path === "docs/decisions.md").map(row => row.units), [11420]);
+      assert.equal(!!input.context.diagnostics, budget === 10);
+      assert.ok(!input.context.files.includes("unused.bin"));
+    }
+  } finally {
+    await rm(directory, { force: true, recursive: true });
+  }
 });

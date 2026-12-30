@@ -1,7 +1,8 @@
-import { resolveContainedRepositoryPath } from "../config/paths.js";
+import { repositoryRelativePathIssue } from "../config/paths.js";
 import { isOperationalContextPath } from "../init/operational-paths.js";
-import { readdir, readFile } from "node:fs/promises";
-import { basename, join } from "node:path";
+import { constants, type BigIntStats } from "node:fs";
+import { lstat, open, readdir, realpath } from "node:fs/promises";
+import { basename, join, posix } from "node:path";
 
 import { readAgenticConfigFile } from "../config/index.js";
 import { observedExecFile } from "../perf/index.js";
@@ -161,10 +162,23 @@ function isDocsFile(path: string, docsDirectory: string): boolean {
   return normalizedPath === "AGENTS.md" || normalizedPath.startsWith(`${normalizedDocsDirectory}/`);
 }
 
-function isOperationalFile(path: string): boolean {
-  const normalized = path.replace(/\\/g, "/");
+function isOperationalFile(path: string, directory = DEFAULT_TASK_DIRECTORY): boolean {
+  const normalized = posix.normalize(normalizePath(path)).replace(/^\/+/, "");
+  const tasks = normalizePath(directory).replace(/\/$/, "");
+  return isOperationalContextPath(normalized)
+    || normalized.startsWith(".tasks/archive/")
+    || normalized.startsWith(tasks + "/archive/")
+    || normalized === tasks + "/.apk.lock"
+    || normalized.startsWith(".agentic/task-locks/");
+}
 
-  return isOperationalContextPath(normalized) || normalized.startsWith(".tasks/archive/");
+// Only an explicit reference may name ordinary content inside a child.
+// The child's own operational files and nested workspaces stay private.
+function explicitChildFile(path: string, taskDirectory: string): boolean {
+  const child = /^\.apk-workspaces\/[^/]+\/(.+)$/.exec(path)?.[1];
+  return !!child && !repositoryRelativePathIssue(path, "file") && !path.includes("*")
+    && !hasIgnoredContextSegment(child) && !isOperationalFile(child, taskDirectory)
+    && !child.startsWith(".agentic/") && !child.endsWith("/.apk.lock");
 }
 
 function taskPath(task: ProjectTask, taskDirectory: string): string {
@@ -234,35 +248,24 @@ interface BudgetCandidate {
   order: number;
 }
 
-function addCandidate(
-  candidates: Map<string, BudgetCandidate>,
-  candidate: BudgetCandidate,
-): void {
-  const path = normalizePath(candidate.path);
-  if (isOperationalFile(path)) return;
-  const existing = candidates.get(path);
-  if (!existing || candidate.tier === "required" || candidate.score > existing.score) {
-    candidates.set(path, { ...candidate, path });
-  }
+export function contextByteUnits(bytes: number): number {
+  return Math.max(1, Math.ceil(bytes / 4));
 }
 
-function fileUnits(path: string, options: TaskContextOptions): number {
-  const normalizedPath = normalizePath(path);
-  const size = Object.entries(options.fileSizes ?? {})
-    .find(([candidate]) => normalizePath(candidate) === normalizedPath)?.[1];
-  if (typeof size === "number" && Number.isFinite(size) && size >= 0) {
-    return Math.max(1, Math.ceil(size));
+function suppliedUnits(options: TaskContextOptions): Map<string, number> {
+  const sizes = new Map<string, number>();
+  for (const [path, size] of Object.entries(options.fileSizes ?? {})) {
+    const key = normalizePath(path);
+    if (!sizes.has(key)) sizes.set(key, size);
   }
-  return Math.max(1, Math.ceil(path.length / 4));
+  return sizes;
 }
 
-function budgetedContext(
-  task: ProjectTask,
-  level: ContextLevel,
-  options: TaskContextOptions,
-  docsDirectory: string,
-  taskDirectory: string,
-): TaskContextSelection {
+// Both the in-memory selector and repository reader feed the same ordered
+// admission policy. The latter can stop measuring as soon as the pack fills.
+function budgetPlan(task: ProjectTask, level: ContextLevel, options: TaskContextOptions) {
+  const docsDirectory = options.docsDirectory ?? DEFAULT_DOCS_DIRECTORY;
+  const taskDirectory = options.taskDirectory ?? DEFAULT_TASK_DIRECTORY;
   const budget = options.budget!;
   if (!Number.isInteger(budget) || budget <= 0) {
     throw new Error("Context budget must be a positive integer.");
@@ -272,13 +275,11 @@ function budgetedContext(
   const taskFile = normalizePath(options.taskFile ?? taskPath(task, taskDirectory));
   const required = new Map<string, BudgetCandidate>();
   let order = 0;
-  const addRequired = (path: string, reason: string): void => addCandidate(required, {
-    path,
-    tier: "required",
-    reason,
-    score: Number.MAX_SAFE_INTEGER,
-    order: order++,
-  });
+  const addRequired = (file: string, reason: string, explicit = false): void => {
+    const path = normalizePath(file);
+    if (isOperationalFile(path, taskDirectory) && !(explicit && explicitChildFile(path, taskDirectory))) return;
+    required.set(path, { path, tier: "required", reason, score: Number.MAX_SAFE_INTEGER, order: order++ });
+  };
 
   for (const path of level1BaseFiles(docsDirectory)) addRequired(path, "base contract");
   addRequired(taskFile, "active task contract");
@@ -288,7 +289,7 @@ function budgetedContext(
       if (available.has(normalizePath(path))) addRequired(path, "metadata-relevant design contract");
     }
   }
-  for (const path of task.contextFiles) addRequired(path, "explicit task context");
+  for (const path of task.contextFiles) addRequired(path, "explicit task context", true);
 
   const changed = new Set((options.changedFiles ?? []).map(normalizePath));
   const dependencies = new Set((options.dependencyFiles ?? []).map(normalizePath));
@@ -298,7 +299,7 @@ function budgetedContext(
   const optional = new Map<string, BudgetCandidate>();
 
   for (const path of [...available].sort()) {
-    if (required.has(path) || isOperationalFile(path)) continue;
+    if (required.has(path) || isOperationalFile(path, taskDirectory)) continue;
     const allowed = task.allowedFiles.some((pattern) => pathMatchesPattern(path, pattern));
     const changedMatch = changed.has(path);
     const dependencyMatch = dependencies.has(path);
@@ -330,39 +331,39 @@ function budgetedContext(
   );
   const selected: ContextPackEntry[] = [];
   let estimatedUnits = 0;
-  for (const candidate of required.values()) {
-    const units = fileUnits(candidate.path, options);
-    selected.push({ path: candidate.path, tier: candidate.tier, units, reason: candidate.reason });
+  const candidates = [...required.values(), ...sortCandidates(relevant.values()), ...sortCandidates(optional.values())];
+  function needed(candidate: BudgetCandidate): boolean {
+    return candidate.tier === "required" || estimatedUnits < budget;
+  }
+  function admit({ path, tier, reason }: BudgetCandidate, size?: number): void {
+    const units = typeof size === "number" && Number.isFinite(size) && size >= 0
+      ? Math.max(1, Math.ceil(size)) : Math.max(1, Math.ceil(path.length / 4));
+    if (tier !== "required" && estimatedUnits + units > budget) return;
+    selected.push({ path, tier, units, reason });
     estimatedUnits += units;
   }
-
-  const diagnostics: ContextBudgetDiagnostic[] = [];
-  if (estimatedUnits > budget) {
-    diagnostics.push({
-      code: "required-over-budget",
-      message: `Required context uses ${estimatedUnits} units, exceeding budget ${budget}; no required file was dropped.`,
-      requiredUnits: estimatedUnits,
-      budget,
-    });
-  } else {
-    for (const candidate of [...sortCandidates(relevant.values()), ...sortCandidates(optional.values())]) {
-      const units = fileUnits(candidate.path, options);
-      if (estimatedUnits + units > budget) continue;
-      selected.push({ path: candidate.path, tier: candidate.tier, units, reason: candidate.reason });
-      estimatedUnits += units;
+  function result(): TaskContextSelection {
+    const diagnostics: ContextBudgetDiagnostic[] = [];
+    if (estimatedUnits > budget) {
+      diagnostics.push({
+        code: "required-over-budget",
+        message: `Required context uses ${estimatedUnits} units, exceeding budget ${budget}; no required file was dropped.`,
+        requiredUnits: estimatedUnits,
+        budget,
+      });
     }
+    return {
+      taskId: task.id,
+      level,
+      files: selected.map((entry) => entry.path),
+      budget,
+      estimatedUnits,
+      entries: selected,
+      ...(diagnostics.length > 0 ? { diagnostics } : {}),
+      ...(options.includeModeGuidance ? { modeGuidance: modeGuidanceFor(task.mode) } : {}),
+    };
   }
-
-  return {
-    taskId: task.id,
-    level,
-    files: selected.map((entry) => entry.path),
-    budget,
-    estimatedUnits,
-    entries: selected,
-    ...(diagnostics.length > 0 ? { diagnostics } : {}),
-    ...(options.includeModeGuidance ? { modeGuidance: modeGuidanceFor(task.mode) } : {}),
-  };
+  return { candidates, needed, admit, result };
 }
 
 const CONTEXT_IGNORED_DIRECTORIES = new Set([
@@ -399,6 +400,7 @@ async function listFilesystemRepositoryFiles(
   const files: string[] = [];
   for (const entry of entries) {
     const relativePath = relativeDirectory ? `${relativeDirectory}/${entry.name}` : entry.name;
+    if (isOperationalFile(relativePath)) continue;
     if (entry.isDirectory()) {
       if (!CONTEXT_IGNORED_DIRECTORIES.has(entry.name)) {
         files.push(...await listFilesystemRepositoryFiles(rootDirectory, relativePath));
@@ -445,25 +447,52 @@ function applyConfiguredExcludes(
   return files.filter((file) => !excludes.some((entry) => matchesConfiguredExclude(file, entry)));
 }
 
-async function configuredContextExcludes(rootDirectory: string): Promise<string[]> {
+// Inspect each component once per pass without following links. Recheck
+// both absence and the versions that influenced ranking before returning.
+async function metadata(path: string): Promise<BigIntStats | undefined> {
   try {
-    const config = await readAgenticConfigFile(rootDirectory);
-    return config.contextExcludes ?? [];
-  } catch {
-    return [];
+    return await lstat(path, { bigint: true });
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return undefined;
+    throw error;
   }
 }
 
-async function repositoryFileSizes(rootDirectory: string, files: readonly string[]): Promise<Record<string, number>> {
-  const sizes: Record<string, number> = {};
-  for (const path of files) {
-    try {
-      sizes[path] = Math.max(1, Math.ceil(Buffer.byteLength(await readFile(await resolveContainedRepositoryPath(rootDirectory, path, "file"), "utf8"), "utf8") / 4));
-    } catch {
-      // Missing explicit task files still use deterministic path-size fallback.
+function sameVersion(a?: BigIntStats, b?: BigIntStats): boolean {
+  return a && b ? a.dev === b.dev && a.ino === b.ino && a.mode === b.mode
+    && a.size === b.size && a.mtimeNs === b.mtimeNs && a.ctimeNs === b.ctimeNs : a === b;
+}
+
+class ContextMetadata {
+  private readonly versions = new Map<string, BigIntStats | undefined>();
+  constructor(private readonly root: string) {}
+
+  private async observe(path: string) {
+    if (!this.versions.has(path)) this.versions.set(path, await metadata(path));
+    return this.versions.get(path);
+  }
+
+  async file(path: string) {
+    // Undefined preserves path fallback for missing files. Null marks a
+    // known non-regular or unsafe candidate that discovery cannot select.
+    if (repositoryRelativePathIssue(path, "file")) return null;
+    let current = this.root;
+    let entry = await this.observe(current);
+    for (const segment of path.split("/")) {
+      if (!entry) return undefined;
+      if (!entry.isDirectory()) return null;
+      current = join(current, segment);
+      entry = await this.observe(current);
+    }
+    return entry && !entry.isFile() ? null : entry;
+  }
+
+  async validate(directory: string) {
+    if (await realpath(directory) !== this.root) throw new Error("Context root changed. Retry selection.");
+    for (const [path, version] of this.versions) {
+      if (!sameVersion(version, await metadata(path))) throw new Error("Context inputs changed. Retry selection.");
     }
   }
-  return sizes;
 }
 
 function dependencyTaskFiles(
@@ -500,19 +529,38 @@ async function withSectionSelection(
   selection: TaskContextSelection,
   section: string,
 ): Promise<TaskContextSelection> {
+  const root = await realpath(rootDirectory);
+  const observed = new ContextMetadata(root);
   const sections: Record<string, string> = {};
   for (const file of selection.files) {
     let content: string;
     try {
-      const info = await readFile(await resolveContainedRepositoryPath(rootDirectory, file, "file"), "utf8");
-      if (Buffer.byteLength(info, "utf8") > MAX_SECTION_FILE_BYTES) continue;
-      content = info;
+      const prior = await observed.file(file);
+      if (!prior || prior.size > MAX_SECTION_FILE_BYTES) continue;
+      const handle = await open(join(root, file), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+      try {
+        if (!sameVersion(prior, await handle.stat({ bigint: true }))) continue;
+        const data = Buffer.alloc(Number(prior.size) + 1);
+        let offset = 0;
+        while (offset < data.length) {
+          const { bytesRead } = await handle.read(data, offset, data.length - offset, null);
+          if (!bytesRead) break;
+          offset += bytesRead;
+        }
+        if (offset !== Number(prior.size) || !sameVersion(prior, await handle.stat({ bigint: true }))) continue;
+        const bytes = data.subarray(0, offset);
+        if (bytes.includes(0)) continue;
+        content = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+      } finally {
+        await handle.close();
+      }
     } catch {
       continue;
     }
     const excerpt = extractMarkdownSection(content, section);
     if (excerpt !== undefined) sections[file] = excerpt;
   }
+  await observed.validate(rootDirectory);
   const files = Object.keys(sections).sort();
   return {
     ...selection,
@@ -534,20 +582,34 @@ export async function buildTaskContextPack(
     return withSectionSelection(rootDirectory, selectTaskContext(task, level, options), options.section);
   }
   if (options.budget === undefined) return selectTaskContext(task, level, options);
-  const excludes = options.excludePaths ?? await configuredContextExcludes(rootDirectory);
-  const discoveredFiles = options.availableFiles ?? await listRepositoryFiles(rootDirectory);
-  const availableFiles = applyConfiguredExcludes(discoveredFiles, excludes).filter((path) => !isOperationalFile(path));
-  const fileSizes = options.fileSizes ?? await repositoryFileSizes(rootDirectory, availableFiles);
-  const dependencyFiles = [
-    ...(options.dependencyFiles ?? []),
-    ...dependencyTaskFiles(task, options.taskDirectory ?? DEFAULT_TASK_DIRECTORY, availableFiles),
-  ];
-  return selectTaskContext(task, level, {
-    ...options,
-    availableFiles,
-    fileSizes,
-    dependencyFiles,
-  });
+  const root = await realpath(rootDirectory);
+  const observed = new ContextMetadata(root);
+  const config = await observed.file(".agentic/config.json")
+    ? await readAgenticConfigFile(root) : undefined;
+  const excludes = [...(config?.contextExcludes ?? []), ...(options.excludePaths ?? [])];
+  const taskDirectory = options.taskDirectory ?? config?.taskDirectory ?? DEFAULT_TASK_DIRECTORY;
+  const discovered = options.availableFiles ?? await listRepositoryFiles(root);
+  const paths = availableFileSet({ ...options, availableFiles: discovered }) ?? new Set<string>();
+  const availableFiles = applyConfiguredExcludes([...paths], excludes)
+    .filter(path => !isOperationalFile(path, taskDirectory));
+  const inputs = {
+    ...options, taskDirectory, availableFiles, repositoryScan: undefined,
+    dependencyFiles: [...(options.dependencyFiles ?? []), ...dependencyTaskFiles(task, taskDirectory, availableFiles)],
+  };
+  const plan = budgetPlan(task, level, inputs);
+  const supplied = options.fileSizes && suppliedUnits(options);
+  for (const candidate of plan.candidates) {
+    if (!plan.needed(candidate)) break;
+    if (supplied) {
+      plan.admit(candidate, supplied.get(candidate.path));
+      continue;
+    }
+    const entry = await observed.file(candidate.path);
+    if (entry === null && candidate.tier !== "required") continue;
+    plan.admit(candidate, entry ? contextByteUnits(Number(entry.size)) : undefined);
+  }
+  await observed.validate(rootDirectory);
+  return plan.result();
 }
 
 export function modeGuidanceFor(mode: TaskMode): string[] {
@@ -593,7 +655,13 @@ export function selectTaskContext(
   const docsDirectory = options.docsDirectory ?? DEFAULT_DOCS_DIRECTORY;
   const taskDirectory = options.taskDirectory ?? DEFAULT_TASK_DIRECTORY;
   if (options.budget !== undefined) {
-    return budgetedContext(task, level, options, docsDirectory, taskDirectory);
+    const plan = budgetPlan(task, level, options);
+    const sizes = suppliedUnits(options);
+    for (const candidate of plan.candidates) {
+      if (!plan.needed(candidate)) break;
+      plan.admit(candidate, sizes.get(candidate.path));
+    }
+    return plan.result();
   }
   const available = availableFileSet(options);
   const files = [

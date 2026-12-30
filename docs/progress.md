@@ -6,6 +6,24 @@ The [implementation handoff](handoff/v0.6.13.md) covers 0458–0483.
 Keep v0.6.12 as the validated installation until separate qualification
 and promotion. Require consumer scenarios and paired measurements before freeze.
 
+### 0467 · Budgeted context
+
+The initial paired fixture used 512 binary assets of 64 KiB, 512 source
+files, multibyte text, CRLF, one excluded asset and an operational log.
+For both context and prompt, successful content reads for selection fell
+from 1,033 (33,624,042 bytes) to one (31 bytes of configuration).
+Media reads fell from 512 to zero. Observed metadata calls rose from
+2,063 to 2,080. On this host one run fell from 774 to 121 ms for context
+and 716 to 103 ms for prompt. All 57 entries, order and 12,999 units
+matched. Unbudgeted and batch views agreed on all 17 paths. These local
+timings are illustrative. See 0479 for the paired measurement contract.
+
+The existing explicit child-source test failed before the change.
+All 27 context and prompt tests and five related checks passed after
+the fix, including overflow, missing inputs, changed files, operational
+exclusions and bounded section reads. No atomic filesystem snapshot
+or tokenizer accuracy is assumed.
+
 ### 0466 · Installed task API
 
 The prior offline installation resolved the private parser with and

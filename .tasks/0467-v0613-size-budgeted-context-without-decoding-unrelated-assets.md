@@ -1,7 +1,7 @@
 # Task 0467 - v0.6.13 Size budgeted context without decoding unrelated assets
 
-State: todo
-Owner: none
+State: doing
+Owner: apk-v0613
 Mode: maintenance
 Lane: maintenance
 Scope: context,budgets,performance

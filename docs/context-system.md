@@ -6,9 +6,26 @@ Default context output stays concise and readable; expand it only when the task 
 
 ## Budgeted packs
 
-`apk context <task-id> --budget <units>` and `apk prompt <agent> --task <task-id> --budget <units>` build deterministic packs with approximate token units. A unit is `ceil(UTF-8 bytes / 4)` for files available in the repository; direct API callers can provide the same stable units through `fileSizes`. Missing explicit files use a deterministic path-length fallback.
+`apk context <task-id> --budget <units>` and `apk prompt <agent> --task <task-id> --budget <units>` build deterministic packs with approximate token units. Each file costs `max(1, ceil(bytes / 4))`. The reader uses raw file length,
+which matches encoded UTF-8 length for valid text including CRLF. Empty
+files cost one unit. Malformed UTF-8 and binary files use raw length too.
+No text decoding or file-type inference is needed for sizing. Direct API
+callers can supply already computed units through `fileSizes`. Missing
+paths and required names without a safe regular file use the existing
+`max(1, ceil(path.length / 4))` fallback. Listing such a name never
+authorizes a read through a link or device.
 
-`apk context <task-id> --section <heading>` is an optional additive selector for routine work. Instead of listing whole files, it reads each selected file (bounded to 1 MiB) and emits only the exact `## <heading>` excerpt from files that contain it; files without the heading are omitted. An absent heading produces a visible section warning and a smaller bundle, not a silent empty selection. Section selection never removes a task-required file when the selector is not used, and it cannot be combined with a budget in the same request. The API equivalent is `section` in `TaskContextOptions`. Because the task contract's allowed files do not include a context test module, coverage for this selector is manual plus the existing context regression suite rather than a new committed fixture.
+The budgeted reader filters candidates before sizing, measures inputs
+serially and stops after required overflow or an exact fill. It checks
+the observed directories, files and missing entries again before return.
+Retry if the observed identities or metadata change. Concurrent writers
+can still race a completed check. The estimate describes one selection
+and provides no lock or guarantee of future content. Unbudgeted path
+selection and bulk inspection need no reads of the named context files.
+
+`apk context <task-id> --section <heading>` is an optional additive selector for routine work. Instead of listing whole files, it reads each selected file (bounded to 1 MiB) and emits only the exact `## <heading>` excerpt from files that contain it; files without the heading are omitted. An absent heading produces a visible section warning and a smaller bundle, not a silent empty selection. Section selection never removes a task-required file when the selector is not used, and it cannot be combined with a budget in the same request. The API equivalent is `section` in `TaskContextOptions`. The reader skips nonregular, oversized, NUL-containing and malformed
+UTF-8 inputs. Reads use a bounded file handle and verify the measured
+identity. A skipped binary file cannot supply a Markdown excerpt.
 
 Budgeted packs select tiers in order:
 
@@ -76,7 +93,7 @@ The following operational files are not prompt context by default:
 
 Agent registry, run logs, and archived tasks are analytics and history, not implementation context. Ignored `tmp/apk/` scratch is intermediate work, not canonical evidence or a durable handoff location; required reports and final artifacts belong in tracked repository paths.
 
-The canonical managed workspace base `.apk-workspaces/` is excluded from broad runtime scanning, quality test discovery and context fallback, including when Git enumeration fails. A legitimate monorepo package with a different path and explicitly required task context remain available; only the managed child checkout subtree is hidden from parent discovery. Downstream tools that index broad directory trees (IDE indexers, watchers, Python lint recursion, Docker build contexts) need their own project-specific exclusions where an actual tool requires them; APK does not mutate host or downstream configuration.
+The canonical managed workspace base `.apk-workspaces/` is excluded from broad runtime scanning, quality test discovery and context fallback, including when Git enumeration fails. A legitimate monorepo package with a different path and explicitly required task context remain available; only the managed child checkout subtree is hidden from parent discovery. A budgeted pack can retain an ordinary child source file explicitly named in the task. It still excludes child runtime data and nested checkouts. Downstream tools that index broad directory trees (IDE indexers, watchers, Python lint recursion, Docker build contexts) need their own project-specific exclusions where an actual tool requires them; APK does not mutate host or downstream configuration.
 
 Budgeted discovery prefers Git's canonical repository view (`git ls-files --cached --others --exclude-standard`) so root and nested `.gitignore` rules, negation patterns, and CRLF line endings are honored through Git-native semantics without a custom `.gitignore` parser. A bounded filesystem walk is the fallback when Git is unavailable, retaining the hardcoded heavy-directory exclusions (`node_modules`, `dist`, `build`, `.next`, `.turbo`, `.cache`, `coverage`, `.git`). Ignored/untracked runtime state therefore does not become a context candidate and a large ignored directory is not walked.
 
