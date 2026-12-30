@@ -6,6 +6,25 @@ The [implementation handoff](handoff/v0.6.13.md) covers 0458–0483.
 Keep v0.6.12 as the validated installation until separate qualification
 and promotion. Require consumer scenarios and paired measurements before freeze.
 
+### 0470 · Shared immutable Git lookups
+
+On the paired local probe (Node 26.15.0, Git 2.43.0), the stale workflow
+at `37aedb9` used 1,174 direct Git children (303 resolve, 114 tree,
+757 other, 2,237 ms Git) and the candidate at `a164024` used 953 (289
+resolve, 43 tree, 621 other, 1,802 ms): 18.8% fewer Git children and
+62.3% fewer tree queries with identical workflow assertions and
+decisions. The held control stayed effectively unchanged (376 to 380
+children). These are two local observations, not a distribution.
+
+A bounded 512-entry invocation-local lookup cache now reuses only
+successful exact full-object Git queries inside the perf invocation
+scope; mutable observations, errors and out-of-scope calls are never
+shared and no persistent cache exists. Verification read phases reuse
+diagnostic snapshots, and status/provenance share workspace and worktree
+inventory reads. Focused tests confirm a valid resume launches zero
+proven commands and a changed candidate cannot inherit an earlier pass.
+Self-review passed; no model or remote service ran.
+
 ### 0469 · Streaming archive reference scanning
 
 The original scanner refused three separate fixtures containing one
