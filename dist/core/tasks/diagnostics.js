@@ -600,12 +600,18 @@ export class TaskInventoryWitness {
     constructor(root) {
         this.root = root;
     }
+    fingerprint(info) {
+        return [info.dev, info.ino, info.mode, info.size, info.mtimeNs, info.ctimeNs].join(":");
+    }
+    matches(path, info) {
+        return this.versions.get(path) === this.fingerprint(info);
+    }
     async version(path) {
         try {
             const info = await lstat(path, { bigint: true });
-            if (!info.isFile() && !info.isDirectory())
+            if (!info.isDirectory() && (!info.isFile() || path === this.root))
                 throw new Error("Unexpected task inventory entry.");
-            return [info.dev, info.ino, info.mode, info.size, info.mtimeNs, info.ctimeNs].join(":");
+            return this.fingerprint(info);
         }
         catch (error) {
             if (errorCode(error) === "ENOENT")
@@ -615,9 +621,11 @@ export class TaskInventoryWitness {
     }
     async observe(path) {
         const parent = dirname(path);
-        if (parent !== this.root && !this.versions.has(parent)) {
-            if (parent === path || !parent.startsWith(this.root.endsWith(sep) ? this.root : this.root + sep))
+        if (path !== this.root && !this.versions.has(parent)) {
+            const rel = relative(this.root, path);
+            if (parent === path || rel === ".." || rel.startsWith(".." + sep) || isAbsolute(rel)) {
                 throw new Error("Outside the task inventory.");
+            }
             await this.observe(parent);
         }
         const version = await this.version(path);

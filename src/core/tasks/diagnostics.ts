@@ -1,3 +1,4 @@
+import type { BigIntStats } from "node:fs";
 import { createHash } from "node:crypto";
 import { lstat, readFile, readdir, readlink, realpath, stat } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -555,11 +556,19 @@ export class TaskInventoryWitness {
   private readonly versions = new Map<string, string>();
   constructor(private readonly root: string) {}
 
+  private fingerprint(info: BigIntStats): string {
+    return [info.dev, info.ino, info.mode, info.size, info.mtimeNs, info.ctimeNs].join(":");
+  }
+
+  matches(path: string, info: BigIntStats): boolean {
+    return this.versions.get(path) === this.fingerprint(info);
+  }
+
   private async version(path: string): Promise<string> {
     try {
       const info = await lstat(path, { bigint: true });
-      if (!info.isFile() && !info.isDirectory()) throw new Error("Unexpected task inventory entry.");
-      return [info.dev, info.ino, info.mode, info.size, info.mtimeNs, info.ctimeNs].join(":");
+      if (!info.isDirectory() && (!info.isFile() || path === this.root)) throw new Error("Unexpected task inventory entry.");
+      return this.fingerprint(info);
     } catch (error) {
       if (errorCode(error) === "ENOENT") return "ENOENT";
       throw error;
@@ -568,8 +577,11 @@ export class TaskInventoryWitness {
 
   async observe(path: string): Promise<boolean> {
     const parent = dirname(path);
-    if (parent !== this.root && !this.versions.has(parent)) {
-      if (parent === path || !parent.startsWith(this.root.endsWith(sep) ? this.root : this.root + sep)) throw new Error("Outside the task inventory.");
+    if (path !== this.root && !this.versions.has(parent)) {
+      const rel = relative(this.root, path);
+      if (parent === path || rel === ".." || rel.startsWith(".." + sep) || isAbsolute(rel)) {
+        throw new Error("Outside the task inventory.");
+      }
       await this.observe(parent);
     }
     const version = await this.version(path);

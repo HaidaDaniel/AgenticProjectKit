@@ -20,6 +20,10 @@ data, archive edges and unchanged Git and perf files.
 Independent review reproduced a temporary loss of the config at open.
 Four focused core cases passed after requiring observed absence before
 using defaults. Both the 478-card and 164-card comparisons still matched.
+A further review substituted a different checkout only for the open
+call. All five core tests passed after checking root metadata and the
+actual file descriptor. The reviewer fixture refused all four races
+with zero rows and returned both original cards in each stable control.
 These are correctness checks. The paired timing study belongs to 0479.
 A separate registry-wide check found `upgrade check --help` returns
 an error. Track the correction separately before qualification.

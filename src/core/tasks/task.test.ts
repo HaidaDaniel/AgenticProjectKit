@@ -22088,3 +22088,57 @@ test("0613-0465 config lost between observation and open never selects the defau
     assert.deepEqual((await inspect()).tasks.map(row => row.id), ["0007"]);
   });
 });
+
+test("0613-0465 refuse temporary checkout substitution at config, card or directory open", async () => {
+  await withTempDirectory(async parent => {
+    const root = join(parent, "active");
+    const held = join(parent, "held");
+    const alternate = join(parent, "other");
+    for (const dir of [root, alternate]) {
+      await mkdir(dir);
+      await writeAgenticConfigFile(dir, { ...DEFAULT_CONFIG, docsDirectory: basename(dir), taskDirectory: "queue" });
+      for (const id of ["11", "12"]) {
+        await writeTaskFile(join(dir, "queue", id + "-entry.md"), { ...TASK, id, title: basename(dir) + id });
+      }
+    }
+    const inspect = () => inspectTasks(root, { all: true });
+    const before = await inspect();
+    assert.equal(before.tasks.length, 2);
+    for (const target of [".agentic/config.json", "queue/12-entry.md", "queue"]) {
+      const file = fsPromises.open;
+      const directory = fsPromises.opendir;
+      let swapped = false;
+      const swap = async <T>(path: string, load: () => Promise<T>) => {
+        if (path !== join(root, target)) return load();
+        await rename(root, held);
+        await rename(alternate, root);
+        try {
+          const handle = await load();
+          swapped = true;
+          return handle;
+        } finally {
+          await rename(root, alternate);
+          await rename(held, root);
+        }
+      };
+      if (target === "queue") await rm(join(alternate, "queue", "12-entry.md"));
+      fsPromises.open = ((...args: Parameters<typeof file>) =>
+        swap(String(args[0]), () => file(...args))) as typeof file;
+      fsPromises.opendir = ((...args: Parameters<typeof directory>) =>
+        swap(String(args[0]), () => directory(...args))) as typeof directory;
+      syncBuiltinESMExports();
+      try {
+        const result = await inspect();
+        assert.ok(swapped);
+        assert.equal(result.complete, false, target);
+        assert.deepEqual(result.tasks, []);
+        assert.deepEqual(result.diagnostics, [{ code: "changed" }]);
+      } finally {
+        fsPromises.open = file;
+        fsPromises.opendir = directory;
+        syncBuiltinESMExports();
+      }
+      assert.deepEqual(await inspect(), before);
+    }
+  });
+});

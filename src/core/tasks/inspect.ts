@@ -78,17 +78,19 @@ async function inventory(root: string, witness: TaskInventoryWitness) {
     if (!await witness.observe(path)) throw new Refusal("changed");
     const handle = await open(path, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
     try {
-      const info = await handle.stat();
+      const info = await handle.stat({ bigint: true });
+      if (!witness.matches(path, info)) throw new Refusal("changed");
       if (!info.isFile()) throw new Refusal("inventory");
-      if (info.size > limits.bytesPerFile || (bytes += info.size) > maxInputs) throw new Refusal("input-limit");
-      const data = Buffer.alloc(info.size + 1);
+      const size = Number(info.size);
+      if (size > limits.bytesPerFile || (bytes += size) > maxInputs) throw new Refusal("input-limit");
+      const data = Buffer.alloc(size + 1);
       let offset = 0;
       while (offset < data.length) {
         const { bytesRead } = await handle.read(data, offset, data.length - offset, null);
         if (!bytesRead) break;
         offset += bytesRead;
       }
-      if (offset !== info.size) throw new Refusal("changed");
+      if (offset !== size || !witness.matches(path, await handle.stat({ bigint: true }))) throw new Refusal("changed");
       return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(data.subarray(0, offset));
     } finally {
       await handle.close();
@@ -197,6 +199,7 @@ export async function inspectTasks(rootDirectory: string, options: TaskInspectio
     const { ids, include, level, open } = selection(options);
     const root = await realpath(rootDirectory);
     const witness = new TaskInventoryWitness(root);
+    if (!await witness.observe(root)) throw new Refusal("inventory");
     const { active, archived, config, seen } = await inventory(root, witness);
     for (const id of ids ?? []) if (!seen.has(id)) throw new Refusal("missing-id", { id });
     const deps = include.has("deps") ? dependencies(active, archived) : undefined;
