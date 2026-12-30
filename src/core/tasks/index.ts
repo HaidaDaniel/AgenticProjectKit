@@ -8647,12 +8647,18 @@ function unknownTaskEvidenceSubject(
   };
 }
 
+// Match resolveContainedAgenticPath before asking Git about this destination.
+function verificationLogName(path: string): string {
+  return path.replace(/\\/g, "/");
+}
+
 async function resolveValidatedOutputLogPath(
   options: Pick<TaskVerifyOptions, "rootDirectory" | "outputLogPath">,
   snapshot?: TaskDiagnosticSnapshot,
 ): Promise<string | undefined> {
-  const { rootDirectory, outputLogPath: path } = options;
-  if (path === undefined) return undefined;
+  const { rootDirectory, outputLogPath } = options;
+  if (outputLogPath === undefined) return undefined;
+  const path = verificationLogName(outputLogPath);
   if (!path.startsWith(".agentic/verify/") || path.split("/").some(part => /^\.git(?:ignore|attributes)?$/i.test(part))) {
     throw new Error("outputLogPath must be a repository-relative path under .agentic/verify/; lifecycle journals and Git control files are never valid command logs.");
   }
@@ -8790,7 +8796,7 @@ export async function planTaskVerification(options: Pick<TaskVerifyOptions,
     const latestClaim = (await readTaskBaselineHistory(rootDirectory, task.id, snapshot)).at(-1);
     const planId = "plan:" + hashCandidatePart([
       plan, subject, identity, task.state, latestClaim?.baselineId, latestClaim?.time,
-      ...(options.outputLogPath === undefined ? [] : [hashCandidatePart(options.outputLogPath)]),
+      ...(options.outputLogPath === undefined ? [] : [hashCandidatePart(verificationLogName(options.outputLogPath))]),
       reconciliation?.id, runs.map(run => [run.runId, run.event]),
     ]);
     return { ...plan, planId };

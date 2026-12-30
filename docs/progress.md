@@ -14,7 +14,9 @@ log passed with one launch each. An old checkout missing the rule stopped
 before launch on both attempts. Six existing compatibility tests passed.
 The `0613-0461` cases cover guarded path choices, untracked and tracked
 destinations, aliases, negations, resume and a real unrelated edit.
-The output option leaves task scope unchanged.
+Review found that a mixed separator path could name a tracked file while
+Git inspected another spelling. Planning, Git checks and writing now use
+the same separators. The output option leaves task scope unchanged.
 
 ### 0460 · Verification paths
 

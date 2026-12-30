@@ -8245,6 +8245,17 @@ test("0613-0461 unsafe Git logs fail before verification admission and before an
     await setupClaimedVerificationTask(directory, [{ id: "check", type: "automated", required: true,
       environment: "local", profile: "deterministic", command: "echo launched >> .git/launch" }]);
     await execFileAsync("git", ["add", "-f", "--", ".agentic/verify/tracked.log"], { cwd: directory });
+    await mkdir(file("nested"));
+    await writeFile(file("nested/single.log"), "keep this file");
+    await execFileAsync("git", ["add", "-f", "--", ".agentic/verify/nested/single.log"], { cwd: directory });
+    assert.equal((await stat(file("nested/single.log"))).nlink, 1);
+    for (const name of ["nested/single.log", "nested\\single.log"]) {
+      const options = { rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a",
+        outputLogPath: ".agentic/verify/" + name };
+      await assert.rejects(planTaskVerification(options), /Unsafe --output-log/);
+      await assert.rejects(verifyTask(options), /Tracked outputLogPath/);
+      assert.equal(await readFile(file("nested/single.log"), "utf8"), "keep this file");
+    }
     await fsPromises.link(file("tracked.log"), file("hard.log"));
     await symlink("tracked.log", file("symbolic.log"));
     for (const name of ["tracked.log", "open.log", "no-rule", "hard.log", "symbolic.log", "../evidence.jsonl", ".gitignore"]) {
