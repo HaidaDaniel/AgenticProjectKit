@@ -1,6 +1,6 @@
 # Task 0454 - Freeze the unified v0.6.12 candidate after validated v0.6.9
 
-State: doing
+State: done
 Owner: apk-collaboration
 Mode: maintenance
 Lane: maintenance
