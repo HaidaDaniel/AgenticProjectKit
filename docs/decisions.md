@@ -3180,7 +3180,8 @@ Bind the owner, target, resolved role and level, checkout, baseline
 history, raw configuration, selected files and any current fix handoff.
 Recheck under the task lock before a reservation or publication.
 A successful claim changes exactly the expected card and appends one
-claim record. Later failures preserve the existing recovery rules.
+claim record. Keep this record distinct from the original claim or
+epoch used to attribute a resumed task. Later failures preserve the existing recovery rules.
 
 Keep the preview alongside the worker-v1 package in the issuance
 response. It has no run identifier, session, authority to mutate, or

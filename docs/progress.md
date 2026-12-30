@@ -20,6 +20,12 @@ inventory unchanged. Replacing content under the task lock prevented
 reservation for a new claim and session publication for an owned task.
 The review transition and subsequent fix handoff matched the preview.
 Existing CLI reference, help, session and refusal checks also passed.
+Review found that a reclaim was incorrectly compared with the first
+claim and that long path lists could pass preview but exceed the
+worker-v1 bound. Both new cases failed before correction. All six
+focused cases passed after binding the actual new marker, retaining
+the original attribution baseline and checking the 200,000-character
+path budget before claiming. The long-path fixture used 1,000 files.
 Estimates cover selected files only. No model or remote service ran.
 
 ### 0467 · Budgeted context

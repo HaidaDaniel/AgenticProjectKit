@@ -55,7 +55,8 @@ selection, including allowed paths. The preview counts normalized
 duplicates once and marks output-only entries at zero units.
 
 Units describe file inputs. They exclude prompt framing, constraints,
-review findings, subprocess output and later reads. The preview
+review findings, subprocess output and later reads. The worker-v1 path limits also apply before issuance, including
+200,000 UTF-16 units across the selected paths. The preview
 fingerprints selected content up to 32 MiB. Over-budget diagnostics
 need only metadata. A failed or over-budget projection cannot authorize
 issuance. See [worker preview](api-v1.md#preview-worker-inputs).

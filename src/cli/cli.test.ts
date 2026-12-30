@@ -7709,3 +7709,49 @@ test("0613-0468 review preview predicts the transition and binds the fixer to th
     assert.equal(fix.workerPackage.handoff.fromRunId, review.runId);
   });
 });
+
+test("0613-0468 resuming a released task retains the attribution baseline and binds a new claim", async () => {
+  await withTempDirectory(async directory => {
+    await initGitRepo(directory);
+    await writeTaskFile(directory, "0001", "todo", "none");
+    const run = async (...args: string[]) => {
+      const result = await runCli(args, directory);
+      assert.equal(result.exitCode, 0, result.stderr + result.stdout);
+      return result.stdout;
+    };
+    await run("agent", "register", "--id", "owner", "--platform", "generic", "--model", "fixture");
+    const args = ["0001", "--owner", "owner", "--target", "codex", "--level", "3", "--budget", "1000", "--json"];
+    const fresh = JSON.parse(await run("work", "preview", ...args));
+    await run("claim", "0001", "--owner", "owner");
+    await run("release", "0001", "--owner", "owner");
+    const current = JSON.parse(await run("work", "preview", ...args));
+    assert.notEqual(fresh.inputId, current.inputId);
+    const stale = await runCli(["work", ...args, "--expect-input", fresh.inputId], directory);
+    assert.equal(stale.exitCode, 1);
+    assert.equal(await pathExistsForTest(join(directory, ".git/apk-reservations/0001.json")), false);
+    const issued = JSON.parse(await run("work", ...args, "--expect-input", current.inputId));
+    const records = (await readFile(join(directory, ".agentic/task-baselines.jsonl"), "utf8"))
+      .trim().split("\n").map(line => JSON.parse(line));
+    assert.deepEqual(records.map(record => record.phase), ["claim", "release", "claim"]);
+    assert.notEqual(records[0].baselineId, records[2].baselineId);
+    assert.equal(issued.workerPackage.provenance.baselineId, records[0].baselineId);
+    assert.deepEqual(issued.preview, current);
+  });
+});
+
+test("0613-0468 preview enforces worker-v1 path limits before a claim even when all bytes fit", async () => {
+  await withTempDirectory(async directory => {
+    await initGitRepo(directory);
+    await writeTaskFile(directory, "0001", "todo", "none");
+    assert.equal((await runCli(["agent", "register", "--id", "owner", "--platform", "generic", "--model", "fixture"], directory)).exitCode, 0);
+    for (let n = 0; n < 1000; n++) await writeFile(join(directory, "x".repeat(205) + n), "x");
+    const flags = ["0001", "--owner", "owner", "--target", "codex", "--level", "3", "--budget", "2000", "--json"];
+    for (const prefix of [["work", "preview"], ["work"]]) {
+      const result = await runCli([...prefix, ...flags], directory);
+      assert.equal(result.exitCode, 1);
+      assert.match(result.stderr, /exceeds the path budget/);
+      assert.equal(await pathExistsForTest(join(directory, ".git/apk-reservations/0001.json")), false);
+      assert.equal(await pathExistsForTest(join(directory, ".agentic/task-baselines.jsonl")), false);
+    }
+  });
+});

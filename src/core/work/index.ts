@@ -43,6 +43,7 @@ import {
   parseWorkerResult,
   serializeWorkerPackage,
   validateWorkerRunId,
+  validateWorkerInputs,
   WORKER_PROTOCOL,
   WORKER_ROLES,
   WORKER_STATUSES,
@@ -895,6 +896,7 @@ async function projectWorkerInputs(options: WorkPreviewOptions) {
       budget, taskDirectory, docsDirectory: config.docsDirectory, taskFile, plannedTask,
       ...(role === "review" ? { reviewPaths: candidate?.changedFiles } : {}),
     });
+    validateWorkerInputs(task, context, role === "review" ? candidate?.changedFiles : undefined, handoff);
     const history = await readTaskBaselineHistory(root, taskId, snapshot);
     const configHash = snapshot.configExists
       ? createHash("sha256").update(await snapshot.readBytes(root, join(root, ".agentic/config.json"))).digest("hex")
@@ -1082,13 +1084,19 @@ async function issueCoordinatedWork(options: WorkOptions, budgetHeld: boolean, b
     await rejectDuplicateIssuance(options, role, (await capture()).subject);
   }
   let reviewPreparation: TaskReviewPreparation | undefined;
+  // A reclaim appends a new claim marker. Its verification baseline is
+  // still the original claim or the authoritative epoch.
+  let claimMarker: string | undefined;
   let publishing = claimed;
   try {
     if (claimed) {
       task = await claimTask({
         rootDirectory: options.rootDirectory, taskDirectory: config.taskDirectory,
         taskId: options.taskId, owner: options.owner, coordinationHeld: true, expectedContract: draft.contractSnapshot,
-        ...(plan ? { beforeReservation: () => recheckWorkerInputs(options, plan) } : {}),
+        ...(plan ? {
+          beforeReservation: () => recheckWorkerInputs(options, plan),
+          onClaimRecorded: (id: string) => { claimMarker = id; },
+        } : {}),
       });
     }
     const candidate = await capture();
@@ -1102,7 +1110,7 @@ async function issueCoordinatedWork(options: WorkOptions, budgetHeld: boolean, b
     const handoff = role === "fix"
       ? await resolveLatestHandoff(options.rootDirectory, task.id, candidate.subject)
       : undefined;
-    const recheckInputs = plan ? () => recheckWorkerInputs(options, plan, claimed ? candidate.baseline?.baselineId : undefined) : undefined;
+    const recheckInputs = plan ? () => recheckWorkerInputs(options, plan, claimMarker) : undefined;
     if (plan && JSON.stringify(handoff) !== JSON.stringify(plan.handoff)) staleInputs();
     if (role === "review") await recheckInputs?.();
     publishing = true;
@@ -1203,7 +1211,7 @@ async function issueCoordinatedWork(options: WorkOptions, budgetHeld: boolean, b
       }
     }
     const activate = () => activateIssuedWorkerRun({
-      recheckInputs: plan ? () => recheckWorkerInputs(options, plan, claimed ? candidate.baseline?.baselineId : undefined, true) : undefined,
+      recheckInputs: plan ? () => recheckWorkerInputs(options, plan, claimMarker, true) : undefined,
       rootDirectory: options.rootDirectory,
       taskDirectory: config.taskDirectory,
       taskId: task.id,

@@ -135,7 +135,7 @@ async function releaseTerminalReservation(rootDirectory, taskId, owner) {
         throw new Error(`Reservation release failed: task ${taskId} still has a shared reservation after an owner-fenced force release. Inspect it before retrying.`);
     }
 }
-async function transitionLocked(options, event, update) {
+async function transitionLocked(options, event, update, onClaimRecorded) {
     return withTaskLock(options.rootDirectory, options.taskDirectory, event, options.taskId, async () => {
         const agent = await requireAgent(options.rootDirectory, options.owner);
         const taskPath = await findTaskFile(options.rootDirectory, options.taskId, options.taskDirectory);
@@ -178,8 +178,9 @@ async function transitionLocked(options, event, update) {
             }
         }
         if (event === "claim") {
+            let claim;
             try {
-                await ensureTaskBaseline(options.rootDirectory, task.id, agent.id, taskRelativePath, taskContractHash(task), taskContractSnapshot(task));
+                claim = await ensureTaskBaseline(options.rootDirectory, task.id, agent.id, taskRelativePath, taskContractHash(task), taskContractSnapshot(task));
             }
             catch (error) {
                 // A baseline must never outlive a claim that did not publish.
@@ -192,6 +193,7 @@ async function transitionLocked(options, event, update) {
                 }
                 throw error;
             }
+            onClaimRecorded?.(claim.baselineId);
         }
         let runLogError;
         try {
@@ -271,7 +273,7 @@ export async function claimTask(options) {
                     state: "doing",
                     owner: options.owner,
                 };
-            });
+            }, options.onClaimRecorded);
         }
         catch (error) {
             if (reserved) {

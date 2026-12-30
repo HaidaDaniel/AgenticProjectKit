@@ -462,6 +462,24 @@ function workerSummary(goal: string, field: "title" | "goal"): string {
   return `${prefix.trimEnd()}${suffix}`;
 }
 
+/** Check the bounded worker-v1 inputs before issuance without creating
+ * a run id or inferring authority from a prospective review. */
+export function validateWorkerInputs(
+  task: ProjectTask,
+  context: TaskContextSelection,
+  reviewPaths?: string[],
+  handoff?: WorkerHandoff,
+): void {
+  const material = parseTaskContractSnapshot(taskContractSnapshot(task));
+  text(material.id, "worker package.task.id", 120);
+  text(workerSummary(material.title, "title"), "worker package.task.title");
+  text(workerSummary(material.goal, "goal"), "worker package.task.goal");
+  authorityConstraints(taskConstraints(material), true);
+  packageContextFiles(context.files, "worker package.context.files");
+  if (reviewPaths) packageContextFiles(reviewPaths, "worker package.review.changedFiles");
+  if (handoff) parseHandoff(handoff);
+}
+
 export function createWorkerPackage(
   task: ProjectTask,
   context: TaskContextSelection,

@@ -328,6 +328,20 @@ function workerSummary(goal, field) {
     }
     return `${prefix.trimEnd()}${suffix}`;
 }
+/** Check the bounded worker-v1 inputs before issuance without creating
+ * a run id or inferring authority from a prospective review. */
+export function validateWorkerInputs(task, context, reviewPaths, handoff) {
+    const material = parseTaskContractSnapshot(taskContractSnapshot(task));
+    text(material.id, "worker package.task.id", 120);
+    text(workerSummary(material.title, "title"), "worker package.task.title");
+    text(workerSummary(material.goal, "goal"), "worker package.task.goal");
+    authorityConstraints(taskConstraints(material), true);
+    packageContextFiles(context.files, "worker package.context.files");
+    if (reviewPaths)
+        packageContextFiles(reviewPaths, "worker package.review.changedFiles");
+    if (handoff)
+        parseHandoff(handoff);
+}
 export function createWorkerPackage(task, context, options) {
     return parsePackage({
         protocol: WORKER_PROTOCOL,

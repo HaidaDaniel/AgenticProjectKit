@@ -226,6 +226,7 @@ async function transitionLocked(
   options: TaskTransitionOptions,
   event: RunEventType,
   update: (task: ProjectTask, agent: RegisteredAgent) => Promise<ProjectTask> | ProjectTask,
+  onClaimRecorded?: (id: string) => void,
 ): Promise<ProjectTask> {
   return withTaskLock(options.rootDirectory, options.taskDirectory, event, options.taskId, async () => {
     const agent = await requireAgent(options.rootDirectory, options.owner);
@@ -278,8 +279,9 @@ async function transitionLocked(
       }
     }
     if (event === "claim") {
+      let claim: TaskClaimBaseline;
       try {
-        await ensureTaskBaseline(
+        claim = await ensureTaskBaseline(
           options.rootDirectory,
           task.id,
           agent.id,
@@ -299,6 +301,7 @@ async function transitionLocked(
         }
         throw error;
       }
+      onClaimRecorded?.(claim.baselineId);
     }
 
     let runLogError: unknown;
@@ -359,7 +362,12 @@ export function requireTaskActor(owner: string): void {
   }
 }
 
-export async function claimTask(options: TaskTransitionOptions & { beforeReservation?: () => Promise<void>; expectedContract?: string; onBranchWarning?: (message: string) => void }): Promise<ProjectTask> {
+export async function claimTask(options: TaskTransitionOptions & {
+  beforeReservation?: () => Promise<void>;
+  onClaimRecorded?: (id: string) => void;
+  expectedContract?: string;
+  onBranchWarning?: (message: string) => void;
+}): Promise<ProjectTask> {
   // Acquire the reservation after checkout admission while holding the task
   // coordination and checkout mutation locks.
   requireTaskActor(options.owner);
@@ -391,7 +399,7 @@ export async function claimTask(options: TaskTransitionOptions & { beforeReserva
           state: "doing",
           owner: options.owner,
         };
-      });
+      }, options.onClaimRecorded);
     } catch (error: unknown) {
       if (reserved) {
         // The task state may already have been published before a later failure.

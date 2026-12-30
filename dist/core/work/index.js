@@ -16,7 +16,7 @@ import { directBranchAdmission, recheckBranchPlan } from "../workspaces/branch-p
 import { withCommonTaskLock } from "../tasks/common-lock.js";
 import { claimTask, requireTaskActor, reviewTask } from "../tasks/workflow.js";
 import { readTaskBaselineHistory, renderTaskMarkdown, assessTaskContractPin, taskContractSnapshot, findTaskFile, loadTaskFile, withTaskMutationLock } from "../tasks/index.js";
-import { createWorkerPackage, parseWorkerPackage, parseWorkerResult, serializeWorkerPackage, validateWorkerRunId, WORKER_PROTOCOL, WORKER_ROLES, WORKER_STATUSES, } from "./contract.js";
+import { createWorkerPackage, parseWorkerPackage, parseWorkerResult, serializeWorkerPackage, validateWorkerRunId, validateWorkerInputs, WORKER_PROTOCOL, WORKER_ROLES, WORKER_STATUSES, } from "./contract.js";
 import { readActiveWorkerSession, withWorkerReviewLifecycleLock, WORK_SESSION_DIRECTORY } from "./session.js";
 export * from "./contract.js";
 function resolveLevel(task, level) {
@@ -673,6 +673,7 @@ async function projectWorkerInputs(options) {
             budget, taskDirectory, docsDirectory: config.docsDirectory, taskFile, plannedTask,
             ...(role === "review" ? { reviewPaths: candidate?.changedFiles } : {}),
         });
+        validateWorkerInputs(task, context, role === "review" ? candidate?.changedFiles : undefined, handoff);
         const history = await readTaskBaselineHistory(root, taskId, snapshot);
         const configHash = snapshot.configExists
             ? createHash("sha256").update(await snapshot.readBytes(root, join(root, ".agentic/config.json"))).digest("hex")
@@ -845,13 +846,19 @@ async function issueCoordinatedWork(options, budgetHeld, branchPlan, plan) {
         await rejectDuplicateIssuance(options, role, (await capture()).subject);
     }
     let reviewPreparation;
+    // A reclaim appends a new claim marker. Its verification baseline is
+    // still the original claim or the authoritative epoch.
+    let claimMarker;
     let publishing = claimed;
     try {
         if (claimed) {
             task = await claimTask({
                 rootDirectory: options.rootDirectory, taskDirectory: config.taskDirectory,
                 taskId: options.taskId, owner: options.owner, coordinationHeld: true, expectedContract: draft.contractSnapshot,
-                ...(plan ? { beforeReservation: () => recheckWorkerInputs(options, plan) } : {}),
+                ...(plan ? {
+                    beforeReservation: () => recheckWorkerInputs(options, plan),
+                    onClaimRecorded: (id) => { claimMarker = id; },
+                } : {}),
             });
         }
         const candidate = await capture();
@@ -866,7 +873,7 @@ async function issueCoordinatedWork(options, budgetHeld, branchPlan, plan) {
         const handoff = role === "fix"
             ? await resolveLatestHandoff(options.rootDirectory, task.id, candidate.subject)
             : undefined;
-        const recheckInputs = plan ? () => recheckWorkerInputs(options, plan, claimed ? candidate.baseline?.baselineId : undefined) : undefined;
+        const recheckInputs = plan ? () => recheckWorkerInputs(options, plan, claimMarker) : undefined;
         if (plan && JSON.stringify(handoff) !== JSON.stringify(plan.handoff))
             staleInputs();
         if (role === "review")
@@ -966,7 +973,7 @@ async function issueCoordinatedWork(options, budgetHeld, branchPlan, plan) {
             }
         }
         const activate = () => activateIssuedWorkerRun({
-            recheckInputs: plan ? () => recheckWorkerInputs(options, plan, claimed ? candidate.baseline?.baselineId : undefined, true) : undefined,
+            recheckInputs: plan ? () => recheckWorkerInputs(options, plan, claimMarker, true) : undefined,
             rootDirectory: options.rootDirectory,
             taskDirectory: config.taskDirectory,
             taskId: task.id,
