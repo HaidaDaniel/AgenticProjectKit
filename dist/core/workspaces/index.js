@@ -425,6 +425,7 @@ async function verifyWorktreeAdministration(repoRoot, worktreeLexical, worktreeR
 }
 const IN_FLIGHT_GIT_MARKERS = [
     "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "REBASE_HEAD", "BISECT_LOG", "index.lock", "sequencer",
+    "rebase-merge", "rebase-apply", "BISECT_START",
 ];
 const APK_LIFECYCLE_FILES = new Set([
     ".agentic/evidence.jsonl",
@@ -732,8 +733,16 @@ async function settledRecoveryIds(root, taskId, discovery) {
         const intent = group.find(row => row.status === "intent");
         const end = group.find(row => row.status !== "intent");
         // Legacy committed recoveries predate paired intent records.
-        if (!intent && group.length === 1 && end?.status === "committed" && end.id === end.transactionId)
-            continue;
+        if (!intent && group.length === 1 && end?.status === "committed") {
+            if (end.id === end.transactionId)
+                continue;
+            // Duplicate classification appends one decision with no state change.
+            // The historical gate replays it against the eligible completions.
+            if (end.completionDedup && end.transactionId.endsWith("#completion-dedup")
+                && end.id === end.transactionId + ":committed" && end.toOwner === null
+                && end.previousState === end.nextState)
+                continue;
+        }
         if (group.length !== 2 || !intent || !end || end.time < intent.time || intent.fromOwner !== end.fromOwner
             || intent.toOwner !== end.toOwner || intent.actor !== end.actor || intent.previousState !== end.previousState
             || intent.nextState !== end.nextState || (end.status === "committed" && intent.reason !== end.reason)
@@ -2547,7 +2556,13 @@ async function assertRemovalSettlementAuthority({ canonical, record }, intent) {
     if (!admin || dirname(admin) !== join(canonical.commonDir, "worktrees")) {
         throw new WorkspaceSafetyError("Removal requires the original sealed Git administration witness.");
     }
-    await observeLifecycleInput(discovery, workspaceRecordPath(root, record.id), record.worktreePath, join(record.worktreePath, ".git"), await removalQuarantinePath(root, record), admin, join(admin, "gitdir"), join(admin, "HEAD"), join(admin, "locked"), join(admin, WORKSPACE_MARKER_FILE));
+    await observeLifecycleInput(discovery, workspaceRecordPath(root, record.id), record.worktreePath, join(record.worktreePath, ".git"), await removalQuarantinePath(root, record), admin, join(admin, "gitdir"), join(admin, "HEAD"), join(admin, "locked"), join(admin, WORKSPACE_MARKER_FILE), join(admin, "index"), ...IN_FLIGHT_GIT_MARKERS.map(name => join(admin, name)));
+    // A preserved receipt replaces the live journals, never Git operation
+    // state. The checkout itself may already be quarantined or absent.
+    if (await inflightGitOperation(admin)
+        || (await removalEntry(join(admin, "index")) && await git(root, ["--git-dir", admin, "ls-files", "-u", "-z"]))) {
+        throw new WorkspaceSafetyError("The retiring worktree has an in-flight operation or unmerged index. Inspect the pending cleanup.");
+    }
     if (hashText(JSON.stringify(await readWorkspaceRecord(root, record.id))) !== intent.binding
         || JSON.stringify(await readLifecycleRemovalIntent(canonical.commonDir)) !== JSON.stringify(intent)) {
         throw new WorkspaceSafetyError("Removal intent or workspace binding changed before publication.");

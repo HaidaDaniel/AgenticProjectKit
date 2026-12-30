@@ -1,4 +1,5 @@
-import { prepareWorkspace, removeWorkspace } from "../workspaces/index.js";
+import { classifyDuplicateTaskCompletions } from "./claim-recovery.js";
+import { prepareWorkspace, preserveWorkspaceLifecycle, removeWorkspace } from "../workspaces/index.js";
 import { publishLifecycleRemovalIntent, readLifecycleRemovalIntent } from "../repository/lifecycle-removal.js";
 import { recordTaskReview } from "./review.js";
 import assert from "node:assert/strict";
@@ -1617,5 +1618,73 @@ test("0613-0464 holds changed registration, lost runs, ambiguous recoveries and 
     await git(root, "commit", "-qm", "drop integrated code");
     await assert.rejects(removeWorkspace(request), /dropped or reverted/);
     assert.equal(await readFile(join(workspace, source), "utf8"), "export {};\n");
+  });
+});
+
+test("0613-0464 replay preserves a single classified duplicate completion", {
+  timeout: 120000, skip: process.platform !== "linux",
+}, async () => {
+  await withTempDirectory(async root => {
+    const { request, gate, workspace } = await retirementFixture(root);
+    const original = (await readTaskEvidence(workspace, "0007")).find(row => row.type === "completion")!;
+    await appendTaskEvidence(workspace, {
+      taskId: "0007", runId: "duplicate-fixture", agent: original.agent, type: "completion", result: "pass",
+      gateEligible: true, subject: original.subject, evidenceSet: original.evidenceSet,
+      evidenceRequiredAtDone: original.evidenceRequiredAtDone, completionTimeSnapshot: original.completionTimeSnapshot,
+      summary: "Test an interrupted completion.",
+    });
+    assert.equal((await gate()).passed, false);
+    const classified = await classifyDuplicateTaskCompletions({
+      rootDirectory: workspace, taskDirectory: ".tasks", taskId: "0007", keepRunId: original.runId,
+      actor: "fixture", reason: "Retain the original test completion.",
+    });
+    assert.ok(classified.applied && classified.record);
+    const before = await gate();
+    assert.equal(before.passed, true);
+    const { proof } = await removeWorkspace(request);
+    assert.deepEqual(proof?.recoveryIds, [classified.record.id]);
+    const applied = await removeWorkspace({ ...request, apply: true, expectedProof: proof!.digest });
+    assert.equal(applied.removed, true);
+    const after = await gate();
+    assert.equal(after.passed, true);
+    assert.deepEqual(after.subject, before.subject);
+    assert.deepEqual(after.evidenceIds, before.evidenceIds);
+  });
+});
+
+test("0613-0464 preserved resume retains a clean worktree during a merge", {
+  timeout: 120000, skip: process.platform !== "linux",
+}, async () => {
+  await withTempDirectory(async root => {
+    const { request, record, workspace } = await retirementFixture(root);
+    const { proof } = await removeWorkspace(request);
+    assert.ok(proof);
+    const admin = await git(workspace, "rev-parse", "--absolute-git-dir");
+    const checkout = await lstat(workspace, { bigint: true });
+    const { dev, ino, birthtimeNs } = await lstat(admin, { bigint: true });
+    const receipt = await preserveWorkspaceLifecycle({ ...request, apply: true });
+    assert.equal(receipt.digest, proof.receipt);
+    const common = join(root, ".git");
+    const pending = {
+      retention: { ...proof.target, mode: proof.mode, digest: proof.digest },
+      version: 1, workspaceId: record.id, worktreePath: workspace,
+      binding: createHash("sha256").update(JSON.stringify(record)).digest("hex"),
+      generation: [checkout.dev, checkout.ino].join(":"), head: proof.lifecycleTip,
+      registration: { path: admin, generation: [dev, ino, birthtimeNs].join(":") },
+      phase: "preserved", receipt: receipt.digest, nativeStarted: false,
+    } as const;
+    await publishLifecycleRemovalIntent(common, pending);
+    // Use the terminal tree with a different parent to produce a real merge
+    // in progress without changing either tracked or untracked files.
+    const tree = await git(workspace, "rev-parse", "HEAD^{tree}");
+    const second = await git(workspace, "commit-tree", tree, "-p", proof.candidate!.headSha, "-m", "parallel closure");
+    await git(workspace, "merge", "--no-ff", "--no-commit", second);
+    assert.equal(await git(workspace, "status", "--short"), "");
+    const apply = () => removeWorkspace({ ...request, apply: true, expectedProof: proof.digest });
+    await assert.rejects(apply(), /in-flight operation/);
+    assert.equal((await readFile(join(admin, "MERGE_HEAD"), "utf8")).trim(), second);
+    assert.deepEqual(await readLifecycleRemovalIntent(common), pending);
+    await git(workspace, "merge", "--abort");
+    assert.equal((await apply()).removed, true);
   });
 });

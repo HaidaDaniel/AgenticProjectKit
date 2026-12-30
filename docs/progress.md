@@ -19,6 +19,11 @@ merge state, target drift and a stopped native attempt with a simulated
 boot mismatch. Two CLI cases and one earlier CLI control passed, including
 an unchanged active trace and capacity boundaries at 28, 32, 33 and
 128 live entries. Changes to integrated files still need human inspection.
+Two additional regressions from independent review passed alongside
+the earlier native recovery controls. A single duplicate-completion
+classification survived replay. Resuming a preserved cleanup with a
+clean status and an unfinished merge kept the checkout and receipt.
+Removal succeeded after the fixture aborted the merge.
 These disposable fixtures establish no physical power-loss guarantee.
 
 ### 0463 · Interrupted task recovery
