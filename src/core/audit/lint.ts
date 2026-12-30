@@ -1,3 +1,4 @@
+import { resolveContainedRepositoryPath } from "../config/paths.js";
 import { isOperationalContextPath, inspectVerificationPaths } from "../init/operational-paths.js";
 import { inspectTrackedApkOperationalArtifacts } from "../init/index.js";
 import { readFile, stat } from "node:fs/promises";
@@ -276,7 +277,7 @@ async function estimateFileUnits(
   unavailable: Set<string>,
 ): Promise<number> {
   try {
-    const content = await readFile(join(rootDirectory, path), "utf8");
+    const content = await readFile(await resolveContainedRepositoryPath(rootDirectory, path, "file"), "utf8");
     return Math.max(1, Math.ceil(Buffer.byteLength(content, "utf8") / 4));
   } catch (error: unknown) {
     if (!isMissingFileError(error)) unavailable.add(path);

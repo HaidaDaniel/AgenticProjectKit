@@ -1,3 +1,4 @@
+import { resolveContainedRepositoryPath } from "../config/paths.js";
 import { isOperationalContextPath } from "../init/operational-paths.js";
 import { readdir, readFile } from "node:fs/promises";
 import { basename, join } from "node:path";
@@ -285,7 +286,7 @@ function hasIgnoredContextSegment(path) {
 }
 function normalizeRepositoryFiles(files) {
     return [...new Set(files
-            .map((file) => normalizePath(file.trim()))
+            .map((file) => normalizePath(file))
             .filter((file) => file.length > 0)
             .filter((file) => !hasIgnoredContextSegment(file)))].sort();
 }
@@ -313,8 +314,8 @@ async function listFilesystemRepositoryFiles(rootDirectory, relativeDirectory = 
  */
 async function listRepositoryFiles(rootDirectory) {
     try {
-        const { stdout } = await observedExecFile("git", ["ls-files", "--cached", "--others", "--exclude-standard"], { cwd: rootDirectory, maxBuffer: 8 * 1024 * 1024 });
-        return normalizeRepositoryFiles(stdout.split(/\r?\n/));
+        const { stdout } = await observedExecFile("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], { cwd: rootDirectory, maxBuffer: 8 * 1024 * 1024 });
+        return normalizeRepositoryFiles(stdout.split("\0"));
     }
     catch {
         return normalizeRepositoryFiles(await listFilesystemRepositoryFiles(rootDirectory));
@@ -347,7 +348,7 @@ async function repositoryFileSizes(rootDirectory, files) {
     const sizes = {};
     for (const path of files) {
         try {
-            sizes[path] = Math.max(1, Math.ceil(Buffer.byteLength(await readFile(join(rootDirectory, path), "utf8"), "utf8") / 4));
+            sizes[path] = Math.max(1, Math.ceil(Buffer.byteLength(await readFile(await resolveContainedRepositoryPath(rootDirectory, path, "file"), "utf8"), "utf8") / 4));
         }
         catch {
             // Missing explicit task files still use deterministic path-size fallback.
@@ -382,7 +383,7 @@ async function withSectionSelection(rootDirectory, selection, section) {
     for (const file of selection.files) {
         let content;
         try {
-            const info = await readFile(join(rootDirectory, file), "utf8");
+            const info = await readFile(await resolveContainedRepositoryPath(rootDirectory, file, "file"), "utf8");
             if (Buffer.byteLength(info, "utf8") > MAX_SECTION_FILE_BYTES)
                 continue;
             content = info;

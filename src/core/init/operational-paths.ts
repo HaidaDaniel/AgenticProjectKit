@@ -49,7 +49,9 @@ export const APK_OPERATIONAL_IGNORE_ENTRIES: readonly string[] = paths.flatMap((
 export const TRACKED_OPERATIONAL_SPECS = paths.filter((entry) => entry.inspect !== false).map(({ path }) => path);
 
 export function isOperationalContextPath(input: string): boolean {
-  const normalized = posix.normalize(input.replace(/\\/g, "/"));
+  // Context uses join(root, path), where a leading slash still names a child.
+  const normalized = posix.normalize(input.replace(/\\/g, "/")).replace(/^\/+/, "");
+  if (normalized === ".." || normalized.startsWith("../")) return true;
   return paths.some(({ path, directory, excludeContext }) => excludeContext !== false
     && (normalized === path || (directory && normalized.startsWith(path + "/"))));
 }

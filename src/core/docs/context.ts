@@ -1,3 +1,4 @@
+import { resolveContainedRepositoryPath } from "../config/paths.js";
 import { isOperationalContextPath } from "../init/operational-paths.js";
 import { readdir, readFile } from "node:fs/promises";
 import { basename, join } from "node:path";
@@ -383,7 +384,7 @@ function hasIgnoredContextSegment(path: string): boolean {
 function normalizeRepositoryFiles(files: readonly string[]): string[] {
   return [...new Set(
     files
-      .map((file) => normalizePath(file.trim()))
+      .map((file) => normalizePath(file))
       .filter((file) => file.length > 0)
       .filter((file) => !hasIgnoredContextSegment(file)),
   )].sort();
@@ -418,10 +419,10 @@ async function listRepositoryFiles(rootDirectory: string): Promise<string[]> {
   try {
     const { stdout } = await observedExecFile(
       "git",
-      ["ls-files", "--cached", "--others", "--exclude-standard"],
+      ["ls-files", "-z", "--cached", "--others", "--exclude-standard"],
       { cwd: rootDirectory, maxBuffer: 8 * 1024 * 1024 },
     );
-    return normalizeRepositoryFiles(stdout.split(/\r?\n/));
+    return normalizeRepositoryFiles(stdout.split("\0"));
   } catch {
     return normalizeRepositoryFiles(await listFilesystemRepositoryFiles(rootDirectory));
   }
@@ -457,7 +458,7 @@ async function repositoryFileSizes(rootDirectory: string, files: readonly string
   const sizes: Record<string, number> = {};
   for (const path of files) {
     try {
-      sizes[path] = Math.max(1, Math.ceil(Buffer.byteLength(await readFile(join(rootDirectory, path), "utf8"), "utf8") / 4));
+      sizes[path] = Math.max(1, Math.ceil(Buffer.byteLength(await readFile(await resolveContainedRepositoryPath(rootDirectory, path, "file"), "utf8"), "utf8") / 4));
     } catch {
       // Missing explicit task files still use deterministic path-size fallback.
     }
@@ -503,7 +504,7 @@ async function withSectionSelection(
   for (const file of selection.files) {
     let content: string;
     try {
-      const info = await readFile(join(rootDirectory, file), "utf8");
+      const info = await readFile(await resolveContainedRepositoryPath(rootDirectory, file, "file"), "utf8");
       if (Buffer.byteLength(info, "utf8") > MAX_SECTION_FILE_BYTES) continue;
       content = info;
     } catch {

@@ -13,7 +13,10 @@ With the shared path definitions, a fresh repository kept config visible and
 the logged and unlogged checks both passed gate. Resume kept one host launch.
 All 21 focused compatibility checks passed. The `0613-0460` cases also cover
 adoption, late negations, lock age and indexed metadata. Doctor samples
-representative names. Task 0461 covers the exact requested destination.
+representative names. Review reproduced a leading slash and a Git-quoted
+Unicode path bypassing the context filter. Context now consumes NUL-delimited
+Git records, normalizes the prefix and checks containment before reading.
+Task 0461 covers the exact requested destination.
 
 ### 0459 · Markdown round trips
 

@@ -591,3 +591,26 @@ test("0613-0460 doctor detects a late negation even with all canonical entries",
     assert.equal(parseCheckIgnoreOutput("\0\0\0x\0\0\0\0x\0", ["x", "y"]), undefined);
   });
 });
+
+test("0613-0460 section reads and Git discovery exclude log aliases and Unicode filenames", async () => {
+  await withTempDirectory(async (directory) => {
+    await execFileAsync("git", ["init", "-q"], { cwd: directory });
+    await initProject(directory);
+    await writeFile(join(directory, ".gitignore"), "");
+    const log = ".agentic/verify/demo.log";
+    await mkdir(join(directory, ".agentic/verify"));
+    for (const name of [log, ".agentic/verify/café.log", ".agentic/verify/a\nb.log"]) {
+      await writeFile(join(directory, name), "## Review\nprivate-log-body\n");
+    }
+    await writeFile(join(directory, "café.md"), "## Review\nordinary\n");
+    await symlink(log, join(directory, "alias.md"));
+    const starter = parseTaskMarkdown(await readFile(join(directory, ".tasks/0001-start.md"), "utf8"));
+    const task = { ...starter, contextFiles: ["/" + log, ".//" + log, "alias.md", "café.md"] };
+    const section = await buildTaskContextPack(directory, task, 3, { section: "Review" });
+    assert.equal(section.sections?.["café.md"], "ordinary");
+    assert.doesNotMatch(JSON.stringify(section), /private-log-body/);
+    const selected = await buildTaskContextPack(directory, task, 3, { budget: 100000 });
+    assert.ok(selected.files.includes("café.md"));
+    assert.ok(!selected.files.some((path) => path.includes(".agentic/verify")));
+  });
+});
