@@ -24,6 +24,11 @@ A sixth regression covers a prior block note on B’s card, both with
 and without that card in B’s candidate. Both checks passed alongside
 the shared-file refusal. Dirty lifecycle notes alone do not prove
 ownership by the interrupted task.
+The guard now checks both staged and unstaged edits restored during
+a pause. Four focused controls passed, including unrelated dirty work
+and an already published ambiguous claim. Of 101 wider compatibility
+cases, 100 passed under tsx. The crash child imports compiled JavaScript
+and passed separately after compilation.
 
 ### 0462 · Upgrade preflight
 

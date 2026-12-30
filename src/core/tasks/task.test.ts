@@ -4719,7 +4719,7 @@ test("another task cannot launder active task dirty work by adopting it as pre-e
     await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a" });
     await writeFile(join(directory, "docs", "task-b", "change.md"), "created by active task A\n", "utf8");
     await completeBoundedTaskB(directory, { contents: "committed by task B\n" });
-    await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a" });
+    await legacyOverlappingReclaim(directory, "docs/task-b/change.md");
 
     const baseline = await readTaskBaseline(directory, "0007");
     assert.equal(baseline?.lineageStatus, "intervening");
@@ -21804,7 +21804,7 @@ async function legacyOverlappingReclaim(root: string, path: string) {
 }
 
 test("0613-0463 refuse a shared candidate and a direct archive closure and distinguish independent progress from later archival", async () => {
-  for (const kind of ["shared", "direct-archive", "independent", "later-archive"]) {
+  for (const kind of ["shared", "direct-archive", "independent", "later-archive", "restored", "staged"]) {
     await withTempDirectory(async directory => {
       await setupReclaimRepo(directory);
       const git = async (...args: string[]) => execFileAsync("git", args, { cwd: directory });
@@ -21855,12 +21855,17 @@ test("0613-0463 refuse a shared candidate and a direct archive closure and disti
         }
         return;
       }
-      const offending = kind === "shared" ? commits.candidateSha : commits.bookkeepingSha;
+      if (kind === "restored" || kind === "staged") {
+        await writeFile(join(directory, progress), "A restored\n");
+        if (kind === "staged") await git("add", "--", progress);
+      }
+      const offending = kind === "direct-archive" ? commits.bookkeepingSha : commits.candidateSha;
       const before = await readFile(join(directory, TASK_BASELINES_PATH));
       const provenance = await buildTaskProvenance(directory, ".tasks", a.taskId);
       assert.ok(renderTaskProvenance(provenance).includes(offending));
       await assert.rejects(claimTask(a), new RegExp(offending + ".*progress.md"));
       assert.equal((await loadTaskFile(join(directory, card))).task.owner, "none");
+      if (kind === "restored" || kind === "staged") assert.equal(await readFile(join(directory, progress), "utf8"), "A restored\n");
       assert.deepEqual(await readFile(join(directory, TASK_BASELINES_PATH)), before);
     });
   }

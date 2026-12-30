@@ -6120,6 +6120,10 @@ export async function pausedCompletionIssue(rootDirectory, records, snapshot) {
                     active = undefined;
                 }
             }
+            // Restoring a patch while paused can overlap B even if both
+            // recorded handoffs were clean. Include staged and unstaged work.
+            for (const path of await listGitChangedFiles(rootDirectory, snapshot))
+                shared.add(path);
             for (const node of range.commits) {
                 const overlap = (node.mergeResolutionFiles ?? node.files).find(path => shared.has(path) && !isBookkeepingPath(path, pause));
                 if (overlap)
