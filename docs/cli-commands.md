@@ -127,6 +127,7 @@ The command synopsis and option list below are rendered from `src/cli/command-re
 - `apkit task create --title <title> --scope <csv> --allowed <csv> [--type <name>|--template <name>] [--mode <mode>] [--lane <lane>] [--risk <risk>] [--context <csv>] [--forbidden <csv>] [--depends <csv>] [--parallel] [--tags <csv>] [--verification <csv>] [--verification-json <json>] [--lists-json <json>] [--goal <text>] [--steps <csv>] [--acceptance <csv>] [--docs <csv>] [--notes <csv>] [--assumptions <csv>] [--invariants <csv>] [--required-evidence <csv>] [--review-questions <csv>] [--counterexample-searches <csv>] [--outcome <qualified|rejected|inconclusive>]` - generate a validated task file. Supply each option once. Explicit values override typed template defaults.
 - `apkit tasks [--all] [--state <state>] [--owner <agent-id>] [--json]` - list active tasks or filter the complete lifecycle set; json emits a machine-readable projection.
 - `apkit tasks inspect <--all|--ids ids> [--include <deps,policy,context>] [--level 1|2|3] [--open] [--json]` - read one versioned JSON snapshot of task summaries, dependencies, policy and context paths.
+- `apkit tasks compare --ref <local-ref> --expect <full-commit> --ref <local-ref> --expect <full-commit> [--json]` - compare task identities, contract hashes, states, dependencies, project and declared APK pin across explicitly selected local refs pinned to full commits; read-only and never fetches.
 - `apkit work <task-id> --owner <agent-id> --target <agent> [--resource <worker-id>] [--role implement|review|fix|verify] [--level 1|2|3|auto] [--budget <units>] [--expect-input <digest>] [--write-session] [--json]` - claim or continue a task and persist an `apk-worker-v1` package; conditional outcome admission is checked before issuance and this does not launch an agent.
 - `apkit work preview <task-id> --owner <agent-id> --target <agent> [--resource <worker-id>] [--role implement|review|fix|verify] [--level 1|2|3|auto] [--budget <units>] [--json]` - inspect worker inputs, costs, outputs and a digest without claiming or issuing a session.
 - `apkit work result <task-id> --owner <agent-id> --run-id <run-id> --role <implement|review|fix|verify> --status <completed|failed|changes_requested> [--commit-id <sha>] [--diff-id <id>] [--evidence-json <json>] [--finding <text>] [--reason <text>] [--json]` - submit a result for the exact activated worker run; results do not replace canonical verification or review evidence. A completed review pass requires each optional finding and reason to be one line starting with `advisory: `; report defects as changes_requested with a reason.
@@ -296,6 +297,13 @@ pnpm exec apk task create --title "Check docs" --type docs \
   --lists-json '{"scope":["docs"],"allowed":["README.md"],"steps":["Read, then edit","Check links"]}' \
   --verification-json '[{"id":"check","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"git diff --check"}]'
 ```
+
+`apkit tasks compare --ref <local-ref> --expect <full-commit> --ref <local-ref> --expect <full-commit> [--json]`
+is a read-only opt-in branch comparison. It accepts full local refs pinned to
+full commits, reports `apk-task-branch-compare-v1` evidence, and exits nonzero
+for stale refs, incomplete/uncertain scans, shallow history or a ref that
+moves during the read. It never fetches, checks out, claims or changes the
+active build.
 
 `apkit task create` uses the task lock while allocating ids and writing files so concurrent creates cannot leave duplicate task ids. It preflights allowed/forbidden path overlap before writing; the positive allowlist remains the edit boundary, so a broad forbidden parent must be removed or narrowed when a child is allowed. Overlap remains an error and never becomes allowed-wins semantics.
 `apkit task lock status [--kind task|evidence] [--json]` classifies task/evidence locks as absent, live, dead, malformed, or uncertain using the shared local ownership rules. Old age is diagnostic only. `apkit task lock recover --kind <task|evidence>` recovers a confirmed-dead owner; `--force` is required for malformed/uncertain metadata and still refuses a confirmed-live local owner. Normal mutations automatically recover confirmed-dead owners without manual file deletion.

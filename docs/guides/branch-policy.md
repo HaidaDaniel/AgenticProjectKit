@@ -39,6 +39,42 @@ node dist/cli/index.js workspaces prepare --task "$TASK_ID" --owner "$OWNER" \
   --baseline "$BASE_SHA" --branch "$TASK_BRANCH" --expect-plan "$PLAN_ID" --json
 ```
 
+## Compare task identities across pinned branches
+
+Before reusing an ID from another local branch, run the opt-in read-only
+comparison. Select at least two full local refs and pin each to its expected
+full commit; APK never fetches, checks out, claims, cancels, transfers
+ownership or updates the active build.
+
+```sh
+apk tasks compare \
+  --ref refs/heads/stage --expect <full-sha> \
+  --ref refs/heads/old-task --expect <full-sha> --json
+```
+
+The `apk-task-branch-compare-v1` result reports each source's ref, commit,
+commit age, project identity (`.agentic/config.json` `projectName`), declared
+APK pin (`package.json` `agentic-project-kit` declaration or source-checkout
+version), task counts and bounded task inventory. Pair relations identify the
+merge-base (`base`) and whether one branch is a strict ancestor (ancestry lag)
+or the branches diverged/unrelated. Per task it compares presence (missing
+cards are reported as missing, never as an unused ID), contract hash (lifecycle
+state/owner/notes excluded), state, dependencies/outcome requirements, project
+and declared APK pin. Differences on a strict ancestor/descendant pair are
+classified as harmless `ancestry-lag`; differing contracts, states or
+dependencies on diverged/unrelated branches, project mismatch, or a different
+declared APK pin are actionable collisions. `remoteFreshness` is always
+`unknown`: a local tracking ref does not prove remote branch state.
+
+Missing objects, shallow history, a ref that moves during the scan, invalid or
+duplicate task cards, or a task inventory that reaches its file, per-card or
+aggregate byte bound make the result `complete: false` and exit nonzero. The
+scan supports more than 128 cards and nested `.tasks/archive/` directories
+within the same bounded task-inspection limits while leaving the separate
+collaboration collection limits unchanged. Stale `--expect` commits fail
+reliably; inspect the minimal evidence paths/contract hashes/refs and resolve
+the collision before assigning work.
+
 ## Opt in
 
 Add `branchPolicy` to the existing `.agentic/config.json` and commit the change through the project's normal workflow. Keep the project's other fields. For example, an existing repository might use the following roles.

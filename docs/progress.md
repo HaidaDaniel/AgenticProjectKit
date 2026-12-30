@@ -6,6 +6,30 @@ The [implementation handoff](handoff/v0.6.13.md) covers 0458–0483.
 Keep v0.6.12 as the validated installation until separate qualification
 and promotion. Require consumer scenarios and paired measurements before freeze.
 
+### 0474 · Cross-branch task identity comparison
+
+Added opt-in read-only `apk tasks compare` (`apk-task-branch-compare-v1`),
+which compares explicitly selected full local refs pinned to expected full
+commits. It reports source refs/commits, project name, declared APK pin,
+merge-base relations, task presence, contract hashes, states, dependencies and
+outcome requirements. Strict ancestor/descendant differences are classified as
+harmless ancestry lag; diverged/unrelated contract, state or dependency
+differences, project mismatch and declared-pin mismatch are actionable
+collisions; missing cards are reported as missing rather than unused IDs.
+Shallow history, missing objects, ref drift during the scan, invalid/duplicate
+cards and task-scan bounds mark the result incomplete/uncertain and exit
+nonzero; stale `--expect` commits fail reliably. The bounded task scan handles
+more than 128 cards and nested `.tasks/archive/` paths within the existing
+task-inspection limits while leaving collaboration collection limits unchanged.
+No fetch, checkout, claim, cancellation, ownership transfer or active-build
+update occurs.
+
+Named `0613-0474` regressions in `src/core/tasks/task.test.ts` and
+`src/cli/cli.test.ts` cover completed handoff versus stale todo ancestry lag,
+equal IDs with independent contracts, old pin mismatch, missing cards,
+more-than-128 nested archive inventory, bounded incomplete coverage, shallow
+history, stale input and unchanged refs/status after comparison.
+
 ### 0473 · Operational acceptance advisory
 
 Production and deployment-lane contracts with only local/CI required checks

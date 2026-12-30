@@ -170,6 +170,7 @@ import { acquireTaskReservation, branchReservationId, forceReleaseTaskReservatio
 import { createWorkspace, listCommonGitWorktreeInventory, listWorkspaceStatuses, prepareWorkspace, preserveWorkspaceLifecycle, readAllWorkspaceRecords, removeWorkspace, workspaceRecordPath } from "../workspaces/index.js";
 import { adoptWorkspace } from "../workspaces/adoption.js";
 import { resolveBranchPlan } from "../workspaces/branch-plan.js";
+import { compareTaskBranches, renderBranchComparison } from "./branch-comparison.js";
 import {
   claimTask,
   blockTask,
@@ -24162,5 +24163,140 @@ test("0613-0473 required live evidence stays pending after local success and ope
     const gate = await evaluateTaskCompletionGate(options);
     assert.equal(gate.passed, true, `advisory prose never changes the gate: ${gate.blockers.join("; ")}`);
     await doneTask(options);
+  });
+});
+
+
+test("0613-0474 branch comparison separates ancestry lag, collisions, missing cards, pins and bounded inventories", { timeout: 120_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    const git = async (...args: string[]) => { await execFileAsync("git", args, { cwd: directory }); };
+    const sha = async (ref = "HEAD") => (await execFileAsync("git", ["rev-parse", ref], { cwd: directory })).stdout.trim();
+    await git("init", "--quiet");
+    await git("config", "user.email", "codex@example.test");
+    await git("config", "user.name", "Codex");
+    await mkdir(join(directory, ".agentic"), { recursive: true });
+    await mkdir(join(directory, ".tasks"), { recursive: true });
+    await writeFile(join(directory, ".agentic/config.json"), JSON.stringify({ projectName: "Project Alpha" }));
+    await writeFile(join(directory, "package.json"), JSON.stringify({ name: "consumer", dependencies: { "agentic-project-kit": "github:HaidaDaniel/AgenticProjectKit#v0.6.12" } }));
+    const baseTask: ProjectTask = {
+      ...TASK, id: "0001", title: "Study", state: "todo", owner: "none", risk: "low", tags: [],
+      dependsOn: [], allowedFiles: ["src/**"], forbiddenFiles: [], verificationCommands: ["true"],
+    };
+    await writeTaskFile(join(directory, ".tasks/0001-study.md"), baseTask);
+    await git("add", ".");
+    await git("commit", "--quiet", "-m", "base");
+    const baseSha = await sha();
+    await git("branch", "stale-branch", baseSha);
+
+    await git("checkout", "--quiet", "-b", "done-branch");
+    await writeTaskFile(join(directory, ".tasks/0001-study.md"), { ...baseTask, state: "done", owner: "agent-a" });
+    await writeTaskFile(join(directory, ".tasks/0002-new.md"), { ...baseTask, id: "0002", title: "New only here", state: "done", owner: "agent-a" });
+    await git("add", ".");
+    await git("commit", "--quiet", "-m", "completed handoff");
+    const doneSha = await sha();
+
+    await git("checkout", "--quiet", "-b", "diverged-contract", baseSha);
+    await writeTaskFile(join(directory, ".tasks/0001-study.md"), { ...baseTask, goal: "Independent contract with the same id." });
+    await git("add", ".");
+    await git("commit", "--quiet", "-m", "independent contract");
+    const divergedSha = await sha();
+
+    await git("checkout", "--quiet", "-b", "old-pin", baseSha);
+    await writeFile(join(directory, "package.json"), JSON.stringify({ name: "consumer", dependencies: { "agentic-project-kit": "github:HaidaDaniel/AgenticProjectKit#v0.6.11" } }));
+    await git("add", "package.json");
+    await git("commit", "--quiet", "-m", "old supervised pin");
+    const pinSha = await sha();
+
+    await git("checkout", "--quiet", "-b", "large", baseSha);
+    await mkdir(join(directory, ".tasks/archive/2026"), { recursive: true });
+    for (let index = 100; index < 230; index += 1) {
+      const id = String(index).padStart(4, "0");
+      await writeTaskFile(join(directory, ".tasks", `${id}-bulk.md`), { ...baseTask, id, title: `Bulk ${id}` });
+    }
+    await writeTaskFile(join(directory, ".tasks/archive/2026/0099-old.md"), { ...baseTask, id: "0099", title: "Archived nested", state: "done", owner: "archive" });
+    await git("add", ".");
+    await git("commit", "--quiet", "-m", "large nested inventory");
+    const largeSha = await sha();
+    await git("checkout", "--quiet", "stale-branch");
+    const headBefore = await sha();
+    const refsBefore = (await execFileAsync("git", ["for-each-ref", "--format=%(refname) %(objectname)"], { cwd: directory })).stdout;
+
+    const lag = compareTaskBranches(directory, [
+      { ref: "refs/heads/stale-branch", expect: baseSha },
+      { ref: "refs/heads/done-branch", expect: doneSha },
+    ]);
+    assert.equal(lag.protocol, "apk-task-branch-compare-v1");
+    assert.equal(lag.complete, true);
+    assert.equal(lag.relations[0]?.relation, "left-ancestor");
+    assert.equal(lag.relations[0]?.ancestryLag, true);
+    assert.equal(lag.relations[0]?.base, baseSha);
+    const lagTask = lag.tasks.find((task) => task.taskId === "0001");
+    assert.equal(lagTask?.classification, "ancestry-lag");
+    assert.equal(lagTask?.actionable, false);
+    assert.deepEqual(lagTask?.fieldsDiffering, ["state"]);
+    const onlyNew = lag.tasks.find((task) => task.taskId === "0002");
+    assert.equal(onlyNew?.classification, "missing");
+    assert.deepEqual(onlyNew?.missingIn, ["refs/heads/stale-branch"]);
+    assert.equal(onlyNew?.actionable, false);
+    assert.ok(onlyNew?.reasons.some((reason) => reason.includes("missing card, not an unused ID")));
+
+    const contract = compareTaskBranches(directory, [
+      { ref: "refs/heads/done-branch", expect: doneSha },
+      { ref: "refs/heads/diverged-contract", expect: divergedSha },
+    ]);
+    assert.equal(contract.complete, true);
+    assert.equal(contract.relations[0]?.relation, "diverged");
+    const contractTask = contract.tasks.find((task) => task.taskId === "0001");
+    assert.equal(contractTask?.classification, "collision");
+    assert.equal(contractTask?.actionable, true);
+    assert.ok(contractTask?.fieldsDiffering.includes("contract"));
+    assert.equal(contractTask?.sources.find((side) => side.ref === "refs/heads/diverged-contract")?.contractHash === contractTask?.sources.find((side) => side.ref === "refs/heads/done-branch")?.contractHash, false);
+    assert.equal(contract.collisions.length, 1);
+
+    const pin = compareTaskBranches(directory, [
+      { ref: "refs/heads/done-branch", expect: doneSha },
+      { ref: "refs/heads/old-pin", expect: pinSha },
+    ]);
+    assert.equal(pin.pinMismatch, true);
+    assert.equal(pin.hasActionableCollisions, true);
+    assert.ok(pin.warnings.some((warning) => warning.includes("Declared APK pin differs")));
+    assert.ok(pin.tasks.find((task) => task.taskId === "0001")?.fieldsDiffering.includes("declaredApkPin"));
+    assert.match(renderBranchComparison(pin), /Minimal evidence to inspect before assigning work:/);
+    assert.match(renderBranchComparison(pin), new RegExp(doneSha));
+
+    const large = compareTaskBranches(directory, [
+      { ref: "refs/heads/stale-branch", expect: baseSha },
+      { ref: "refs/heads/large", expect: largeSha },
+    ]);
+    assert.equal(large.complete, true);
+    const largeSource = large.sources.find((source) => source.ref === "refs/heads/large");
+    assert.ok((largeSource?.taskCount ?? 0) > 128);
+    assert.equal(largeSource?.archivedTaskCount, 1);
+    assert.ok(largeSource?.tasks.some((task) => task.path === ".tasks/archive/2026/0099-old.md" && task.archived));
+    const bounded = compareTaskBranches(directory, [
+      { ref: "refs/heads/stale-branch", expect: baseSha },
+      { ref: "refs/heads/large", expect: largeSha },
+    ], { limits: { maxTaskFiles: 2 } });
+    assert.equal(bounded.complete, false);
+    assert.ok(bounded.diagnostics.some((diagnostic) => diagnostic.includes("file limit 2")));
+
+    assert.throws(() => compareTaskBranches(directory, [
+      { ref: "refs/heads/stale-branch", expect: "0".repeat(40) },
+      { ref: "refs/heads/done-branch", expect: doneSha },
+    ]), /changed ref|Missing|expected/i);
+    assert.throws(() => compareTaskBranches(directory, [{ ref: "refs/heads/stale-branch", expect: baseSha }]), /at least two/);
+
+    await writeFile(join(directory, ".git/shallow"), `${baseSha}\n`);
+    const shallow = compareTaskBranches(directory, [
+      { ref: "refs/heads/stale-branch", expect: baseSha },
+      { ref: "refs/heads/done-branch", expect: doneSha },
+    ]);
+    assert.equal(shallow.complete, false);
+    assert.ok(shallow.diagnostics.some((diagnostic) => /shallow/i.test(diagnostic)));
+    await rm(join(directory, ".git/shallow"));
+
+    assert.equal(await sha(), headBefore);
+    assert.equal((await execFileAsync("git", ["for-each-ref", "--format=%(refname) %(objectname)"], { cwd: directory })).stdout, refsBefore);
+    assert.equal((await execFileAsync("git", ["status", "--porcelain"], { cwd: directory })).stdout, "");
   });
 });

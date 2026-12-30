@@ -7955,3 +7955,94 @@ test("0613-0472 CLI and API expose conditional edges and block rejected parents 
     await writeFile(join(directory, blockedCard), original);
   });
 });
+
+
+test("0613-0474 CLI tasks compare reports pinned branch evidence read-only and fails stale input", { timeout: 60_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    const git = async (...args: string[]) => { await execFileAsync("git", args, { cwd: directory }); };
+    const sha = async (ref = "HEAD") => (await execFileAsync("git", ["rev-parse", ref], { cwd: directory })).stdout.trim();
+    await git("init", "--quiet");
+    await git("config", "user.email", "codex@example.test");
+    await git("config", "user.name", "Codex");
+    await mkdir(join(directory, ".agentic"), { recursive: true });
+    await mkdir(join(directory, ".tasks"), { recursive: true });
+    await writeFile(join(directory, ".agentic/config.json"), JSON.stringify({ projectName: "CLI Compare" }));
+    await writeFile(join(directory, "package.json"), JSON.stringify({ name: "consumer", dependencies: { "agentic-project-kit": "github:HaidaDaniel/AgenticProjectKit#v0.6.12" } }));
+    const card = (id: string, state: string, owner: string) => [
+      `# Task ${id} - Study`, "", `State: ${state}`, `Owner: ${owner}`, "Mode: maintenance", "Lane: maintenance",
+      "Scope: docs", "Risk: low", "Parallel: false", "Depends on: none", "Tags: none", "", "## Goal", "", "Study.", "",
+      "## Context files", "", "- AGENTS.md", "", "## Files allowed to edit", "", "- docs/progress.md", "",
+      "## Files forbidden to edit", "", "- package.json", "", "## Steps", "", "1. Study.", "",
+      "## Acceptance criteria", "", "- Honest result.", "", "## Verification commands", "", "- true", "",
+      "## Documentation updates", "", "- docs/progress.md", "", "## Notes", "", "- none", "",
+    ].join("\n");
+    await writeFile(join(directory, ".tasks/0001-study.md"), card("0001", "todo", "none"));
+    await git("add", ".");
+    await git("commit", "--quiet", "-m", "base");
+    const baseSha = await sha();
+    await git("branch", "stale");
+    await git("checkout", "--quiet", "-b", "done");
+    await writeFile(join(directory, ".tasks/0001-study.md"), card("0001", "done", "owner"));
+    await git("add", ".");
+    await git("commit", "--quiet", "-m", "done");
+    const doneSha = await sha();
+    await git("checkout", "--quiet", "-b", "other-pin", baseSha);
+    await writeFile(join(directory, "package.json"), JSON.stringify({ name: "consumer", dependencies: { "agentic-project-kit": "github:HaidaDaniel/AgenticProjectKit#v0.6.11" } }));
+    await git("add", "package.json");
+    await git("commit", "--quiet", "-m", "pin");
+    const pinSha = await sha();
+    await git("checkout", "--quiet", "stale");
+    const headBefore = await sha();
+    const refsBefore = (await execFileAsync("git", ["for-each-ref", "--format=%(refname) %(objectname)"], { cwd: directory })).stdout;
+    const args = [
+      "tasks", "compare",
+      "--ref", "refs/heads/stale", "--expect", baseSha,
+      "--ref", "refs/heads/done", "--expect", doneSha,
+      "--json",
+    ];
+    const compared = await runCli(args, directory);
+    assert.equal(compared.exitCode, 0, compared.stderr + compared.stdout);
+    const json = JSON.parse(compared.stdout) as {
+      protocol: string; complete: boolean; tasks: Array<{ taskId: string; classification: string; fieldsDiffering: string[] }>;
+      sources: Array<{ ref: string; commit: string; taskCount: number }>;
+    };
+    assert.equal(json.protocol, "apk-task-branch-compare-v1");
+    assert.equal(json.complete, true);
+    assert.equal(json.sources.length, 2);
+    const task = json.tasks.find((entry) => entry.taskId === "0001");
+    assert.equal(task?.classification, "ancestry-lag");
+    assert.deepEqual(task?.fieldsDiffering, ["state"]);
+    const human = await runCli([
+      "tasks", "compare",
+      "--ref", `refs/heads/stale=${baseSha}`,
+      "--ref", "refs/heads/done", "--expect", doneSha,
+    ], directory);
+    assert.equal(human.exitCode, 0, human.stderr + human.stdout);
+    assert.match(human.stdout, /Task branch comparison: complete/);
+    assert.match(human.stdout, /Minimal evidence to inspect before assigning work:/);
+    assert.match(human.stdout, new RegExp(doneSha));
+    const pins = await runCli([
+      "tasks", "compare",
+      "--ref", "refs/heads/done", "--expect", doneSha,
+      "--ref", "refs/heads/other-pin", "--expect", pinSha,
+      "--json",
+    ], directory);
+    assert.equal(pins.exitCode, 0, pins.stderr + pins.stdout);
+    const pinJson = JSON.parse(pins.stdout) as { pinMismatch: boolean; hasActionableCollisions: boolean };
+    assert.equal(pinJson.pinMismatch, true);
+    assert.equal(pinJson.hasActionableCollisions, true);
+    const stale = await runCli([
+      "tasks", "compare",
+      "--ref", "refs/heads/stale", "--expect", "0".repeat(40),
+      "--ref", "refs/heads/done", "--expect", doneSha,
+    ], directory);
+    assert.equal(stale.exitCode, 1);
+    assert.match(stale.stderr, /changed ref|Missing|expected/i);
+    const usage = await runCli(["tasks", "compare", "--ref", "refs/heads/stale", "--expect", baseSha], directory);
+    assert.equal(usage.exitCode, 1);
+    assert.match(usage.stderr, /Usage: apk tasks compare/);
+    assert.equal(await sha(), headBefore);
+    assert.equal((await execFileAsync("git", ["for-each-ref", "--format=%(refname) %(objectname)"], { cwd: directory })).stdout, refsBefore);
+    assert.equal((await execFileAsync("git", ["status", "--porcelain"], { cwd: directory })).stdout, "");
+  });
+});

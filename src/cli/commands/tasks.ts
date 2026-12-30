@@ -23,6 +23,9 @@ const TASKS_HELP_TEXT = [
   "  apk tasks inspect <--all|--ids ids> [--include <deps,policy,context>] [--level 1|2|3] [--open] [--json]",
   "Select --all or comma-separated --ids. Inspection always emits JSON.",
   "",
+  "  apk tasks compare --ref <local-ref> --expect <full-commit> --ref <local-ref> --expect <full-commit> [--json]",
+  "Compare task identities across explicitly selected local refs pinned to full commits (read-only; no fetch).",
+  "",
   "By default only active tasks (todo, doing, review, blocked) are shown.",
   "Use --all to include done, canceled, and archived tasks.",
   "Done tasks show their completion evidence format, not a historical Gate verdict.",
@@ -91,6 +94,7 @@ export async function runTasksCommand(argv: string[]): Promise<number> {
   }
 
   if (argv[0] === "inspect") return runInspection(argv.slice(1));
+  if (argv[0] === "compare") return runComparison(argv.slice(1));
 
   try {
     rejectUnknownOptions(argv);
@@ -187,4 +191,48 @@ async function runInspection(args: string[]): Promise<number> {
   const result = await inspectTasks(process.cwd(), valid ? options : {});
   console.log(JSON.stringify(result));
   return result.complete ? 0 : result.diagnostics[0]?.code === "invalid-options" ? 2 : 1;
+}
+
+
+async function runComparison(args: string[]): Promise<number> {
+  const { compareTaskBranches, renderBranchComparison } = await import("../../core/tasks/branch-comparison.js");
+  const refs: string[] = [];
+  const expects: string[] = [];
+  let json = false;
+  try {
+    for (let index = 0; index < args.length; index += 1) {
+      const flag = args[index];
+      if (flag === "--json") { json = true; continue; }
+      if (flag === "--ref" || flag === "--branch") {
+        const value = args[++index];
+        if (!value || value.startsWith("-")) throw new Error(`${flag} requires a value.`);
+        if (value.includes("=")) {
+          const separator = value.lastIndexOf("=");
+          const ref = value.slice(0, separator);
+          const expect = value.slice(separator + 1);
+          if (!ref || !expect) throw new Error(`${flag} requires <ref>=<full-commit> or a separate --expect value.`);
+          refs.push(ref); expects.push(expect);
+        } else {
+          refs.push(value);
+        }
+        continue;
+      }
+      if (flag === "--expect") {
+        const value = args[++index];
+        if (!value || value.startsWith("-")) throw new Error("--expect requires a full commit.");
+        expects.push(value);
+        continue;
+      }
+      throw new Error(`Unknown option: ${flag ?? ""}`);
+    }
+    if (refs.length < 2 || refs.length !== expects.length) {
+      throw new Error("Usage: apk tasks compare --ref <local-ref> --expect <full-commit> --ref <local-ref> --expect <full-commit> [--json]");
+    }
+    const result = compareTaskBranches(process.cwd(), refs.map((ref, index) => ({ ref, expect: expects[index]! })));
+    console.log(json ? JSON.stringify(result, null, 2) : renderBranchComparison(result));
+    return result.complete ? 0 : 1;
+  } catch (error: unknown) {
+    console.error(error instanceof Error ? error.message : String(error));
+    return 1;
+  }
 }
