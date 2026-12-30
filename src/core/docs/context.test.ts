@@ -349,3 +349,23 @@ test("0613-0467 changed metadata and a newly present required path invalidate th
     }
   });
 });
+
+test("0613-0467 explicit child sources override discovery skips but never include runtime files", async () => {
+  const { buildTaskPromptInputFromRepository } = await import("./prompt.js");
+  await withTempRepo(async directory => {
+    const source = ".apk-workspaces/w/src/build/compile.ts";
+    const hidden = [".agentic/verify/log", ".apk-workspaces/nested/readme", ".git/config",
+      ".tasks/archive/past.md", ".tasks/.apk.lock", "tmp/apk/log"].map(file => ".apk-workspaces/w/" + file);
+    await writeFiles(directory, { [source]: "build\n", ...Object.fromEntries(hidden.map(file => [file, "runtime"])) });
+    const task = { ...CONTEXT_TASK, contextFiles: [source, ...hidden] };
+    for (const budget of [1, 100_000]) {
+      const options = { budget, availableFiles: [source, ...hidden], excludePaths: [".apk-workspaces"] };
+      const context = await discover(directory, task, options);
+      const prompt = await buildTaskPromptInputFromRepository(directory, "codex", task, 3, options);
+      assert.deepEqual(prompt.context.entries, context.entries);
+      assert.deepEqual(context.entries?.filter(entry => entry.path.startsWith(".apk-workspaces/")), [
+        { path: source, tier: "required", reason: "explicit task context", units: 2 },
+      ]);
+    }
+  });
+});

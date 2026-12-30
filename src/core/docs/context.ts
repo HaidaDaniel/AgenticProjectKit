@@ -177,7 +177,8 @@ function isOperationalFile(path: string, directory = DEFAULT_TASK_DIRECTORY): bo
 function explicitChildFile(path: string, taskDirectory: string): boolean {
   const child = /^\.apk-workspaces\/[^/]+\/(.+)$/.exec(path)?.[1];
   return !!child && !repositoryRelativePathIssue(path, "file") && !path.includes("*")
-    && !hasIgnoredContextSegment(child) && !isOperationalFile(child, taskDirectory)
+    && !path.split("/").slice(1).some(segment => segment === ".git" || segment === ".apk-workspaces")
+    && !isOperationalFile(child, taskDirectory)
     && !child.startsWith(".agentic/") && !child.endsWith("/.apk.lock");
 }
 

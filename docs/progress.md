@@ -19,7 +19,10 @@ matched. Unbudgeted and batch views agreed on all 17 paths. These local
 timings are illustrative. See 0479 for the paired measurement contract.
 
 The existing explicit child-source test failed before the change.
-All 27 context and prompt tests and five related checks passed after
+A further review reproduced a child source lost under src/build.
+The new case failed before separating discovery skips from protected
+child paths. All 28 context and prompt tests passed after that change.
+Five related CLI, lint and selector checks also passed after
 the fix, including overflow, missing inputs, changed files, operational
 exclusions and bounded section reads. No atomic filesystem snapshot
 or tokenizer accuracy is assumed.
