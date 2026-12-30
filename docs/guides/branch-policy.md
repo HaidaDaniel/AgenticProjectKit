@@ -140,7 +140,10 @@ its owner and SHA), the effective `baselineId`, `candidate`, `lifecycleTip`,
 `target`, selected `evidenceIds`, `reviewId` when applicable,
 `verificationRunIds`, `recoveryIds` and the planned archive `receipt`.
 The creation record's `candidateRevision` can still be the starting revision.
-A missing required journal or ambiguous recovery blocks removal.
+Both started and terminal events for each verification run must agree
+with its selected evidence. A missing required journal, ambiguous recovery
+or staged or unstaged tracked edit on the integration checkout blocks
+retirement of a verified candidate, including on resume.
 The preview detects dropped or fully reverted candidate paths.
 Review all later edits counted by `integration.subsequentlyEdited` and
 inspect merge resolutions manually. Paths and ancestry alone cannot prove

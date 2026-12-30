@@ -1614,7 +1614,12 @@ test("0613-0464 holds changed registration, lost runs, ambiguous recoveries and 
     await appendFile(recoveries, row("abandoned"));
     await assert.rejects(removeWorkspace(request), /conflicting/);
     await rm(recoveries);
+    await writeFile(join(root, source), "changed but unstaged");
+    await assert.rejects(removeWorkspace(request), /unstaged tracked changes/);
+    await writeFile(join(root, source), "export {};\n");
     await git(root, "rm", "--", source);
+    await assert.rejects(removeWorkspace({ ...request, apply: true, expectedProof }), /staged or unstaged/);
+    assert.equal(await readLifecycleRemovalIntent(join(root, ".git")), undefined);
     await git(root, "commit", "-qm", "drop integrated code");
     await assert.rejects(removeWorkspace(request), /dropped or reverted/);
     assert.equal(await readFile(join(workspace, source), "utf8"), "export {};\n");
@@ -1685,6 +1690,32 @@ test("0613-0464 preserved resume retains a clean worktree during a merge", {
     assert.equal((await readFile(join(admin, "MERGE_HEAD"), "utf8")).trim(), second);
     assert.deepEqual(await readLifecycleRemovalIntent(common), pending);
     await git(workspace, "merge", "--abort");
+    const source = join(root, "src/core/tasks/example.ts");
+    await writeFile(source, "edited after preservation");
+    await assert.rejects(apply(), /staged or unstaged/);
+    assert.deepEqual(await readLifecycleRemovalIntent(common), pending);
+    await writeFile(source, "export {};\n");
     assert.equal((await apply()).removed, true);
+  });
+});
+
+test("0613-0464 both verification events must identify the evidence owner and exact checkout", { timeout: 120000 }, async () => {
+  await withTempDirectory(async root => {
+    const { request, workspace, record, verification } = await retirementFixture(root);
+    const journal = join(workspace, ".agentic/verification-runs.jsonl");
+    const [start, end] = (await readFile(journal, "utf8")).trim().split("\n").map(line => JSON.parse(line));
+    const write = (...rows: unknown[]) => writeFile(journal, rows.map(row => JSON.stringify(row) + "\n").join(""));
+    for (const index of [0, 1]) {
+      const rows = structuredClone([start, end]);
+      if (index === 0) rows[index].checkout.headSha = record.baselineHeadSha;
+      else rows[index].owner = "different";
+      await write(...rows);
+      await assert.rejects(removeWorkspace({ ...request, apply: true }), /conflicts with selected evidence/);
+      assert.equal(await readLifecycleRemovalIntent(join(root, ".git")), undefined);
+    }
+    const recovery = "verify-recovery-fixture";
+    await write(start, { ...start, runId: recovery },
+      { ...end, outcome: "interrupted", settledByRunId: recovery }, { ...end, runId: recovery });
+    assert.deepEqual((await removeWorkspace(request)).proof?.verificationRunIds, [verification.runId]);
   });
 });

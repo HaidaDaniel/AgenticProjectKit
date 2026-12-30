@@ -754,12 +754,12 @@ async function settledRecoveryIds(root, taskId, discovery) {
 async function verificationTrail(root, taskId, evidenceIds, discovery) {
     const evidence = await readTaskEvidenceWithSources(root, taskId, undefined, discovery);
     const chosen = new Set(evidenceIds);
-    const runs = new Set(evidence.records.filter(row => chosen.has(row.id) && row.checkId && row.runId.startsWith("verify-"))
-        .map(row => row.runId));
-    if (!evidence.complete || evidence.records.filter(row => chosen.has(row.id)).length !== chosen.size) {
+    const selected = evidence.records.filter(row => chosen.has(row.id));
+    if (!evidence.complete || selected.length !== chosen.size) {
         throw new WorkspaceSafetyError("Selected gate evidence is missing.");
     }
-    if (runs.size) {
+    const checks = selected.filter(row => row.checkId && row.runId.startsWith("verify-"));
+    if (checks.length) {
         // A settled interruption can retain a valid check. Match its run, without
         // inferring a new check result from the terminal process event.
         const journal = await readMergedLifecycleJsonl({
@@ -767,17 +767,24 @@ async function verificationTrail(root, taskId, evidenceIds, discovery) {
             parse: normalizeVerificationRunRecord, key: row => JSON.stringify([row.runId, row.event]),
             order: row => [row.time, row.runId], onConflict: "error",
         });
-        const ended = new Set(journal.records.filter(row => row.taskId === taskId && row.event === "terminal").map(row => row.runId));
-        // validateRemovalSources already validates start/terminal pairs within every file.
-        if (!journal.complete || [...runs].some(id => !ended.has(id))) {
-            throw new WorkspaceSafetyError("Verification run journal is missing a selected check's history.");
+        const events = new Map(journal.records.map(row => [row.event + ":" + row.runId, row]));
+        const identity = ["repository", "headSha", "baselineId", "candidateId", "worktreeId"];
+        for (const check of checks) {
+            for (const event of ["started", "terminal"]) {
+                const run = events.get(event + ":" + check.runId);
+                if (!journal.complete || !run || run.taskId !== taskId || run.owner !== check.agent
+                    || (run.agent && run.agent.id !== check.agent) || !run.checkout
+                    || identity.some(key => run.checkout?.[key] !== check.subject[key])) {
+                    throw new WorkspaceSafetyError("Verification run journal is missing or conflicts with selected evidence.");
+                }
+            }
         }
     }
-    return [...runs].sort();
+    return [...new Set(checks.map(row => row.runId))].sort();
 }
 // Report subsequent edits separately from outright loss. Ancestry alone
 // can hide a merge which took the other parent's version of a file.
-async function retainedPaths(root, base, candidate, target, card) {
+async function retainedPaths(root, base, candidate, target, card, survivor, observed) {
     const diff = async (a, b, ...flags) => {
         const names = await git(root, ["diff", "--name-only", "-z", "--no-ext-diff", "--no-renames", ...flags, a, b, "--"]);
         if (names.includes("\ufffd"))
@@ -786,6 +793,16 @@ async function retainedPaths(root, base, candidate, target, card) {
     };
     const paths = await diff(base, candidate);
     paths.delete(card);
+    if (observed) {
+        for (const path of paths) {
+            await observeLifecycleInput(observed, join(survivor, path));
+        }
+    }
+    // The committed target can look correct even after a staged deletion.
+    // Consult Git without refreshing the index and retain unrelated untracked files.
+    if (await git(survivor, ["status", "--porcelain=v1", "-z", "--untracked-files=no", "--ignore-submodules=none"])) {
+        throw new WorkspaceSafetyError("Integration checkout has staged or unstaged tracked changes.");
+    }
     const edits = [...await diff(candidate, target)].filter(path => paths.has(path));
     if (edits.length) {
         const remaining = await diff(base, target);
@@ -859,7 +876,7 @@ async function retirementProof(canonical, record, mode, target, lifecycleTip, re
             }
             if (!claim.headSha || !await isAncestor(root, claim.headSha, headSha))
                 return hold("Original claim anchor is unavailable.");
-            proof.integration = await retainedPaths(root, claim.headSha, headSha, target.tip, relativePath);
+            proof.integration = await retainedPaths(root, claim.headSha, headSha, target.tip, relativePath, path, observed);
             proof.originalClaim = { baselineId: claim.baselineId, owner: claim.owner, headSha: claim.headSha };
             proof.baselineId = baselineId;
             proof.candidate = { id: candidateId, headSha };

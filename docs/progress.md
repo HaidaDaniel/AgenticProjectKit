@@ -24,6 +24,12 @@ the earlier native recovery controls. A single duplicate-completion
 classification survived replay. Resuming a preserved cleanup with a
 clean status and an unfinished merge kept the checkout and receipt.
 Removal succeeded after the fixture aborted the merge.
+The next review found inconsistent verification checkout identities
+and staged target deletion. Four focused checks passed after binding
+both run events to each selected check and requiring a clean tracked
+target at preview, apply and resume. The interrupted-run control kept
+its previously recorded evidence. A separate comparison matched all
+40 check records then present across 0462–0464 to their run identities.
 These disposable fixtures establish no physical power-loss guarantee.
 
 ### 0463 · Interrupted task recovery
