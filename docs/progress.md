@@ -6,6 +6,33 @@ The [implementation handoff](handoff/v0.6.13.md) covers 0458–0483.
 Keep v0.6.12 as the validated installation until separate qualification
 and promotion. Require consumer scenarios and paired measurements before freeze.
 
+### 0478 · Consumer upgrade and supervised-profile qualification
+
+Added `scripts/qualify-consumers.mjs` and `scripts/qualify-consumers.test.mjs`
+with a repeatable `apk-consumer-matrix-v1` report. `--local` records thirteen
+scenarios (four tag-pinned 0.6.6 installations, six 0392 supervised consumers,
+one distinct same-banner intermediate, one 0.6.9 installation and one legacy
+0.5.0 reader) plus a separate v0.6.12 control with two missing-integrity cases,
+eleven generated instruction exports and two customized variants. Every
+scenario carries checks, failure control, required action, retest, rollback and
+status. The local probe exercises launcher version, bulk `tasks inspect` JSON,
+`dist/api/v1.js` substitution, preview parity, archived-card historical replay
+and upgrade-check output on disposable fixtures. Full-history older readers
+(0392 `773b69a`, pre-0471 `1fff11c` and v0.5.0) are actually run against
+ordinary, outcome and conditional fixtures; observed refusal is distinguished
+from a missing reader.
+
+`--installed <package-directory>` verifies the supplied raw manifest and
+distribution identity against the expected build (or explicit expectations),
+exercises its launcher/API/matrix without repacking or local-dist fallback, and
+rejects a different build with the same banner. The adoption checklist and
+per-scenario remedies for locks, integrity, hooks, journals, owner amendments,
+closed-task history, cross-branch drift, private receipts, exports, pinned 0392
+operations and rollback are documented in
+`docs/delivery/v0613-consumer-matrix.md` and the consumer migration guide.
+Legacy consumer-compatibility checks remain unchanged and hosted tests stay
+independent of historical refs.
+
 ### 0477 · Hosted release-head preflight and proof check
 
 Added read-only `scripts/check-release-head.mjs` with two explicit JSON modes.

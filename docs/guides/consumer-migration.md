@@ -161,6 +161,38 @@ authorized consumer checkout. These are adapter changes still to make.
    separate environment, actual deployed hash, health check and rollback
    record.
 
+## Consumer qualification matrix
+
+Run the disposable matrix before approving a rollout. It covers thirteen
+consumer scenarios (four tag-pinned 0.6.6 installations, six 0392 supervised
+consumers, a distinct same-banner intermediate, one 0.6.9 installation and a
+legacy 0.5.0 reader) plus a separate v0.6.12 control. Each scenario records
+failure controls, required action, retest and rollback; see the
+[v0.6.13 consumer matrix](../delivery/v0613-consumer-matrix.md) for the full
+table and remedies.
+
+```sh
+node scripts/qualify-consumers.mjs --local
+node scripts/qualify-consumers.mjs --installed <package-directory>
+```
+
+`--installed` verifies the supplied package manifest and distribution hashes
+against the expected build (or `--expect-manifest`/`--expect-dist`), exercises
+its launcher and `dist/api/v1.js` API without repacking or falling back to
+local `dist`, and refuses a different build with the same banner. The local
+mode also exercises pinned older readers: an observed refusal requires the
+reader to run and refuse ordinary/conditional/outcome contracts; a missing
+commit/tag is reported as `missing-reader`, not as an observed refusal.
+
+Adoption order: keep 0392 pinned for active operations; settle old operations
+on their original build; resolve lock/integrity, hooks, journals, owner
+amendments, closed-task history, cross-branch drift, private receipts and
+customized exports explicitly; keep one writer version per Git common
+directory; admit no unknown build; and retest upgrade check, frozen install,
+bulk JSON/API parity, preview parity, historical replay and rollback on a
+disposable copy. Local fixtures never substitute for live enrollment,
+independent remote archive retrieval or deployment qualification.
+
 ## Qualify and roll out
 
 Run `node --test scripts/consumer-compatibility.test.mjs` in a trusted
