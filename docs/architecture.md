@@ -40,6 +40,12 @@ metadata witness checks the config, directories and cards once more
 before returning rows. No lifecycle snapshot, perf trace or Git index
 is needed. See [bulk inspection](task-system.md#bulk-inspection).
 
+The [public ESM subpath](api-v1.md) exports the same inspection function
+and pure task helpers from `src/api/v1.ts`. It has no CLI entrypoint.
+The CLI and ESM interfaces share validation, diagnostics and serialization
+semantics. Package qualification verifies the entry points and every
+installed distribution file.
+
 ## Backlog layer
 
 `<taskDirectory>/backlog/<slug>.md` stores future-work cards as Git-tracked Markdown. An immutable opaque `Backlog-Id` identifies a card independently of its human-readable slug; promotion criteria carry stable local IDs. Backlog cards are deliberately outside `ProjectTask`, `TASK_STATES`, task inventories, dependency resolution, status, workers, review, evidence, and completion gates. The CLI only reads or writes bounded repository-local files; there is no second task database, service, daemon, or model runtime.

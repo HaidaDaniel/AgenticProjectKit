@@ -6,6 +6,19 @@ The [implementation handoff](handoff/v0.6.13.md) covers 0458–0483.
 Keep v0.6.12 as the validated installation until separate qualification
 and promotion. Require consumer scenarios and paired measurements before freeze.
 
+### 0466 · Installed task API
+
+The prior offline installation resolved the private parser with and
+without its extension, but the public subpath was missing. A new
+isolated install and frozen reinstall passed with the same lockfile,
+all three launchers, 140 exact distribution files and no source tree
+in the package. The client resolved v1 inside its own installation.
+API and CLI matched on success, missing IDs, unknown options, unknown
+fields and malformed cards. The project hashes stayed unchanged.
+Focused contract and manifest tests also passed, including a reordered
+conditional export refusal. These observations concern a local tarball.
+Remote identity and live enrollment still require their own evidence.
+
 ### 0484 · Upgrade help correction
 
 The registry test failed because the command accepted top-level help

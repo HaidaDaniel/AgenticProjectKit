@@ -1,7 +1,7 @@
 # Task 0466 - v0.6.13 Expose the read-only task API through the package
 
-State: todo
-Owner: none
+State: doing
+Owner: apk-v0613
 Mode: maintenance
 Lane: maintenance
 Scope: api,packaging,contracts

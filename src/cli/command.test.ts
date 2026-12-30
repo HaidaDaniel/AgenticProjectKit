@@ -2820,3 +2820,35 @@ test("attribution: accept-attribution refuses merge commits and side-branch hist
     assert.equal(await readOptional(join(directory, EVIDENCE)), evidenceBefore);
   });
 });
+
+test("0613-0466 read-only API matches inspection, contract round trips and CLI refusals", async () => {
+  const api = await import("../api/v1.js");
+  await withTempDirectory(async directory => {
+    await mkdir(join(directory, ".tasks"));
+    const card = join(directory, ".tasks/0001-fixture.md");
+    const text = buildTaskMarkdown("0001", "Fixture", "todo");
+    await writeFile(card, text);
+    const parsed = api.parseTaskMarkdown(text);
+    assert.deepEqual(api.parseTaskMarkdown(api.renderTaskMarkdown(parsed)), parsed);
+    const overlaps = api.findTaskPathContractOverlaps(["src/core/file.ts"], ["src/**"]);
+    assert.match(api.renderTaskPathContractOverlap(overlaps[0]), /overlap/);
+    const compare = async (options: Parameters<typeof api.inspectTasks>[1], args: string[], exit: number) => {
+      const result = await api.inspectTasks(directory, options);
+      const command = await runCommand(["tasks", "inspect", ...args, "--json"], directory);
+      assert.equal(command.exitCode, exit);
+      assert.deepEqual(JSON.parse(command.stdout), JSON.parse(JSON.stringify(result)));
+      return result;
+    };
+    const view = await compare({ all: true }, ["--all"], 0);
+    assert.equal(view.protocol, api.TASK_INSPECT_PROTOCOL);
+    assert.deepEqual(view.tasks[0].policy, api.resolveTaskPolicy(parsed));
+    await compare({ ids: ["0002"] }, ["--ids", "0002"], 1);
+    await compare({ all: true, include: ["unsupported" as "deps"] }, ["--all", "--include", "unsupported"], 2);
+    await compare({ all: true, claim: true } as Parameters<typeof api.inspectTasks>[1], ["--all", "--claim"], 2);
+    assert.equal(await readFile(card, "utf8"), text);
+    await writeFile(card, "malformed");
+    assert.throws(() => api.parseTaskMarkdown("malformed"));
+    await compare({ all: true }, ["--all"], 1);
+    assert.deepEqual(await fsPromises.readdir(directory), [".tasks"]);
+  });
+});

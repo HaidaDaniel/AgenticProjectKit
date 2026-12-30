@@ -6,6 +6,16 @@ standalone work. This guide describes what a consumer must prove before
 replacing an existing supervised operation profile. It does not enroll a
 project or authorize any rollout.
 
+## Move read-only planning clients
+
+Check the verified build for [API v1](../api-v1.md) before replacing
+private imports. Compare `tasks inspect` JSON with the existing queue
+on identical cards, including archived and missing inputs. Move Node
+clients to `agentic-project-kit/api/v1`. Keep the CLI JSON alternative
+for non-JavaScript clients. Treat an unavailable module or unsupported
+protocol as a capability mismatch. Keep existing operations on their
+original profile through settlement and rollback.
+
 ## Establish identity before launch
 
 Keep the [0392 profile](../releases/orchestration-pin.md) at

@@ -3159,3 +3159,14 @@ audits. Build reverse dependencies once, filter after reading the full
 graph and discard all rows on inconsistent input. Preserve individual
 command output and lifecycle authority. No persistent cache participates
 in claim, verification or completion.
+
+## ADR-0163 - Expose a versioned read-only task module
+
+The CLI root runs a command on import. Planning clients need a stable
+module that reads a specified project without dispatching commands.
+Publish `agentic-project-kit/api/v1` with explicit named exports.
+Keep the CLI root, aliases, manifest access, distribution paths and
+legacy Node directory and extensionless resolution. Retain the open
+package wildcard. Compare export mappings in declaration order during
+installation checks because conditions can be order-sensitive. Test
+the packed module and CLI together in a fresh offline consumer.

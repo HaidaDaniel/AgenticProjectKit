@@ -10,6 +10,7 @@ import test from "node:test";
 import {
   QUALIFICATION_PROTOCOL,
   REQUIRED_ROWS,
+  assertModuleSurface,
   assertPreTagCheckout,
   prepareCurrentSource,
   classifyCheckoutStatus,
@@ -771,4 +772,19 @@ test("redacted fixture paths do not hide a separate absolute argument or leaked 
       assert.ok(validateEvidenceReport(report).some(issue => issue.includes("sensitive value")));
     }
   });
+});
+
+test("module identity preserves legacy absence and rejects redirected or reordered public exports", () => {
+  const legacy = { type: "module", main: "dist/cli/index.js", files: ["dist", "README.md"] };
+  const current = { ...legacy, exports: { "./api/v1": "./dist/api/v1.js", "./*": "./*" } };
+  assert.doesNotThrow(() => assertModuleSurface(legacy, structuredClone(legacy)));
+  assert.doesNotThrow(() => assertModuleSurface(current, structuredClone(current)));
+  assert.throws(() => assertModuleSurface(legacy, current), /exports/);
+  assert.throws(() => assertModuleSurface(current, legacy), /exports/);
+  for (const [name, value] of Object.entries({
+    type: "commonjs", main: "other.js", files: ["dist", "src"], exports: { "./api/v1": "./dist/cli/index.js" },
+  })) assert.throws(() => assertModuleSurface(current, { ...current, [name]: value }), new RegExp(name));
+  const conditions = { require: "./first.js", default: "./second.js" };
+  assert.throws(() => assertModuleSurface({ exports: { ".": conditions } },
+    { exports: { ".": { default: conditions.default, require: conditions.require } } }), /exports/);
 });

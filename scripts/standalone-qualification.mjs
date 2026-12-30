@@ -1180,6 +1180,15 @@ export async function validateLockfile(lockText, prepared, specifier, consumerDi
   };
 }
 
+// A changed manifest can redirect imports even with identical dist bytes.
+// Conditional export order affects resolution, so compare it without sorting.
+export function assertModuleSurface(expected, installed) {
+  for (const key of ["type", "main", "files", "exports"]) {
+    ensure(JSON.stringify(installed[key]) === JSON.stringify(expected[key]),
+      `Installed package ${key} differs from the expected manifest.`);
+  }
+}
+
 async function installQualifiedPackage(context, row, options) {
   const { name, prepared, offline = false, storeName = name } = options;
   const consumerDir = join(context.workRoot, "consumers", name);
@@ -1223,6 +1232,7 @@ async function installQualifiedPackage(context, row, options) {
   const expectedManifest = await readJson(join(prepared.expectedPackageDir, "package.json"));
   ensure(installedManifest.name === expectedManifest.name, `Installed package name ${installedManifest.name} does not match ${expectedManifest.name}.`);
   ensure(installedManifest.version === prepared.expectedVersion, `Installed version ${installedManifest.version} does not match expected ${prepared.expectedVersion}.`);
+  assertModuleSurface(expectedManifest, installedManifest);
   ensure(jsonEqual(installedManifest.bin, expectedManifest.bin), "Installed CLI alias map differs from the expected manifest.");
   ensure(jsonEqual(installedManifest.engines ?? {}, expectedManifest.engines ?? {}), "Installed engines differ from the expected manifest.");
   for (const [alias, target] of Object.entries(installedManifest.bin ?? {})) {

@@ -2,10 +2,11 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
-import { hashDirectory, hashText } from "./standalone-qualification.mjs";
+import { homedir } from "node:os";
+import { assertModuleSurface, compareDistTrees, hashDirectory, hashText, packLocalPackage } from "./standalone-qualification.mjs";
 
 const pin = "773b69aee32ba1882299dcc8db797da3dbfa6eaa";
 const task = "0001";
@@ -347,3 +348,92 @@ for (const legacy of [true, false]) {
     assert.match(read(join(root, card)), /State: canceled/);
   });
 }
+
+test("0613-0466 offline installed ESM API matches JSON and preserves package paths", { timeout: 150000 }, async t => {
+  const { root, scratch } = project(t);
+  const packed = await packLocalPackage(process.cwd(), { workRoot: join(scratch, "pack") });
+  const name = "agentic-project-kit";
+  writeFileSync(join(root, "package.json"), JSON.stringify({ name: "api-fixture", private: true, type: "module",
+    dependencies: { [name]: "file:" + packed.tarballPath } }));
+  writeFileSync(join(root, "pnpm-workspace.yaml"), "packages: []\n");
+  const install = mode => {
+    const result = spawnSync("pnpm", ["install", mode, "--offline", "--ignore-scripts", "--store-dir", join(scratch, "store")], {
+      cwd: root, encoding: "utf8", timeout: 60000,
+      env: { ...env, HOME: scratch, COREPACK_HOME: process.env.COREPACK_HOME ?? join(homedir(), ".cache/node/corepack"),
+        COREPACK_ENABLE_NETWORK: "0", COREPACK_ENABLE_PROJECT_SPEC: "0" },
+    });
+    assert.equal(result.status, 0, result.stderr + result.stdout);
+  };
+  install("--no-frozen-lockfile");
+  const lock = read(join(root, "pnpm-lock.yaml"));
+  install("--frozen-lockfile");
+  assert.equal(read(join(root, "pnpm-lock.yaml")), lock);
+  const installed = realpathSync(join(root, "node_modules", name));
+  assert.ok(installed.startsWith(join(root, "node_modules") + "/"));
+  assert.equal(existsSync(join(installed, "src")), false);
+  assertModuleSurface(packed.manifest, JSON.parse(read(join(installed, "package.json"))));
+  const dist = await compareDistTrees(resolve("dist"), join(installed, "dist"));
+  assert.ok(dist.files["api/v1.js"]);
+  for (const alias of ["apkit", "apk", name]) {
+    assert.equal(run(root, join(root, "node_modules/.bin", alias), ["--version"]).toString().trim(), name + " " + packed.version);
+  }
+  const entry = join(installed, "dist/cli/index.js");
+  run(root, process.execPath, [entry, "task", "create", "--mode", "mvp", "--lane", "tests", "--title", "Change report",
+    "--scope", "report", "--risk", "low", "--allowed", "report.txt", "--context", "report.txt", "--verification", "true"]);
+  const probe = join(root, "client.mjs");
+  writeFileSync(probe, `
+    import assert from "node:assert/strict";
+    import { fileURLToPath } from "node:url";
+    import { createRequire } from "node:module";
+    import { join } from "node:path";
+    const installed = process.argv[2];
+    const options = JSON.parse(process.argv[3]);
+    // Dispatch would mutate a project, print usage or set a failing exit code.
+    process.argv.splice(2, Infinity, "agent", "register", "--id", "unexpected", "--platform", "generic", "--model", "fixture");
+    const api = await import("agentic-project-kit/api/v1");
+    const key = "agentic-project-kit";
+    const resolve = createRequire(import.meta.url).resolve;
+    assert.equal(fileURLToPath(import.meta.resolve(key + "/api/v1")), join(installed, "dist/api/v1.js"));
+    assert.equal(resolve(key), join(installed, "dist/cli/index.js"));
+    assert.equal(resolve(key + "/package.json"), join(installed, "package.json"));
+    for (const path of JSON.parse(process.env.DIST_PATHS)) {
+      const full = join(installed, "dist", path);
+      const specifier = key + "/dist/" + path;
+      assert.equal(resolve(specifier), full);
+      if (path.endsWith(".js")) assert.equal(resolve(specifier.slice(0, -3)), full);
+      if (path.endsWith("/index.js")) assert.equal(resolve(specifier.slice(0, -9)), full);
+    }
+    const legacy = await import("agentic-project-kit/dist/core/tasks/index.js");
+    assert.equal(api.parseTaskMarkdown, legacy.parseTaskMarkdown);
+    for (const method of ["claimTask", "writeTaskFile", "doneTask", "createTask", "verifyTask", "registerAgent", "runTasksCommand"]) {
+      assert.equal(method in api, false);
+    }
+    const result = await api.inspectTasks(process.cwd(), options);
+    assert.equal(result.protocol, api.TASK_INSPECT_PROTOCOL);
+    if (result.complete) {
+      const raw = (await import("node:fs")).readFileSync(result.tasks[0].path, "utf8");
+      const parsed = api.parseTaskMarkdown(raw);
+      assert.deepEqual(api.parseTaskMarkdown(api.renderTaskMarkdown(parsed)), parsed);
+      assert.deepEqual(api.resolveTaskPolicy(parsed), result.tasks[0].policy);
+      const overlap = api.findTaskPathContractOverlaps(["src/a"], ["src/**"])[0];
+      assert.match(api.renderTaskPathContractOverlap(overlap), /overlap/);
+    }
+    console.log(JSON.stringify(result));
+  `);
+  const compare = async (options, argv, code) => {
+    const before = await hashDirectory(root);
+    const client = spawnSync(process.execPath, [probe, installed, JSON.stringify(options)], { cwd: root,
+      env: { ...env, DIST_PATHS: JSON.stringify(Object.keys(dist.files)) }, encoding: "utf8", timeout: 30000 });
+    assert.equal(client.status, 0, client.stderr);
+    assert.equal(client.stderr, "");
+    const output = run(root, process.execPath, [entry, "tasks", "inspect", ...argv, "--json"], code).toString();
+    assert.deepEqual(JSON.parse(client.stdout), JSON.parse(output));
+    assert.deepEqual(await hashDirectory(root), before);
+  };
+  await compare({ all: true, level: 3 }, ["--all", "--level", "3"], 0);
+  await compare({ ids: ["0999"] }, ["--ids", "0999"], 1);
+  await compare({ all: true, write: true }, ["--all", "--write"], 2);
+  await compare({ all: true, include: ["unknown"] }, ["--all", "--include", "unknown"], 2);
+  writeFileSync(join(root, card), "invalid");
+  await compare({ all: true }, ["--all"], 1);
+});

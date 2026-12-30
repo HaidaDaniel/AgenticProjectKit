@@ -1,0 +1,62 @@
+# APK task API v1
+
+Use the installed ESM subpath `agentic-project-kit/api/v1` from a Node
+consumer. Select a [verified package](guides/installation-identity.md)
+that supplies this API. Earlier builds, including the v0.6.12 control,
+do not supply it. The package root still starts the CLI.
+
+## Read a queue
+
+```js
+import { inspectTasks, TASK_INSPECT_PROTOCOL } from "agentic-project-kit/api/v1";
+
+const view = await inspectTasks(process.cwd(), {
+  all: true,
+  open: true,
+  include: ["deps", "policy", "context"],
+  level: 3,
+});
+if (view.protocol !== TASK_INSPECT_PROTOCOL || !view.complete) {
+  console.error(view.diagnostics);
+  process.exitCode = 1;
+} else {
+  for (const { id, deps, policy, context } of view.tasks) {
+    console.log(id, deps.missingDeps, policy.blockers, context.files);
+  }
+}
+```
+
+The first argument names an existing project root. Select either
+`all: true` or `ids: ["0007", "0018"]`. Optional `open` is a boolean.
+`include` defaults to all three projections and `level` defaults to 3.
+The promise resolves to `apk-tasks-inspect-v1`. Read
+[ordering, bounds and diagnostics](task-system.md#bulk-inspection)
+before scheduling an audit. A failed read has `complete: false`, no
+rows and a diagnostic code. Never turn a failed lookup into an empty queue.
+A successful read can still contain blocked work, cycles or missing parents.
+
+For another language, run the installed CLI once and decode stdout as JSON.
+
+```sh
+apkit tasks inspect --all --open --include deps,policy,context --level 3 --json
+```
+
+Exit 0 indicates a complete read, 1 an unavailable result and 2 an invalid
+request. Check both the exit status and the protocol. Preserve ID strings,
+archive flags and prerequisite order. No display text needs parsing.
+
+## Contract helpers
+
+| Named export | Input | Result |
+| --- | --- | --- |
+| `parseTaskMarkdown` | One Markdown string | Parsed task or a thrown format error |
+| `renderTaskMarkdown` | Parsed task | Canonical Markdown, which can differ from the original bytes |
+| `resolveTaskPolicy` | Parsed task | Effective requirements, classifications, diagnostics and blockers |
+| `findTaskPathContractOverlaps` | Allowed and forbidden path arrays | Overlap records with the conflicting patterns |
+| `renderTaskPathContractOverlap` | One overlap record | A human-readable explanation |
+
+These functions inspect values in memory. Importing v1 does not select
+a repository, start a worker, claim a task or publish evidence. Keep the
+original file for byte identity. Use the normal APK commands and current
+gate for lifecycle changes. Avoid private imports for new integrations.
+Legacy entry points remain available for existing consumers.
