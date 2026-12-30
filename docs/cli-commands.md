@@ -53,6 +53,8 @@ The command synopsis and option list below are rendered from `src/cli/command-re
 - `apkit collaboration knowledge --ref <full-ref> --expect <commit> [--query <text>|--id <id>] [--json]` - search committed ideas and proposals offline or read one untrusted card by ID.
 - `apkit collaboration snapshot --repository <owner/project> --baseline <commit> --tasks <id[:label[:area]],...> [--pending <ids>] [--json]` - print a manually selected public summary for review without writing or publishing.
 - `apkit collaboration status --ref <full-ref> --expect <commit> --repository <owner/project> --baseline <commit> [--json]` - inspect an advisory snapshot and compare its declared baseline with local history.
+- `apkit collaboration packet --repository <owner/project> --baseline <commit> --task <id> --files <csv> --checks <csv> [--exclude <csv>] [--json]` - draft a manual contribution packet for selected files and inert check names.
+- `apkit collaboration inspect --repository <owner/project> --baseline <commit> --expect <packet-sha256> [--json]` - inspect one bounded contribution envelope on stdin without applying or verifying any edit.
 - `apkit block <task-id> --owner <agent-id> [--reason <text>]` - block a task with an optional reason.
 - `apkit cancel <task-id> --owner <agent-id> [--reason <text>]` - cancel a task with an optional reason.
 - `apkit claim <task-id> --owner <agent-id>` - claim a todo task and capture its task baseline; another doing/review task in the same checkout must be released first, or work must use the coordinator `workspaces prepare` path.
@@ -157,6 +159,10 @@ is advisory. No task state changes.
 The [snapshot commands](guides/collaboration.md#inspect-a-snapshot)
 export a deliberately selected public view and compare a pinned copy
 with local history. They provide no automatic transport or claims.
+
+See the [manual contribution format](guides/collaboration.md#inspect-a-proposed-external-contribution)
+for exact JSON ordering, stdin limits and digest inputs. A structural
+match never records a worker result.
 
 ### Doctor installation identity
 

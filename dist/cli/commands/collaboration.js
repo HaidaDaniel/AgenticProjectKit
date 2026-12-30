@@ -1,3 +1,4 @@
+import { draftContribution, inspectContribution } from "../../core/collaboration/contribution.js";
 import { exportSnapshot, inspectSnapshot } from "../../core/collaboration/snapshot.js";
 import { readAgenticConfigFile } from "../../core/config/index.js";
 import { CollaborationError, requireValid } from "../../core/collaboration/git.js";
@@ -9,6 +10,10 @@ export const collaborationVariants = [
         description: "print a manually selected public summary for review without writing or publishing." },
     { usage: "collaboration status --ref <full-ref> --expect <commit> --repository <owner/project> --baseline <commit> [--json]",
         description: "inspect an advisory snapshot and compare its declared baseline with local history." },
+    { usage: "collaboration packet --repository <owner/project> --baseline <commit> --task <id> --files <csv> --checks <csv> [--exclude <csv>] [--json]",
+        description: "draft a manual contribution packet for selected files and inert check names." },
+    { usage: "collaboration inspect --repository <owner/project> --baseline <commit> --expect <packet-sha256> [--json]",
+        description: "inspect one bounded contribution envelope on stdin without applying or verifying any edit." },
 ];
 function options(args, required, optional = []) {
     const values = Object.create(null);
@@ -36,6 +41,18 @@ async function inspect(root, command, args) {
     if (command === "status") {
         const flags = options(args, ["ref", "expect", "repository", "baseline"]);
         return inspectSnapshot(root, (await readAgenticConfigFile(root)).docsDirectory, flags.ref, flags.expect, flags.repository, flags.baseline);
+    }
+    if (command === "packet") {
+        const flags = options(args, ["repository", "baseline", "task", "files", "checks"], ["exclude"]);
+        return draftContribution(root, (await readAgenticConfigFile(root)).taskDirectory, {
+            repository: flags.repository, baseline: flags.baseline, parent: flags.task, files: flags.files.split(","),
+            checks: flags.checks.split(","), excluded: flags.exclude?.split(",") ?? [],
+        });
+    }
+    if (command === "inspect") {
+        const flags = options(args, ["repository", "baseline", "expect"]);
+        requireValid(!process.stdin.isTTY, "Redirect one canonical contribution envelope to stdin.");
+        return inspectContribution(root, (await readAgenticConfigFile(root)).taskDirectory, flags.repository, flags.baseline, flags.expect, process.stdin);
     }
     throw new CollaborationError("Unknown collaboration command.");
 }

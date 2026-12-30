@@ -47,6 +47,11 @@ reuses the same pinned reader. Its strict public projection contains
 no private worker context. Baseline comparisons and age are independent
 of live authority under ADR-0158.
 
+The [contribution interface](guides/collaboration.md#inspect-a-proposed-external-contribution)
+uses the canonical normalized contract hash and scope checks. Its response
+format is distinct from a worker result. It has no session, activation or
+evidence path. See ADR-0159.
+
 ## Application/runtime and repository tooling semantics
 
 Repository scanning keeps the backward-compatible flat `detectedStack` projection, but its canonical semantic view is additive: `runtime.applicationRuntimes`, `runtime.toolingStack`, `runtime.ambiguousRuntimes`, and bounded `runtime.components`. APK's root `package.json` plus pnpm lockfile is repository tooling evidence, not proof that a Python or Go application is Node.js. Strong Node evidence includes an application entrypoint, production dependency, recognized application framework, runtime script, or a discovered nested application component; a real Node frontend remains visible in a mixed repository. The optional root-manifest `runtimeManifestRole` config override is limited to `application`, `tooling`, or `mixed`, and controls ownership semantics without fabricating runtime capabilities.

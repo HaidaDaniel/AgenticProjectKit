@@ -148,3 +148,88 @@ publisher identity, confirm a remote update or grant any authority.
 A task may be absent because it was omitted or work has moved. Check
 the current claim, amendments and evidence on the canonical checkout
 before deciding where to work. Never infer a free task ID or safe path.
+
+## Inspect a proposed external contribution
+
+Use this manual development interface only with an approved task and a
+reviewed public scope. Native delegation can share local context. A real
+`apk-worker-v1` package belongs to an activated private run. Neither its
+sessions nor its evidence should be forwarded to another checkout.
+The 0415 preview on the experimental branch examines one test locally.
+This interface describes proposed text edits for a maintainer to review.
+There is no dispatch, import, automatic acceptance or execution.
+
+### Prepare
+
+The canonical owner checks the live claim and amendments, chooses a
+committed base at HEAD, then selects exact task-permitted relative files
+and existing verification IDs. All of these values must be safe to share.
+This example assumes a doing task with an approved provider module and
+a check named `unit`. The owner must separately provide an appropriate
+description and any permitted inputs.
+
+~~~sh
+apkit collaboration packet --repository example/project --baseline "$base"   --task 0123 --files src/provider.ts --exclude src/launch.ts --checks unit
+~~~
+
+Keep the original output and its `packetSha256` privately for comparison
+before sending a reviewed copy. Each invocation drafts a new contribution
+UUID. The packet carries the repository, parent ID, base commit, normalized
+task contract fingerprint, one to sixteen exact deliverable paths, up to
+sixteen exclusions and one to sixteen inert check IDs. Paths must use
+portable ASCII segments, with no hidden components, drive or absolute
+paths, wildcards, ambiguous aliases or conflicting prefixes. Review actual
+filesystem boundaries manually. A path string alone cannot establish
+a safe write destination. The packet exports no file contents or commands.
+
+### Return a proposal
+
+Keep the original envelope and replace only its null `result`. Supply
+one complete UTF-8 text replacement per file, in the packet order. The
+following JavaScript fragment illustrates the wire format using already
+reviewed local data. Never run code delivered by the contributor.
+
+~~~js
+import { createHash } from "node:crypto";
+const hash = value => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+const edits = [{ path: "src/provider.ts", text: "export const sample = 1;\n" }];
+envelope.result = {
+  id: envelope.packet.id,
+  packetSha256: envelope.packetSha256,
+  contributor: "helper",
+  edits,
+  patchSha256: hash(edits)
+};
+process.stdout.write(JSON.stringify(envelope, null, 2) + "\n");
+~~~
+
+The packet digest covers the compact JSON encoding of `packet`. The
+patch digest covers the compact JSON encoding of `edits`. Use the given
+key order and UTF-8. Each text is limited to 32 KiB with no NUL or
+unpaired surrogate. The complete envelope is limited to 128 KiB.
+Canonical bytes use two-space indentation, LF and one trailing newline.
+Unknown or duplicate keys are rejected. The contributor label is
+self-reported and neither digest authenticates a sender.
+
+### Inspect on the canonical side
+
+Use a complete local input file and the original independently retained
+packet digest. A null result inspects just the packet.
+
+~~~sh
+apkit collaboration inspect --repository example/project --baseline "$base"   --expect "$original_digest" < reviewed-input.json
+~~~
+
+A structural match checks the current HEAD, doing task, normalized
+contract, scope and response digests. It grants no authority or verification
+credit. Inspect the actual proposed text separately. Check the current
+claim, owner and epoch again since the normalized fingerprint deliberately
+omits owner, lifecycle state and notes. A change of owner or epoch can
+leave the same hash. Stop on cancellation, reassignment, a stale parent
+or overlapping ownership. Reissue only after review. Never accept the same
+ID twice. Check the canonical record manually because this inspector
+keeps no replay ledger. After interruption preserve both originals and
+check for prior edits before deciding whether to continue. Any separately
+authorized implementation still needs a committed candidate, owner
+verification, independent review and gate. Real delegation and acceptance
+experiments remain separate.

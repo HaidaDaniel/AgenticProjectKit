@@ -1,5 +1,12 @@
 # Progress
 
+## Manual contribution interface
+
+0452 adds [packet drafting and inspection](guides/collaboration.md#inspect-a-proposed-external-contribution)
+for the v0.6.12 target. No automatic dispatch or import is enabled.
+The independent reader and advisory summary remain optional.
+Release qualification for the feature milestones remains separate.
+
 ## Advisory development status
 
 0451 adds a [manual summary](guides/collaboration.md#publish-a-development-snapshot-manually)

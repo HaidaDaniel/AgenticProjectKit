@@ -3111,3 +3111,15 @@ stdout. Require a separate reviewed status ref, the expected tip and
 an independent local comparison commit at inspection. Report time and
 ancestry separately. Missing history cannot grant a claim, assign an ID
 or establish that verification passed.
+
+## ADR-0159 - Separate proposed edits from executable worker results
+
+A manual [contribution packet](guides/collaboration.md#inspect-a-proposed-external-contribution)
+binds a fresh ID to a committed base, a normalized doing-task contract,
+exact files, exclusions and inert check names. The canonical maintainer
+retains the digest. Inspect a closed size-limited response with an
+independent patch digest. Re-evaluate current task scope and HEAD.
+Keep identity, live claim, epoch, prior use and acceptance decisions
+with the maintainer. The mechanical inspection cannot confer any of
+them. The worker protocol and the experimental delegation pilot remain
+separate. A future import path needs its own safety and quality study.

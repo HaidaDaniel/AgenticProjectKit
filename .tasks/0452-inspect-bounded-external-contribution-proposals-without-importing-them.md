@@ -1,7 +1,7 @@
 # Task 0452 - Inspect bounded external contribution proposals without importing them
 
-State: todo
-Owner: none
+State: doing
+Owner: apk-collaboration
 Mode: maintenance
 Lane: maintenance
 Scope: collaboration,cli,contracts

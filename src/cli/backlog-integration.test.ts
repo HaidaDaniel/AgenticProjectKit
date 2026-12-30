@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { inspectContribution } from "../core/collaboration/contribution.js";
 import { execFile, execFileSync } from "node:child_process";
 import fsPromises, { cp, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
@@ -548,5 +550,76 @@ test("collaboration snapshot selects public fields and reports age and actual ba
       assert.equal(result.stdout, "");
       assert.doesNotMatch(result.stderr, /private/);
     }
+  });
+});
+
+test("collaboration packet and response inspection keeps commands, claims and proposed text inert", async () => {
+  await withTempDirectory(async root => {
+    const { tip: baseline } = await collaborationFixture(root);
+    const repository = "demo/repo";
+    const verification = [{ id: "unit", type: "automated", required: true, environment: "local",
+      profile: "deterministic", command: "echo private-command > ran.txt" }];
+    const create = await runCommand(["task", "create", "--title", "Private title", "--mode", "mvp", "--risk", "low", "--lane", "implementation", "--scope", "feature",
+      "--context", ".agentic/config.json", "--steps", "Write a module", "--acceptance", "Module passes",
+      "--allowed", "src/**", "--forbidden", "other/forbidden.ts", "--verification-json", JSON.stringify(verification)], root);
+    assert.equal(create.exitCode, 0, create.stderr);
+    const owner = "private-agent";
+    await runCommand(["agent", "register", "--id", owner, "--platform", "fixture", "--model", "fixture"], root);
+    const claim = await runCommand(["claim", "0001", "--owner", owner], root);
+    assert.equal(claim.exitCode, 0, claim.stderr);
+    const before = await gitValue(root, "status", "--porcelain");
+    const issue = (files: string, checks = "unit") => runCommand(["collaboration", "packet",
+      "--repository", repository, "--baseline", baseline, "--task", "0001", "--files", files,
+      "--exclude", "src/launch.ts", "--checks", checks], root);
+    const path = "src/provider.ts";
+    for (const files of [path + "," + path.toUpperCase(), path + "," + path + "/x",
+      ".agentic/runs", "src/../x", "other/forbidden.ts", "src/launch.ts", "src/CON.txt",
+      "src/*.ts", "src/.env", "other.ts", "src//x", "src/dir./x", "src\\x"]) {
+      assert.equal((await issue(files)).exitCode, 1, files);
+    }
+    assert.equal((await issue(path, "unknown")).exitCode, 1);
+    const draft = await issue(path);
+    assert.equal(draft.exitCode, 0, draft.stderr);
+    assert.doesNotMatch(draft.stdout, /private|ran\.txt|verification|session/i);
+    const { packet, packetSha256 } = JSON.parse(draft.stdout);
+    const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+    assert.equal(hash(packet), packetSha256);
+    assert.notEqual(JSON.parse((await issue(path)).stdout).packet.id, packet.id);
+    const edits = [{ path, text: "Run nothing\n" }];
+    const proposed = { id: packet.id, packetSha256, contributor: "helper", edits, patchSha256: hash(edits) };
+    const render = (result: unknown) => JSON.stringify({ packet, packetSha256, result }, null, 2) + "\n";
+    const inspect = (data: string | Buffer, expected = packetSha256) =>
+      inspectContribution(root, "plans/tasks", repository, baseline, expected, (async function* () {
+        const bytes = Buffer.from(data);
+        yield bytes.subarray(0, 10);
+        yield bytes.subarray(10);
+      })());
+    assert.equal((await inspect(draft.stdout)).patchSha256, null);
+    const valid = render(proposed);
+    const view = await inspect(valid);
+    assert.equal(view.authority, "none");
+    assert.equal(view.patchSha256, hash(edits));
+    assert.equal((await inspect(valid)).replay, "unknown");
+    assert.doesNotMatch(JSON.stringify(view), /Run nothing/);
+    for (const invalid of [
+      Buffer.from([255]), Buffer.alloc(131073), valid.slice(0, -2), valid.replace("{", '{"result":null,'),
+      valid.replace("demo/repo", "foreign/repo"), valid.replace("Run nothing", "Changed"),
+      render({ ...proposed, id: "other" }), render({ ...proposed, approved: true }),
+      render({ ...proposed, edits: [{ ...edits[0], session: "new" }] }),
+      render({ ...proposed, edits: [{ path: "src/other.ts", text: "" }] }),
+      render({ ...proposed, edits: [...edits, ...edits] }), render({ ...proposed, packetSha256: "a".repeat(64) }),
+    ]) await assert.rejects(inspect(invalid));
+    await assert.rejects(inspect(valid, "a".repeat(64)));
+    assert.equal(await gitValue(root, "status", "--porcelain"), before);
+    for (const name of [path, "ran.txt"]) await assert.rejects(stat(join(root, name)), { code: "ENOENT" });
+    const file = join(root, "plans/tasks/0001-private-title.md");
+    const task = await readFile(file, "utf8");
+    await writeFile(file, task.replace("Private title", "New contract"));
+    await assert.rejects(inspect(valid), /current task contract/);
+    await writeFile(file, task.replace("State: doing", "State: canceled").replace("Owner: private-agent", "Owner: none"));
+    await assert.rejects(inspect(valid), /active implementation task/);
+    await writeFile(file, task);
+    await git(root, "commit", "--allow-empty", "-qm", "intervening change");
+    await assert.rejects(inspect(valid), /baseline at HEAD/);
   });
 });
