@@ -1,5 +1,15 @@
 # Progress
 
+## Workspace diagnostics
+
+0445 extends the [bounded reader](guides/installation-identity.md#supported-workspace-metadata).
+Four unchanged generated v0.6.9 locks were replayed with the tagged
+payload reconstructed from Git. The previous reader matched three and
+returned unknown for a deprecation warning. The rebuilt external CLI
+matched all four commits and integrity values, reported launcher mismatch
+in every case and kept admission unknown. This exercise covers lock
+diagnosis only. Consumer installation and release qualification are separate.
+
 ## Stable installation guidance
 
 The latest validated, installable release is [v0.6.9](releases/v0.6.9.md).

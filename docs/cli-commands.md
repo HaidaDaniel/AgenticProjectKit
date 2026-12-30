@@ -149,6 +149,10 @@ Structured task verification may use `apkOperation` with `lint`, `doctor`, `sync
 
 Use `apkit doctor --json` from a trusted CLI for the offline [installation report](guides/installation-identity.md). It separates the repository declaration, lock metadata, installed files and running CLI. Exit 0 means APK produced a report. Admission remains a separate consumer decision. Omit `--json` to run the normal workflow health checks and receive their usual exit status.
 
+The development reader handles plain deprecation notices with interior
+quotes on unrelated packages. Preserve the generated lock when comparing
+it with a v0.6.9 installation that reports `unknown`.
+
 For workspace locks check the [supported metadata](guides/installation-identity.md#supported-workspace-metadata).
 A lock can match while the running CLI differs from the installed package.
 [v0.6.9](delivery/workflow-v0.6.9-post-release.md#workspace-diagnosis)

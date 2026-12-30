@@ -65,6 +65,14 @@ These lists carry no APK identity evidence. The reader still rejects
 lists on APK records, other block lists, mixed lists and mappings,
 aliases, duplicate keys, null mappings and split evidence.
 
+The development reader also accepts literal quotes inside plain
+single-line `packages.<other-package>.deprecated` text such as
+`Use require('node:util') instead.` The new form must begin with an
+ASCII letter or digit. Comments, mapping separators, trailing colons,
+backslashes and flow brackets or braces remain unsupported in that form.
+This extension excludes the manager preface and all APK identity fields.
+The v0.6.9 reader can return `unknown` for this otherwise valid warning.
+
 Bounds are 1 MiB per lock, 32,768 lines, 8,192 characters per line
 and 16 levels of two-space indentation. Recheck the original lock if
 `locked.status` is `unknown`. A missing integrity field still leaves

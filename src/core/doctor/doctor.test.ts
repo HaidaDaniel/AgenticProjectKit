@@ -172,6 +172,36 @@ ${peer}    dependencies:
       peer: 2.0.0`);
 }
 
+test("plain package deprecation notices allow interior quotes only as unrelated project metadata", () => {
+  const inspect = (text: string) => inspectLock(text, apkPin, "devDependencies");
+  const expected = inspect(workspaceLock());
+  assert.equal(expected.status, "matched");
+  const notice = "    deprecated: Use require('node:util').isDeepStrictEqual instead.\n";
+  const withNotice = workspaceLock(notice + bundled);
+  for (const text of [
+    withNotice, (preface + withNotice).replaceAll("\n", "\r\n"),
+    workspaceLock(bundled + notice), workspaceLock("    deprecated: Don't use this\n", ""),
+    workspaceLock('    deprecated: Try "another" release\n'),
+    workspaceLock("    deprecated: \"Don't use this\"\n"),
+  ]) assert.deepEqual(inspect(text), expected);
+
+  for (const text of [
+    ...["Don't use: old", "Don't use:", "Don't # comment", "Don't [use]", "Don't {use}",
+      "Don't \\escape", "Don't\tuse", "Don't\n      nested: true", "&a Don't", "*a Don't",
+      "!tag Don't", "> Don't", "| Don't", "'Don't", '"Don\'t', "- Don't", "Don't " + "x".repeat(8192)]
+      .map(value => workspaceLock("    deprecated: " + value + "\n")),
+    workspaceLock(notice + notice.replace("deprecated:", "'deprecated':")),
+    workspaceLock(bundled, notice), workspaceLock(notice.replace("deprecated:", "message:")),
+    withNotice.replace("    version: 0.5.1", notice + "    version: 0.5.1"),
+    withNotice.replace("  web:", "  web:\n" + notice),
+    preface.replace("    resolution:", notice + "    resolution:") + withNotice,
+    withNotice.replace("gitHosted: true, integrity: " + integrity, "gitHosted: true"),
+    withNotice + "  agentic-project-kit@other: {}\n",
+  ]) assert.equal(inspect(text).status, "unknown", text);
+  assert.equal(inspect(withNotice.replace("specifier: " + apkPin, "specifier: 0.0.1")).status, "mismatch");
+  assert.equal(inspect(withNotice.replace("tarball: " + apkResolution, "tarball: other")).status, "mismatch");
+});
+
 test("pnpm workspace metadata lists preserve complete APK lock evidence", async () => {
   await fixture(async root => {
     await pinnedFixture(root);

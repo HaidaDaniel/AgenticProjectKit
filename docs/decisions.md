@@ -3078,3 +3078,14 @@ scalars and mappings. Parsing the entire document preserves duplicate
 key detection and refuses malformed entries before identity lookup.
 Missing integrity, inconsistent source and different launcher bytes
 retain their previous meanings. No protocol or admission policy changes.
+
+## ADR-0156 - Keep inline quotes in pnpm warnings separate from identity
+
+A plain YAML warning can contain literal quotes. Rejecting them across
+the document loses valid observations of unrelated installations. Extend
+ADR-0155 only for a bounded single-line deprecation warning in a different
+project package. Require an alphanumeric start and the existing plain
+scalar restrictions on the surrounding text. Refuse a final mapping
+separator. Check duplicates and the manager document boundary before
+identity lookup. All fields used to establish identity retain their
+existing grammar. No lock rewriting or repository exception is needed.
