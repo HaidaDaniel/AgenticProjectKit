@@ -171,6 +171,7 @@ import { createWorkspace, listCommonGitWorktreeInventory, listWorkspaceStatuses,
 import { adoptWorkspace } from "../workspaces/adoption.js";
 import { resolveBranchPlan } from "../workspaces/branch-plan.js";
 import { compareTaskBranches, renderBranchComparison } from "./branch-comparison.js";
+import { buildTaskCompletionReceipt, checkTaskCompletionReceipt, renderTaskReceiptCheck } from "./receipt.js";
 import {
   claimTask,
   blockTask,
@@ -24298,5 +24299,159 @@ test("0613-0474 branch comparison separates ancestry lag, collisions, missing ca
     assert.equal(await sha(), headBefore);
     assert.equal((await execFileAsync("git", ["for-each-ref", "--format=%(refname) %(objectname)"], { cwd: directory })).stdout, refsBefore);
     assert.equal((await execFileAsync("git", ["status", "--porcelain"], { cwd: directory })).stdout, "");
+  });
+});
+
+
+test("0613-0475 completion receipts separate observed proof, unavailable build identity and redaction", { timeout: 120_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    const git = async (...args: string[]) => { await execFileAsync("git", args, { cwd: directory }); };
+    await git("init", "--quiet");
+    await git("config", "user.email", "codex@example.test");
+    await git("config", "user.name", "Codex");
+    await mkdir(join(directory, ".tasks"), { recursive: true });
+    await mkdir(join(directory, "src"), { recursive: true });
+    const task: ProjectTask = {
+      ...TASK, id: "0007", title: "Receipt fixture", state: "todo", owner: "none", risk: "low", tags: [],
+      dependsOn: [], allowedFiles: ["src/**"], forbiddenFiles: [], verificationCommands: [],
+      verification: [{ id: "apk-status", type: "automated", required: true, environment: "local", profile: "deterministic", apkOperation: "status" }],
+      goal: "SECRET_PROMPT_GOAL", notes: ["SECRET_TOKEN_NOTE"], acceptanceCriteria: ["SECRET_SUMMARY_ACCEPTANCE"],
+    };
+    await writeTaskFile(join(directory, ".tasks/0007-receipt.md"), task);
+    await writeFile(join(directory, ".gitignore"), ".agentic/\n");
+    await git("add", ".");
+    await git("commit", "--quiet", "-m", "initial");
+    await registerAgent(directory, { id: "secret-owner-token", developer: "private-dev", platform: "opencode", model: "m1" });
+    const options = { rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "secret-owner-token" };
+    await claimTask(options);
+    const progress = await buildTaskCompletionReceipt(directory, ".tasks", "0007");
+    assert.notEqual(progress.status, "observed");
+    assert.equal(progress.gate.status, "blocked");
+    assert.equal(progress.candidate.status, "unavailable");
+    assert.equal(progress.review.status, "not-required");
+    const progressJson = renderTaskReceiptCheck(await checkTaskCompletionReceipt(directory, progress, {
+      revision: (await execFileAsync("git", ["rev-parse", "HEAD"], { cwd: directory })).stdout.trim(),
+      identity: "fixture-build@1",
+    }));
+    assert.match(progressJson, /Receipt check: unverified|Receipt check: invalid|Receipt check: unavailable/);
+    assert.match(progressJson, /missing|not proven|did not pass/);
+
+    await startTaskEpoch({ ...options, reason: "receipt epoch" });
+    await writeFile(join(directory, "src", "receipt.ts"), "export const receipt = true;\n");
+    await git("add", "src/receipt.ts");
+    await git("commit", "--quiet", "-m", "candidate");
+    const verified = await verifyTask({
+      ...options,
+      runApkOperation: async () => ({ exitCode: 0, resolvedApkIdentity: "fixture-build@1" }),
+    });
+    assert.equal(verified.passed, true, verified.diagnostics.join("; "));
+    await doneTask(options);
+    await git("add", ".tasks/0007-receipt.md");
+    await git("commit", "--quiet", "-m", "lifecycle tip");
+    const tip = (await execFileAsync("git", ["rev-parse", "HEAD"], { cwd: directory })).stdout.trim();
+    const receipt = await buildTaskCompletionReceipt(directory, ".tasks", "0007");
+    assert.equal(receipt.protocol, "apk-task-completion-receipt-v1");
+    assert.equal(receipt.status, "observed");
+    assert.equal(receipt.gate.status, "pass");
+    assert.equal(receipt.build.status, "observed");
+    assert.equal(receipt.build.identity, "fixture-build@1");
+    assert.ok(receipt.epoch.id);
+    assert.equal(receipt.checks[0]?.result, "pass");
+    assert.equal(receipt.lifecycleTip.sha, tip);
+    const serialized = JSON.stringify(receipt);
+    for (const secret of ["SECRET_PROMPT_GOAL", "SECRET_TOKEN_NOTE", "SECRET_SUMMARY_ACCEPTANCE", "secret-owner-token", "private-dev", "builtin:apk/status"]) {
+      assert.equal(serialized.includes(secret), false, `receipt must redact ${secret}`);
+    }
+    assert.deepEqual(Object.keys(receipt).sort(), ["build", "candidate", "checks", "contract", "digest", "epoch", "gate", "lifecycleTip", "omissions", "protocol", "review", "status", "taskId"].sort());
+
+    const checked = await checkTaskCompletionReceipt(directory, receipt, { revision: tip, identity: "fixture-build@1" });
+    assert.equal(checked.verified, true, checked.issues.join("; "));
+    assert.equal(checked.digest, "ok");
+    assert.equal(checked.contract.matches, true);
+    assert.equal(checked.identity.matches, true);
+    assert.equal(checked.candidate.relation, "ancestor");
+    const wrongIdentity = await checkTaskCompletionReceipt(directory, receipt, { revision: tip, identity: "other-build@9" });
+    assert.equal(wrongIdentity.verified, false);
+    assert.equal(wrongIdentity.identity.matches, false);
+    const tampered = JSON.parse(JSON.stringify(receipt)) as { gate: { blockers: number } };
+    tampered.gate.blockers += 1;
+    const changed = await checkTaskCompletionReceipt(directory, tampered, { revision: tip, identity: "fixture-build@1" });
+    assert.equal(changed.valid, false);
+    assert.equal(changed.digest, "changed");
+    assert.ok(changed.issues.some((issue) => /digest changed/i.test(issue)));
+    const ambiguous = await checkTaskCompletionReceipt(directory, receipt, { revision: "ambiguous-ref", identity: "fixture-build@1" });
+    assert.equal(ambiguous.verified, false);
+    assert.ok(ambiguous.issues.some((issue) => /ambiguous|missing/i.test(issue)));
+    await git("update-ref", "refs/heads/ambiguous-ref", tip);
+    await git("update-ref", "refs/remotes/ambiguous-ref", "HEAD~1");
+    const ambiguousRef = await checkTaskCompletionReceipt(directory, receipt, { revision: "ambiguous-ref", identity: "fixture-build@1" });
+    assert.ok(ambiguousRef.issues.some((issue) => /ambiguous/i.test(issue)));
+    await git("update-ref", "-d", "refs/heads/ambiguous-ref");
+    await git("update-ref", "-d", "refs/remotes/ambiguous-ref");
+    await git("rm", "--quiet", ".tasks/0007-receipt.md");
+    await git("commit", "--quiet", "-m", "remove card");
+    const missing = await checkTaskCompletionReceipt(directory, receipt, {
+      revision: (await execFileAsync("git", ["rev-parse", "HEAD"], { cwd: directory })).stdout.trim(),
+      identity: "fixture-build@1",
+    });
+    assert.equal(missing.verified, false);
+    assert.ok(missing.issues.some((issue) => /missing|contract/i.test(issue)));
+  });
+});
+
+test("0613-0475 reviewed SHA comes from review evidence and historical build identity stays unavailable", { timeout: 90_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    const git = async (...args: string[]) => { await execFileAsync("git", args, { cwd: directory }); };
+    await git("init", "--quiet");
+    await git("config", "user.email", "codex@example.test");
+    await git("config", "user.name", "Codex");
+    await mkdir(join(directory, ".tasks"), { recursive: true });
+    await mkdir(join(directory, "src"), { recursive: true });
+    await writeTaskFile(join(directory, ".tasks", "0007-reviewed.md"), {
+      ...TASK, id: "0007", title: "Reviewed receipt", state: "todo", owner: "none", risk: "high", tags: [],
+      dependsOn: [], allowedFiles: ["src/**"], forbiddenFiles: [], verificationCommands: [],
+      verification: [{ id: "report", type: "automated", required: true, environment: "local", profile: "report", command: "true" }],
+    });
+    await writeFile(join(directory, ".gitignore"), ".agentic/\n");
+    await git("add", ".");
+    await git("commit", "--quiet", "-m", "initial");
+    await registerAgent(directory, { id: "owner-a", developer: "alice", platform: "opencode", model: "m1" });
+    await registerAgent(directory, { id: "reviewer-a", developer: "bob", platform: "opencode", model: "m1" });
+    const options = { rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" };
+    await claimTask(options);
+    await writeFile(join(directory, "src", "reviewed.ts"), "export const reviewed = true;\n");
+    await git("add", "src/reviewed.ts");
+    await git("commit", "--quiet", "-m", "reviewed candidate");
+    const reviewedSha = (await execFileAsync("git", ["rev-parse", "HEAD"], { cwd: directory })).stdout.trim();
+    const verified = await verifyTask({ ...options, runCommand: async () => 0 });
+    assert.equal(verified.passed, true, verified.diagnostics.join("; "));
+    const prepared = await prepareTaskReview({ ...options, reviewer: "reviewer-a" });
+    await recordTaskReview({ ...options, reviewer: "reviewer-a", reviewRunId: prepared.reviewRunId, outcome: "pass" });
+    await doneTask(options);
+    await git("add", ".tasks/0007-reviewed.md");
+    await git("commit", "--quiet", "-m", "done lifecycle");
+    await writeFile(join(directory, "later.txt"), "later unrelated HEAD\n");
+    await git("add", "later.txt");
+    await git("commit", "--quiet", "-m", "later head");
+    const later = (await execFileAsync("git", ["rev-parse", "HEAD"], { cwd: directory })).stdout.trim();
+    const receipt = await buildTaskCompletionReceipt(directory, ".tasks", "0007");
+    assert.equal(receipt.candidate.source, "review-evidence");
+    assert.equal(receipt.candidate.reviewedSha, reviewedSha);
+    assert.equal(receipt.build.status, "unavailable");
+    assert.equal(receipt.build.identity, null);
+    assert.equal(receipt.lifecycleTip.sha, later);
+    assert.equal(receipt.review.status, "pass");
+    assert.equal(receipt.gate.status, "pass");
+    const checked = await checkTaskCompletionReceipt(directory, receipt, { revision: later, identity: "current-launcher-is-not-proof" });
+    assert.equal(checked.verified, false);
+    assert.equal(checked.candidate.relation, "ancestor");
+    assert.equal(checked.contract.matches, true);
+    assert.equal(checked.identity.receiptStatus, "unavailable");
+    assert.ok(checked.issues.some((issue) => /build identity/i.test(issue)));
+    const mismatched = await buildTaskCompletionReceipt(directory, ".tasks", "0007", { candidate: later });
+    assert.equal(mismatched.candidate.source, "explicit-revision");
+    const stale = await checkTaskCompletionReceipt(directory, mismatched, { revision: later, identity: "current-launcher-is-not-proof" });
+    assert.equal(stale.review.stale, true);
+    assert.ok(stale.issues.some((issue) => /review is stale/i.test(issue)));
   });
 });

@@ -111,6 +111,8 @@ const TASK_HELP_TEXT = [
   "  apk task verify <task-id> --plan --owner <agent-id> [--resume] [--profile <profile|all>] [--output-log <path>] [--json]",
   "  apk task verify <task-id> [--check-files-only] [--profile <profile|all>] [--owner <agent-id>]",
   "  apk task verify <task-id> --record --owner <agent-id> --check <check-id> --result <pass|fail> --evidence <reference> [--summary <text>]",
+  "  apk task receipt <task-id> [--candidate <full-sha>]",
+  "  apk task receipt check <file> --rev <revision> --identity <identity> [--branch <local-ref>] [--json]",
   "  apk task create --title <title> --scope <csv> --allowed <csv> [--type <name>|--template <name>] [--mode <mode>] [--lane <lane>] [--risk <risk>] [--context <csv>] [--verification <csv>] [--verification-json <json>] [--lists-json <json>] [--goal <text>]",
   "",
   "Subcommands:",
@@ -276,6 +278,8 @@ const TASK_VERIFY_HELP_TEXT = [
   "  apk task verify <task-id> --plan --owner <agent-id> [--resume] [--profile <profile|all>] [--output-log <path>] [--json]",
   "  apk task verify <task-id> [--check-files-only] [--profile <profile|all>] [--owner <agent-id>] [--resume] [--command-timeout-ms <ms>] [--max-output-bytes <bytes>] [--output-log <path>]",
   "  apk task verify <task-id> --record --owner <agent-id> --check <check-id> --result <pass|fail> --evidence <reference> [--summary <text>]",
+  "  apk task receipt <task-id> [--candidate <full-sha>]",
+  "  apk task receipt check <file> --rev <revision> --identity <identity> [--branch <local-ref>] [--json]",
   "",
   "Checks changed files against task allowed/forbidden files.",
   "Runs selected eligible automated checks and records per-check evidence.",
@@ -1656,6 +1660,75 @@ async function runRecoverSubcommand(argv: string[]): Promise<number> {
   return 0;
 }
 
+async function runReceiptSubcommand(argv: string[]): Promise<number> {
+  const { buildTaskCompletionReceipt, checkTaskCompletionReceipt, renderTaskCompletionReceipt, renderTaskReceiptCheck } = await import("../../core/tasks/receipt.js");
+  try {
+    if (hasHelpFlag(argv)) {
+      console.log("Usage: apk task receipt <task-id> [--candidate <full-sha>]\n       apk task receipt check <file> --rev <revision> --identity <identity> [--branch <local-ref>] [--json]");
+      return 0;
+    }
+    const checkMode = argv[0] === "check" || argv.includes("--check");
+    if (checkMode) {
+      const args = argv[0] === "check" ? argv.slice(1) : argv;
+      const valueFlags = new Set(["--rev", "--revision", "--identity", "--branch", "--check", "--receipt"]);
+      const options = new Map<string, string>();
+      const positional: string[] = [];
+      let json = false;
+      for (let index = 0; index < args.length; index += 1) {
+        const arg = args[index]!;
+        if (arg === "--json") { json = true; continue; }
+        if (valueFlags.has(arg)) {
+          if (options.has(arg)) throw new Error(`Repeated option ${arg}.`);
+          const value = args[++index];
+          if (value === undefined || value.startsWith("-")) throw new Error(`${arg} requires a value.`);
+          options.set(arg, value);
+          continue;
+        }
+        if (arg.startsWith("-")) throw new Error(`Unknown option: ${arg}`);
+        positional.push(arg);
+      }
+      const file = positional[0] ?? options.get("--check") ?? options.get("--receipt");
+      const rev = options.get("--rev") ?? options.get("--revision");
+      const identity = options.get("--identity");
+      if (!file || !rev || !identity) throw new Error("Usage: apk task receipt check <file> --rev <revision> --identity <identity> [--branch <local-ref>] [--json]");
+      const raw = JSON.parse(await readFile(resolve(process.cwd(), file), "utf8")) as unknown;
+      const result = await checkTaskCompletionReceipt(process.cwd(), raw, {
+        revision: rev,
+        identity,
+        ...(options.get("--branch") ? { branch: options.get("--branch") } : {}),
+      });
+      console.log(renderTaskReceiptCheck(result, json));
+      return result.verified ? 0 : 1;
+    }
+    const positional: string[] = [];
+    const valueFlags = new Set(["--candidate"]);
+    const options = new Map<string, string>();
+    for (let index = 0; index < argv.length; index += 1) {
+      const arg = argv[index]!;
+      if (arg === "--json") continue;
+      if (valueFlags.has(arg)) {
+        if (options.has(arg)) throw new Error(`Repeated option ${arg}.`);
+        const value = argv[++index];
+        if (value === undefined || value.startsWith("-")) throw new Error(`${arg} requires a value.`);
+        options.set(arg, value);
+        continue;
+      }
+      if (arg.startsWith("-")) throw new Error(`Unknown option: ${arg}`);
+      positional.push(arg);
+    }
+    if (positional.length !== 1) throw new Error("Usage: apk task receipt <task-id> [--candidate <full-sha>]");
+    const config = await readAgenticConfigFile(resolve(process.cwd()));
+    const receipt = await buildTaskCompletionReceipt(process.cwd(), config.taskDirectory, positional[0]!, {
+      ...(options.get("--candidate") ? { candidate: options.get("--candidate")! } : {}),
+    });
+    process.stdout.write(renderTaskCompletionReceipt(receipt));
+    return 0;
+  } catch (error: unknown) {
+    console.error(error instanceof Error ? error.message : String(error));
+    return 1;
+  }
+}
+
 async function runOutcomeSubcommand(argv: string[]): Promise<number> {
   if (hasHelpFlag(argv)) {
     console.log("Usage: apk task outcome <task-id> --owner <agent-id> --result <qualified|rejected|inconclusive> --evidence <csv> [--summary <text>]");
@@ -1774,6 +1847,10 @@ export async function runTaskCommand(argv: string[]): Promise<number> {
 
     if (subcommand === "recover") {
       return await runRecoverSubcommand(subArgs);
+    }
+
+    if (subcommand === "receipt") {
+      return await runReceiptSubcommand(subArgs);
     }
 
     if (subcommand === "outcome") {

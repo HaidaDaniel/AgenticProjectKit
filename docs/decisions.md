@@ -3301,3 +3301,29 @@ ordinary edges keep prior behavior. Plan identities include admission state so
 a changed parent invalidates a previously positive plan. Archived parent cards
 re-prove their original contract and evidence through the active baseline
 path; edited or unproved replacements fail closed.
+
+
+## ADR-0168 - Export minimal candidate-bound completion receipts
+
+A remote reader cannot distinguish a verified completion from a progress note
+when task cards and lifecycle journals stay private. Add an opt-in, stdout-only
+`apk-task-completion-receipt-v1` JSON receipt with a canonical SHA-256 digest.
+It binds task id, contract hash, epoch/baseline, reviewed SHA, build identity,
+required check summaries, review level/status, gate status, lifecycle tip and
+known omissions, using explicit observed, unverified and unavailable states.
+Reviewed SHA comes from passing review evidence when present and otherwise the
+completion subject; build identity comes only from verification evidence, so a
+current launcher is never proof of a historical build. A later HEAD with
+unchanged task content can validate contract identity while keeping the
+reviewed SHA historical and build identity unavailable.
+
+Only allowlisted fields are emitted: private paths, owners, reviewers, prompts,
+commands/arguments, tokens, logs and arbitrary summaries are omitted by default.
+Missing proof can never appear as an observed pass. Checking a receipt against
+an explicit local revision and independently supplied identity recomputes the
+digest and reports missing source/card, changed digest, ambiguous branch,
+contract mismatch, stale review, failed gate/check proof and unavailable or
+mismatched build identity. Check exits nonzero unless fully verified and never
+writes journals, publishes refs or creates a reporting channel; a receipt
+cannot become gate evidence, restore ownership or authenticate its publisher.
+Existing worker and collaboration snapshot readers remain compatible.

@@ -6,6 +6,33 @@ The [implementation handoff](handoff/v0.6.13.md) covers 0458–0483.
 Keep v0.6.12 as the validated installation until separate qualification
 and promotion. Require consumer scenarios and paired measurements before freeze.
 
+### 0475 · Minimal completion receipts
+
+Added stdout-only `apk task receipt <task-id> [--candidate <full-sha>]`
+(`apk-task-completion-receipt-v1`) and read-only
+`apk task receipt check <file> --rev <revision> --identity <identity>`.
+Receipts use a canonical SHA-256 digest and allowlisted fields only: task id,
+contract hash, epoch/baseline, reviewed SHA, build identity, required check
+summaries, review level/status, gate status, lifecycle tip and known omissions,
+with observed/unverified/unavailable statuses. Reviewed SHA comes from passing
+review evidence when available (otherwise completion subject); build identity
+comes only from verification evidence, so a later HEAD with unchanged task
+content keeps the reviewed SHA historical and reports historical build identity
+unavailable rather than trusting the current launcher. Redaction tests keep
+private paths, owners, reviewers, prompts, commands/arguments, tokens, logs and
+summaries out of the receipt. Check verifies digest, explicit local revision,
+contract, candidate ancestry, review freshness, check/gate proof and supplied
+identity, reporting changed digest, missing source/card, ambiguous branch,
+stale review and unavailable proof. It writes no journals or refs and cannot
+create gate evidence, ownership or publisher identity.
+
+Named `0613-0475` regressions in `src/core/tasks/task.test.ts` and
+`src/cli/cli.test.ts` cover progress-only claims, real current evidence,
+previous epochs, later HEAD/unchanged content, reviewed-SHA provenance,
+unavailable historical build identity, redaction, changed digest, missing
+source/card, ambiguous branch, stale review, identity mismatch and read-only
+stdout behavior.
+
 ### 0474 · Cross-branch task identity comparison
 
 Added opt-in read-only `apk tasks compare` (`apk-task-branch-compare-v1`),

@@ -94,6 +94,41 @@ budget with a three-second limit per call. Keep each ID unique across
 both collections. A link, a nested tree, invalid UTF-8, an unsupported
 card, an ambiguous ID or incomplete object access stops the read.
 
+## Export and check a minimal completion receipt
+
+When cards or journals remain private or unpublished, an owner can emit a
+minimal, versioned `apk-task-completion-receipt-v1` JSON receipt to stdout.
+Nothing is written to disk, journals are not appended, and no branch is
+published or updated. The receipt binds the task id, material contract hash,
+epoch/baseline identity, reviewed SHA (taken from passing review evidence when
+available, otherwise completion subject), declared build identity from
+verification evidence, required check summaries, review level/status, gate
+status, lifecycle tip and known omissions. Each section separates `observed`,
+`unverified` and `unavailable`. Private paths, owners, reviewers, prompts,
+commands/arguments, tokens, log contents and arbitrary summaries are omitted
+by default; only allowlisted fields appear. A missing proof can never appear
+as an observed pass, and the receipt cannot become gate evidence, restore
+ownership or prove the identity of its publisher.
+
+```sh
+apk task receipt 0007 > receipt.json
+apk task receipt check receipt.json --rev <full-local-revision> \
+  --identity <independently-supplied-build-identity> --json
+```
+
+Export reads the selected task and candidate evidence only. Check verifies the
+canonical digest, allowlisted schema, exact local revision, task contract
+match, reviewed-SHA ancestry, current review, required check proof, gate and
+the independently supplied build identity. It reports missing sources or
+cards, changed digests, ambiguous branch/revision resolution, stale reviews
+and unavailable historical build identity; a later HEAD with unchanged task
+content can validate contract identity while the reviewed SHA remains
+historical. The current launcher alone is never treated as proof of the
+historical build identity. `remoteFreshness` is never claimed. Check exits
+nonzero unless the receipt is fully verified; it never mutates the repository
+or creates an automatic reporting channel. Old worker and snapshot readers
+remain unchanged.
+
 ## Publish a development snapshot manually
 
 Only the authorized maintainer in the canonical checkout selects public

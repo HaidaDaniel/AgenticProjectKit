@@ -8046,3 +8046,105 @@ test("0613-0474 CLI tasks compare reports pinned branch evidence read-only and f
     assert.equal((await execFileAsync("git", ["status", "--porcelain"], { cwd: directory })).stdout, "");
   });
 });
+
+
+test("0613-0475 CLI exports redacted receipt to stdout and checks digest, revision and build identity read-only", { timeout: 90_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    await initGitRepo(directory);
+    const git = (...args: string[]) => execFileAsync("git", args, { cwd: directory });
+    const baseSha = (await git("rev-parse", "HEAD")).stdout.trim();
+    await mkdir(join(directory, ".tasks"), { recursive: true });
+    const card = [
+      "# Task 0001 - Receipt CLI", "", "State: todo", "Owner: none", "Mode: maintenance", "Lane: maintenance",
+      "Scope: docs", "Risk: low", "Parallel: false", "Depends on: none", "Tags: none", "",
+      "## Goal", "", "SECRET_GOAL_TOKEN", "", "## Context files", "", "- README.md", "",
+      "## Files allowed to edit", "", "- README.md", "", "## Files forbidden to edit", "", "- package.json", "",
+      "## Steps", "", "1. Change README.", "", "## Acceptance criteria", "", "- It works.", "",
+      "## Verification commands", "", "- true", "", "## Documentation updates", "", "- docs/progress.md", "",
+      "## Notes", "", "- SECRET_NOTE_TOKEN", "",
+    ].join("\n");
+    await writeFile(join(directory, ".tasks/0001-receipt.md"), card);
+    await git("add", "--", ".gitignore", ".tasks/0001-receipt.md");
+    await git("commit", "-qm", "task");
+    for (const args of [
+      ["agent", "register", "--id", "secret-owner", "--platform", "generic", "--model", "fixture"],
+      ["claim", "0001", "--owner", "secret-owner"],
+    ]) {
+      const result = await runCli(args, directory);
+      assert.equal(result.exitCode, 0, result.stderr + result.stdout);
+    }
+    await writeFile(join(directory, "README.md"), "candidate\n");
+    await git("add", "README.md");
+    await git("commit", "-qm", "candidate");
+    const candidateSha = (await git("rev-parse", "HEAD")).stdout.trim();
+    const verified = await runCli(["task", "verify", "0001", "--owner", "secret-owner"], directory);
+    assert.equal(verified.exitCode, 0, verified.stderr + verified.stdout);
+    const done = await runCli(["done", "0001", "--owner", "secret-owner"], directory);
+    assert.equal(done.exitCode, 0, done.stderr + done.stdout);
+    await git("add", "--", ".tasks/0001-receipt.md");
+    await git("commit", "-qm", "done card");
+    const head = (await git("rev-parse", "HEAD")).stdout.trim();
+    const evidencePath = join(directory, ".agentic/evidence.jsonl");
+    const evidenceBefore = await readFile(evidencePath, "utf8");
+    const refsBefore = (await git("for-each-ref", "--format=%(refname) %(objectname)")).stdout;
+    const exported = await runCli(["task", "receipt", "0001"], directory);
+    assert.equal(exported.exitCode, 0, exported.stderr + exported.stdout);
+    assert.equal(exported.stderr, "");
+    const receipt = JSON.parse(exported.stdout) as {
+      protocol: string; status: string; candidate: { reviewedSha: string }; build: { status: string };
+      gate: { status: string }; digest: string; lifecycleTip: { sha: string };
+    };
+    assert.equal(receipt.protocol, "apk-task-completion-receipt-v1");
+    assert.equal(receipt.status, "observed");
+    assert.equal(receipt.candidate.reviewedSha, candidateSha);
+    assert.equal(receipt.build.status, "unavailable");
+    assert.equal(receipt.gate.status, "pass");
+    assert.equal(receipt.lifecycleTip.sha, head);
+    assert.doesNotMatch(exported.stdout, /SECRET_GOAL_TOKEN|SECRET_NOTE_TOKEN|secret-owner|README\.md/);
+    const receiptPath = join(directory, "tmp-receipt.json");
+    await writeFile(receiptPath, exported.stdout);
+    const checked = await runCli([
+      "task", "receipt", "check", "tmp-receipt.json", "--rev", head, "--identity", "fixture-build@1", "--json",
+    ], directory);
+    assert.equal(checked.exitCode, 1, checked.stderr + checked.stdout);
+    const checkedJson = JSON.parse(checked.stdout) as {
+      valid: boolean; verified: boolean; digest: string; contract: { matches: boolean };
+      identity: { receiptStatus: string }; candidate: { relation: string }; issues: string[];
+    };
+    assert.equal(checkedJson.valid, true);
+    assert.equal(checkedJson.verified, false);
+    assert.equal(checkedJson.digest, "ok");
+    assert.equal(checkedJson.contract.matches, true);
+    assert.equal(checkedJson.identity.receiptStatus, "unavailable");
+    assert.equal(checkedJson.candidate.relation, "ancestor");
+    assert.ok(checkedJson.issues.some((issue) => /build identity/i.test(issue)));
+    const tampered = JSON.parse(exported.stdout) as { gate: { blockers: number } };
+    tampered.gate.blockers += 2;
+    await writeFile(receiptPath, JSON.stringify(tampered));
+    const changed = await runCli([
+      "task", "receipt", "check", "tmp-receipt.json", "--rev", head, "--identity", "fixture-build@1", "--json",
+    ], directory);
+    assert.equal(changed.exitCode, 1);
+    const changedJson = JSON.parse(changed.stdout) as { valid: boolean; digest: string; issues: string[] };
+    assert.equal(changedJson.valid, false);
+    assert.equal(changedJson.digest, "changed");
+    assert.ok(changedJson.issues.some((issue) => /digest changed/i.test(issue)));
+    const missing = await runCli([
+      "task", "receipt", "check", "tmp-receipt.json", "--rev", baseSha, "--identity", "fixture-build@1", "--json",
+    ], directory);
+    assert.equal(missing.exitCode, 1);
+    const missingJson = JSON.parse(missing.stdout) as { valid: boolean; issues: string[] };
+    assert.equal(missingJson.valid, false, "tampered receipt remains invalid");
+    await writeFile(receiptPath, exported.stdout);
+    const missingClean = await runCli([
+      "task", "receipt", "check", "tmp-receipt.json", "--rev", baseSha, "--identity", "fixture-build@1", "--json",
+    ], directory);
+    assert.equal(missingClean.exitCode, 1);
+    const missingJson2 = JSON.parse(missingClean.stdout) as { valid: boolean; issues: string[] };
+    assert.equal(missingJson2.valid, true);
+    assert.ok(missingJson2.issues.some((issue) => /missing|contract/i.test(issue)));
+    assert.equal(await readFile(evidencePath, "utf8"), evidenceBefore);
+    assert.equal((await git("for-each-ref", "--format=%(refname) %(objectname)")).stdout, refsBefore);
+    await rm(receiptPath);
+  });
+});
