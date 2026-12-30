@@ -11,7 +11,7 @@ project or authorize any rollout.
 Check the verified build for [API v1](../api-v1.md) before replacing
 private imports. Compare `tasks inspect` JSON with the existing queue
 on identical cards, including archived and missing inputs. Move Node
-clients to `agentic-project-kit/api/v1`. Keep the CLI JSON alternative
+clients to `agentic-project-kit/dist/api/v1.js`. Keep the CLI JSON alternative
 for non-JavaScript clients. Treat an unavailable module or unsupported
 protocol as a capability mismatch. Keep existing operations on their
 original profile through settlement and rollback.

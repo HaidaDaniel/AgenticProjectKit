@@ -9,7 +9,10 @@ and promotion. Require consumer scenarios and paired measurements before freeze.
 ### 0466 · Installed task API
 
 The prior offline installation resolved the private parser with and
-without its extension, but the public subpath was missing. A new
+without its extension. It had no v1 module. The first candidate's
+exports map broke legacy directory resolution with a trailing slash.
+Removing the map restored both the package root and all distribution
+directories with and without a slash in the installed probe. A new
 isolated install and frozen reinstall passed with the same lockfile,
 all three launchers, 140 exact distribution files and no source tree
 in the package. The client resolved v1 inside its own installation.

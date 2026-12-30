@@ -3164,9 +3164,10 @@ in claim, verification or completion.
 
 The CLI root runs a command on import. Planning clients need a stable
 module that reads a specified project without dispatching commands.
-Publish `agentic-project-kit/api/v1` with explicit named exports.
+Publish `agentic-project-kit/dist/api/v1.js` with explicit named exports.
 Keep the CLI root, aliases, manifest access, distribution paths and
-legacy Node directory and extensionless resolution. Retain the open
-package wildcard. Compare export mappings in declaration order during
-installation checks because conditions can be order-sensitive. Test
-the packed module and CLI together in a fresh offline consumer.
+legacy Node directory and extensionless resolution. Leave the package
+without an `exports` map. Even a wildcard map breaks CommonJS directory
+requests ending in a slash. Guarantee this single public subpath within
+the byte-verified distribution, check the manifest against redirects
+and test the packed module and CLI in a fresh offline consumer.

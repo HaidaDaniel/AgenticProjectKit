@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join, resolve, sep } from "node:path";
 import { test } from "node:test";
 import { homedir } from "node:os";
 import { assertModuleSurface, compareDistTrees, hashDirectory, hashText, packLocalPackage } from "./standalone-qualification.mjs";
@@ -369,7 +369,7 @@ test("0613-0466 offline installed ESM API matches JSON and preserves package pat
   install("--frozen-lockfile");
   assert.equal(read(join(root, "pnpm-lock.yaml")), lock);
   const installed = realpathSync(join(root, "node_modules", name));
-  assert.ok(installed.startsWith(join(root, "node_modules") + "/"));
+  assert.ok(installed.startsWith(join(root, "node_modules") + sep));
   assert.equal(existsSync(join(installed, "src")), false);
   assertModuleSurface(packed.manifest, JSON.parse(read(join(installed, "package.json"))));
   const dist = await compareDistTrees(resolve("dist"), join(installed, "dist"));
@@ -390,18 +390,23 @@ test("0613-0466 offline installed ESM API matches JSON and preserves package pat
     const options = JSON.parse(process.argv[3]);
     // Dispatch would mutate a project, print usage or set a failing exit code.
     process.argv.splice(2, Infinity, "agent", "register", "--id", "unexpected", "--platform", "generic", "--model", "fixture");
-    const api = await import("agentic-project-kit/api/v1");
+    const api = await import("agentic-project-kit/dist/api/v1.js");
     const key = "agentic-project-kit";
     const resolve = createRequire(import.meta.url).resolve;
-    assert.equal(fileURLToPath(import.meta.resolve(key + "/api/v1")), join(installed, "dist/api/v1.js"));
+    assert.equal(fileURLToPath(import.meta.resolve(key + "/dist/api/v1.js")), join(installed, "dist/api/v1.js"));
     assert.equal(resolve(key), join(installed, "dist/cli/index.js"));
+    assert.equal(resolve(key + "/"), resolve(key));
+    assert.equal(resolve(key + "/package"), join(installed, "package.json"));
     assert.equal(resolve(key + "/package.json"), join(installed, "package.json"));
     for (const path of JSON.parse(process.env.DIST_PATHS)) {
       const full = join(installed, "dist", path);
       const specifier = key + "/dist/" + path;
       assert.equal(resolve(specifier), full);
       if (path.endsWith(".js")) assert.equal(resolve(specifier.slice(0, -3)), full);
-      if (path.endsWith("/index.js")) assert.equal(resolve(specifier.slice(0, -9)), full);
+      if (path.endsWith("/index.js")) {
+        assert.equal(resolve(specifier.slice(0, -9)), full);
+        assert.equal(resolve(specifier.slice(0, -8)), full);
+      }
     }
     const legacy = await import("agentic-project-kit/dist/core/tasks/index.js");
     assert.equal(api.parseTaskMarkdown, legacy.parseTaskMarkdown);

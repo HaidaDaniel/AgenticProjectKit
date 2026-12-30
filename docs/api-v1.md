@@ -1,14 +1,16 @@
 # APK task API v1
 
-Use the installed ESM subpath `agentic-project-kit/api/v1` from a Node
+Use the installed ESM subpath `agentic-project-kit/dist/api/v1.js` from a Node
 consumer. Select a [verified package](guides/installation-identity.md)
 that supplies this API. Earlier builds, including the v0.6.12 control,
 do not supply it. The package root still starts the CLI.
+The full subpath above is part of the v1 compatibility contract. The
+layout of other compiled modules remains an implementation detail.
 
 ## Read a queue
 
 ```js
-import { inspectTasks, TASK_INSPECT_PROTOCOL } from "agentic-project-kit/api/v1";
+import { inspectTasks, TASK_INSPECT_PROTOCOL } from "agentic-project-kit/dist/api/v1.js";
 
 const view = await inspectTasks(process.cwd(), {
   all: true,

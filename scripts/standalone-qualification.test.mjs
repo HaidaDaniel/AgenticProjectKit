@@ -774,15 +774,15 @@ test("redacted fixture paths do not hide a separate absolute argument or leaked 
   });
 });
 
-test("module identity preserves legacy absence and rejects redirected or reordered public exports", () => {
+test("0613-0466 module identity preserves legacy absence and rejects redirected or reordered public exports", () => {
   const legacy = { type: "module", main: "dist/cli/index.js", files: ["dist", "README.md"] };
-  const current = { ...legacy, exports: { "./api/v1": "./dist/api/v1.js", "./*": "./*" } };
+  const current = { ...legacy, exports: { "./dist/api/v1.js": "./dist/api/v1.js", "./*": "./*" } };
   assert.doesNotThrow(() => assertModuleSurface(legacy, structuredClone(legacy)));
   assert.doesNotThrow(() => assertModuleSurface(current, structuredClone(current)));
   assert.throws(() => assertModuleSurface(legacy, current), /exports/);
   assert.throws(() => assertModuleSurface(current, legacy), /exports/);
   for (const [name, value] of Object.entries({
-    type: "commonjs", main: "other.js", files: ["dist", "src"], exports: { "./api/v1": "./dist/cli/index.js" },
+    type: "commonjs", main: "other.js", files: ["dist", "src"], exports: { "./dist/api/v1.js": "./dist/cli/index.js" },
   })) assert.throws(() => assertModuleSurface(current, { ...current, [name]: value }), new RegExp(name));
   const conditions = { require: "./first.js", default: "./second.js" };
   assert.throws(() => assertModuleSurface({ exports: { ".": conditions } },
