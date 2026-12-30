@@ -1,6 +1,6 @@
 # Task 0462 - v0.6.13 Preview upgrades and identify incompatible consumers
 
-State: doing
+State: done
 Owner: apk-v0613
 Mode: maintenance
 Lane: maintenance
