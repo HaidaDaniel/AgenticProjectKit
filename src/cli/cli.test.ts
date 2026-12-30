@@ -7755,3 +7755,43 @@ test("0613-0468 preview enforces worker-v1 path limits before a claim even when 
     }
   });
 });
+
+test("0613-0469 CLI reports streaming progress and refuses incomplete scans", { timeout: 60_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    await mkdir(join(directory, ".tasks"), { recursive: true });
+    await writeFile(
+      join(directory, ".tasks", "0001-done-task.md"),
+      buildTaskMarkdown("0001", "Done Task", "done", "archive"),
+      "utf8",
+    );
+    await mkdir(join(directory, "src"), { recursive: true });
+    for (let index = 0; index < 1023; index += 1) await writeFile(join(directory, "src", `f${index}.txt`), "x");
+    const result = await runCli(["task", "archive", "0001"], directory);
+    assert.equal(result.exitCode, 0, result.stderr + result.stdout);
+    assert.match(result.stdout, /Archived: 0001/);
+    assert.match(result.stderr, /Archive scan: 1024 files, \d+ bytes, \d+ repeated inputs\./);
+    await assert.doesNotReject(() => readFile(join(directory, ".tasks/archive/0001-done-task.md")));
+  });
+
+  await withTempDirectory(async (directory) => {
+    await mkdir(join(directory, ".tasks"), { recursive: true });
+    await writeFile(
+      join(directory, ".tasks", "0001-done-task.md"),
+      buildTaskMarkdown("0001", "Done Task", "done", "archive"),
+      "utf8",
+    );
+    await mkdir(join(directory, "src"), { recursive: true });
+    await symlink("outside-target", join(directory, "src", "link"));
+    const preview = await runCli(["task", "archive", "0001", "--preview"], directory);
+    assert.equal(preview.exitCode, 0, preview.stderr);
+    assert.match(preview.stdout, /Literal references: incomplete/);
+    assert.match(preview.stdout, /Archive reference scan incomplete/);
+    assert.match(preview.stdout, /symbolic link src\/link/);
+    assert.ok(await readFile(join(directory, ".tasks/0001-done-task.md")));
+    const applied = await runCli(["task", "archive", "0001", "--apply"], directory);
+    assert.equal(applied.exitCode, 1);
+    assert.match(applied.stderr, /cannot be archived safely|Archive reference scan incomplete/);
+    assert.ok(await readFile(join(directory, ".tasks/0001-done-task.md")));
+    await assert.rejects(() => stat(join(directory, ".tasks/archive/0001-done-task.md")), /ENOENT/);
+  });
+});

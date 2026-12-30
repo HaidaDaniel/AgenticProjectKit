@@ -6,22 +6,37 @@ The [implementation handoff](handoff/v0.6.13.md) covers 0458–0483.
 Keep v0.6.12 as the validated installation until separate qualification
 and promotion. Require consumer scenarios and paired measurements before freeze.
 
-### 0469 · Archive reference scanning in progress
+### 0469 · Streaming archive reference scanning
 
-Paused at the operator's request with the task still owned and in progress.
 The original scanner refused three separate fixtures containing one
 1,048,577-byte file, seventeen 1 MiB files and 4,097 one-byte files.
 The streaming implementation previewed and archived each fixture with
 identical task bytes. Including the card, the previews read 1,052,959,
-17,830,174 and 8,479 bytes respectively. The processes peaked at 67,688,
+17,830,174 and 8,479 bytes respectively. The first mutation check read
+4,096 duplicate one-byte inputs once and reused their search result
+after checking each file's bytes. The processes peaked at 67,688,
 69,556 and 102,872 KiB RSS through apply on Linux with Node 22.24.0.
-The last preview reused 4,096 matches after checking file contents.
 
-The build and 33 existing archive tests passed locally. Resume by
-checking changes during the final Git safety probes and adding the
-task's named core and CLI regressions, including interrupted reads,
-boundary matches and concurrent edits. Documentation, canonical
-verification, independent review and gate remain open.
+The first implementation still scanned every repository file once per
+moved task during `--all` apply. A 1,024-file fixture with 1,10 and 100
+terminal tasks measured 3,12 and 102 full content-scan progress events
+(times 0.71, 2.39 and 21.93 s; peak RSS 163,100, 167,632 and 193,580
+KiB on Node 26.15.0). The corrected batch apply keeps two content scans
+(preview and final revalidation) for all three batch sizes: 2,2 and 2
+events, 0.55, 0.89 and 4.20 s, peak RSS 165,108, 170,604 and 174,256
+KiB. Per-move checks revalidate inventory, metadata, Git index,
+destination ignore rules and exact source hashes without rereading file
+content. These local timings are illustrative; no large fixture is
+checked into Git.
+
+Named core and CLI regressions cover all three legacy thresholds,
+cross-chunk matches in binary files and the last file with both path
+separators, unreadable paths, interrupted reads, changed indexes,
+modified/untracked/duplicate blobs, non-Git fallback, stale previews,
+concurrent edits during batch apply, Git ignore changes with rollback,
+progress output and incomplete previews. All existing archive tests
+passed after updating the Git wrapper probe count to match the reduced
+final probes. No model, remote service or release mutation ran.
 
 ### 0468 · Worker preview and guarded issuance
 

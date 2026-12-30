@@ -3187,3 +3187,26 @@ Keep the preview alongside the worker-v1 package in the issuance
 response. It has no run identifier, session, authority to mutate, or
 effect on verification and review budgets. Legacy work without either
 guard keeps its existing issuance path.
+
+## ADR-0165 - Stream archive reference checks with bounded freshness checks
+
+Task 0469 removes the 1 MiB per-file, 16 MiB aggregate, and 4,096-entry
+archive scan thresholds without staging large fixtures or trusting
+partial work. Reference matching streams 64 KiB windows with needle
+lookahead across chunk, line, binary, and path-separator boundaries.
+Explicit ceilings bound files, path bytes, directories, depth, aggregate
+bytes, matches, duplicate-result cache entries, and elapsed scan time.
+Progress reports files, bytes, and reused inputs; any unreadable,
+interrupted, missing, changed, or exhausted scan fails closed and
+blocks all candidates.
+
+A snapshot witnesses file and parent metadata plus the Git index.
+Preview and final apply share the same content scan and each move
+revalidates that snapshot, destination ignore safety, and the exact
+source hash before replacing the byte-identical path, rolling back on
+failure. Batch apply therefore performs two content scans regardless of
+the number of moved tasks instead of one full scan per task; per-move
+metadata and Git checks remain proportional to moved tasks. Freshness
+and data-preservation checks are not relaxed. Duplicate search results
+are reused only for identical bytes under the same literal set and only
+after file identity, metadata, and working-tree reads agree.

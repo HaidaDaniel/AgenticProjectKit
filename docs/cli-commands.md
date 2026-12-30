@@ -262,6 +262,7 @@ pnpm exec apkit task create --title "Add Feature" --goal "Implement the smallest
 pnpm exec apkit task create --template bugfix --title "Fix Parser" --scope cli --allowed src/cli/index.ts
 ```
 
+`apkit task archive` reports periodic streaming scan progress on stderr. Incomplete scans display `Literal references: incomplete` and block moves; batch apply uses two content scans for the whole batch and rechecks inventory, metadata, Git index, ignore rules and source hashes before each move.
 `apkit export` skips existing files by default. Use `--force` to overwrite generated instruction files.
 `apkit sync` is check-only by default. Use `--write` to update missing or stale generated files.
 `apkit adopt --preview`/`--dry-run` reports compatibility, legacy versus gated task contracts, and every proposed create/update without writing. `apkit adopt --apply` explicitly adds the current config schema marker to a legacy config while preserving all keys, creates only missing kit files, and is idempotent. Existing customized instructions and task Markdown are never overwritten; unsupported future config schemas fail closed.

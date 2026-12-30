@@ -14908,7 +14908,7 @@ const counter=${JSON.stringify(join(directory, ".git/check-count"))};
 if(process.argv[2]==='check-ignore') {
   let n=0;try{n=Number(readFileSync(counter,'utf8'));}catch{}
   writeFileSync(counter,String(++n));
-  if(n===6) writeFileSync(${JSON.stringify(join(directory, ".gitignore"))},'.tasks/archive/\\n');
+  if(n===4) writeFileSync(${JSON.stringify(join(directory, ".gitignore"))},'.tasks/archive/\\n');
 }
 const result=spawnSync(${JSON.stringify(realGit)},process.argv.slice(2),{stdio:'inherit'});process.exit(result.status??1);\n`);
     await chmod(wrapper, 0o755);
@@ -22185,5 +22185,305 @@ test("0613-0465 a parent swap at enumeration cannot substitute a shorter listing
       syncBuiltinESMExports();
     }
     assert.deepEqual(await inspect(), before);
+  });
+});
+
+test("0613-0469 archives clean corpora above each legacy scan threshold", { timeout: 90_000 }, async () => {
+  for (const kind of ["large-file", "aggregate", "many-files"] as const) {
+    await withTempDirectory(async (directory) => {
+      const taskPath = join(directory, ".tasks", "0001-done-large.md");
+      await writeTaskFile(taskPath, { ...TASK, id: "0001", title: "Done Large", state: "done", owner: "archive", dependsOn: [] });
+      await mkdir(join(directory, "src"), { recursive: true });
+      let expectedBytes = 0;
+      if (kind === "large-file") {
+        const big = Buffer.alloc(1_048_577, 0xfe);
+        await writeFile(join(directory, "src", "large.bin"), big);
+        expectedBytes = big.length;
+      } else if (kind === "aggregate") {
+        const part = Buffer.alloc(1024 * 1024, 0xfd);
+        for (let index = 0; index < 17; index += 1) await writeFile(join(directory, "src", `part-${index}.bin`), part);
+        expectedBytes = part.length * 17;
+      } else {
+        for (let index = 0; index < 4097; index += 1) await writeFile(join(directory, "src", `small-${index}.txt`), "x");
+      }
+      const before = await readFile(taskPath);
+      const preview = await previewArchiveTask(directory, ".tasks", "0001");
+      assert.equal(preview.scan.complete, true, `${kind}: ${preview.blockers.join("\n")}`);
+      assert.equal(preview.canArchive, true, `${kind}: ${preview.blockers.join("\n")}`);
+      if (expectedBytes) assert.ok(preview.scan.bytes >= expectedBytes, kind);
+      if (kind === "many-files") {
+        assert.ok(preview.scan.files >= 4098, `${kind}: ${preview.scan.files}`);
+        assert.equal(preview.scan.reused, 4096, kind);
+      }
+      const result = await archiveTask(directory, ".tasks", "0001");
+      assert.equal(result.archivePath, ".tasks/archive/0001-done-large.md");
+      assert.deepEqual(await readFile(join(directory, result.archivePath)), before);
+      await assert.rejects(() => readFile(taskPath), /ENOENT/);
+    });
+  }
+});
+
+test("0613-0469 detects cross-chunk binary and last-file references for both separators", async () => {
+  await withTempDirectory(async (directory) => {
+    const taskPath = join(directory, ".tasks", "0001-done-stream.md");
+    await writeTaskFile(taskPath, { ...TASK, id: "0001", title: "Done Stream", state: "done", owner: "archive", dependsOn: [] });
+    const literal = ".tasks/0001-done-stream.md";
+    const backslash = literal.replace(/\//g, "\\");
+    await mkdir(join(directory, "src"), { recursive: true });
+    const slashPrefix = Buffer.from([0xff, 0x00, 0x0a]);
+    const backslashPrefix = Buffer.from([0xff, 0x00, 0x0a, 0x0a]);
+    const slashStart = 65536 - 5;
+    const backslashStart = 65536 - 7;
+    assert.ok(slashStart > slashPrefix.length && backslashStart > backslashPrefix.length);
+    await writeFile(join(directory, "src", "a-cross-slash.bin"), Buffer.concat([
+      slashPrefix, Buffer.alloc(slashStart - slashPrefix.length, 0xfe), Buffer.from(literal),
+      Buffer.from("\n"), Buffer.from([0xff, 0x00]),
+    ]));
+    await writeFile(join(directory, "src", "b-cross-backslash.bin"), Buffer.concat([
+      backslashPrefix, Buffer.alloc(backslashStart - backslashPrefix.length, 0x00), Buffer.from(backslash),
+    ]));
+    await writeFile(join(directory, "z-last.txt"), `header\n${literal}\n`);
+
+    const preview = await previewArchiveTask(directory, ".tasks", "0001");
+    assert.equal(preview.scan.complete, true, preview.blockers.join("\n"));
+    assert.equal(preview.canArchive, false);
+    const slash = preview.references.find((reference) => reference.path === "src/a-cross-slash.bin");
+    assert.equal(slash?.line, 2);
+    assert.equal(slash?.literal, literal);
+    const back = preview.references.find((reference) => reference.path === "src/b-cross-backslash.bin");
+    assert.equal(back?.line, 3);
+    assert.equal(back?.literal, backslash);
+    const last = preview.references.find((reference) => reference.path === "z-last.txt");
+    assert.equal(last?.line, 2);
+    assert.equal(last?.literal, literal);
+
+    const before = await readFile(taskPath);
+    await assert.rejects(() => archiveTask(directory, ".tasks", "0001"), /literal reference/);
+    assert.deepEqual(await readFile(taskPath), before);
+    await assert.rejects(() => stat(join(directory, ".tasks/archive/0001-done-stream.md")), /ENOENT/);
+  });
+});
+
+test("0613-0469 fails closed on unreadable paths and interrupted reads without mutation", async () => {
+  await withTempDirectory(async (directory) => {
+    const taskPath = join(directory, ".tasks", "0001-done-read.md");
+    await writeTaskFile(taskPath, { ...TASK, id: "0001", title: "Done Read", state: "done", owner: "archive", dependsOn: [] });
+    await mkdir(join(directory, "src"), { recursive: true });
+    const unreadable = join(directory, "src", "unreadable.txt");
+    await writeFile(unreadable, "no reference\n");
+    const originalOpen = fsPromises.open;
+    fsPromises.open = (async (...args: Parameters<typeof originalOpen>) => {
+      if (String(args[0]) === unreadable) throw Object.assign(new Error("permission denied"), { code: "EACCES" });
+      return originalOpen(...args);
+    }) as typeof originalOpen;
+    syncBuiltinESMExports();
+    try {
+      const preview = await previewArchiveTask(directory, ".tasks", "0001");
+      assert.equal(preview.scan.complete, false);
+      assert.equal(preview.canArchive, false);
+      assert.match(preview.blockers.join("\n"), /unreadable\.txt/);
+      assert.match(preview.blockers.join("\n"), /EACCES|permission denied/);
+      await assert.rejects(() => archiveTask(directory, ".tasks", "0001"), /cannot be archived safely/);
+      assert.ok(await readFile(taskPath));
+      await assert.rejects(() => stat(join(directory, ".tasks/archive/0001-done-read.md")), /ENOENT/);
+    } finally {
+      fsPromises.open = originalOpen;
+      syncBuiltinESMExports();
+    }
+  });
+
+  await withTempDirectory(async (directory) => {
+    const taskPath = join(directory, ".tasks", "0001-done-interrupted.md");
+    await writeTaskFile(taskPath, { ...TASK, id: "0001", title: "Done Interrupted", state: "done", owner: "archive", dependsOn: [] });
+    await mkdir(join(directory, "src"), { recursive: true });
+    const large = join(directory, "src", "interrupted.bin");
+    await writeFile(large, Buffer.alloc(200 * 1024, 0x7f));
+    const originalOpen = fsPromises.open;
+    fsPromises.open = (async (...args: Parameters<typeof originalOpen>) => {
+      const handle = await originalOpen(...args);
+      if (String(args[0]) === large) {
+        const read = handle.read.bind(handle);
+        let calls = 0;
+        handle.read = (async (...input: Parameters<typeof read>) => {
+          calls += 1;
+          if (calls === 2) throw Object.assign(new Error("interrupted read"), { code: "EIO" });
+          return read(...input);
+        }) as typeof handle.read;
+      }
+      return handle;
+    }) as typeof originalOpen;
+    syncBuiltinESMExports();
+    try {
+      const preview = await previewArchiveTask(directory, ".tasks", "0001");
+      assert.equal(preview.scan.complete, false);
+      assert.equal(preview.canArchive, false);
+      assert.ok(preview.scan.bytes > 0);
+      assert.match(preview.blockers.join("\n"), /Archive reference scan incomplete after \d+ files and \d+ bytes at "src\/interrupted\.bin".*interrupted read/);
+      await assert.rejects(() => archiveTask(directory, ".tasks", "0001"), /cannot be archived safely/);
+      assert.ok(await readFile(taskPath));
+      await assert.rejects(() => stat(join(directory, ".tasks/archive/0001-done-interrupted.md")), /ENOENT/);
+    } finally {
+      fsPromises.open = originalOpen;
+      syncBuiltinESMExports();
+    }
+  });
+});
+
+test("0613-0469 scans modified, untracked and duplicate working-tree content and rejects index changes", { timeout: 60_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    const taskPath = join(directory, ".tasks", "0001-done-git.md");
+    const literal = ".tasks/0001-done-git.md";
+    const backslash = literal.replace(/\//g, "\\");
+    await writeTaskFile(taskPath, { ...TASK, id: "0001", title: "Done Git", state: "done", owner: "archive", dependsOn: [] });
+    await mkdir(join(directory, "src"), { recursive: true });
+    await writeFile(join(directory, "src", "tracked.txt"), "clean\n");
+    const duplicate = Buffer.alloc(100 * 1024, 0x41);
+    await writeFile(join(directory, "src", "large-a.bin"), duplicate);
+    await writeFile(join(directory, "src", "large-b.bin"), duplicate);
+    const git = (...args: string[]) => execFileAsync("git", args, { cwd: directory });
+    await git("init", "--quiet");
+    await git("config", "user.name", "Archive fixture");
+    await git("config", "user.email", "archive@example.invalid");
+    await git("add", ".");
+    await git("commit", "-qm", "fixture");
+
+    const clean = await previewArchiveTask(directory, ".tasks", "0001");
+    assert.equal(clean.scan.complete, true, clean.blockers.join("\n"));
+    assert.equal(clean.canArchive, true, clean.blockers.join("\n"));
+    assert.ok(clean.scan.reused >= 1, "identical large blobs share one search result");
+
+    await writeFile(join(directory, "src", "tracked.txt"), `modified ${literal}\n`);
+    const modified = await previewArchiveTask(directory, ".tasks", "0001");
+    assert.equal(modified.canArchive, false);
+    assert.ok(modified.references.some((reference) => reference.path === "src/tracked.txt" && reference.line === 1));
+    await assert.rejects(() => archiveTask(directory, ".tasks", "0001"), /literal reference/);
+    assert.ok(await readFile(taskPath));
+    await writeFile(join(directory, "src", "tracked.txt"), "clean\n");
+
+    await writeFile(join(directory, "src", "untracked.txt"), `header\n${backslash}\n`);
+    const untracked = await previewArchiveTask(directory, ".tasks", "0001");
+    assert.equal(untracked.canArchive, false);
+    const untrackedRef = untracked.references.find((reference) => reference.path === "src/untracked.txt");
+    assert.equal(untrackedRef?.line, 2);
+    assert.equal(untrackedRef?.literal, backslash);
+    await rm(join(directory, "src", "untracked.txt"));
+
+    await writeFile(join(directory, "src", "large-b.bin"), Buffer.concat([
+      Buffer.alloc(100 * 1024 - Buffer.byteLength(literal), 0x42), Buffer.from(literal),
+    ]));
+    const changedDuplicate = await previewArchiveTask(directory, ".tasks", "0001");
+    assert.equal(changedDuplicate.canArchive, false);
+    assert.ok(changedDuplicate.references.some((reference) => reference.path === "src/large-b.bin"));
+    await writeFile(join(directory, "src", "large-b.bin"), duplicate);
+
+    const trackedPath = join(directory, "src", "tracked.txt");
+    const originalOpen = fsPromises.open;
+    let changedIndex = false;
+    fsPromises.open = (async (...args: Parameters<typeof originalOpen>) => {
+      if (!changedIndex && String(args[0]) === trackedPath) {
+        changedIndex = true;
+        await git("update-index", "--assume-unchanged", "src/tracked.txt");
+      }
+      return originalOpen(...args);
+    }) as typeof originalOpen;
+    syncBuiltinESMExports();
+    try {
+      const indexed = await previewArchiveTask(directory, ".tasks", "0001");
+      assert.equal(changedIndex, true);
+      assert.equal(indexed.scan.complete, false);
+      assert.equal(indexed.canArchive, false);
+      assert.match(indexed.blockers.join("\n"), /Archive inputs or Git index changed/);
+      assert.ok(await readFile(taskPath));
+      await git("update-index", "--no-assume-unchanged", "src/tracked.txt");
+      changedIndex = false;
+      await assert.rejects(() => archiveTask(directory, ".tasks", "0001"), /Archive (?:preview|inputs)[^.]*changed|cannot be archived safely/);
+      assert.ok(await readFile(taskPath));
+    } finally {
+      fsPromises.open = originalOpen;
+      syncBuiltinESMExports();
+    }
+  });
+});
+
+test("0613-0469 rejects stale previews, concurrent edits and Git ignore changes atomically", { timeout: 60_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    const taskPath = join(directory, ".tasks", "0001-done-stale.md");
+    await writeTaskFile(taskPath, { ...TASK, id: "0001", title: "Done Stale", state: "done", owner: "archive", dependsOn: [] });
+    await mkdir(join(directory, "src"), { recursive: true });
+    const preview = await previewArchiveTask(directory, ".tasks", "0001");
+    assert.equal(preview.canArchive, true, preview.blockers.join("\n"));
+    await writeFile(join(directory, "src", "late.txt"), "new .tasks/0001-done-stale.md reference\n");
+    await assert.rejects(() => archiveTask(directory, ".tasks", "0001"), /cannot be archived safely/);
+    assert.ok(await readFile(taskPath));
+    await assert.rejects(() => stat(join(directory, ".tasks/archive/0001-done-stale.md")), /ENOENT/);
+  });
+
+  await withTempDirectory(async (directory) => {
+    const first = join(directory, ".tasks", "0001-first.md");
+    const second = join(directory, ".tasks", "0002-second.md");
+    await writeTaskFile(first, { ...TASK, id: "0001", title: "First", state: "done", owner: "archive", dependsOn: [] });
+    await writeTaskFile(second, { ...TASK, id: "0002", title: "Second", state: "done", owner: "archive", dependsOn: [] });
+    await mkdir(join(directory, "src"), { recursive: true });
+    const reference = join(directory, "src", "ref.txt");
+    await writeFile(reference, "clean\n");
+    const originalUnlink = fsPromises.unlink;
+    let mutated = false;
+    fsPromises.unlink = (async (...args: Parameters<typeof originalUnlink>) => {
+      const result = await originalUnlink(...args);
+      if (!mutated && String(args[0]) === first) {
+        mutated = true;
+        await writeFile(reference, "concurrent .tasks/0002-second.md\n");
+      }
+      return result;
+    }) as typeof originalUnlink;
+    syncBuiltinESMExports();
+    try {
+      await assert.rejects(() => archiveAllTasks(directory, ".tasks"), /Archive inputs or Git index changed/);
+    } finally {
+      fsPromises.unlink = originalUnlink;
+      syncBuiltinESMExports();
+    }
+    assert.equal(mutated, true);
+    assert.ok(await readFile(first));
+    assert.ok(await readFile(second));
+    assert.match(await readFile(reference, "utf8"), /0002-second/);
+    assert.deepEqual(await readdir(join(directory, ".tasks", "archive")), []);
+  });
+
+  await withTempDirectory(async (directory) => {
+    await writeTaskFile(join(directory, ".tasks", "0001-first.md"), { ...TASK, id: "0001", title: "First", state: "done", owner: "archive", dependsOn: [] });
+    await writeTaskFile(join(directory, ".tasks", "0002-second.md"), { ...TASK, id: "0002", title: "Second", state: "canceled", owner: "archive", dependsOn: [] });
+    const git = (...args: string[]) => execFileAsync("git", args, { cwd: directory });
+    await git("init", "--quiet");
+    await git("config", "user.name", "Archive fixture");
+    await git("config", "user.email", "archive@example.invalid");
+    await git("add", ".");
+    await git("commit", "-qm", "fixture");
+    const bin = join(directory, ".git/bin");
+    await mkdir(bin);
+    const realGit = (await execFileAsync("which", ["git"])).stdout.trim();
+    const wrapper = join(bin, "git");
+    await writeFile(wrapper, `#!${process.execPath}\nconst {readFileSync,writeFileSync}=require('node:fs');
+const {spawnSync}=require('node:child_process');
+const counter=${JSON.stringify(join(directory, ".git/check-count"))};
+if(process.argv[2]==='check-ignore') {
+  let n=0;try{n=Number(readFileSync(counter,'utf8'));}catch{}
+  writeFileSync(counter,String(++n));
+  if(n===4) writeFileSync(${JSON.stringify(join(directory, ".gitignore"))},'.tasks/archive/\\n');
+}
+const result=spawnSync(${JSON.stringify(realGit)},process.argv.slice(2),{stdio:'inherit'});process.exit(result.status??1);\n`);
+    await chmod(wrapper, 0o755);
+    const index = await readFile(join(directory, ".git/index"));
+    const originalPath = process.env.PATH;
+    try {
+      process.env.PATH = `${bin}:${originalPath}`;
+      await assert.rejects(() => archiveAllTasks(directory, ".tasks"), /ignored by/);
+    } finally {
+      process.env.PATH = originalPath;
+    }
+    assert.ok(await readFile(join(directory, ".tasks/0001-first.md")));
+    assert.ok(await readFile(join(directory, ".tasks/0002-second.md")));
+    assert.deepEqual(await readdir(join(directory, ".tasks/archive")), []);
+    assert.deepEqual(await readFile(join(directory, ".git/index")), index);
   });
 });

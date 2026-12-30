@@ -971,28 +971,6 @@ function archivePlanError(plan) {
         ...plan.blockers.map((blocker) => `- ${blocker}`),
     ].join("\n"));
 }
-function archivePlanSafetySignature(plan, taskDirectory) {
-    const normalizedTaskDirectory = normalizeRepoPath(taskDirectory).replace(/\/$/, "");
-    const canonicalReferencePath = (path) => {
-        const normalized = normalizeRepoPath(path);
-        const archivePrefix = `${normalizedTaskDirectory}/archive/`;
-        return normalized.startsWith(archivePrefix)
-            ? `${normalizedTaskDirectory}/${normalized.slice(archivePrefix.length)}`
-            : normalized;
-    };
-    return JSON.stringify({
-        taskId: plan.taskId,
-        state: plan.state,
-        sourcePath: plan.sourcePath,
-        archivePath: plan.archivePath,
-        canArchive: plan.canArchive,
-        references: plan.references.map((reference) => ({
-            path: canonicalReferencePath(reference.path),
-            line: reference.line,
-            literal: reference.literal,
-        })),
-    });
-}
 async function fileSha256(path) {
     return createHash("sha256").update(await readFile(path)).digest("hex");
 }
@@ -1080,7 +1058,7 @@ async function inspectArchiveTasks(rootDirectory, taskDirectory, taskIds, progre
     return { plans, scan };
 }
 function requireSameArchiveInputs(expected, actual) {
-    if (!actual.stats.complete || actual.index !== expected.index
+    if (!expected.stats.complete || !actual.stats.complete || actual.index !== expected.index
         || actual.contents.size !== expected.contents.size
         || [...expected.contents].some(([path, digest]) => actual.contents.get(path) !== digest)) {
         throw new Error("Archive inputs or Git index changed. Re-run preview and apply.");
@@ -1109,6 +1087,7 @@ async function applyArchiveTasks(rootDirectory, taskDirectory, taskIds, progress
         if (currentPreview.plans.some((plan) => plan.canArchive)) {
             await resolveContainedRepositoryPath(rootDirectory, `${taskDirectory}/archive`, "directory");
             await mkdir(join(rootDirectory, taskDirectory, "archive"), { recursive: true });
+            await currentPreview.scan.acceptDirectory(join(rootDirectory, taskDirectory, "archive"));
         }
         const expectedSourceHashes = new Map();
         for (const plan of currentPreview.plans.filter((candidate) => candidate.canArchive)) {
@@ -1123,30 +1102,32 @@ async function applyArchiveTasks(rootDirectory, taskDirectory, taskIds, progress
             for (const plan of currentPreview.plans.filter((candidate) => candidate.canArchive)) {
                 const source = join(rootDirectory, plan.sourcePath);
                 const destination = join(rootDirectory, plan.archivePath);
+                const expectedHash = expectedSourceHashes.get(plan.taskId);
+                if (!expectedHash)
+                    throw new Error(`Archive source hash is unavailable for task ${plan.taskId}.`);
                 await resolveContainedRepositoryPath(rootDirectory, plan.sourcePath, "file");
                 await resolveContainedRepositoryPath(rootDirectory, plan.archivePath, "file");
-                const latest = await inspectArchiveTasks(rootDirectory, taskDirectory, [plan.taskId], progress);
-                const latestPlan = latest.plans[0];
-                requireSameArchiveInputs(currentPreview.scan, latest.scan);
-                if (archivePlanSafetySignature(latestPlan, taskDirectory) !== archivePlanSafetySignature(plan, taskDirectory)) {
-                    throw new Error(`Archive plan changed before mutation for task ${plan.taskId}; re-run the preview and apply the current plan.`);
+                if (currentPreview.scan.contents.get(plan.sourcePath) !== expectedHash) {
+                    throw new Error(`Archive source changed during preview for task ${plan.taskId}; re-run the preview and apply the current plan.`);
                 }
                 if (!(await pathExists(source)))
                     throw new Error(`Archive source no longer exists: ${plan.sourcePath}`);
-                if (await fileSha256(source) !== expectedSourceHashes.get(plan.taskId)) {
+                if (await fileSha256(source) !== expectedHash) {
                     throw new Error(`Archive source changed before mutation: ${plan.sourcePath}`);
+                }
+                if (await pathExists(destination)) {
+                    throw new Error(`Archive destination appeared before mutation: ${plan.archivePath}`);
                 }
                 const gitBlocker = (await inspectArchiveGitSafety(rootDirectory, [plan.archivePath])).get(plan.archivePath)?.blocker;
                 if (gitBlocker)
                     throw new Error(gitBlocker);
-                await latest.scan.validate();
+                await currentPreview.scan.validate();
                 await moveArchiveFile(source, destination);
-                // Advance only the expected path of this byte-preserving move.
-                currentPreview.scan.contents.set(plan.archivePath, expectedSourceHashes.get(plan.taskId));
-                currentPreview.scan.contents.delete(plan.sourcePath);
                 const result = { taskId: plan.taskId, sourcePath: plan.sourcePath, archivePath: plan.archivePath };
                 moved.push(result);
                 archived.push(result);
+                // Advance only the expected path of this byte-preserving move.
+                await currentPreview.scan.advanceMove(plan.sourcePath, plan.archivePath, expectedHash);
             }
         }
         catch (error) {

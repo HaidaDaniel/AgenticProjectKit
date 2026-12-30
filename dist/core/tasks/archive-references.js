@@ -1,11 +1,10 @@
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import { lstat, open, opendir, realpath } from "node:fs/promises";
-import { isAbsolute, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { observedExecFile } from "../perf/index.js";
 import { lifecycleGitArgs, lifecycleGitEnvironment, rejectGitAuthorityOverrides } from "../repository/lifecycle-sources.js";
 import { hasArchiveGitMarker } from "./archive-git-safety.js";
-import { TaskInventoryWitness } from "./diagnostics.js";
 const chunk = 64 * 1024;
 const limits = {
     files: 65536, pathBytes: 8 * 1024 * 1024, directories: 16384, depth: 64,
@@ -153,12 +152,112 @@ function matcher(taskDirectory, targets) {
     }
     return { overlap, search };
 }
+function snapshotFingerprint(info) {
+    return [info.dev, info.ino, info.mode, info.size, info.mtimeNs, info.ctimeNs].join(":");
+}
+class ArchiveSnapshot {
+    root;
+    versions = new Map();
+    paths = [];
+    constructor(root) {
+        this.root = root;
+    }
+    async version(path) {
+        try {
+            const info = await lstat(path, { bigint: true });
+            if (path === this.root) {
+                if (!info.isDirectory())
+                    throw new Error("Unexpected archive scan root.");
+            }
+            else if (!info.isDirectory() && !info.isFile()) {
+                throw new Error("Unexpected archive scan entry.");
+            }
+            return snapshotFingerprint(info);
+        }
+        catch (error) {
+            if (error.code === "ENOENT")
+                return "ENOENT";
+            throw error;
+        }
+    }
+    async observe(path) {
+        const parent = dirname(path);
+        if (path !== this.root && !this.versions.has(parent)) {
+            const rel = relative(this.root, path);
+            if (parent === path || rel === ".." || rel.startsWith(".." + sep) || isAbsolute(rel)) {
+                throw new Error("Outside the archive scan root.");
+            }
+            await this.observe(parent);
+        }
+        const version = await this.version(path);
+        if (this.versions.has(path) && this.versions.get(path) !== version)
+            throw new Error("Archive inputs changed.");
+        this.versions.set(path, version);
+        return version !== "ENOENT";
+    }
+    matches(path, info) {
+        return this.versions.get(path) === snapshotFingerprint(info);
+    }
+    async refresh(path) {
+        const version = await this.version(path);
+        this.versions.set(path, version);
+        return version;
+    }
+    async refreshPathAndAncestors(path) {
+        let current = path;
+        for (;;) {
+            const rel = relative(this.root, current);
+            if (rel === ".." || rel.startsWith(".." + sep) || isAbsolute(rel)) {
+                throw new Error("Outside the archive scan root.");
+            }
+            await this.refresh(current);
+            if (current === this.root)
+                return;
+            const parent = dirname(current);
+            if (parent === current)
+                throw new Error("Archive path has no repository root.");
+            current = parent;
+        }
+    }
+    async current(checkTime) {
+        let checked = 0;
+        checkTime();
+        for (const [path, expected] of this.versions) {
+            if (++checked % 256 === 0)
+                checkTime();
+            if (await this.version(path) !== expected)
+                return false;
+        }
+        return true;
+    }
+    async acceptDirectory(path) {
+        const version = await this.refresh(path);
+        if (version === "ENOENT")
+            throw new Error("Archive destination directory is missing.");
+        await this.refreshPathAndAncestors(dirname(path));
+    }
+    async acceptMove(source, destination) {
+        const sourcePath = join(this.root, source);
+        const destinationPath = join(this.root, destination);
+        const absent = await this.version(sourcePath);
+        if (absent !== "ENOENT")
+            throw new Error("Archive source changed during move.");
+        this.paths = [...this.paths.filter(path => path !== source), destination].sort();
+        this.versions.set(sourcePath, absent);
+        await this.refreshPathAndAncestors(destinationPath);
+    }
+}
 export async function scanArchiveReferences(directory, taskDirectory, targets, active, archived, progress) {
     const stats = { complete: false, files: 0, bytes: 0, reused: 0 };
     const references = new Map();
     const blockers = [];
     const contents = new Map();
-    const result = { stats, references, blockers, contents, index: undefined, validate: async () => { } };
+    const result = {
+        stats, references, blockers, contents, index: undefined,
+        validate: async () => { },
+        acceptDirectory: async () => { },
+        advanceMove: async () => { throw new Error("Archive scan has no candidates."); },
+    };
     if (!targets.length) {
         stats.complete = true;
         return result;
@@ -169,13 +268,18 @@ export async function scanArchiveReferences(directory, taskDirectory, targets, a
             throw new Error("Scan time limit exceeded.");
     };
     let current = "";
+    let cards = [...active, ...archived];
+    let snapshot;
+    let root = "";
     try {
-        const root = await realpath(directory);
-        const witness = new TaskInventoryWitness(root);
-        await witness.observe(root);
+        root = await realpath(directory);
+        snapshot = new ArchiveSnapshot(root);
+        if (!await snapshot.observe(root))
+            throw new Error("Missing archive scan root.");
         const index = result.index = await indexVersion(root);
-        const list = () => inventory(root, taskDirectory, [...active, ...archived], index !== undefined, checkTime);
-        const paths = await list();
+        const list = () => inventory(root, taskDirectory, cards, index !== undefined, checkTime);
+        snapshot.paths = await list();
+        const paths = snapshot.paths;
         const { overlap, search } = matcher(taskDirectory, targets);
         const data = Buffer.alloc(chunk + overlap);
         const activePaths = new Set(active);
@@ -184,17 +288,40 @@ export async function scanArchiveReferences(directory, taskDirectory, targets, a
         const cache = new Map();
         let count = 0;
         let nextBytes = 64 * 1024 * 1024;
+        result.validate = async () => {
+            checkTime();
+            if (!snapshot || await realpath(directory) !== root || JSON.stringify(await list()) !== JSON.stringify(snapshot.paths)
+                || !await snapshot.current(checkTime) || await indexVersion(root) !== index) {
+                throw new Error("Archive inputs or Git index changed. Re-run preview and apply.");
+            }
+            checkTime();
+        };
+        result.acceptDirectory = async (path) => {
+            if (!snapshot)
+                throw new Error("Archive scan is incomplete.");
+            checkTime();
+            await snapshot.acceptDirectory(path);
+        };
+        result.advanceMove = async (source, destination, digest) => {
+            if (!snapshot)
+                throw new Error("Archive scan is incomplete.");
+            checkTime();
+            await snapshot.acceptMove(source, destination);
+            cards = [...cards.filter(path => path !== source), destination];
+            contents.set(destination, digest);
+            contents.delete(source);
+        };
         for (const path of paths) {
             current = path;
             checkTime();
             const full = join(root, path);
-            if (!await witness.observe(full))
+            if (!await snapshot.observe(full))
                 throw new Error("Missing file.");
             const handle = await open(full, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
             let hits = [];
             try {
                 const info = await handle.stat({ bigint: true });
-                if (!info.isFile() || !witness.matches(full, info))
+                if (!info.isFile() || !snapshot.matches(full, info))
                     throw new Error("Changed or nonregular input.");
                 if (info.size > limits.bytes - stats.bytes)
                     throw new Error("512 MiB aggregate byte limit exceeded.");
@@ -225,7 +352,7 @@ export async function scanArchiveReferences(directory, taskDirectory, targets, a
                         progress?.({ ...stats });
                     }
                 }
-                if ((await handle.read(data, data.length - 1, 1, null)).bytesRead || !witness.matches(full, await handle.stat({ bigint: true }))) {
+                if ((await handle.read(data, data.length - 1, 1, null)).bytesRead || !snapshot.matches(full, await handle.stat({ bigint: true }))) {
                     throw new Error("File changed during scan.");
                 }
                 const digest = hash.digest("hex");
@@ -241,6 +368,15 @@ export async function scanArchiveReferences(directory, taskDirectory, targets, a
                         if (cache.size < limits.cache)
                             cache.set(digest, hits);
                     }
+                }
+                else {
+                    const prior = cache.get(digest);
+                    if (prior) {
+                        hits = prior;
+                        stats.reused++;
+                    }
+                    else if (cache.size < limits.cache)
+                        cache.set(digest, hits);
                 }
             }
             finally {
@@ -264,14 +400,6 @@ export async function scanArchiveReferences(directory, taskDirectory, targets, a
                 progress?.({ ...stats });
         }
         current = "";
-        result.validate = async () => {
-            checkTime();
-            if (await realpath(directory) !== root || JSON.stringify(await list()) !== JSON.stringify(paths)
-                || !await witness.current() || await indexVersion(root) !== index) {
-                throw new Error("Archive inputs or Git index changed. Re-run preview and apply.");
-            }
-            checkTime();
-        };
         await result.validate();
         stats.complete = true;
     }
