@@ -24,8 +24,8 @@ terminal tasks measured 3,12 and 102 full content-scan progress events
 KiB on Node 26.15.0). The corrected batch apply keeps four content
 passes (two streamed scan events plus two final content-verification
 passes) for all three batch sizes: 2,2 and 2 scan events, 4,4 and 4
-full content passes, 2.69, 2.79 and 11.07 s, peak RSS 200,784, 201,240
-and 214,236 KiB. Per-move checks revalidate inventory including ignored
+full content passes, 1.81, 2.21 and 10.79 s, peak RSS 196,692, 200,396
+and 215,136 KiB. Per-move checks revalidate inventory including ignored
 cards, metadata, Git index, destination ignore rules and exact source
 bytes after the metadata walk without rereading every repository file,
 verify the moved destination before accepting it, and verify rollback
@@ -50,7 +50,18 @@ the final content pass, binds parsed card inventory to scanned paths,
 shares one operation deadline across preview/apply and post-scan checks,
 searches retained bytes including overlap tails before publishing
 partial hits on interruption, and collapses duplicate-ID diagnostics.
-Named core and CLI regressions cover all legacy thresholds,
+A sixth independent review found cleanup deletion after a source removal
+on a later destination open, a third unlink call site changing the
+mutation-boundary pin, pre-existing archive collisions counted as new
+cards, duplicate-ID plan amplification, canArchive true with incomplete
+scan blockers after a late deadline, and dropped known reference
+diagnostics on revalidation failure. Cleanup now re-verifies both names
+through one deletion site and preserves surviving material, collision
+paths join the expected inventory, duplicate ids are rejected before
+reference expansion, scan blockers propagate to every plan, incomplete
+apply errors retain bounded known reference locations, and the
+mutation-boundary pin matches again. Named core and CLI regressions
+cover all legacy thresholds,
 cross-chunk binary and separator matches, last-file references,
 unreadable/interrupted reads, changed indexes, modified/untracked/
 duplicate blobs, non-Git fallback, stale previews, concurrent edits,

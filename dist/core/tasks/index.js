@@ -1119,11 +1119,33 @@ async function moveArchiveFile(root, sourcePath, destinationPath, identity, dige
             catch {
                 sourcePreserved = false;
             }
+            let canRemoveDestination = false;
+            let cleanupDetail = "";
             if (sourcePreserved) {
                 try {
                     await verifyArchiveMovedFile(root, destinationPath, identity, digest);
                     await verifyArchiveMovedFile(root, sourcePath, identity, digest);
                     await verifyArchiveMovedFile(root, destinationPath, identity, digest);
+                    await verifyArchiveMovedFile(root, sourcePath, identity, digest);
+                    canRemoveDestination = true;
+                }
+                catch (cleanupError) {
+                    cleanupDetail = archiveErrorMessage(cleanupError);
+                }
+            }
+            else {
+                const destinationInfo = await pathIdentity(destination);
+                const sourceInfo = destinationInfo ? await pathIdentity(source) : undefined;
+                if (destinationInfo && sourceInfo && sourceInfo.dev === destinationInfo.dev && sourceInfo.ino === destinationInfo.ino) {
+                    const sourceAgain = await pathIdentity(source);
+                    const destinationAgain = await pathIdentity(destination);
+                    canRemoveDestination = Boolean(sourceAgain && destinationAgain
+                        && sourceAgain.dev === sourceInfo.dev && sourceAgain.ino === sourceInfo.ino
+                        && destinationAgain.dev === sourceInfo.dev && destinationAgain.ino === sourceInfo.ino);
+                }
+            }
+            if (canRemoveDestination) {
+                try {
                     await unlink(destination);
                 }
                 catch (cleanupError) {
@@ -1131,24 +1153,7 @@ async function moveArchiveFile(root, sourcePath, destinationPath, identity, dige
                 }
                 throw error;
             }
-            const destinationInfo = await pathIdentity(destination);
-            const sourceInfo = destinationInfo ? await pathIdentity(source) : undefined;
-            if (destinationInfo && sourceInfo && sourceInfo.dev === destinationInfo.dev && sourceInfo.ino === destinationInfo.ino) {
-                const sourceAgain = await pathIdentity(source);
-                const destinationAgain = await pathIdentity(destination);
-                if (sourceAgain && destinationAgain
-                    && sourceAgain.dev === sourceInfo.dev && sourceAgain.ino === sourceInfo.ino
-                    && destinationAgain.dev === sourceInfo.dev && destinationAgain.ino === sourceInfo.ino) {
-                    try {
-                        await unlink(destination);
-                    }
-                    catch (cleanupError) {
-                        throw new Error(`${archiveErrorMessage(error)}; conflicting archive material preserved at ${destinationPath}: ${archiveErrorMessage(cleanupError)}`);
-                    }
-                    throw error;
-                }
-            }
-            throw new Error(`${archiveErrorMessage(error)}; original material is not preserved at ${sourcePath}; conflicting archive material preserved at ${destinationPath}`);
+            throw new Error(`${archiveErrorMessage(error)}; original material is not preserved at ${sourcePath}; conflicting archive material preserved at ${destinationPath}${cleanupDetail ? `: ${cleanupDetail}` : ""}`);
         }
         throw error;
     }
@@ -1185,6 +1190,14 @@ async function inspectArchiveTasks(rootDirectory, taskDirectory, taskIds, progre
     catch (error) {
         throw new Error(`Archive task inventory cannot be read safely: ${archiveErrorMessage(error)} Check inputs and re-run preview.`);
     }
+    const activeIdCounts = new Map();
+    for (const file of activeFiles)
+        activeIdCounts.set(file.task.id, (activeIdCounts.get(file.task.id) ?? 0) + 1);
+    const duplicateActiveIds = [...activeIdCounts].filter(([, count]) => count > 1).map(([taskId]) => taskId);
+    if (duplicateActiveIds.length > 0) {
+        const shown = duplicateActiveIds.slice(0, 8).join(", ");
+        throw new Error(`Multiple active task files share ${duplicateActiveIds.length} task id(s): ${shown}${duplicateActiveIds.length > 8 ? ", ..." : ""}; archive preview cannot safely choose one.`);
+    }
     const candidates = taskIds === undefined
         ? activeFiles.filter((file) => isArchiveTerminalState(file.task.state))
         : taskIds.map((taskId) => {
@@ -1205,14 +1218,6 @@ async function inspectArchiveTasks(rootDirectory, taskDirectory, taskIds, progre
     }
     let archivedFiles = [];
     const archiveBlockers = [];
-    const activeIdCounts = new Map();
-    for (const file of activeFiles)
-        activeIdCounts.set(file.task.id, (activeIdCounts.get(file.task.id) ?? 0) + 1);
-    const duplicateActiveIds = [...activeIdCounts].filter(([, count]) => count > 1).map(([taskId]) => taskId);
-    if (duplicateActiveIds.length > 0) {
-        const shown = duplicateActiveIds.slice(0, 8).join(", ");
-        archiveBlockers.push(`Multiple active task files share ${duplicateActiveIds.length} task id(s): ${shown}${duplicateActiveIds.length > 8 ? ", ..." : ""}; archive preview cannot safely choose one.`);
-    }
     try {
         archivedFiles = candidates.length === 0
             ? []
@@ -1237,6 +1242,8 @@ async function inspectArchiveTasks(rootDirectory, taskDirectory, taskIds, progre
     noteDeadline();
     if (scan.stats.complete) {
         const parsedCards = new Set([...activeFiles, ...archivedFiles].map(name));
+        for (const existing of existingArchivePaths)
+            parsedCards.add(archiveRelativePath(root, existing));
         const scanCards = new Set(scan.paths().filter((path) => {
             const prefix = normalizeRepoPath(taskDirectory).replace(/\/$/, "") + "/";
             return path.startsWith(prefix) && path.endsWith(".md")
@@ -1321,6 +1328,14 @@ async function inspectArchiveTasks(rootDirectory, taskDirectory, taskIds, progre
         };
     }));
     noteDeadline();
+    for (const plan of plans) {
+        for (const blocker of scan.blockers) {
+            if (!plan.blockers.includes(blocker))
+                plan.blockers.push(blocker);
+        }
+        if (plan.blockers.length > 0)
+            plan.canArchive = false;
+    }
     return { plans, scan };
 }
 function requireSameArchiveInputs(expected, actual) {
@@ -1341,7 +1356,8 @@ async function applyArchiveTasks(rootDirectory, taskDirectory, taskIds, progress
             if (!samePlans) {
                 if (!preview.scan.stats.complete || !finalPreview.scan.stats.complete) {
                     const blockers = [...new Set([...preview.scan.blockers, ...finalPreview.scan.blockers])];
-                    throw new Error(`Archive preview or revalidation scan incomplete. ${blockers.join(" ")}`);
+                    const references = [...new Set([...preview.plans, ...finalPreview.plans].flatMap((plan) => (plan.references.map((reference) => (`literal reference ${reference.path}:${reference.line} (${reference.kind}) uses ${reference.literal}`)))))].slice(0, 16);
+                    throw new Error(`Archive preview or revalidation scan incomplete. ${blockers.join(" ")}${references.length ? ` Known references: ${references.join("; ")}` : ""}`);
                 }
                 const blockers = [...new Set([
                         ...preview.plans.flatMap((plan) => plan.blockers),
