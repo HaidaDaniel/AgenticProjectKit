@@ -5,10 +5,10 @@ This guide takes a repository from an exact APK install to one completed sample 
 ## Prerequisites and support boundary
 
 A first install needs Git and network access. The package declares Node.js `>=22.22.1`.
-The [published tag checks](delivery/workflow-v0.6.9-post-release.md#installed-package)
+The [published tag checks](delivery/workflow-v0.6.12-post-release.md#archive-and-package-checks)
 used Linux x64, Node.js `22.24.0` and pnpm `12.31.0`. See the
 [maturity and compatibility policy](product/maturity-and-compatibility.md)
-for other toolchains and platform limits. For an [offline reinstall](delivery/workflow-v0.6.9-post-release.md#offline-installation-in-empty-consumers),
+for other toolchains and platform limits. For an [offline reinstall](delivery/workflow-v0.6.12-post-release.md#archive-and-package-checks),
 preserve both the pnpm store and the metadata cache.
 
 ## 1. Install the exact release in the target repository
@@ -16,12 +16,12 @@ preserve both the pnpm store and the metadata cache.
 From the repository root, install the validated release tag as a development dependency:
 
 ```bash
-pnpm add -D agentic-project-kit@git+https://github.com/HaidaDaniel/AgenticProjectKit.git#v0.6.9
+pnpm add -D agentic-project-kit@git+https://github.com/HaidaDaniel/AgenticProjectKit.git#v0.6.12
 ```
 
 Inspect `package.json` and `pnpm-lock.yaml` before committing. pnpm can save
-`github:HaidaDaniel/AgenticProjectKit#v0.6.9`. Check that the lock resolves
-this tag to `d269bd06b674861f04fa33e8ba886b03fee93159`. If pnpm created
+`github:HaidaDaniel/AgenticProjectKit#v0.6.12`. Check that the lock resolves
+this tag to `fc1ea77756c12d2c3857f3d57aa4650b2c00a0f8`. If pnpm created
 a tooling-only manifest, set `"private": true` when it must stay unpublished.
 Ignore `node_modules/` in Git.
 
@@ -34,16 +34,20 @@ pnpm exec apkit doctor --json
 pnpm exec apkit --help
 ```
 
-Expect `agentic-project-kit 0.6.9` and `result=observed`. Check that
+Expect `agentic-project-kit 0.6.12` and `result=observed`. Check that
 `locked.status` is `matched` and `locked.commit` is the SHA above.
 Compare the installed manifest and
-distribution hashes with the [published values](delivery/workflow-v0.6.9-post-release.md#installed-package).
+distribution hashes with the [published values](delivery/workflow-v0.6.12-post-release.md#archive-and-package-checks).
 The launcher and installed package should report the same digests.
 An [installation report](guides/installation-identity.md)
 describes local observations. It grants no permission to enroll a repository
 or change an existing pin. Avoid `#main` for reproducible installs.
 
 ### Upgrading an existing installation
+
+Upgrade directly from v0.6.9 to v0.6.12. The v0.6.10 and v0.6.11
+milestones need no intermediate install. [Git collaboration](guides/collaboration.md)
+is optional. Existing projects can keep their branch policy and journals.
 
 Before changing the pin, stop APK writers across linked checkouts. Preserve
 the manifest, lockfile, task files, journals and Git common directory.
@@ -73,10 +77,11 @@ installed files cannot be confirmed.
 
 Test rollback on a disposable copy first. Restore the previous manifest
 and lock together, reinstall with `--frozen-lockfile` and check existing
-records read-only. The [v0.6.9 rollback check](delivery/workflow-v0.6.9-post-release.md#post-tag-matrix)
-confirmed that v0.6.8 could read the new task and gate on a copy.
-Its `doctor` can still return `unknown` for workspace lists. Preserve
-the lock and check the archive and installed files independently.
+records read-only. The [v0.6.12 rollback check](delivery/workflow-v0.6.12-post-release.md#post-tag-matrix)
+confirmed that v0.6.9 could read the new task, evidence and passing
+gate on a copy. It lacks the collaboration commands and can report
+`unknown` for [deprecation notices with quotes](guides/installation-identity.md#supported-workspace-metadata).
+Preserve the lock and check the archive and installed files independently.
 
 The [v0.6.6](releases/v0.6.6.md) rollback test covered
 a bounded example. Older readers may reject attribution beyond 64 commits

@@ -11,15 +11,15 @@ pnpm `12.31.0`. For an older project, read the [upgrade procedure](docs/getting-
 before changing its pin. Install the validated release tag in the target repository:
 
 ```bash
-pnpm add -D agentic-project-kit@git+https://github.com/HaidaDaniel/AgenticProjectKit.git#v0.6.9
+pnpm add -D agentic-project-kit@git+https://github.com/HaidaDaniel/AgenticProjectKit.git#v0.6.12
 pnpm install --frozen-lockfile
 pnpm exec apkit doctor --json
 pnpm exec apkit --help
 ```
 
 Check for `result=observed` and `locked.status=matched` at commit
-`d269bd06b674861f04fa33e8ba886b03fee93159`. Compare the installed
-manifest and distribution hashes with the [published values](docs/delivery/workflow-v0.6.9-post-release.md#installed-package).
+`fc1ea77756c12d2c3857f3d57aa4650b2c00a0f8`. Compare the installed
+manifest and distribution hashes with the [published values](docs/delivery/workflow-v0.6.12-post-release.md#archive-and-package-checks).
 See [installation diagnostics](docs/guides/installation-identity.md) if
 the result is `unknown` or `mismatch`.
 
@@ -66,13 +66,16 @@ of Orchestrator.
 
 ## Maturity and compatibility
 
-The current validated installable release is [v0.6.9](docs/releases/v0.6.9.md).
+The current validated installable release is [v0.6.12](docs/releases/v0.6.12.md).
+This version adds [optional Git collaboration](docs/guides/collaboration.md),
+handles pnpm deprecation notices containing quotes and retries a Linux
+process scan once if a process disappears during enumeration.
 The release note preserves the pre-publication snapshot. Use the
 [release index](docs/releases/index.md) for current status.
-The package declares Node.js `>=22.22.1`. The [published tag installation](docs/delivery/workflow-v0.6.9-post-release.md#installed-package)
+The package declares Node.js `>=22.22.1`. The [published tag installation](docs/delivery/workflow-v0.6.12-post-release.md#archive-and-package-checks)
 was verified on Linux x64 with Node.js `22.24.0` and pnpm `12.31.0`.
 End-to-end macOS and Windows installs remain unverified. A first install
-needs Git and network access. For an [offline rebuild](docs/delivery/workflow-v0.6.9-post-release.md#offline-installation-in-empty-consumers),
+needs Git and network access. For an [offline rebuild](docs/delivery/workflow-v0.6.12-post-release.md#archive-and-package-checks),
 retain both the pnpm store and its metadata cache.
 
 See the [maturity and compatibility policy](docs/product/maturity-and-compatibility.md) for the evidence and support limits.

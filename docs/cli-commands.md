@@ -168,17 +168,15 @@ match never records a worker result.
 
 Use `apkit doctor --json` from a trusted CLI for the offline [installation report](guides/installation-identity.md). It separates the repository declaration, lock metadata, installed files and running CLI. Exit 0 means APK produced a report. Admission remains a separate consumer decision. Omit `--json` to run the normal workflow health checks and receive their usual exit status.
 
-The development reader handles plain deprecation notices with interior
-quotes on unrelated packages. Preserve the generated lock when comparing
-it with a v0.6.9 installation that reports `unknown`.
+The [v0.6.12 reader](delivery/workflow-v0.6.12-post-release.md#workspace-diagnosis)
+accepts plain pnpm deprecation notices with interior quotes on unrelated
+packages. v0.6.9 can report `unknown` for those notices. It already
+supports bundled and transitive peer name lists that v0.6.8 rejects.
 
-For workspace locks check the [supported metadata](guides/installation-identity.md#supported-workspace-metadata).
-A lock can match while the running CLI differs from the installed package.
-[v0.6.9](delivery/workflow-v0.6.9-post-release.md#workspace-diagnosis)
-supports bundled and transitive peer name lists on unrelated packages.
-The v0.6.8 reader reports `unknown` for those lists. Missing archive
-integrity still yields `unknown`. Check the installed and launcher
-digests separately if the report says `mismatch`.
+Preserve the generated lock and check the [supported metadata](guides/installation-identity.md#supported-workspace-metadata).
+Missing archive integrity still yields `unknown`. A matching lock can
+coexist with a different running CLI. If the report says `mismatch`,
+compare the installed and launcher digests separately.
 
 ### Doctor ignore-entry diagnostic
 
@@ -342,8 +340,8 @@ Choose either a complete worker result JSON or individual result fields. Avoid d
 
 Run `scripts/standalone-qualification.mjs` alongside `pnpm release:check`.
 It exercises installed aliases in isolated disposable Git fixtures.
-For a new candidate after v0.6.9, explicitly pass `--prior-ref v0.6.9`.
-The default remains v0.6.6. For a replay of the published v0.6.9
+For a new candidate after v0.6.12, explicitly pass `--prior-ref v0.6.12`.
+The default remains v0.6.6. To replay the [published v0.6.12](delivery/workflow-v0.6.12-post-release.md)
 checks, use a clean full-history checkout with both annotated tags
 available. Use Node.js 22.24.0 and pnpm 12.31.0. Set `reports` to the
 absolute path of a new directory outside the checkout.
@@ -351,12 +349,19 @@ absolute path of a new directory outside the checkout.
 ```sh
 set -eu
 export GIT_NO_REPLACE_OBJECTS=1
-candidate=d269bd06b674861f04fa33e8ba886b03fee93159
-test "$(git rev-parse HEAD)" = "$candidate" || exit 1
+candidate=fc1ea77756c12d2c3857f3d57aa4650b2c00a0f8
+test "$(git rev-parse HEAD)" = "$candidate"
+test "$(git rev-parse refs/tags/v0.6.12)" = 317e9847d4edc27305aea6e11590208b6c0efaee
+test "$(git rev-parse 'refs/tags/v0.6.12^{commit}')" = "$candidate"
+test "$(git rev-parse refs/tags/v0.6.9)" = 7e21115352a6c6300d96af5a92d64963bcf86f76
+test "$(git rev-parse 'refs/tags/v0.6.9^{commit}')" = d269bd06b674861f04fa33e8ba886b03fee93159
 pnpm install --frozen-lockfile
-node scripts/standalone-qualification.mjs --mode local --package-dir . --prior-ref v0.6.8 --output "${reports:?}/local.json"
-node scripts/standalone-qualification.mjs --mode pre-tag-sha --ref "$candidate" --package-dir . --prior-ref v0.6.8 --output "${reports:?}/pre-tag.json"
-node scripts/standalone-qualification.mjs --mode post-tag-ref --ref v0.6.9 --package-dir . --prior-ref v0.6.8 --output "${reports:?}/post-tag.json"
+node scripts/standalone-qualification.mjs --mode local --package-dir . --prior-ref v0.6.9 --output "${reports:?}/local.json"
+node scripts/standalone-qualification.mjs --mode pre-tag-sha --ref "$candidate" --package-dir . --prior-ref v0.6.9 --output "${reports:?}/pre-tag.json"
+node scripts/standalone-qualification.mjs --mode post-tag-ref --ref v0.6.12 --package-dir . --prior-ref v0.6.9 --output "${reports:?}/post-tag.json"
 ```
 
-It records redacted `apk-standalone-qualification-v1` JSON evidence, rejects missing evidence and failed commands, detects stale `dist`, and documents mode, matrix coverage and actual toolchain limits in [the standalone qualification policy](releases/intermediate.md#standalone-qualification-harness).
+For v0.6.12, also follow the [installed collaboration checks](releases/intermediate.md#standalone-qualification-harness).
+Use `--prior-ref v0.6.9` for all three replays shown above.
+
+The harness records redacted `apk-standalone-qualification-v1` JSON evidence, rejects missing evidence and failed commands, detects stale `dist`, and documents mode, matrix coverage and actual toolchain limits in [the standalone qualification policy](releases/intermediate.md#standalone-qualification-harness).

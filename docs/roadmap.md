@@ -6,10 +6,11 @@ This page separates released capabilities from work on `main` and future plans. 
 
 ### Latest validated installable release
 
-[v0.6.9](releases/v0.6.9.md) is the latest validated installable release.
-The [remote qualification](delivery/v069-remote-qualification.md) identifies the
-exact hosted checkout. The [post-tag record](delivery/workflow-v0.6.9-post-release.md)
-covers installation, workspace diagnostics and rollback to v0.6.8.
+[v0.6.12](releases/v0.6.12.md) is the latest validated installable release.
+The [remote qualification](delivery/v0612-remote-qualification.md) identifies the
+exact hosted checkout. The [post-tag record](delivery/workflow-v0.6.12-post-release.md)
+covers the installed collaboration commands, workspace diagnostics,
+offline replay and rollback to v0.6.9.
 
 ### Gated workflow foundation
 
@@ -41,7 +42,7 @@ tag under R2. 0435 updated the stable guidance separately.
 dependencies or transitive peers. [Task 0440](../.tasks/0440-freeze-the-numeric-v069-patch-for-pnpm-workspace-diagnosis.md)
 froze that patch with pnpm 12.31.0. After 0441 verified the exact
 checkout and installation by SHA, 0442 published and tested v0.6.9.
-0443 updates the installation guidance separately. Changes to the
+0443 updated the installation guidance separately. Changes to the
 [supervised pin](releases/orchestration-pin.md) still require their own review.
 
 ### Targets through v0.6.12
@@ -49,7 +50,7 @@ checkout and installation by SHA, 0442 published and tested v0.6.9.
 On 2026-12-30 the operator consolidated the unpublished milestones into
 [one v0.6.12 candidate](releases/v0.6.12.md) under
 [ADR-0160](decisions.md#adr-0160---qualify-one-release-after-v069).
-The next upgrade starts at the validated v0.6.9 tag.
+The verified upgrade runs directly from v0.6.9 to v0.6.12.
 
 | Original target | Included work | Verification |
 | --- | --- | --- |
@@ -63,10 +64,9 @@ commit `ace56ac0271b57a65fec8a41e61c7608cf11945d`. The replacement
 handoff is `e06921031deb654d9e9b7d5605b70ae90763dc2c:docs/handoff/unified-v0612.md`
 on the local planning branch.
 
-0454 freezes the combined build. 0455 requires a successful exact
-hosted checkout, remote installation and independent release review.
-0456 requires separate tag approval for the full SHA and post-tag
-qualification. 0457 covers authorized stable guidance. Follow the
+0454 froze the combined build. 0455 verified the exact hosted checkout
+and remote installation. With separate approval, 0456 published and
+tested the annotated tag. 0457 updates stable guidance under the
 [release procedure](releases/intermediate.md#publication-procedure).
 Each consumer needs its own reviewed lock changes, checks and rollback.
 

@@ -34,6 +34,7 @@ The manifest digest is SHA-256 over raw installed `package.json` bytes. For each
    Never hand-edit the checksum.
 2. If the integrity is present, check for the workspace lists below.
    The v0.6.8 reader can refuse these even with a complete resolution.
+   On v0.6.9, check for a deprecation notice containing quotes.
    Keep all entries. Unsupported documents remain `unknown`.
 
 ## Supported workspace metadata
@@ -65,7 +66,8 @@ These lists carry no APK identity evidence. The reader still rejects
 lists on APK records, other block lists, mixed lists and mappings,
 aliases, duplicate keys, null mappings and split evidence.
 
-The development reader also accepts literal quotes inside plain
+The [v0.6.12 reader](../delivery/workflow-v0.6.12-post-release.md#workspace-diagnosis)
+also accepts literal quotes inside plain
 single-line `packages.<other-package>.deprecated` text such as
 `Use require('node:util') instead.` The new form must begin with an
 ASCII letter or digit. Comments, mapping separators, trailing colons,

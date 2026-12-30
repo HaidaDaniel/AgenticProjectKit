@@ -1,7 +1,7 @@
 # Task 0457 - Promote validated v0.6.12 installation guidance
 
-State: todo
-Owner: none
+State: doing
+Owner: apk-collaboration
 Mode: maintenance
 Lane: maintenance
 Scope: release,documentation

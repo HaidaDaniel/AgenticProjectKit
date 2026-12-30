@@ -1,13 +1,22 @@
 # Progress
 
+## Stable installation guidance
+
+The latest validated, installable release is [v0.6.12](releases/v0.6.12.md).
+With separate operator approval, 0457 updates the [release index](releases/index.md)
+and [installation guide](getting-started.md) after independent review
+and gate for 0456. The tag and original release note remain unchanged.
+Keep v0.6.9 available for rollback. Integration into main, consumer
+upgrades and changes to the [supervised pin](releases/orchestration-pin.md)
+remain separate decisions.
+
 ## Published v0.6.12 tag
 
 0456 published the annotated [v0.6.12 tag](https://github.com/HaidaDaniel/AgenticProjectKit/tree/v0.6.12)
 on `fc1ea77`. The [post-tag checks](delivery/workflow-v0.6.12-post-release.md)
 confirmed the published object, all 222 expected command outcomes,
 the installed package and rollback to v0.6.9 on a disposable copy.
-The stable install guidance stays on v0.6.9 pending separate promotion
-in 0457. The supervised pin remains unchanged.
+The independent expert and task reviewer confirmed the results.
 
 ## Hosted qualification of v0.6.12
 
@@ -18,8 +27,8 @@ rollback to v0.6.9. On [PR 17](https://github.com/HaidaDaniel/AgenticProjectKit/
 the first two attempts skipped the exact candidate job. After the
 selector update, [attempt 3](https://github.com/HaidaDaniel/AgenticProjectKit/actions/runs/52734602816/attempts/3)
 passed on the frozen SHA. The ordinary job passed on the test merge
-with the same tree. Keep v0.6.9 as the validated install until separate
-tag approval, post-tag qualification and stable promotion.
+with the same tree. The stable instructions stayed on v0.6.9
+through post-tag qualification.
 
 ## Unified v0.6.12 candidate
 
@@ -81,13 +90,10 @@ matched all four commits and integrity values, reported launcher mismatch
 in every case and kept admission unknown. This exercise covers lock
 diagnosis only. Consumer installation and release qualification are separate.
 
-## Stable installation guidance
+## Historical v0.6.9 installation guidance
 
-The latest validated, installable release is [v0.6.9](releases/v0.6.9.md).
-0443 updates the [release index](releases/index.md) and [installation guide](getting-started.md)
-with separate operator approval. The tag and original release note stay
-unchanged. Integration into main, consumer upgrades and any change to
-the [supervised pin](releases/orchestration-pin.md) are separate decisions.
+0443 promoted [v0.6.9](releases/v0.6.9.md) after separate operator
+approval. The original release note and published tag remain unchanged.
 
 ## Published v0.6.9 tag
 
