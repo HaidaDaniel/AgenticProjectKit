@@ -27,6 +27,11 @@ for A. The branch name, author and progress wording cannot settle this.
    A and recheck both historical subjects. Defer B's separate progress
    note until A settles and submit it through a scoped change.
 
+If both candidates touch the same file, a new card-only child cannot
+separate ownership. Preserve the candidates, obtain an explicit recovery
+plan and reverify changed work. Finish the terminal card before moving
+it to the archive. Later archival needs independent attribution.
+
 This narrow procedure assumes the exact parent and no intervening work
 to replay. Stop if either condition fails. Historical reconciliation is
 limited to the task's own proved linear range. It cannot adopt another

@@ -16,6 +16,10 @@ historical B gates passed. The four named tests cover recovery on a
 preserved branch, merges, conflict resolution and a block followed by
 release. Another 25 attribution and compatibility tests passed. Recovery
 is manual and limited to the proved history described in the guide.
+Review found two additional cases. A fifth regression distinguishes
+shared candidate edits and direct archival at closure from independent
+progress and later archive movement. Both existing same-file and
+epoch-carry controls still reject already published ambiguous claims.
 
 ### 0462 · Upgrade preflight
 

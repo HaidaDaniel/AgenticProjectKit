@@ -7223,31 +7223,66 @@ export async function pausedCompletionIssue(
     if (conflicts.length) return `Unresolved conflict at ${JSON.stringify(conflicts[0].slice(0, 180))}. Preserve the index and resolve the integration before reclaim.`;
     const range = await listGitDagCommits(rootDirectory, pause.headSha, head);
     if (!range.commits) return `Cannot inspect the paused interval before reclaim. ${range.diagnostic}`;
+    let closed = false;
     for (const commit of range.commits) {
       // A merge's files include ordinary inherited differences against
       // both parents. Inspect incoming commits themselves and only actual
       // merge resolutions here.
       const merge = commit.parents.length === 2;
       if (commit.mergeAmbiguity) return commit.mergeAmbiguity;
-      if (!merge && commit.files.length < 2) continue;
       const paths = merge ? commit.mergeResolutionFiles ?? [] : commit.files;
       for (const path of paths) {
-        if (!path.endsWith(".md") || normalizeRepoPath(dirname(path)) !== directory || path === pause.taskFile) continue;
-        const read = async (sha: string) => {
-          const bytes = await gitRevisionBlob(rootDirectory, sha, path);
+        const folder = normalizeRepoPath(dirname(path));
+        const archived = folder === directory + "/archive";
+        if (!path.endsWith(".md") || (!archived && folder !== directory) || path === pause.taskFile) continue;
+        const read = async (sha: string, file = path) => {
+          const bytes = await gitRevisionBlob(rootDirectory, sha, file);
           if (!bytes) return undefined;
           try { return parseTaskMarkdown(bytes.toString("utf8")); }
           catch { return undefined; } // Invalid contracts remain subject to ordinary scope and lint.
         };
         const after = await read(commit.sha);
         if (!after || after.id === pause.taskId || after.state !== "done") continue;
-        const parents = await Promise.all(commit.parents.map(read));
+        const parents = await Promise.all(commit.parents.map(async sha =>
+          await read(sha) ?? (archived ? read(sha, directory + path.slice(folder.length)) : undefined)));
         if (parents.every(task => task?.id === after.id && task.state === "done")) continue;
+        closed = true;
+        if (!merge && commit.files.length === 1 && !archived) continue;
         const extras = commit.files.filter(file => file !== path);
         const sample = [path, ...extras.slice(0, 3)].map(file => JSON.stringify(file.slice(0, 65))).join(", ");
         return `Mixed completion ${commit.sha} for task ${after.id} during pause of ${pause.taskId}. `
           + `Preserve both tips. Inspect git show and obtain approval for card-only recovery before reclaim. `
           + `Paths: ${sample}${extras.length > 3 ? " (truncated)" : ""}`;
+      }
+    }
+if (closed) {
+      // Limit candidate comparisons to work under the current epoch.
+      // Earlier foreign work between two handoffs is not A's own work.
+      const epoch = latestTaskEpoch(records);
+      const suffix = records.slice(epoch ? records.lastIndexOf(epoch) : 0, start + 1);
+      const shared = new Set<string>(epoch?.carriedForwardFiles?.map(file => file.path));
+      let active: string | undefined;
+      let inspected = 0;
+      for (const record of suffix) {
+        for (const path of Object.keys(record.dirtyFiles)) shared.add(path);
+        if (record.phase !== "block" && record.phase !== "release") {
+          active ??= record.headSha;
+        } else if (active && record.headSha) {
+          const prior = await listGitDagCommits(rootDirectory, active, record.headSha);
+          inspected += prior.commits?.length ?? 0;
+          if (!prior.commits || inspected > MAX_TASK_ATTRIBUTION_COMMITS) {
+            return "Cannot bound earlier task changes before reclaim. Inspect the preserved handoffs.";
+          }
+          for (const node of prior.commits) {
+            for (const path of node.mergeResolutionFiles ?? node.files) shared.add(path);
+          }
+          active = undefined;
+        }
+      }
+      for (const node of range.commits) {
+        const overlap = (node.mergeResolutionFiles ?? node.files).find(path => shared.has(path) && !isBookkeepingPath(path, pause));
+        if (overlap) return `Commit ${node.sha} overlaps paused task ${pause.taskId} at ${JSON.stringify(overlap.slice(0, 175))}. `
+          + "Preserve both tips. Resolve ownership and reverify in an approved recovery. A card-only commit cannot split shared edits.";
       }
     }
     if ((await gitOutput(rootDirectory, ["rev-parse", "HEAD"])).trim() !== head) {

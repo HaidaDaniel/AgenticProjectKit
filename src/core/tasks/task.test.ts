@@ -67,6 +67,7 @@ import {
   type TaskHumanDecisionResult,
   loadTaskFile,
   nextTaskId,
+  ensureTaskBaseline,
   normalizeVerificationCommands,
   PACKAGED_DIST_CHECK_COMMAND,
   PACKAGED_DIST_CHECK_ID,
@@ -4772,7 +4773,7 @@ test("same-file overlap between task A history and a proven task B commit fails 
       await execFileAsync("git", ["commit", "--quiet", "-m", "A commit"], { cwd: directory });
       await releaseTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a" });
       await completeBoundedTaskB(directory, { contents: "B changed the same file\n", owner });
-      await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a" });
+      await legacyOverlappingReclaim(directory, "docs/task-b/change.md");
 
       const baseline = await readTaskBaseline(directory, "0007");
       assert.equal(baseline?.lineageStatus, "intervening");
@@ -6852,7 +6853,7 @@ test("a carried path overlapping a proven task commit remains ambiguous", async 
     await execFileAsync("git", ["add", ".tasks/0008-bounded-task.md"], { cwd: directory });
     await execFileAsync("git", ["commit", "--quiet", "-m", "task B completion bookkeeping"], { cwd: directory });
     assert.equal(candidate.stdout, "");
-    await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a" });
+    await legacyOverlappingReclaim(directory, sharedPath);
 
     const baselineA = await readTaskBaseline(directory, "0007");
     assert.equal(baselineA?.lineageStatus, "attributed");
@@ -21785,4 +21786,82 @@ test("0613-0463 mixed progress refuses reclaim without mutation and a preserved 
       for (const id of expected.evidenceIds) assert.ok(historical.evidenceIds.includes(id));
     }
   });
+});
+
+// Exercise both today's refusal and the downstream verifier for an existing
+// pre-0463 checkout which already published a reclaim before detecting overlap.
+async function legacyOverlappingReclaim(root: string, path: string) {
+  const card = ".tasks/0007-scoped-task.md";
+  const before = await readFile(join(root, TASK_BASELINES_PATH));
+  const contract = (await loadTaskFile(join(root, card))).task;
+  await assert.rejects(claimTask({ rootDirectory: root, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a" }),
+    (error: Error) => error.message.includes("overlaps paused task") && error.message.includes(path));
+  assert.deepEqual(await readFile(join(root, TASK_BASELINES_PATH)), before);
+  assert.deepEqual((await loadTaskFile(join(root, card))).task, contract);
+  const claimed = { ...contract, state: "doing" as const, owner: "agent-a" };
+  await writeTaskFile(join(root, card), claimed);
+  await ensureTaskBaseline(root, claimed.id, claimed.owner, card, taskContractHash(claimed), taskContractSnapshot(claimed));
+}
+
+test("0613-0463 refuse a shared candidate and a direct archive closure and distinguish independent progress from later archival", async () => {
+  for (const kind of ["shared", "direct-archive", "independent", "later-archive"]) {
+    await withTempDirectory(async directory => {
+      await setupReclaimRepo(directory);
+      const git = async (...args: string[]) => execFileAsync("git", args, { cwd: directory });
+      const progress = "docs/progress.md";
+      const a = { rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a" };
+      const card = ".tasks/0007-scoped-task.md", other = ".tasks/0008-bounded-task.md";
+      const archive = ".tasks/archive/0008-bounded-task.md";
+      for (const path of [card, other]) {
+        const { task } = await loadTaskFile(join(directory, path));
+        await writeTaskFile(join(directory, path), { ...task, allowedFiles: [...task.allowedFiles, progress] });
+      }
+      await writeFile(join(directory, ".gitignore"), ".agentic/\n");
+      await git("add", "--", card, other, ".gitignore");
+      await git("commit", "-qm", "declare progress");
+      await claimTask(a);
+      if (kind === "shared") {
+        await writeFile(join(directory, progress), "A\n");
+        await git("add", "--", progress);
+        await git("commit", "-qm", "A progress");
+      }
+      const commits = await completeBoundedTaskB(directory, {
+        path: kind === "direct-archive" ? undefined : progress,
+        afterDone: async () => {
+          if (kind !== "direct-archive") return;
+          await writeFile(join(directory, progress), "B\n");
+          await archiveTask(directory, ".tasks", "0008");
+          await git("add", "--", archive, progress);
+        },
+      });
+      if (kind === "later-archive") {
+        await archiveTask(directory, ".tasks", "0008");
+        await git("add", "--", other, archive);
+        await git("commit", "-qm", "archive after completion");
+      }
+      if (kind === "later-archive" || kind === "independent") {
+        assert.equal((await readTaskBaseline(directory, a.taskId))?.lineageStatus, "clean");
+        await claimTask(a);
+        const scope = await verifyScopedTask(directory);
+        if (kind === "independent") {
+          assert.equal(scope.passed, true, scope.diagnostics.join("; "));
+        } else {
+          // The move is separate work. Preserve B's exact proof without
+          // attributing an unproved archival commit to B.
+          const proof = (await readTaskBaseline(directory, a.taskId))?.provenOtherTaskCommits;
+          assert.deepEqual(proof?.map(row => row.sha), [commits.candidateSha, commits.bookkeepingSha]);
+          assert.equal(scope.passed, false);
+          assert.match(scope.diagnostics.join("; "), /overlap/i);
+        }
+        return;
+      }
+      const offending = kind === "shared" ? commits.candidateSha : commits.bookkeepingSha;
+      const before = await readFile(join(directory, TASK_BASELINES_PATH));
+      const provenance = await buildTaskProvenance(directory, ".tasks", a.taskId);
+      assert.ok(renderTaskProvenance(provenance).includes(offending));
+      await assert.rejects(claimTask(a), new RegExp(offending + ".*progress.md"));
+      assert.equal((await loadTaskFile(join(directory, card))).task.owner, "none");
+      assert.deepEqual(await readFile(join(directory, TASK_BASELINES_PATH)), before);
+    });
+  }
 });
