@@ -50,6 +50,11 @@ The command synopsis and option list below are rendered from `src/cli/command-re
 - `apkit backlog show <slug> [--json]` - show one backlog card by its stable slug.
 - `apkit backlog validate [--json]` - validate backlog cards and report duplicate identities or malformed Markdown.
 - `apkit backlog promote <slug> --preview|--apply [task fields] [--lists-json <json>] [--confirm <criterion-id>] [--expect-criteria <fingerprint>] [--reason <text>] [--json]` - preview or explicitly promote one card through the canonical task creator; human-only criteria require operator-asserted confirmations bound to the previewed criteria revision.
+- `apkit collaboration knowledge --ref <full-ref> --expect <commit> [--query <text>|--id <id>] [--json]` - search committed ideas and proposals offline or read one untrusted card by ID.
+- `apkit collaboration snapshot --repository <owner/project> --baseline <commit> --tasks <id[:label[:area]],...> [--pending <ids>] [--json]` - print a manually selected public summary for review without writing or publishing.
+- `apkit collaboration status --ref <full-ref> --expect <commit> --repository <owner/project> --baseline <commit> [--json]` - inspect an advisory snapshot and compare its declared baseline with local history.
+- `apkit collaboration packet --repository <owner/project> --baseline <commit> --task <id> --files <csv> --checks <csv> [--exclude <csv>] [--json]` - draft a manual contribution packet for selected files and inert check names.
+- `apkit collaboration inspect --repository <owner/project> --baseline <commit> --expect <packet-sha256> [--json]` - inspect one bounded contribution envelope on stdin without applying or verifying any edit.
 - `apkit block <task-id> --owner <agent-id> [--reason <text>]` - block a task with an optional reason.
 - `apkit cancel <task-id> --owner <agent-id> [--reason <text>]` - cancel a task with an optional reason.
 - `apkit claim <task-id> --owner <agent-id>` - claim a todo task and capture its task baseline; another doing/review task in the same checkout must be released first, or work must use the coordinator `workspaces prepare` path.
@@ -145,17 +150,33 @@ When `workspaces create` succeeds for a task that already holds a shared reserva
 
 Structured task verification may use `apkOperation` with `lint`, `doctor`, `sync-check`, or `status` for a local read-only APK self-check. This resolves the currently running repository APK implementation and records its package/version identity; use an ordinary explicit shell command for host-project tools or mutating APK commands such as `audit`.
 
+### Optional collaboration
+
+See the [offline discovery guide](guides/collaboration.md) for the
+approved ref, exact commit, search and read limits. The JSON output
+is advisory. No task state changes.
+
+The [snapshot commands](guides/collaboration.md#inspect-a-snapshot)
+export a deliberately selected public view and compare a pinned copy
+with local history. They provide no automatic transport or claims.
+
+See the [manual contribution format](guides/collaboration.md#inspect-a-proposed-external-contribution)
+for exact JSON ordering, stdin limits and digest inputs. A structural
+match never records a worker result.
+
 ### Doctor installation identity
 
 Use `apkit doctor --json` from a trusted CLI for the offline [installation report](guides/installation-identity.md). It separates the repository declaration, lock metadata, installed files and running CLI. Exit 0 means APK produced a report. Admission remains a separate consumer decision. Omit `--json` to run the normal workflow health checks and receive their usual exit status.
 
-For workspace locks check the [supported metadata](guides/installation-identity.md#supported-workspace-metadata).
-A lock can match while the running CLI differs from the installed package.
-[v0.6.9](delivery/workflow-v0.6.9-post-release.md#workspace-diagnosis)
-supports bundled and transitive peer name lists on unrelated packages.
-The v0.6.8 reader reports `unknown` for those lists. Missing archive
-integrity still yields `unknown`. Check the installed and launcher
-digests separately if the report says `mismatch`.
+The [v0.6.12 reader](delivery/workflow-v0.6.12-post-release.md#workspace-diagnosis)
+accepts plain pnpm deprecation notices with interior quotes on unrelated
+packages. v0.6.9 can report `unknown` for those notices. It already
+supports bundled and transitive peer name lists that v0.6.8 rejects.
+
+Preserve the generated lock and check the [supported metadata](guides/installation-identity.md#supported-workspace-metadata).
+Missing archive integrity still yields `unknown`. A matching lock can
+coexist with a different running CLI. If the report says `mismatch`,
+compare the installed and launcher digests separately.
 
 ### Doctor ignore-entry diagnostic
 
@@ -319,8 +340,8 @@ Choose either a complete worker result JSON or individual result fields. Avoid d
 
 Run `scripts/standalone-qualification.mjs` alongside `pnpm release:check`.
 It exercises installed aliases in isolated disposable Git fixtures.
-For a new candidate after v0.6.9, explicitly pass `--prior-ref v0.6.9`.
-The default remains v0.6.6. For a replay of the published v0.6.9
+For a new candidate after v0.6.12, explicitly pass `--prior-ref v0.6.12`.
+The default remains v0.6.6. To replay the [published v0.6.12](delivery/workflow-v0.6.12-post-release.md)
 checks, use a clean full-history checkout with both annotated tags
 available. Use Node.js 22.24.0 and pnpm 12.31.0. Set `reports` to the
 absolute path of a new directory outside the checkout.
@@ -328,12 +349,19 @@ absolute path of a new directory outside the checkout.
 ```sh
 set -eu
 export GIT_NO_REPLACE_OBJECTS=1
-candidate=d269bd06b674861f04fa33e8ba886b03fee93159
-test "$(git rev-parse HEAD)" = "$candidate" || exit 1
+candidate=fc1ea77756c12d2c3857f3d57aa4650b2c00a0f8
+test "$(git rev-parse HEAD)" = "$candidate"
+test "$(git rev-parse refs/tags/v0.6.12)" = 317e9847d4edc27305aea6e11590208b6c0efaee
+test "$(git rev-parse 'refs/tags/v0.6.12^{commit}')" = "$candidate"
+test "$(git rev-parse refs/tags/v0.6.9)" = 7e21115352a6c6300d96af5a92d64963bcf86f76
+test "$(git rev-parse 'refs/tags/v0.6.9^{commit}')" = d269bd06b674861f04fa33e8ba886b03fee93159
 pnpm install --frozen-lockfile
-node scripts/standalone-qualification.mjs --mode local --package-dir . --prior-ref v0.6.8 --output "${reports:?}/local.json"
-node scripts/standalone-qualification.mjs --mode pre-tag-sha --ref "$candidate" --package-dir . --prior-ref v0.6.8 --output "${reports:?}/pre-tag.json"
-node scripts/standalone-qualification.mjs --mode post-tag-ref --ref v0.6.9 --package-dir . --prior-ref v0.6.8 --output "${reports:?}/post-tag.json"
+node scripts/standalone-qualification.mjs --mode local --package-dir . --prior-ref v0.6.9 --output "${reports:?}/local.json"
+node scripts/standalone-qualification.mjs --mode pre-tag-sha --ref "$candidate" --package-dir . --prior-ref v0.6.9 --output "${reports:?}/pre-tag.json"
+node scripts/standalone-qualification.mjs --mode post-tag-ref --ref v0.6.12 --package-dir . --prior-ref v0.6.9 --output "${reports:?}/post-tag.json"
 ```
 
-It records redacted `apk-standalone-qualification-v1` JSON evidence, rejects missing evidence and failed commands, detects stale `dist`, and documents mode, matrix coverage and actual toolchain limits in [the standalone qualification policy](releases/intermediate.md#standalone-qualification-harness).
+For v0.6.12, also follow the [installed collaboration checks](releases/intermediate.md#standalone-qualification-harness).
+Use `--prior-ref v0.6.9` for all three replays shown above.
+
+The harness records redacted `apk-standalone-qualification-v1` JSON evidence, rejects missing evidence and failed commands, detects stale `dist`, and documents mode, matrix coverage and actual toolchain limits in [the standalone qualification policy](releases/intermediate.md#standalone-qualification-harness).

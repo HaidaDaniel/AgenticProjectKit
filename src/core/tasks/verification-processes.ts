@@ -183,6 +183,26 @@ export async function inspectVerificationGuardians(rootDirectory: string, runId:
   }
 }
 
+// Node can lstat an entry of unknown type while iterating /proc. If that
+// PID vanished, the iterator is incomplete. Reopen once from the start.
+// The caller counts repeated entries against the same process budget.
+async function* linuxProcessEntries() {
+  for (let attempt = 0; ; attempt++) {
+    const directory = await opendir("/proc");
+    try {
+      yield* directory;
+      return;
+    } catch (error) {
+      if (attempt !== 0 || !(error instanceof Error)
+        || !("syscall" in error) || error.syscall !== "lstat"
+        || !("code" in error) || (error.code !== "ENOENT" && error.code !== "ESRCH")
+        || !("path" in error) || typeof error.path !== "string" || !/^\/proc\/\d+$/.test(error.path)) {
+        throw error;
+      }
+    }
+  }
+}
+
 export async function inspectGuardianIdentities(runId: string, records: readonly VerificationGuardianIdentity[]): Promise<string | undefined> {
   try {
     if (records.length === 0) return;
@@ -202,8 +222,7 @@ export async function inspectGuardianIdentities(runId: string, records: readonly
     }
     const token = verificationRunToken(runId);
     let scanned = 0;
-    const processes = await opendir("/proc");
-    for await (const process of processes) {
+    for await (const process of linuxProcessEntries()) {
       if (!/^\d+$/.test(process.name)) continue;
       if (++scanned > MAX_PROCESS_SCAN) return "guardian process-group inspection exceeded its process bound";
       const details = await linuxProcess(process.name);

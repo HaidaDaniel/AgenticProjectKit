@@ -6,9 +6,17 @@ source, and separate validation record without copying their details here.
 
 ## Current validated release
 
-[v0.6.9](docs/releases/v0.6.9.md) is the latest validated installable release.
+[v0.6.12](docs/releases/v0.6.12.md) is the latest validated installable release.
 The [release index](docs/releases/index.md) tracks the validated tag separately
 from the package version during preparation of the next candidate.
+
+## v0.6.12
+
+Upgrade directly from v0.6.9. The [release note](docs/releases/v0.6.12.md)
+covers pnpm diagnostics for quoted deprecation notices, a bounded retry
+when a Linux process disappears and five optional Git collaboration
+commands. The [published package checks](docs/delivery/workflow-v0.6.12-post-release.md)
+include installation, offline replay and rollback to v0.6.9.
 
 ## v0.6.9
 

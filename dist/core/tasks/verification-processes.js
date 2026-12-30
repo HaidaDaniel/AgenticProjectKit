@@ -184,6 +184,26 @@ export async function inspectVerificationGuardians(rootDirectory, runId, expecte
         return `guardian recovery could not establish process identity: ${error instanceof Error ? error.message : String(error)}`;
     }
 }
+// Node can lstat an entry of unknown type while iterating /proc. If that
+// PID vanished, the iterator is incomplete. Reopen once from the start.
+// The caller counts repeated entries against the same process budget.
+async function* linuxProcessEntries() {
+    for (let attempt = 0;; attempt++) {
+        const directory = await opendir("/proc");
+        try {
+            yield* directory;
+            return;
+        }
+        catch (error) {
+            if (attempt !== 0 || !(error instanceof Error)
+                || !("syscall" in error) || error.syscall !== "lstat"
+                || !("code" in error) || (error.code !== "ENOENT" && error.code !== "ESRCH")
+                || !("path" in error) || typeof error.path !== "string" || !/^\/proc\/\d+$/.test(error.path)) {
+                throw error;
+            }
+        }
+    }
+}
 export async function inspectGuardianIdentities(runId, records) {
     try {
         if (records.length === 0)
@@ -207,8 +227,7 @@ export async function inspectGuardianIdentities(runId, records) {
         }
         const token = verificationRunToken(runId);
         let scanned = 0;
-        const processes = await opendir("/proc");
-        for await (const process of processes) {
+        for await (const process of linuxProcessEntries()) {
             if (!/^\d+$/.test(process.name))
                 continue;
             if (++scanned > MAX_PROCESS_SCAN)

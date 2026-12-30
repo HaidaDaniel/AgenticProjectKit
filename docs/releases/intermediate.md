@@ -13,7 +13,8 @@ The [consolidation plan](../delivery/consolidation-v068.md) delivered numeric v0
 | `v0.6.6c` | `0.6.6+c` | W5 resource observations and failure classification |
 | `v0.6.6d` | `0.6.6+d` | W6 report-only risk |
 
-The numeric plan includes the v0.6.7 milestone. 0435 moved the stable marker and default installation to v0.6.8. After [post-tag validation](../delivery/workflow-v0.6.9-post-release.md), 0443 moves them to v0.6.9. Track intermediate candidates and validated builds in the [index](index.md#intermediate-git-builds). Use explicit pairs and exact Git refs. Build metadata has equal SemVer precedence. Never use ranges, sorting, package version alone or patch/minor/major bump helpers to choose these builds. Keep published tags immutable. A replacement needs a new agreed identity and approval.
+The numeric plan includes the v0.6.7 milestone. 0435 moved the stable marker and default installation to v0.6.8. After [post-tag validation](../delivery/workflow-v0.6.9-post-release.md), 0443 moved them to v0.6.9.
+0457 promotes v0.6.12 after [published tag checks](../delivery/workflow-v0.6.12-post-release.md). Track intermediate candidates and validated builds in the [index](index.md#intermediate-git-builds). Use explicit pairs and exact Git refs. Build metadata has equal SemVer precedence. Never use ranges, sorting, package version alone or patch/minor/major bump helpers to choose these builds. Keep published tags immutable. A replacement needs a new agreed identity and approval.
 
 ## Candidate and validation records
 
@@ -81,12 +82,30 @@ Use [W2 qualification](orchestration-pin.md) and [prior publication evidence](..
 | `pre-tag-sha` | `github:...#<sha>` using the full 40-character candidate SHA | Candidate qualification before tag creation, run from the clean checkout at that exact SHA with matching committed `dist/`. |
 | `post-tag-ref` | `github:...#<tag>` using an explicit release tag | Post-publication qualification against the actual annotated tag; the local tag object and peeled commit must agree with the installed lock resolution. |
 
-For the next release after v0.6.9, pass `--prior-ref v0.6.9` explicitly
+For the next candidate after v0.6.12, explicitly set `--prior-ref v0.6.12`.
+The harness default remains v0.6.6.
+
+To [repeat the v0.6.12 checks](../cli-commands.md#standalone-qualification-harness),
+use pnpm `12.31.0` and the 0454 checkout at
+`fc1ea77756c12d2c3857f3d57aa4650b2c00a0f8`. The [pre-tag report](../delivery/v0612-remote-qualification.md)
+and [published object](../delivery/workflow-v0.6.12-post-release.md#publication)
+identify the two remote sources. Pass `--prior-ref v0.6.9` explicitly
 in all three modes. Use the full frozen SHA for `pre-tag-sha`. Run
 `post-tag-ref` only after approval and publication of that exact commit.
 Keep reports outside the frozen tree.
 
-To [repeat the v0.6.9 checks](../cli-commands.md#standalone-qualification-harness),
+For v0.6.12 also run `node scripts/qualify-collaboration.mjs` from
+the kit checkout. It packs the local build with locked production
+dependencies and installs it offline in a disposable consumer.
+For each remote mode pass `--installed <package-directory>` pointing to
+the verified `node_modules/agentic-project-kit` of the fresh installation.
+Verify archive integrity, package and distribution bytes against Git
+before executing that copy. This additional check compares the entire
+installed distribution to the build and exercises the five collaboration
+commands, stale refs, public fields, tampered edits and absence of import.
+Retain the output separately. The standalone matrix remains required.
+
+For historical v0.6.9 replays,
 use `--prior-ref v0.6.8`, pnpm `12.31.0` and the 0440 checkout at
 `d269bd06b674861f04fa33e8ba886b03fee93159`. The [pre-tag report](../delivery/v069-remote-qualification.md)
 and [published object](../delivery/workflow-v0.6.9-post-release.md#publication)
@@ -128,7 +147,7 @@ The harness covers every matrix row as follows:
 
 Every command records a redacted command/cwd, expected and observed exit, duration, and stdout/stderr SHA-256 plus bounded redacted summaries; missing observations, evidence fields, toolchain identity or limitations fail closed. A failed command propagates a non-zero exit and is written into the failed row; it never becomes a pass. The harness creates no Git tags, pushes no refs and edits no consumer repository.
 
-Actual toolchain limits: the harness is qualified on Linux with Node.js satisfying the package engine (`>=22.22.1`; evidence records the observed Node, pnpm and Git), the pinned pnpm toolchain (`12.29.0` for v0.6.8 and `12.31.0` for v0.6.9), Git, `tar` for local ref snapshots, and a C compiler (`cc` or `gcc`) to build the temporary `LD_PRELOAD` socket shim that denies `AF_INET`/`AF_INET6` connections during local-operation commands while preserving `fsync`. Offline npm configuration and a dead proxy provide additional guidance, not the primary boundary. macOS, Windows, musl/static binaries and environments without a C compiler are not blanket-supported by this harness; without the shim it fails closed unless the operator explicitly records the non-authoritative `--allow-network-fallback` limitation. A materialized prior/preceding local snapshot whose exact locked production dependencies are not already present needs registry access for its frozen production install; supply preinstalled snapshot directories for fully offline replay. The harness self-tests cover mode-sensitive upgrade environment selection, lockfile and remote provenance validation, JSON-capable prior gate probes, pre-tag checkout drift, stale `dist`, network-isolation fallback and evidence redaction.
+Actual toolchain limits: the harness is qualified on Linux with Node.js satisfying the package engine (`>=22.22.1`; evidence records the observed Node, pnpm and Git), the pinned pnpm toolchain (`12.29.0` for v0.6.8 and `12.31.0` for v0.6.9 and v0.6.12), Git, `tar` for local ref snapshots, and a C compiler (`cc` or `gcc`) to build the temporary `LD_PRELOAD` socket shim that denies `AF_INET`/`AF_INET6` connections during local-operation commands while preserving `fsync`. Offline npm configuration and a dead proxy provide additional guidance, not the primary boundary. macOS, Windows, musl/static binaries and environments without a C compiler are not blanket-supported by this harness; without the shim it fails closed unless the operator explicitly records the non-authoritative `--allow-network-fallback` limitation. A materialized prior/preceding local snapshot whose exact locked production dependencies are not already present needs registry access for its frozen production install; supply preinstalled snapshot directories for fully offline replay. The harness self-tests cover mode-sensitive upgrade environment selection, lockfile and remote provenance validation, JSON-capable prior gate probes, pre-tag checkout drift, stale `dist`, network-isolation fallback and evidence redaction.
 
 ### Prior work help
 
@@ -169,7 +188,7 @@ distribution and hosted checkout checks bound to the original release.
 
 ## Publication procedure
 
-Use the exact frozen commit throughout (0431 for v0.6.8, 0440 for the patch). In post-tag-ref mode the
+Use the exact frozen commit throughout (0431 for v0.6.8, 0440 for v0.6.9, 0454 for v0.6.12). In post-tag-ref mode the
 harness disables Git object replacements, reads the exact local annotated
 ref with `git show-ref --verify --hash`, peels that object,
 requires matching HEAD and a clean checkout, and confirms both refs again.

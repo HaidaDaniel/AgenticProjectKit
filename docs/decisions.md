@@ -3078,3 +3078,65 @@ scalars and mappings. Parsing the entire document preserves duplicate
 key detection and refuses malformed entries before identity lookup.
 Missing integrity, inconsistent source and different launcher bytes
 retain their previous meanings. No protocol or admission policy changes.
+
+## ADR-0156 - Keep inline quotes in pnpm warnings separate from identity
+
+A plain YAML warning can contain literal quotes. Rejecting them across
+the document loses valid observations of unrelated installations. Extend
+ADR-0155 only for a bounded single-line deprecation warning in a different
+project package. Require an alphanumeric start and the existing plain
+scalar restrictions on the surrounding text. Refuse a final mapping
+separator. Check duplicates and the manager document boundary before
+identity lookup. All fields used to establish identity retain their
+existing grammar. No lock rewriting or repository exception is needed.
+
+## ADR-0157 - Read shared knowledge from an explicitly pinned Git ref
+
+Use one optional publication ref to group related ideas and proposals.
+The [design study](research/git-collaboration.md) found a conflict cost
+for concurrent writers. Prefer a designated publisher and inspected
+fast-forward updates. Resolve an approved local ref, read only bounded
+regular blobs by object ID and repeat the ref check. Keep all transport
+and publication explicit and external. The CLI validates the entire
+selected collection before search and never grants authority or promotes
+cards. Existing projects retain local operation and their configured paths.
+
+## ADR-0158 - Make status publication manual and advisory
+
+The [two-reader experiment](research/git-collaboration.md#manual-status-experiment)
+showed that a consistent shared view can omit live work. Select an
+explicit repository, published baseline, IDs and optional public labels
+at the canonical checkout. Print a closed, size-limited snapshot to
+stdout. Require a separate reviewed status ref, the expected tip and
+an independent local comparison commit at inspection. Report time and
+ancestry separately. Missing history cannot grant a claim, assign an ID
+or establish that verification passed.
+
+## ADR-0159 - Separate proposed edits from executable worker results
+
+A manual [contribution packet](guides/collaboration.md#inspect-a-proposed-external-contribution)
+binds a fresh ID to a committed base, a normalized doing-task contract,
+exact files, exclusions and inert check names. The canonical maintainer
+retains the digest. Inspect a closed size-limited response with an
+independent patch digest. Re-evaluate current task scope and HEAD.
+Keep identity, live claim, epoch, prior use and acceptance decisions
+with the maintainer. The mechanical inspection cannot confer any of
+them. The worker protocol and the experimental delegation pilot remain
+separate. A future import path needs its own safety and quality study.
+
+## ADR-0160 - Qualify one release after v0.6.9
+
+Accepted on 2026-12-30. The operator selected v0.6.12 for the combined
+work from ADR-0156 through ADR-0159 and the bounded Linux process check
+in 0453. This supersedes only the schedule for unpublished milestones.
+One upgrade from v0.6.9 lets consumers validate the combined distribution
+once. It also requires testing the interaction of all changes together.
+
+Preserve the 0446 freeze and [draft PR 16](https://github.com/HaidaDaniel/AgenticProjectKit/pull/16).
+The exact job was skipped in both attempts. No release qualification
+carries over from that candidate. Retire 0447–0449 and keep v0.6.10
+and v0.6.11 out of the tag sequence. Require 0454–0457 in order with
+all [standalone requirements](releases/intermediate.md) and a fresh
+installed collaboration check. Publication requires operator approval
+of the exact tag and full SHA. The previous stable install, supervised
+profile, consumer enrollment and deployment keep their own gates.

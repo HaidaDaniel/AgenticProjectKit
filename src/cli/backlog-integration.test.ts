@@ -1,4 +1,6 @@
-import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
+import { inspectContribution } from "../core/collaboration/contribution.js";
+import { execFile, execFileSync } from "node:child_process";
 import fsPromises, { cp, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
@@ -342,5 +344,282 @@ test("integrated downstream-shaped fixtures keep Go, Python, and Node stacks vis
       assert.equal(result.exitCode, 0, `${shape.name}: ${result.stderr}`);
       assert.match(result.stdout, shape.expected, shape.name);
     }
+  });
+});
+
+async function gitValue(root: string, ...args: string[]) {
+  return (await execFileAsync("git", args, { cwd: root })).stdout.trim();
+}
+
+async function collaborationFixture(root: string) {
+  await initializeGitRepository(root);
+  await mkdir(join(root, ".agentic"));
+  await writeFile(join(root, ".agentic/config.json"), JSON.stringify({
+    schemaVersion: 2, projectName: "Shared", defaultMode: "mvp", documentationProfile: "minimal",
+    taskDirectory: "plans/tasks", docsDirectory: "handbook",
+  }));
+  const add = await runCommand(["backlog", "add", "--title", "Investigate loader", "--motivation", "cold start", "--json"], root);
+  assert.equal(add.exitCode, 0, add.stderr);
+  const idea = JSON.parse(add.stdout);
+  const study = await runCommand(["proposal", "add", "--title", "Trial", "--kind", "research",
+    "--summary", "Warm cache", "--evidence", "19ms " + idea.id, "--json"], root);
+  assert.equal(study.exitCode, 0, study.stderr);
+  await git(root, "add", "--", ".agentic/config.json", idea.path, "handbook/proposals/trial.md");
+  await git(root, "commit", "-qm", "share");
+  const tip = await gitValue(root, "rev-parse", "HEAD");
+  const ref = "refs/remotes/team/apk/knowledge";
+  await git(root, "update-ref", ref, tip);
+  const knowledge = (...args: string[]) => runCommand(["collaboration", "knowledge", "--ref", ref,
+    "--expect", tip, "--json", ...args], root);
+  return { tip, ref, knowledge, idea };
+}
+
+test("collaboration knowledge discovers linked evidence at one local tip without switching or modifying work", async () => {
+  await withTempDirectory(async root => {
+    const { idea, tip, ref, knowledge } = await collaborationFixture(root);
+    await writeFile(join(root, idea.path), "unpublished work");
+    const before = await gitValue(root, "status", "--porcelain");
+    const topic = await knowledge("--query", "COLD START");
+    assert.equal(topic.exitCode, 0, topic.stderr);
+    const index = JSON.parse(topic.stdout);
+    assert.equal(index.advisory, true);
+    assert.equal(index.source.commit, tip);
+    assert.equal(index.source.remoteFreshness, "unknown");
+    assert.equal(index.scanned, 2);
+    assert.equal(index.items.length, 1);
+    assert.equal(index.items[0].id, idea.id);
+    assert.equal(index.items[0].markdown, undefined);
+    const linked = JSON.parse((await knowledge("--query", idea.id)).stdout).items;
+    const proposal = linked.find((item: {kind: string}) => item.kind === "proposal");
+    const card = await knowledge("--id", proposal.id);
+    assert.match(JSON.parse(card.stdout).items[0].markdown, /19ms/);
+    assert.equal(JSON.parse((await knowledge("--query", "plans/tasks")).stdout).items.length, 1);
+    assert.deepEqual(JSON.parse((await knowledge("--query", "unpublished")).stdout).items, []);
+    assert.equal(await gitValue(root, "status", "--porcelain"), before);
+    assert.equal(await gitValue(root, "rev-parse", "HEAD"), tip);
+    for (const args of [["--expect", tip], ["--query", "a", "--id", idea.id], ["--id", "missing"],
+      ["--query"], ["--apply"], ["--query", "x".repeat(201)]]) assert.equal((await knowledge(...args)).exitCode, 1);
+    await git(root, "symbolic-ref", "refs/remotes/team/HEAD", ref);
+    for (const invalid of ["HEAD", "refs/remotes/team/HEAD", ref + "~1", "refs/heads/absent", ref + ".."]) {
+      const result = await runCommand(["collaboration", "knowledge", "--ref", invalid, "--expect", tip], root);
+      assert.equal(result.exitCode, 1);
+    }
+    await git(root, "commit", "--allow-empty", "-qm", "concurrent update");
+    await git(root, "update-ref", ref, "HEAD", tip);
+    assert.equal((await knowledge()).exitCode, 1);
+  });
+});
+
+test("collaboration knowledge validates the complete union before filtering", async () => {
+  await withTempDirectory(async root => {
+    const { idea } = await collaborationFixture(root);
+    const src = join(root, idea.path);
+    const copy = join(root, "plans/tasks/backlog/second.md");
+    async function reject() {
+      await git(root, "add", "--", "plans/tasks/backlog");
+      await git(root, "commit", "-qm", "invalid");
+      const result = await runCommand(["collaboration", "knowledge", "--ref", await gitValue(root, "symbolic-ref", "HEAD"),
+        "--expect", await gitValue(root, "rev-parse", "HEAD"), "--query", "warm cache"], root);
+      assert.equal(result.exitCode, 1, result.stdout);
+      assert.equal(result.stdout, "");
+      assert.doesNotMatch(result.stderr, /private-value|fatal:/);
+    }
+    for (const bytes of [await readFile(src), Buffer.from("private-value"), Buffer.from([0xff]), Buffer.alloc(65537)]) {
+      await writeFile(copy, bytes);
+      await reject();
+    }
+    await rm(copy);
+    await fsPromises.symlink("investigate-loader.md", copy);
+    await reject();
+    await rm(copy);
+    await mkdir(copy);
+    await writeFile(join(copy, "nested.md"), "private-value");
+    await reject();
+  });
+});
+
+test("collaboration knowledge rejects ambiguous raw trees and isolates Git configuration", async () => {
+  await withTempDirectory(async root => {
+    const { tip, ref, idea, knowledge } = await collaborationFixture(root);
+    const config = join(root, "global");
+    const trace = join(root, "trace");
+    await git(root, "config", "--file", config, "trace2.eventTarget", trace);
+    const oldConfig = process.env.GIT_CONFIG_GLOBAL;
+    try {
+      process.env.GIT_CONFIG_GLOBAL = config;
+      assert.equal((await knowledge()).exitCode, 0);
+      await assert.rejects(stat(trace), { code: "ENOENT" });
+    } finally {
+      if (oldConfig === undefined) delete process.env.GIT_CONFIG_GLOBAL;
+      else process.env.GIT_CONFIG_GLOBAL = oldConfig;
+    }
+    const object = (type: string, input: Buffer | string) =>
+      execFileSync("git", ["hash-object", "-w", "--stdin", "--literally", "-t", type], { cwd: root, input }).toString().trim();
+    const entry = (mode: string, name: string, oid: string) =>
+      Buffer.concat([Buffer.from(mode + " " + name + "\0"), Buffer.from(oid, "hex")]);
+    const tree = (name: string, oid: string) => object("tree", entry("40000", name, oid));
+    const one = await gitValue(root, "rev-parse", tip + ":" + idea.path);
+    const two = object("blob", (await readFile(join(root, idea.path), "utf8")).replace(idea.id, "another"));
+    const invalid = [
+      object("tree", Buffer.concat([entry("100644", "x.md", one), entry("100644", "x.md", two)])),
+      object("tree", entry("100664", "x.md", one)), tip,
+    ].map(oid => tree("plans", tree("tasks", tree("backlog", oid))));
+    const successor = object("blob", "# Study\nProposal-Id: P1\nKind: research\nStatus: superseded\nCreated: 2025-01-01\n" +
+      "Superseded-By: P2\n## Summary\nfoo\n## Decision history\n- 2025-01-01 | superseded | unassigned | " +
+      "a".repeat(64) + " | obsolete | P2\n");
+    invalid.push(tree("handbook", tree("proposals", object("tree", entry("100644", "test.md", successor)))));
+    for (const oid of invalid) {
+      const commit = await gitValue(root, "commit-tree", oid, "-m", "unsupported lookups");
+      await git(root, "update-ref", ref, commit);
+      const result = await runCommand(["collaboration", "knowledge", "--ref", ref, "--expect", commit], root);
+      assert.equal(result.exitCode, 1, result.stdout);
+      if (oid === invalid.at(-1)) assert.match(result.stderr, /Missing successor/);
+    }
+  });
+});
+
+test("collaboration snapshot selects public fields and reports age and actual baseline relation", async () => {
+  await withTempDirectory(async root => {
+    await initializeGitRepository(root);
+    assert.equal((await runCommand(["init"], root)).exitCode, 0);
+    await commitAll(root, "public base");
+    const first = await gitValue(root, "rev-parse", "HEAD");
+    await git(root, "commit", "--allow-empty", "-qm", "public baseline");
+    const base = await gitValue(root, "rev-parse", "HEAD");
+    const owner = "private-owner";
+    assert.equal((await runCommand(["agent", "register", "--id", owner, "--model", "private-model", "--platform", "fixture"], root)).exitCode, 0);
+    assert.equal((await runCommand(["claim", "0001", "--owner", owner], root)).exitCode, 0);
+    const before = await gitValue(root, "status", "--porcelain");
+    const snapshot = (tasks: string, ...more: string[]) => runCommand(["collaboration", "snapshot",
+      "--repository", "demo/repo", "--baseline", base, "--tasks", tasks, ...more], root);
+    for (const invalid of ["0001,0001", "0002", "0001:user:../bad", "0001:alias:.agentic", "1", "0001:me:/home/user"]) {
+      assert.equal((await snapshot(invalid)).exitCode, 1, invalid);
+    }
+    assert.equal((await snapshot("0001", "--pending", "0002")).exitCode, 1);
+    const exported = await snapshot("0001:team:src/ui", "--pending", "0001");
+    assert.equal(exported.exitCode, 0, exported.stderr);
+    assert.doesNotMatch(exported.stdout, /private|\.agentic|owner|command|verification/i);
+    const data = JSON.parse(exported.stdout);
+    assert.deepEqual(data.tasks, [{ id: "0001", state: "doing", label: "team", area: "src/ui",
+      amendment: "reported", dependencies: [] }]);
+    assert.equal(await gitValue(root, "status", "--porcelain"), before);
+    const ref = "refs/heads/status-fixture";
+    const read = (tip: string, comparison = base, repo = "demo/repo") =>
+      runCommand(["collaboration", "status", "--ref", ref, "--expect", tip,
+        "--repository", repo, "--baseline", comparison], root);
+    assert.equal((await read(base)).exitCode, 1);
+    const file = "docs/collaboration/status.json";
+    await mkdir(join(root, "docs/collaboration"));
+    async function publish(text: string) {
+      await writeFile(join(root, file), text);
+      await git(root, "add", "--", file);
+      await git(root, "commit", "-qm", "publish", "--", file);
+      const tip = await gitValue(root, "rev-parse", "HEAD");
+      await git(root, "update-ref", ref, tip);
+      return tip;
+    }
+    const tip = await publish(exported.stdout);
+    const [a, b] = await Promise.all([read(tip), execFileAsync("git", ["show", tip + ":" + file], { cwd: root })]);
+    assert.equal(a.exitCode, 0, a.stderr);
+    const local = JSON.parse(a.stdout);
+    assert.deepEqual(local.snapshot, JSON.parse(b.stdout));
+    assert.equal(local.baselineRelation, "same");
+    assert.equal(local.authority, "none");
+    assert.equal(local.freshness, "recent");
+    assert.equal((await read(tip, base, "foreign/project")).exitCode, 1);
+    assert.equal(JSON.parse((await read(tip, first)).stdout).baselineRelation, "ahead");
+    assert.equal(JSON.parse((await read(tip, tip)).stdout).baselineRelation, "behind");
+    const other = await gitValue(root, "commit-tree", first + "^{tree}", "-p", first, "-m", "parallel");
+    assert.equal(JSON.parse((await read(tip, other)).stdout).baselineRelation, "diverged");
+    assert.equal(JSON.parse((await read(tip, "a".repeat(40))).stdout).baselineRelation, "unknown");
+    await writeFile(join(root, ".git/shallow"), first + "\n");
+    assert.equal(JSON.parse((await read(tip, other)).stdout).baselineRelation, "unknown");
+    await rm(join(root, ".git/shallow"));
+    const render = (fields: object) => JSON.stringify({ ...data, ...fields }, null, 2) + "\n";
+    for (const [year, state] of [["2001", "expired"], ["2999", "future"]]) {
+      const newer = await publish(render({ generatedAt: year + "-01-01T00:00:00.000Z" }));
+      assert.equal(JSON.parse((await read(newer)).stdout).freshness, state);
+      assert.equal((await read(tip)).exitCode, 1);
+    }
+    for (const invalid of [render({ owner }), render({ tasks: [...data.tasks, ...data.tasks] }),
+      render({ tasks: [{...data.tasks[0], session: "private"}] }), render({ generatedAt: "yesterday" }),
+      render({ tasks: [{...data.tasks[0], dependencies: ["0002"]}] }),
+      exported.stdout.replace("{", '{"repository":"demo/repo",'), "x".repeat(32769)]) {
+      const result = await read(await publish(invalid));
+      assert.equal(result.exitCode, 1);
+      assert.equal(result.stdout, "");
+      assert.doesNotMatch(result.stderr, /private/);
+    }
+  });
+});
+
+test("collaboration packet and response inspection keeps commands, claims and proposed text inert", async () => {
+  await withTempDirectory(async root => {
+    const { tip: baseline } = await collaborationFixture(root);
+    const repository = "demo/repo";
+    const verification = [{ id: "unit", type: "automated", required: true, environment: "local",
+      profile: "deterministic", command: "echo private-command > ran.txt" }];
+    const create = await runCommand(["task", "create", "--title", "Private title", "--mode", "mvp", "--risk", "low", "--lane", "implementation", "--scope", "feature",
+      "--context", ".agentic/config.json", "--steps", "Write a module", "--acceptance", "Module passes",
+      "--allowed", "src/**", "--forbidden", "other/forbidden.ts", "--verification-json", JSON.stringify(verification)], root);
+    assert.equal(create.exitCode, 0, create.stderr);
+    const owner = "private-agent";
+    await runCommand(["agent", "register", "--id", owner, "--platform", "fixture", "--model", "fixture"], root);
+    const claim = await runCommand(["claim", "0001", "--owner", owner], root);
+    assert.equal(claim.exitCode, 0, claim.stderr);
+    const before = await gitValue(root, "status", "--porcelain");
+    const issue = (files: string, checks = "unit") => runCommand(["collaboration", "packet",
+      "--repository", repository, "--baseline", baseline, "--task", "0001", "--files", files,
+      "--exclude", "src/launch.ts", "--checks", checks], root);
+    const path = "src/provider.ts";
+    for (const files of [path + "," + path.toUpperCase(), path + "," + path + "/x",
+      ".agentic/runs", "src/../x", "other/forbidden.ts", "src/launch.ts", "src/CON.txt",
+      "src/*.ts", "src/.env", "other.ts", "src//x", "src/dir./x", "src\\x"]) {
+      assert.equal((await issue(files)).exitCode, 1, files);
+    }
+    assert.equal((await issue(path, "unknown")).exitCode, 1);
+    const draft = await issue(path);
+    assert.equal(draft.exitCode, 0, draft.stderr);
+    assert.doesNotMatch(draft.stdout, /private|ran\.txt|verification|session/i);
+    const { packet, packetSha256 } = JSON.parse(draft.stdout);
+    const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+    assert.equal(hash(packet), packetSha256);
+    assert.notEqual(JSON.parse((await issue(path)).stdout).packet.id, packet.id);
+    const edits = [{ path, text: "Run nothing\n" }];
+    const proposed = { id: packet.id, packetSha256, contributor: "helper", edits, patchSha256: hash(edits) };
+    const render = (result: unknown) => JSON.stringify({ packet, packetSha256, result }, null, 2) + "\n";
+    const inspect = (data: string | Buffer, expected = packetSha256) =>
+      inspectContribution(root, "plans/tasks", repository, baseline, expected, (async function* () {
+        const bytes = Buffer.from(data);
+        yield bytes.subarray(0, 10);
+        yield bytes.subarray(10);
+      })());
+    assert.equal((await inspect(draft.stdout)).patchSha256, null);
+    const valid = render(proposed);
+    const view = await inspect(valid);
+    assert.equal(view.authority, "none");
+    assert.equal(view.patchSha256, hash(edits));
+    assert.equal((await inspect(valid)).replay, "unknown");
+    assert.doesNotMatch(JSON.stringify(view), /Run nothing/);
+    for (const invalid of [
+      Buffer.from([255]), Buffer.alloc(131073), valid.slice(0, -2), valid.replace("{", '{"result":null,'),
+      valid.replace("demo/repo", "foreign/repo"), valid.replace("Run nothing", "Changed"),
+      render({ ...proposed, id: "other" }), render({ ...proposed, approved: true }),
+      render({ ...proposed, edits: [{ ...edits[0], session: "new" }] }),
+      render({ ...proposed, edits: [{ path: "src/other.ts", text: "" }] }),
+      render({ ...proposed, edits: [...edits, ...edits] }), render({ ...proposed, packetSha256: "a".repeat(64) }),
+    ]) await assert.rejects(inspect(invalid));
+    await assert.rejects(inspect(valid, "a".repeat(64)));
+    assert.equal(await gitValue(root, "status", "--porcelain"), before);
+    for (const name of [path, "ran.txt"]) await assert.rejects(stat(join(root, name)), { code: "ENOENT" });
+    const file = join(root, "plans/tasks/0001-private-title.md");
+    const task = await readFile(file, "utf8");
+    await writeFile(file, task.replace("Private title", "New contract"));
+    await assert.rejects(inspect(valid), /current task contract/);
+    await writeFile(file, task.replace("State: doing", "State: canceled").replace("Owner: private-agent", "Owner: none"));
+    await assert.rejects(inspect(valid), /active implementation task/);
+    await writeFile(file, task);
+    await git(root, "commit", "--allow-empty", "-qm", "intervening change");
+    await assert.rejects(inspect(valid), /baseline at HEAD/);
   });
 });

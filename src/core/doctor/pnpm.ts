@@ -44,11 +44,15 @@ function flow(raw: string): Mapping {
   return result;
 }
 
+function unrelatedRecord(stack: Mapping[], record: string): boolean {
+  return stack.length === 3 && !record.startsWith(PACKAGE_PREFIX) &&
+    /^(?:@[\w.-]+\/)?[\w.-]+@\S+$/.test(record);
+}
+
 // Only unrelated package metadata can contain block lists. A set is never
 // usable as an identity scalar or as a mapping of dependency resolutions.
 function dependencyListField(stack: Mapping[], record: string, key: string): boolean {
-  if (stack.length !== 3 || record.startsWith(PACKAGE_PREFIX) ||
-      !/^(?:@[\w.-]+\/)?[\w.-]+@\S+$/.test(record)) return false;
+  if (!unrelatedRecord(stack, record)) return false;
   return (key === "bundledDependencies" && stack[0].get("packages") === stack[1]) ||
     (key === "transitivePeerDependencies" && stack[0].get("snapshots") === stack[1]);
 }
@@ -72,7 +76,7 @@ function documents(text: string): Mapping[] {
   let requiredIndent = 0;
   let record = "";
   let list: { indent: number; names: Set<string> } | undefined;
-  let hasLists = false;
+  let hasProjectMetadata = false;
   for (const line of lines) {
     if (line.length > 8192) throw new Error("oversize line");
     if (!line.trim() || line.trimStart().startsWith("#")) continue;
@@ -86,7 +90,7 @@ function documents(text: string): Mapping[] {
     }
     list = undefined;
     if (!stack.length || line === "---") {
-      if (hasLists) throw new Error("unexpected list in manager preface");
+      if (hasProjectMetadata) throw new Error("unexpected project metadata in manager preface");
       if (result.length >= 2) throw new Error("extra document");
       stack.length = 0;
       stack.push(new Map());
@@ -106,7 +110,7 @@ function documents(text: string): Mapping[] {
       requiredIndent = indent + 2;
       if (dependencyListField(stack, record, key)) {
         list = { indent: requiredIndent, names: new Set() };
-        hasLists = true;
+        hasProjectMetadata = true;
         insert(stack[depth], key, list.names);
         continue;
       }
@@ -115,6 +119,14 @@ function documents(text: string): Mapping[] {
       const children: Mapping = new Map();
       insert(stack[depth], key, children);
       stack.push(children);
+    } else if (key === "deprecated" && unrelatedRecord(stack, record) &&
+        stack[0].get("packages") === stack[1] && /^[A-Za-z0-9]/.test(raw) && /['"]/.test(raw)) {
+      // Interior quotes are literal in plain block text. Validate the rest
+      // with the same scalar rules, without relaxing any identity field.
+      if (raw.endsWith(":")) throw new Error("ambiguous notice");
+      scalar(raw.replace(/['"]/g, "x"));
+      hasProjectMetadata = true;
+      insert(stack[depth], key, raw);
     } else if (raw.startsWith("{")) {
       insert(stack[depth], key, flow(raw));
     } else if (["cpu", "os", "libc"].includes(key) && /^\[[\w.-]+(?:, [\w.-]+)*\]$/.test(raw)) {

@@ -2,11 +2,98 @@
 
 ## Stable installation guidance
 
-The latest validated, installable release is [v0.6.9](releases/v0.6.9.md).
-0443 updates the [release index](releases/index.md) and [installation guide](getting-started.md)
-with separate operator approval. The tag and original release note stay
-unchanged. Integration into main, consumer upgrades and any change to
-the [supervised pin](releases/orchestration-pin.md) are separate decisions.
+The latest validated, installable release is [v0.6.12](releases/v0.6.12.md).
+With separate operator approval, 0457 updates the [release index](releases/index.md)
+and [installation guide](getting-started.md) after independent review
+and gate for 0456. The tag and original release note remain unchanged.
+Keep v0.6.9 available for rollback. Integration into main, consumer
+upgrades and changes to the [supervised pin](releases/orchestration-pin.md)
+remain separate decisions.
+
+## Published v0.6.12 tag
+
+0456 published the annotated [v0.6.12 tag](https://github.com/HaidaDaniel/AgenticProjectKit/tree/v0.6.12)
+on `fc1ea77`. The [post-tag checks](delivery/workflow-v0.6.12-post-release.md)
+confirmed the published object, all 222 expected command outcomes,
+the installed package and rollback to v0.6.9 on a disposable copy.
+The independent expert and task reviewer confirmed the results.
+
+## Hosted qualification of v0.6.12
+
+0454 passed local qualification, independent review and gate on
+`fc1ea77`. [Task 0455](delivery/v0612-remote-qualification.md) verified
+installation by full SHA, including cold and offline installs and
+rollback to v0.6.9. On [PR 17](https://github.com/HaidaDaniel/AgenticProjectKit/pull/17)
+the first two attempts skipped the exact candidate job. After the
+selector update, [attempt 3](https://github.com/HaidaDaniel/AgenticProjectKit/actions/runs/52734602816/attempts/3)
+passed on the frozen SHA. The ordinary job passed on the test merge
+with the same tree. The stable instructions stayed on v0.6.9
+through post-tag qualification.
+
+## Unified v0.6.12 candidate
+
+0454 combines 0445–0446 and 0450–0453 in the [new candidate](releases/v0.6.12.md).
+The [updated plan](roadmap.md#targets-through-v0612) requires one
+upgrade and rollback cycle from v0.6.9, fresh remote qualification,
+explicit tag approval, post-tag checks and separate stable promotion.
+
+The first run at `f98bd99` failed the public CLI help test and was
+interrupted before qualification finished. The corrected candidate
+restores the `Usage:` heading for all five collaboration forms and
+requires a clean rebuild and fresh qualification under 0454.
+
+## Linux process inspection
+
+0453 addresses two workspace cleanup failures in
+[main Quality attempt 1](https://github.com/HaidaDaniel/AgenticProjectKit/actions/runs/52720338478/attempts/1).
+If a numeric PID disappears during directory entry lookup, APK starts
+one fresh scan within the original process limit. A surviving process,
+another interruption or uncertain identity still prevents cleanup.
+This change retries only the inspection. It leaves the frozen v0.6.10
+candidate and recorded removal operations unchanged.
+
+## Manual contribution interface
+
+0452 adds [packet drafting and inspection](guides/collaboration.md#inspect-a-proposed-external-contribution)
+for the v0.6.12 target. No automatic dispatch or import is enabled.
+The independent reader and advisory summary remain optional.
+Qualification now covers the combined package.
+
+## Advisory development status
+
+0451 adds a [manual summary](guides/collaboration.md#publish-a-development-snapshot-manually)
+for v0.6.12 development. Its time and history comparison are advisory.
+Readers must recheck the canonical checkout before accepting work.
+
+## Shared knowledge development
+
+0450 adds [offline discovery](guides/collaboration.md) following
+the [two-repository study](research/git-collaboration.md).
+The former v0.6.11 milestone is included in v0.6.12.
+
+## Historical v0.6.10 candidate
+
+0446 froze the [patch candidate](releases/v0.6.10.md) at
+`8c0967ab74584954f86ebce11063e5891e174764`. Task 0447 stopped when
+the [first](https://github.com/HaidaDaniel/AgenticProjectKit/actions/runs/52722521019/job/163171576313)
+and [second](https://github.com/HaidaDaniel/AgenticProjectKit/actions/runs/52722521019/job/163179813033)
+exact checkouts were skipped. Tasks 0447–0449 were canceled under
+the unified plan. Preserve the original draft, branch and checks.
+
+## Workspace diagnostics
+
+0445 extends the [bounded reader](guides/installation-identity.md#supported-workspace-metadata).
+Four unchanged generated v0.6.9 locks were replayed with the tagged
+payload reconstructed from Git. The previous reader matched three and
+returned unknown for a deprecation warning. The rebuilt external CLI
+matched all four commits and integrity values, reported launcher mismatch
+in every case and kept admission unknown. This exercise covers lock
+diagnosis only. Consumer installation and release qualification are separate.
+
+## Historical v0.6.9 installation guidance
+
+0443 promoted [v0.6.9](releases/v0.6.9.md) after separate operator
+approval. The original release note and published tag remain unchanged.
 
 ## Published v0.6.9 tag
 
