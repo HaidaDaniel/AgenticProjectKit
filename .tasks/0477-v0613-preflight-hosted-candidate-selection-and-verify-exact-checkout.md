@@ -1,7 +1,7 @@
 # Task 0477 - v0.6.13 Preflight hosted candidate selection and verify exact checkout
 
-State: todo
-Owner: none
+State: done
+Owner: apk-v0613
 Mode: maintenance
 Lane: maintenance
 Scope: ci,qualification,tooling
