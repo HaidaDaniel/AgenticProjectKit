@@ -1,6 +1,6 @@
 # Task 0447 - Qualify the frozen v0.6.10 patch on the hosted candidate head
 
-State: todo
+State: canceled
 Owner: none
 Mode: maintenance
 Lane: maintenance
@@ -75,3 +75,5 @@ Require operator authority for the candidate push and draft PR before claim. Ver
 ## Notes
 
 - Keep private approvals outside the public tree. Record only actual authority references and results. Run task verify --profile all --command-timeout-ms 1800000 after committing. After the final verification run, use task verify --record for each actual external observation with a bounded reference tied to the committed subject. Retain failures. Reverify after any changes. No enrollment, deployment or consumer update.
+- block: PR 16 exact candidate job 163171576313 skipped. Await confirmed APK_RELEASE_CANDIDATE_BRANCH=release/v0.6.10 and review of both executed jobs at 8c0967a. Retain remote SHA, preliminary expert and install proof.
+- cancel: 2026-12-30 operator decision to consolidate unpublished milestones into v0.6.12. Preserve 0446 and both skipped PR 16 exact checks. No v0.6.10 tag or promotion.

@@ -1,6 +1,6 @@
 # Task 0449 - Promote validated v0.6.10 installation guidance
 
-State: todo
+State: canceled
 Owner: none
 Mode: maintenance
 Lane: maintenance
@@ -95,3 +95,4 @@ Require reviewed post-tag success in 0448 and explicit stable promotion authorit
 ## Notes
 
 - Keep private approvals outside the public tree. Record only actual authority references and results. Run task verify --profile all --command-timeout-ms 1800000 after committing. After the final verification run, use task verify --record for each actual external observation with a bounded reference tied to the committed subject. Retain failures. Reverify after any changes. No enrollment, deployment or consumer update.
+- cancel: 2026-12-30 operator decision to consolidate unpublished milestones into v0.6.12. Preserve 0446 and both skipped PR 16 exact checks. No v0.6.10 tag or promotion.
