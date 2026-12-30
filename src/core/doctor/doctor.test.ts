@@ -1,3 +1,4 @@
+import { withTaskMutationLock } from "../tasks/index.js";
 import { checkUpgrade } from "./upgrade.js";
 import { syncAgentExports } from "../sync/index.js";
 import { initProject } from "../init/index.js";
@@ -943,4 +944,34 @@ test("0613-0462 preserve custom instructions, inspect overrides, incompatible wr
     assert.equal(await readFile(join(root, "AGENTS.md"), "utf8"), "custom rules");
     assert.equal(await readFile(join(root, ".agentic/evidence.jsonl"), "utf8"), journal);
   });
+});
+
+test("0613-0462 inspect the configured task mutation lock in the worktree, index and effective ignores", async () => {
+  for (const taskDirectory of [".tasks", "tickets"]) {
+    await fixture(async root => {
+      const cli = await upgradeFixture(root);
+      const config = join(root, ".agentic/config.json");
+      const lock = taskDirectory + "/.apk.lock";
+      if (taskDirectory !== ".tasks") {
+        await cp(join(root, ".tasks"), join(root, taskDirectory), { recursive: true });
+        await rm(join(root, ".tasks"), { recursive: true });
+        await writeFile(config, JSON.stringify({ ...JSON.parse(await readFile(config, "utf8")), taskDirectory }));
+        const ignore = join(root, ".gitignore");
+        assert.ok((await checkUpgrade(root, cli)).findings.some(f => f.code === "ignore-incompatible" && f.path === lock));
+        await writeFile(ignore, (await readFile(ignore, "utf8")).replace(".tasks/.apk.lock", lock));
+      }
+      assert.equal((await checkUpgrade(root, cli)).blockers, 0);
+      await withTaskMutationLock(root, taskDirectory, "fixture", "0001", async () => {
+        const result = await checkUpgrade(root, cli);
+        assert.equal(result.readiness, "blocked");
+        assert.ok(result.findings.some(f => f.code === "writer-lock" && f.path === lock));
+      });
+      await writeFile(join(root, lock), "fixture");
+      execFileSync("git", ["add", "-f", "--", lock], { cwd: root });
+      await rm(join(root, lock));
+      const indexed = await checkUpgrade(root, cli);
+      assert.ok(indexed.findings.some(f => f.code === "operational-index"));
+      assert.ok(!indexed.findings.some(f => f.code === "writer-lock"));
+    });
+  }
 });

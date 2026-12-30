@@ -15,6 +15,9 @@ including a clean installation, conflicting bytes, missing integrity,
 custom instructions, prior-reader limits and a running trace. Help and
 registry checks passed. Five additional uninstalled fixture runs preserved
 all file hashes and remained blocked because the installation was absent.
+Review reproduced a live lock missed under a custom task directory.
+A fifth regression passed for held locks, effective ignores and the
+Git index with the configured path and the default path.
 Archive provenance, actual manager version and rollback replay still need
 separate evidence.
 

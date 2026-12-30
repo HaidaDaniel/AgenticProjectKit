@@ -57,11 +57,11 @@ async function contracts(root, report) {
     for (const issue of validateTaskDependencies(parsed.filter(f => !f.archived), parsed.filter(f => f.archived))) {
         report("dependency-" + issue.kind, "Repair the dependency graph before switching.", { taskId: issue.taskId });
     }
-    return inspection.coverage;
+    return { ...inspection.coverage, taskDirectory };
 }
 // Use only plumbing, with no refresh of the index or fsmonitor hook. Never run
 // the inspected repository's APK, package manager, aliases or hook scripts.
-async function gitChecks(root, report) {
+async function gitChecks(root, report, taskLock) {
     const git = (args, input) => execFileSync("git", lifecycleGitArgs(args), {
         cwd: root, env: lifecycleGitEnvironment(false, false), input, encoding: "utf8",
         timeout: 5000, maxBuffer: 1024 * 1024, stdio: ["pipe", "pipe", "pipe"],
@@ -88,12 +88,13 @@ async function gitChecks(root, report) {
             report("hook-unknown", "Inspect the external or unreadable hook separately.");
         }
     }
-    const indexed = git(["ls-files", "-z", "--", ...TRACKED_OPERATIONAL_SPECS]);
+    const configuredPath = (path) => path === ".tasks/.apk.lock" ? taskLock : path;
+    const indexed = git(["--literal-pathspecs", "ls-files", "-z", "--", ...TRACKED_OPERATIONAL_SPECS.map(configuredPath)]);
     if (indexed.split("\0").some(path => path && ![".agentic/agents/.gitkeep", ".agentic/runs/.gitkeep"].includes(path))) {
         report("operational-index", "Inspect tracked operational paths with doctor. Preserve local evidence before changing the index.");
     }
-    const probes = [...APK_OPERATIONAL_IGNORE_ENTRIES, ".agentic/verify/apk-probe.log", "!.agentic/config.json"];
-    const paths = probes.map(entry => entry.replace(/^[!\/]/, "").replace(/\/\*?$/, "/apk-probe"));
+    const probes = [...APK_OPERATIONAL_IGNORE_ENTRIES.map(configuredPath), ".agentic/verify/apk-probe.log", "!.agentic/config.json"];
+    const paths = probes.map(entry => entry === taskLock ? entry : entry.replace(/^[!\/]/, "").replace(/\/\*?$/, "/apk-probe"));
     let output;
     try {
         output = git(["check-ignore", "--no-index", "--verbose", "--non-matching", "-z", "--stdin"], paths.join("\0") + "\0");
@@ -109,8 +110,9 @@ async function gitChecks(root, report) {
         throw new Error("Unrecognized Git output");
     for (const [i, path] of paths.entries()) {
         const rule = matches.get(path);
-        const ok = probes[i] === "!.agentic/config.json" ? !rule || rule.pattern.startsWith("!")
-            : rule && rule.pattern.startsWith("!") === probes[i].startsWith("!");
+        const ok = path === taskLock ? rule && !rule.pattern.startsWith("!")
+            : probes[i] === "!.agentic/config.json" ? !rule || rule.pattern.startsWith("!")
+                : rule && rule.pattern.startsWith("!") === probes[i].startsWith("!");
         if (!ok)
             report("ignore-incompatible", "Preview apk adopt. Check effective rules and later negations on a fresh checkout.", { path });
     }
@@ -163,8 +165,9 @@ export async function checkUpgrade(root, entrypoint = process.argv[1]) {
             report("exports-unknown", "Inspect agent export paths, size and permissions.");
         }
     }
+    const taskLock = (tasks?.taskDirectory ?? ".tasks") + "/.apk.lock";
     try {
-        await gitChecks(root, report);
+        await gitChecks(root, report, taskLock);
     }
     catch {
         report("git-unknown", "Run at the project Git root with trusted Git. Inspect the index, hooks and ignore rules.");
@@ -176,7 +179,7 @@ export async function checkUpgrade(root, entrypoint = process.argv[1]) {
         const ended = new Set(runs.filter(row => row.event === "terminal").map(row => row.runId));
         if (runs.some(row => !ended.has(row.runId)))
             report("verification-unsettled", "Settle interrupted verification with the original writer.");
-        for (const path of [".tasks/.apk.lock", ".agentic/verification-runs.append.lock", ".agentic/evidence.append.lock"]) {
+        for (const path of [taskLock, ".agentic/verification-runs.append.lock", ".agentic/evidence.append.lock"]) {
             if (await optional(root, path) !== undefined)
                 report("writer-lock", "Confirm writer ownership and settle the operation. Preserve the lock.", { path });
         }
