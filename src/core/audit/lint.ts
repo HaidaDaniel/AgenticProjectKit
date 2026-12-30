@@ -1,3 +1,5 @@
+import { isOperationalContextPath, inspectVerificationPaths } from "../init/operational-paths.js";
+import { inspectTrackedApkOperationalArtifacts } from "../init/index.js";
 import { readFile, stat } from "node:fs/promises";
 import { join, relative } from "node:path";
 
@@ -327,7 +329,7 @@ async function evaluateContextHygiene(
   }
   for (const file of documents.active) {
     for (const reference of file.task.contextFiles) {
-      if (declaredExternal.has(normalizeRepoPath(reference))) continue;
+      if (isOperationalContextPath(reference) || declaredExternal.has(normalizeRepoPath(reference))) continue;
       const path = normalizeRepoPath(reference);
       if (path.includes("*")) continue;
       if (await fileExists(rootDirectory, path)) required.add(path);
@@ -467,6 +469,18 @@ export async function lintRepositoryContracts(rootDirectory: string): Promise<Ta
       area: "config",
       message: error instanceof Error ? error.message : String(error),
     });
+  }
+
+  const inventory = await inspectTrackedApkOperationalArtifacts(rootDirectory);
+  if (inventory.count || inventory.status === "unknown" || inventory.status === "incomplete") {
+    addFinding(findings, {
+      level: "warning", area: "operational", code: "operational-index",
+      message: inventory.count ? `${inventory.count} tracked APK operational artifacts. Preserve evidence and inspect apk doctor before changing the index.`
+        : "Operational index inspection incomplete. Check apk doctor.",
+    });
+  }
+  for (const message of await inspectVerificationPaths(rootDirectory, inventory.status !== "not-applicable")) {
+    addFinding(findings, { level: "warning", area: "operational", code: "verification-paths", message });
   }
 
   const documents = await readTaskDocuments(rootDirectory, taskDirectory, findings);

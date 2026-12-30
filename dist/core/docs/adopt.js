@@ -586,6 +586,11 @@ export async function adoptRepository(rootDirectory, options = {}) {
         else
             updated.push(operation.path);
     }
+    const gitignore = built.plan.gitignore;
+    const diagnostics = built.plan.diagnostics.filter((message) => !gitignore.diagnostics.includes(message));
+    if (created.includes(GITIGNORE_PATH) || updated.includes(GITIGNORE_PATH)) {
+        gitignore.diagnostics = (await planApkGitignore(rootDirectory)).result.diagnostics;
+    }
     return {
         installation: built.plan.installation,
         scan: built.plan.scan,
@@ -593,7 +598,7 @@ export async function adoptRepository(rootDirectory, options = {}) {
         skipped,
         updated,
         compatibility: built.plan.compatibility,
-        gitignore: built.plan.gitignore,
-        diagnostics: built.plan.diagnostics,
+        gitignore,
+        diagnostics: [...diagnostics, ...gitignore.diagnostics],
     };
 }

@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { inspectVerificationPaths, parseCheckIgnoreOutput, runCheckIgnore } from "../init/operational-paths.js";
 import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -55,12 +55,6 @@ function ignoreProbesFor(entries: readonly string[]): IgnoreProbe[] {
   });
 }
 
-interface IgnoreMatch {
-  source: string;
-  line: string;
-  pattern: string;
-}
-
 function isMissingPathError(error: unknown): boolean {
   return Boolean(
     error
@@ -68,66 +62,6 @@ function isMissingPathError(error: unknown): boolean {
     && "code" in error
     && error.code === "ENOENT",
   );
-}
-
-function runCheckIgnore(
-  rootDirectory: string,
-  probePaths: readonly string[],
-): Promise<{ code: number; stdout: string }> {
-  return new Promise((resolveResult, reject) => {
-    const input = `${probePaths.join("\0")}\0`;
-    const child = execFile(
-      "git",
-      ["check-ignore", "--no-index", "--verbose", "--non-matching", "-z", "--stdin"],
-      {
-        cwd: rootDirectory,
-        env: { ...process.env, LC_ALL: "C", GIT_OPTIONAL_LOCKS: "0" },
-        encoding: "buffer",
-        maxBuffer: 1024 * 1024,
-        timeout: 5000,
-        windowsHide: true,
-      },
-      (error, stdout) => {
-        if (error && (typeof error.code !== "number" || error.killed || error.signal)) {
-          reject(error);
-          return;
-        }
-        try {
-          resolveResult({
-            code: error && typeof error.code === "number" ? error.code : 0,
-            stdout: new TextDecoder("utf-8", { fatal: true }).decode(stdout),
-          });
-        } catch (decodeError: unknown) {
-          reject(decodeError);
-        }
-      },
-    );
-    child.stdin?.on("error", () => {});
-    child.stdin?.end(input);
-  });
-}
-
-function parseCheckIgnoreOutput(
-  raw: string,
-  probePaths: readonly string[],
-): Map<string, IgnoreMatch> | undefined {
-  const fields = raw.split("\0");
-  if (fields.length < 1 || fields[fields.length - 1] !== "") return undefined;
-  const body = fields.slice(0, -1);
-  if (body.length % 4 !== 0) return undefined;
-
-  const matches = new Map<string, IgnoreMatch>();
-  for (let index = 0; index < body.length; index += 4) {
-    const [source, line, pattern, pathname] = body.slice(index, index + 4);
-    if (!probePaths.includes(pathname)) return undefined;
-    if (source === "") {
-      if (line !== "" || pattern !== "") return undefined;
-      continue;
-    }
-    if (!/^\d+$/.test(line) || pattern === "" || matches.has(pathname)) return undefined;
-    matches.set(pathname, { source, line, pattern });
-  }
-  return matches;
 }
 
 async function ignoreEntriesCheck(
@@ -152,7 +86,7 @@ async function ignoreEntriesCheck(
   const lines = rootIgnore === undefined ? [] : rootIgnore.split(/\r?\n/);
   const present = new Set(lines);
   const missing: string[] = APK_OPERATIONAL_IGNORE_ENTRIES.filter((entry) => !present.has(entry));
-  if (missing.length === 0) {
+  if (missing.length === 0 && (gitState.unavailable || gitState.outsideWorktree)) {
     return { level: "pass", label, message: "canonical operational ignore entries present" };
   }
 
@@ -169,7 +103,8 @@ async function ignoreEntriesCheck(
     return unavailable(gitState.unavailable ? "git is not available" : "not inside a Git worktree");
   }
 
-  const probes = ignoreProbesFor(missing);
+  const probes = ignoreProbesFor(APK_OPERATIONAL_IGNORE_ENTRIES);
+  probes.push({ entry: ".agentic/verify/*", probePath: ".agentic/verify/apk-probe.log", expect: "ignore" });
   const probePaths = [...new Set(probes.map((probe) => probe.probePath))];
   if (probePaths.length === 0 || probePaths.length > 64) {
     return unavailable("probe set could not be bounded");
@@ -214,10 +149,11 @@ async function ignoreEntriesCheck(
     return {
       level: "warn",
       label,
-      message: `Canonical ignore entries absent from .gitignore without proven effective ignore: ${unproven.join(", ")}. Run apk init or apk adopt to add them.${notes.length > 0 ? ` Proven: ${notes.join("; ")}.` : ""}${trackedSuffix}`,
+      message: `Canonical ignore entries without proven effective ignore: ${unproven.join(", ")}. Run apk init or apk adopt to add them.${notes.length > 0 ? ` Proven: ${notes.join("; ")}.` : ""}${trackedSuffix}`,
     };
   }
 
+  if (missing.length === 0) return { level: "pass", label, message: "canonical operational ignore entries present" };
   return {
     level: "pass",
     label,
@@ -346,6 +282,10 @@ export async function runDoctor(rootDirectory: string): Promise<DoctorResult> {
     unavailable: gitChecks.some((check) => check.label === "git" && check.message === "git is not available"),
     outsideWorktree: gitChecks.some((check) => check.label === "git" && check.message === "not inside git worktree"),
   }, operational));
+  const verificationPaths = await inspectVerificationPaths(rootDirectory, operational.status !== "not-applicable");
+  if (verificationPaths.length) checks.push({
+    label: "verification-paths", level: "warn", message: verificationPaths.join(" "),
+  });
 
   let taskDirectory = ".tasks";
   try {

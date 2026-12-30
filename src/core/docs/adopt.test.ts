@@ -892,3 +892,36 @@ test("adoption refuses a symlinked destination ancestor without writing outside 
     }
   });
 });
+
+test("0613-0460 adoption distinguishes local wildcard coverage, tracked logs and configuration", async () => {
+  await withTempRepository(async (directory) => {
+    await createExistingRepository(directory);
+    const git = (...args: string[]) => execFileAsync("git", args, { cwd: directory });
+    await git("init", "-q");
+    const rules = "# host rules\r\n*.log\r\n!keep.log\r\n";
+    const file = join(directory, ".gitignore");
+    await writeFile(file, rules);
+    const log = ".agentic/verify/result.log";
+    await mkdir(join(directory, ".agentic/verify"), { recursive: true });
+    await writeFile(join(directory, log), "private-marker");
+    await git("add", "-f", "--", log);
+    const index = (await git("ls-files", "--stage", "-z")).stdout;
+    const preview = await planAdoption(directory);
+    assert.equal(await readFile(file, "utf8"), rules);
+    assert.deepEqual(preview.gitignore.trackedOperationalPaths, [log]);
+    assert.ok(preview.gitignore.added.includes(".agentic/verify/*"));
+    assert.match(preview.diagnostics.join(" "), /alternate rule.*\*\.log/);
+    assert.match(preview.diagnostics.join(" "), /apk-probe is not ignored/);
+    assert.doesNotMatch(JSON.stringify(preview.gitignore), /private-marker/);
+    await adoptRepository(directory);
+    const updated = await readFile(file, "utf8");
+    assert.ok(updated.startsWith(rules));
+    assert.equal((await planAdoption(directory)).gitignore.action, "unchanged");
+    assert.equal((await git("ls-files", "--stage", "-z")).stdout, index);
+    assert.equal(await readFile(join(directory, log), "utf8"), "private-marker");
+    await writeFile(file, updated + ".agentic/\n");
+    const hidden = await planAdoption(directory);
+    assert.match(hidden.diagnostics.join(" "), /config\.json must stay trackable/);
+    assert.deepEqual(hidden.gitignore.trackedOperationalPaths, [log]);
+  });
+});

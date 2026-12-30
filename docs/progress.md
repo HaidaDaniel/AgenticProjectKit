@@ -6,6 +6,15 @@ The [implementation handoff](handoff/v0.6.13.md) covers 0458–0483.
 Keep v0.6.12 as the validated installation until separate qualification
 and promotion. Require consumer scenarios and paired measurements before freeze.
 
+### 0460 · Verification paths
+
+The initial fixture exposed both verification logs and the append lock to Git.
+With the shared path definitions, a fresh repository kept config visible and
+the logged and unlogged checks both passed gate. Resume kept one host launch.
+All 21 focused compatibility checks passed. The `0613-0460` cases also cover
+adoption, late negations, lock age and indexed metadata. Doctor samples
+representative names. Task 0461 covers the exact requested destination.
+
 ### 0459 · Markdown round trips
 
 Before the fix, one two-line step became two steps and one JSON scope

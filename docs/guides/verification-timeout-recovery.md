@@ -69,6 +69,19 @@ manual resolution before launching a long verification. The
 [local comparison](../research/v068-verification-cost.md) covers clean
 merges with proven incoming work.
 
+### Inspect local verification files
+
+Keep `.agentic/verification-runs.jsonl`, its append lock
+`.agentic/verification-runs.append.lock` and `.agentic/verify/*` local.
+Keep `.agentic/config.json` trackable. Inspect the actual destination with
+`git check-ignore -v --no-index -- .agentic/verify/run.log` and
+`git ls-files --stage -- .agentic/verify/run.log`. Doctor samples log and
+extensionless paths. An individual filename may have its own exception.
+
+A lock age is diagnostic only. Check writer identity and settlement first.
+Preserve the journal, task evidence and needed logs. Neither a preview nor
+an ignore rule changes what Git already tracks.
+
 ### Check setup before a long verification
 
 Set up the branch and its upstream before planning. Keep Git configuration

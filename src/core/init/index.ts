@@ -1,3 +1,4 @@
+import { APK_OPERATIONAL_IGNORE_ENTRIES, TRACKED_OPERATIONAL_SPECS, inspectVerificationPaths } from "./operational-paths.js";
 import { lstat, mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -24,57 +25,7 @@ const initTemplateDirectory = join(
 
 export const GITIGNORE_PATH = ".gitignore";
 export const APK_SCRATCH_DIRECTORY = "tmp/apk";
-export const APK_SCRATCH_IGNORE_ENTRY = "/tmp/apk/";
-
-/**
- * Canonical APK-owned operational/generated ignore entries. This is an additive
- * contract: it covers only APK runtime state and generated reports, never the
- * host repository's own build output or environment files.
- */
-export const APK_OPERATIONAL_IGNORE_ENTRIES = [
-  ".tasks/.apk.lock",
-  ".agentic/agents.jsonl",
-  ".agentic/runs.jsonl",
-  ".agentic/agents/*",
-  "!.agentic/agents/.gitkeep",
-  ".agentic/runs/*",
-  "!.agentic/runs/.gitkeep",
-  ".agentic/evidence.jsonl",
-  ".agentic/verification-runs.jsonl",
-  ".agentic/task-baselines.jsonl",
-  ".agentic/task-reconciliations.jsonl",
-  ".agentic/task-recoveries.jsonl",
-  ".agentic/evidence.append.lock",
-  ".agentic/reviews/*",
-  ".agentic/sessions/*",
-  ".agentic/perf/*",
-  ".agentic/workspaces/*",
-  ".apk-workspaces/",
-  APK_SCRATCH_IGNORE_ENTRY,
-  "docs/audit-report.md",
-  "docs/project-map.md",
-] as const;
-
-const TRACKED_OPERATIONAL_SPECS = [
-  ".tasks/.apk.lock",
-  ".agentic/agents.jsonl",
-  ".agentic/runs.jsonl",
-  ".agentic/agents",
-  ".agentic/runs",
-  ".agentic/evidence.jsonl",
-  ".agentic/verification-runs.jsonl",
-  ".agentic/task-baselines.jsonl",
-  ".agentic/task-reconciliations.jsonl",
-  ".agentic/task-recoveries.jsonl",
-  ".agentic/evidence.append.lock",
-  ".agentic/reviews",
-  ".agentic/sessions",
-  ".agentic/perf",
-  ".agentic/workspaces",
-  ".apk-workspaces",
-  "docs/audit-report.md",
-  "docs/project-map.md",
-] as const;
+export { APK_OPERATIONAL_IGNORE_ENTRIES, APK_SCRATCH_IGNORE_ENTRY } from "./operational-paths.js";
 
 export interface GitignoreUpdate {
   content: string;
@@ -293,6 +244,7 @@ export async function ensureApkGitignore(rootDirectory: string): Promise<ApkGiti
   const { result, content } = await planApkGitignore(rootDirectory);
   if (content !== undefined) {
     await writeFile(target.absolutePath, content, "utf8");
+    result.diagnostics = (await inspectApkGitignore(rootDirectory)).diagnostics;
   }
   return result;
 }
@@ -317,7 +269,10 @@ export async function planApkGitignore(
       skippedEntries: update.skippedEntries,
       trackedOperationalPaths: trackedOperational.paths,
       trackedOperational,
-      diagnostics: trackedOperational.status === "complete" && trackedOperational.count === 0 ? [] : renderTrackedApkOperationalReport(trackedOperational),
+      diagnostics: [
+        ...(trackedOperational.status === "complete" && trackedOperational.count === 0 ? [] : renderTrackedApkOperationalReport(trackedOperational)),
+        ...await inspectVerificationPaths(rootDirectory, trackedOperational.status !== "not-applicable"),
+      ],
     },
     ...(update.changed ? { content: update.content } : {}),
   };

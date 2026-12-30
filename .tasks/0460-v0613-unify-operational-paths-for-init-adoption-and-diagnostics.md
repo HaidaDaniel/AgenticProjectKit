@@ -1,7 +1,7 @@
 # Task 0460 - v0.6.13 Unify operational paths for init adoption and diagnostics
 
-State: todo
-Owner: none
+State: doing
+Owner: apk-v0613
 Mode: maintenance
 Lane: maintenance
 Scope: init,adoption,gitignore,diagnostics

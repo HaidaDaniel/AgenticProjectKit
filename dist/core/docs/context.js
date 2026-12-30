@@ -1,3 +1,4 @@
+import { isOperationalContextPath } from "../init/operational-paths.js";
 import { readdir, readFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { readAgenticConfigFile } from "../config/index.js";
@@ -90,19 +91,7 @@ function isDocsFile(path, docsDirectory) {
 }
 function isOperationalFile(path) {
     const normalized = path.replace(/\\/g, "/");
-    return (normalized === ".tasks/.apk.lock" ||
-        normalized === ".agentic/agents.jsonl" ||
-        normalized === ".agentic/runs.jsonl" ||
-        normalized === ".agentic/evidence.jsonl" ||
-        normalized === ".agentic/task-baselines.jsonl" ||
-        normalized === ".agentic/task-reconciliations.jsonl" ||
-        normalized === ".agentic/task-recoveries.jsonl" ||
-        normalized === ".agentic/evidence.append.lock" ||
-        normalized.startsWith(".agentic/reviews/") ||
-        normalized.startsWith(".agentic/sessions/") ||
-        normalized.startsWith(".agentic/agents/") ||
-        normalized.startsWith(".agentic/runs/") ||
-        normalized.startsWith(".tasks/archive/"));
+    return isOperationalContextPath(normalized) || normalized.startsWith(".tasks/archive/");
 }
 function taskPath(task, taskDirectory) {
     const normalizedTaskDirectory = taskDirectory.replace(/\\/g, "/").replace(/\/$/, "");
@@ -423,7 +412,7 @@ export async function buildTaskContextPack(rootDirectory, task, level, options =
         return selectTaskContext(task, level, options);
     const excludes = options.excludePaths ?? await configuredContextExcludes(rootDirectory);
     const discoveredFiles = options.availableFiles ?? await listRepositoryFiles(rootDirectory);
-    const availableFiles = applyConfiguredExcludes(discoveredFiles, excludes);
+    const availableFiles = applyConfiguredExcludes(discoveredFiles, excludes).filter((path) => !isOperationalFile(path));
     const fileSizes = options.fileSizes ?? await repositoryFileSizes(rootDirectory, availableFiles);
     const dependencyFiles = [
         ...(options.dependencyFiles ?? []),
@@ -492,7 +481,7 @@ export function selectTaskContext(task, level = 1, options = {}) {
     return {
         taskId: task.id,
         level,
-        files: uniqueFiles(files),
+        files: uniqueFiles(files).filter((path) => !isOperationalContextPath(path)),
         ...(options.includeModeGuidance ? { modeGuidance: modeGuidanceFor(task.mode) } : {}),
     };
 }

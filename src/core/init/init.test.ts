@@ -1,4 +1,8 @@
-import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { buildTaskContextPack } from "../docs/context.js";
+import { lintRepositoryContracts } from "../audit/lint.js";
+import { runDoctor } from "../doctor/index.js";
+import { parseCheckIgnoreOutput } from "./operational-paths.js";
+import { mkdir, mkdtemp, readFile, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFile } from "node:child_process";
@@ -532,5 +536,58 @@ test("initProject preserves regular user files and stays idempotent", async () =
     assert.equal(second.gitignore.action, "unchanged");
     assert.ok(second.skipped.includes("docs/project.md"));
     assert.equal(await readFile(join(directory, ".gitignore"), "utf8"), afterFirst);
+  });
+});
+
+test("0613-0460 init ignores verification outputs and keeps config visible without opening log data", async () => {
+  await withTempDirectory(async (directory) => {
+    const git = (...args: string[]) => execFileAsync("git", args, { cwd: directory });
+    await git("init", "-q");
+    await initProject(directory);
+    assert.equal((await initProject(directory)).gitignore.action, "unchanged");
+    const log = ".agentic/verify/report.log";
+    const lock = ".agentic/verification-runs.append.lock";
+    const paths = [log, lock, ".agentic/verification-runs.jsonl", ".agentic/verify/nested/result"];
+    for (const path of paths) await git("check-ignore", "-q", "--no-index", path);
+    for (const path of [".agentic/config.json", ".agentic/agents/.gitkeep", ".agentic/runs/.gitkeep"]) {
+      await assert.rejects(git("check-ignore", "-q", "--no-index", path), { code: 1 });
+    }
+    await mkdir(join(directory, ".agentic/verify"));
+    await writeFile(join(directory, log), "private-log-marker");
+    await writeFile(join(directory, lock), "private-lock-marker");
+    await utimes(join(directory, lock), 1, 1);
+    await git("add", "-f", "--", log);
+    const snapshot = await inspectApkGitignore(directory);
+    assert.deepEqual(snapshot.trackedOperationalPaths, [log]);
+    assert.match(snapshot.diagnostics.join(" "), /age [0-9]+s.*abandonment/);
+    assert.doesNotMatch(JSON.stringify(snapshot), /private-(log|lock)-marker/);
+    const starter = parseTaskMarkdown(await readFile(join(directory, ".tasks/0001-start.md"), "utf8"));
+    const task = { ...starter, allowedFiles: paths, contextFiles: [...paths, "./" + log, ".agentic/config.json"] };
+    for (const budget of [undefined, 100000]) {
+      const context = await buildTaskContextPack(directory, task, 3, { budget, availableFiles: task.contextFiles });
+      assert.ok(context.files.includes(".agentic/config.json"));
+      assert.ok(!context.files.some((path) => path.includes(".agentic/verif")));
+    }
+    const lint = await lintRepositoryContracts(directory);
+    assert.ok(lint.findings.some((f) => f.code === "operational-index"));
+    assert.equal(await readFile(join(directory, lock), "utf8"), "private-lock-marker");
+  });
+});
+
+test("0613-0460 doctor detects a late negation even with all canonical entries", async () => {
+  await withTempDirectory(async (directory) => {
+    await execFileAsync("git", ["init", "-q"], { cwd: directory });
+    await initProject(directory);
+    const file = join(directory, ".gitignore");
+    const original = await readFile(file, "utf8");
+    const changed = original + "!.agentic/verify/*.log\n";
+    await writeFile(file, changed);
+    const report = await runDoctor(directory);
+    const warning = report.checks.find((c) => c.label === "verification-paths");
+    assert.equal(warning?.level, "warn");
+    assert.match(warning.message, /not ignored.*!\.agentic\/verify\/\*\.log/);
+    assert.equal(await readFile(file, "utf8"), changed);
+    assert.equal(parseCheckIgnoreOutput("", ["missing"]), undefined);
+    assert.equal(parseCheckIgnoreOutput("\0\0\0x\0\0\0\0x\0", ["x", "y"]), undefined);
   });
 });

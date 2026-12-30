@@ -53,6 +53,19 @@ If an existing `.agentic/config.json` uses a supported legacy schema, `--apply` 
 
 Ignore rules do not remove already tracked runtime data. If preview reports tracked `.agentic` or generated report paths, inspect those exact paths and decide manually how the repository should handle them. APK does not change the Git index.
 
+### Check verification paths before applying changes
+
+Run `pnpm exec apkit adopt --preview` and `pnpm exec apkit doctor`.
+Check the proposed additions against later negations, nested ignore files,
+local excludes and global rules. A wildcard such as `*.log` leaves extensionless
+output exposed. A rule for all of `.agentic/` also hides configuration and
+keep files. Preserve host rules and review exceptions before applying changes.
+
+The preview reports tracked paths from the Git index separately from ignore
+matches. Back up the journal, logs and evidence before deciding how to handle
+any tracked paths. Inspect the original writer before acting on a lock.
+After `adopt --apply`, repeat the preview and check the index.
+
 ## 4. Review tracked and new files
 
 ```bash
