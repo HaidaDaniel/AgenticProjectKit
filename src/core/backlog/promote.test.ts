@@ -210,7 +210,7 @@ test("0613-0459 a lossy promotion leaves the original backlog and task inventory
     const card = await deferredCard(directory);
     const path = join(directory, card.path);
     const original = await readFile(path);
-    for (const invalid of [{ steps: ["a\n2. b"] }, { scope: ["a,b"] }, { acceptanceCriteria: ["ok", ""] }]) {
+    for (const invalid of [{ steps: ["do \ud800"] }, { steps: ["a\n2. b"] }, { scope: ["a,b"] }, { acceptanceCriteria: ["ok", ""] }]) {
       await assert.rejects(promoteBacklogItem(directory, ".tasks", card.slug, {
         ...request(card), task: taskInput(invalid),
       }), /steps|scope|acceptance/i);

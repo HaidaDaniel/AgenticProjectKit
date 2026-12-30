@@ -12688,7 +12688,7 @@ test("0613-0459 creation rejects material Markdown loss before allocating an ID"
   await withTempDirectory(async (directory) => {
     const input = { ...TASK, dependsOn: [], risk: "low" as const };
     const cases: [string, string[]][] = [
-      ["steps", ["first\n2. second"]], ["steps", ["first\r\nsecond"]], ["steps", [""]],
+      ["steps", ["do \ud800"]], ["steps", ["first\n2. second"]], ["steps", ["first\r\nsecond"]], ["steps", [""]],
       ["scope", ["cli,docs"]], ["scope", ["cli", " docs"]], ["tags", ["none"]],
       ["dependsOn", ["0001,0002"]], ["contextFiles", [" AGENTS.md"]],
       ["acceptanceCriteria", ["", "second"]], ["notes", ["`quoted`"]],
@@ -12717,7 +12717,7 @@ test("0613-0459 ordered prose and structured checks survive and legacy identity 
       environment: "local" as const, profile: "deterministic" as const };
     const input = { ...TASK, dependsOn: [], verificationCommands: undefined,
       contextFiles: ["AGENTS.md", "docs/один,два.md"], allowedFiles: ["src/one,two.ts"],
-      goal: "Привет\r\n世界", steps: ["2. сохранить", "2. сохранить", '"one, two"'],
+      goal: "Привет\r\n世界", steps: ["🚀", "2. сохранить", "2. сохранить", '"one, two"'],
       notes: ["same", "same"], acceptanceCriteria: ['"text"\r\n- detail\r\n\r\n第二行'],
       verification: [{ ...check, id: "b", evidence: "proof" }, { ...check, id: "a", evidenceRef: "ref" }] };
     const result = await createTask(directory, ".tasks", input);

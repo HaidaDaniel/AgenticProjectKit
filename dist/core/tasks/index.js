@@ -847,13 +847,13 @@ async function writeExclusiveTaskTemporary(path, content) {
  * this protocol does not fsync the directory entry and does not claim
  * directory-level crash durability.
  */
-async function createTaskFileExclusive(path, task, runtime = {}) {
+async function createTaskFileExclusive(path, rendered, runtime = {}) {
     const directory = dirname(path);
     await mkdir(directory, { recursive: true });
     const temporary = join(directory, `.${basename(path)}.${randomUUID()}.tmp`);
     const removeTemporary = runtime.removeTemporary ?? ((temporaryPath) => rm(temporaryPath, { force: true }));
     try {
-        await (runtime.writeTemporary ?? writeExclusiveTaskTemporary)(temporary, renderTaskMarkdown(task));
+        await (runtime.writeTemporary ?? writeExclusiveTaskTemporary)(temporary, rendered);
         await runtime.beforePublish?.(temporary, path);
         try {
             await (runtime.link ?? link)(temporary, path);
@@ -1735,7 +1735,8 @@ export async function createTaskUnderTaskLock(rootDirectory, taskDirectory, inpu
     }
     let rendered;
     try {
-        rendered = renderTaskMarkdown(task);
+        // Decode the exact bytes publication will write, including replacement of unpaired surrogates.
+        rendered = Buffer.from(renderTaskMarkdown(task), "utf8").toString("utf8");
     }
     catch (error) {
         const err = new Error(`Failed to render task: ${error instanceof Error ? error.message : String(error)}`);
@@ -1765,7 +1766,7 @@ export async function createTaskUnderTaskLock(rootDirectory, taskDirectory, inpu
         err.name = "TaskCreateError";
         throw err;
     }
-    await createTaskFileExclusive(taskPath, task, runtime);
+    await createTaskFileExclusive(taskPath, rendered, runtime);
     return {
         id,
         path: relative(rootDirectory, taskPath).replace(/\\/g, "/"),

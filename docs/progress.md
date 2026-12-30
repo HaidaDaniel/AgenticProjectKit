@@ -13,7 +13,9 @@ entry containing a comma became two entries. Both probes now fail on
 the affected field before publication. All 478 existing contract hashes
 matched the v0.6.12 reader. The `0613-0459` cases cover direct creation,
 legacy verification, ordered structured checks and promotion without
-orphaned backlinks. This guard does not rewrite existing Markdown.
+orphaned backlinks. Review exposed a lone surrogate changing to U+FFFD on
+disk. The guard now checks the exact UTF-8 text supplied to publication
+and rejects that change. This guard does not rewrite existing Markdown.
 
 ### 0458 · Task creation arguments
 

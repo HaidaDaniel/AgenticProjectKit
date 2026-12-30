@@ -1172,7 +1172,7 @@ async function writeExclusiveTaskTemporary(path: string, content: string): Promi
  */
 async function createTaskFileExclusive(
   path: string,
-  task: ProjectTask,
+  rendered: string,
   runtime: TaskExclusivePublicationRuntime = {},
 ): Promise<void> {
   const directory = dirname(path);
@@ -1180,7 +1180,7 @@ async function createTaskFileExclusive(
   const temporary = join(directory, `.${basename(path)}.${randomUUID()}.tmp`);
   const removeTemporary = runtime.removeTemporary ?? ((temporaryPath: string) => rm(temporaryPath, { force: true }));
   try {
-    await (runtime.writeTemporary ?? writeExclusiveTaskTemporary)(temporary, renderTaskMarkdown(task));
+    await (runtime.writeTemporary ?? writeExclusiveTaskTemporary)(temporary, rendered);
     await runtime.beforePublish?.(temporary, path);
     try {
       await (runtime.link ?? link)(temporary, path);
@@ -2496,7 +2496,8 @@ export async function createTaskUnderTaskLock(
 
     let rendered: string;
     try {
-      rendered = renderTaskMarkdown(task);
+      // Decode the exact bytes publication will write, including replacement of unpaired surrogates.
+      rendered = Buffer.from(renderTaskMarkdown(task), "utf8").toString("utf8");
     } catch (error: unknown) {
       const err = new Error(`Failed to render task: ${error instanceof Error ? error.message : String(error)}`) as TaskCreateError;
       err.name = "TaskCreateError";
@@ -2529,7 +2530,7 @@ export async function createTaskUnderTaskLock(
       throw err;
     }
 
-    await createTaskFileExclusive(taskPath, task, runtime);
+    await createTaskFileExclusive(taskPath, rendered, runtime);
 
     return {
       id,
