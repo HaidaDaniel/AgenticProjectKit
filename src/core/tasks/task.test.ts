@@ -22054,3 +22054,37 @@ test("0613-0465 cycles use graph members even for overlapping identifiers", asyn
     for (const row of view.tasks) assert.deepEqual(row.deps, buildTaskDeps(active, row.id, row.path));
   });
 });
+
+test("0613-0465 config lost between observation and open never selects the default queue", async () => {
+  await withTempDirectory(async directory => {
+    const root = join(directory, "fixture");
+    const held = join(directory, "held");
+    await mkdir(root);
+    await writeAgenticConfigFile(root, { ...DEFAULT_CONFIG, taskDirectory: "queue" });
+    await writeTaskFile(join(root, "queue", "0007-card.md"), TASK);
+    const inspect = () => inspectTasks(root, { all: true });
+    assert.deepEqual((await inspect()).tasks.map(row => row.id), ["0007"]);
+    const original = fsPromises.open;
+    let attempts = 0;
+    fsPromises.open = (async (...args: Parameters<typeof original>) => {
+      if (String(args[0]) !== join(root, ".agentic/config.json")) return original(...args);
+      attempts++;
+      await rename(root, held);
+      try { return await original(...args); }
+      finally { await rename(held, root); }
+    }) as typeof original;
+    syncBuiltinESMExports();
+    try {
+      const result = await inspect();
+      assert.equal(attempts, 1);
+      assert.equal(result.complete, false);
+      assert.equal(result.inventory, null);
+      assert.deepEqual(result.tasks, []);
+      assert.deepEqual(result.diagnostics, [{ code: "changed" }]);
+    } finally {
+      fsPromises.open = original;
+      syncBuiltinESMExports();
+    }
+    assert.deepEqual((await inspect()).tasks.map(row => row.id), ["0007"]);
+  });
+});

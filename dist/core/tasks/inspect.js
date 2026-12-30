@@ -44,7 +44,7 @@ async function inventory(root, witness) {
     let edges = 0;
     const read = async (path) => {
         if (!await witness.observe(path))
-            throw Object.assign(new Error("Missing inventory input."), { code: "ENOENT" });
+            throw new Refusal("changed");
         const handle = await open(path, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
         try {
             const info = await handle.stat();
@@ -70,8 +70,22 @@ async function inventory(root, witness) {
     };
     let config;
     try {
-        await resolveContainedRepositoryPath(root, CONFIG_PATH, "file");
-        config = await readAgenticConfigFile(root, read);
+        const path = await resolveContainedRepositoryPath(root, CONFIG_PATH, "file");
+        const present = await witness.observe(path);
+        config = await readAgenticConfigFile(root, async (file) => {
+            // The config reader treats ENOENT as an unconfigured project. Only
+            // witnessed absence can select that fallback for this snapshot.
+            if (!present)
+                return "{}";
+            try {
+                return await read(file);
+            }
+            catch (error) {
+                if (error?.code === "ENOENT")
+                    throw new Refusal("changed");
+                throw error;
+            }
+        });
     }
     catch (error) {
         throw error instanceof Refusal ? error : new Refusal("config");
