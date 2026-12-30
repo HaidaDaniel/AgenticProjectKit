@@ -1,3 +1,4 @@
+import { scanArchiveReferences } from "./archive-references.js";
 import { parseCheckIgnoreOutput, runCheckIgnore } from "../init/operational-paths.js";
 import { MAX_TASK_ATTRIBUTION_COMMITS, MAX_TASK_ATTRIBUTION_FILES, renderScopeAttribution } from "./attribution.js";
 import { withLifecycleAdmission, withLifecycleCheckoutAdmission } from "../repository/lifecycle-publication.js";
@@ -40,12 +41,6 @@ const MAX_LEGACY_EPOCH_CLOCK_DRIFT_MS = 1000;
 export const MAX_TASK_CONTRACT_UNITS = 100_000;
 const MAX_LEGACY_EPOCH_IDENTITY_BYTES = 100_000;
 const MAX_LEGACY_EPOCH_HASH_ATTEMPTS = 10_000;
-const MAX_ARCHIVE_REFERENCE_FILES = 4096;
-const MAX_ARCHIVE_REFERENCE_FILE_BYTES = 1024 * 1024;
-const MAX_ARCHIVE_REFERENCE_TOTAL_BYTES = 16 * 1024 * 1024;
-const MAX_ARCHIVE_REFERENCE_MATCHES = 256;
-const MAX_ARCHIVE_REFERENCE_DIRECTORIES = 4096;
-const MAX_ARCHIVE_REFERENCE_DEPTH = 32;
 export const TASK_STATES = [
     "todo",
     "doing",
@@ -959,19 +954,6 @@ function isArchiveTerminalState(state) {
 function archiveRelativePath(rootDirectory, path) {
     return relative(rootDirectory, path).replace(/\\/g, "/");
 }
-function archiveReferenceKind(path, rootDirectory, taskDirectory, activeFiles) {
-    const normalized = normalizeRepoPath(path);
-    const activeTaskPaths = new Set(activeFiles.map((file) => archiveRelativePath(rootDirectory, file.path)));
-    if (activeTaskPaths.has(normalized))
-        return "active-task";
-    const normalizedTaskDirectory = normalizeRepoPath(taskDirectory).replace(/\/$/, "");
-    if (normalized.startsWith(`${normalizedTaskDirectory}/archive/`)
-        || normalized.startsWith("docs/releases/")
-        || normalized.startsWith("docs/history/")) {
-        return "immutable-history";
-    }
-    return "tracked-text";
-}
 function archiveErrorMessage(error) {
     if (error && typeof error === "object") {
         const candidate = error;
@@ -982,193 +964,6 @@ function archiveErrorMessage(error) {
             return candidate.message;
     }
     return String(error);
-}
-function isIntentionalNonGitError(error) {
-    return /not a git repository|not a git repo/i.test(archiveErrorMessage(error));
-}
-async function listFallbackArchiveReferencePaths(rootDirectory, activeFiles) {
-    const paths = new Set(activeFiles.map((file) => archiveRelativePath(rootDirectory, file.path)));
-    let discovered = paths.size;
-    let directories = 0;
-    async function visit(directory, relativeDirectory, depth) {
-        directories += 1;
-        if (directories > MAX_ARCHIVE_REFERENCE_DIRECTORIES) {
-            throw new Error(`Archive reference scan exceeds the ${MAX_ARCHIVE_REFERENCE_DIRECTORIES}-directory safety limit while walking a non-Git directory.`);
-        }
-        if (depth > MAX_ARCHIVE_REFERENCE_DEPTH) {
-            throw new Error(`Archive reference scan exceeds the ${MAX_ARCHIVE_REFERENCE_DEPTH}-level depth safety limit while walking a non-Git directory.`);
-        }
-        const entries = await readdir(directory, { withFileTypes: true });
-        for (const entry of entries.sort((left, right) => left.name.localeCompare(right.name))) {
-            if (!relativeDirectory && [".git", "node_modules"].includes(entry.name))
-                continue;
-            const relativePath = relativeDirectory ? `${relativeDirectory}/${entry.name}` : entry.name;
-            const absolutePath = join(directory, entry.name);
-            if (entry.isSymbolicLink()) {
-                throw new Error(`Archive reference scan cannot inspect symbolic link ${relativePath}; scan fails closed.`);
-            }
-            if (entry.isDirectory()) {
-                await visit(absolutePath, relativePath, depth + 1);
-                continue;
-            }
-            if (!paths.has(normalizeRepoPath(relativePath)))
-                discovered += 1;
-            if (discovered > MAX_ARCHIVE_REFERENCE_FILES) {
-                throw new Error(`Archive reference scan exceeds the ${MAX_ARCHIVE_REFERENCE_FILES}-file safety limit while walking a non-Git directory.`);
-            }
-            paths.add(normalizeRepoPath(relativePath));
-        }
-    }
-    await visit(rootDirectory, "", 0);
-    return [...paths].sort();
-}
-async function listArchiveReferencePaths(rootDirectory, taskDirectory, activeFiles, archivedFiles) {
-    let isGitRepository = false;
-    try {
-        const result = await observedExecFile("git", lifecycleGitArgs(["rev-parse", "--is-inside-work-tree"]), {
-            cwd: rootDirectory, env: lifecycleGitEnvironment(),
-            encoding: "utf8",
-            maxBuffer: 1024,
-            windowsHide: true,
-        });
-        isGitRepository = result.stdout.trim() === "true";
-    }
-    catch (error) {
-        if (isIntentionalNonGitError(error)) {
-            return listFallbackArchiveReferencePaths(rootDirectory, activeFiles);
-        }
-        throw new Error(`Archive reference scan cannot determine repository state: ${archiveErrorMessage(error)}`);
-    }
-    if (!isGitRepository)
-        return listFallbackArchiveReferencePaths(rootDirectory, activeFiles);
-    const [tracked, untracked] = await Promise.all([
-        gitPaths(rootDirectory, ["ls-files", "--cached", "-z"]),
-        gitPaths(rootDirectory, ["ls-files", "--others", "--exclude-standard", "-z"]),
-    ]);
-    const activePaths = activeFiles.map((file) => archiveRelativePath(rootDirectory, file.path));
-    const archivedPaths = archivedFiles.map((file) => archiveRelativePath(rootDirectory, file.path));
-    const candidates = [...new Set([...tracked, ...untracked, ...activePaths, ...archivedPaths].map(normalizeGitPath))].sort();
-    const normalizedTaskDirectory = normalizeRepoPath(taskDirectory).replace(/\/$/, "");
-    const resolved = [];
-    for (const candidate of candidates) {
-        if (await pathExists(join(rootDirectory, candidate))) {
-            resolved.push(candidate);
-            continue;
-        }
-        const prefix = `${normalizedTaskDirectory}/`;
-        if (!candidate.startsWith(prefix) || candidate.startsWith(`${prefix}archive/`)) {
-            resolved.push(candidate);
-            continue;
-        }
-        const archiveCandidate = `${prefix}archive/${candidate.slice(prefix.length)}`;
-        resolved.push(await pathExists(join(rootDirectory, archiveCandidate)) ? archiveCandidate : candidate);
-    }
-    return resolved;
-}
-function lineNumberAtOffset(bytes, offset) {
-    let line = 1;
-    for (let index = 0; index < offset; index += 1) {
-        if (bytes[index] === 0x0a)
-            line += 1;
-    }
-    return line;
-}
-async function scanArchiveReferences(rootDirectory, taskDirectory, candidates, activeFiles, archivedFiles) {
-    const references = new Map();
-    const blockers = [];
-    if (candidates.length === 0)
-        return { references, blockers };
-    let trackedPaths;
-    try {
-        trackedPaths = await listArchiveReferencePaths(rootDirectory, taskDirectory, activeFiles, archivedFiles);
-    }
-    catch (error) {
-        blockers.push(archiveErrorMessage(error));
-        trackedPaths = activeFiles.map((file) => archiveRelativePath(rootDirectory, file.path)).sort();
-    }
-    if (trackedPaths.length > MAX_ARCHIVE_REFERENCE_FILES) {
-        blockers.push(`Archive reference scan exceeds the ${MAX_ARCHIVE_REFERENCE_FILES}-file safety limit.`);
-        trackedPaths = trackedPaths.slice(0, MAX_ARCHIVE_REFERENCE_FILES);
-    }
-    const tokens = candidates.map((file) => {
-        const sourcePath = archiveRelativePath(rootDirectory, file.path);
-        const fileName = sourcePath.split("/").pop();
-        const taskPath = `${normalizeRepoPath(taskDirectory).replace(/\/$/, "")}/${fileName}`;
-        return {
-            taskId: file.task.id,
-            sourcePath,
-            literals: [taskPath, taskPath.replace(/\//g, "\\")],
-        };
-    });
-    let totalBytes = 0;
-    let matchCount = 0;
-    for (const trackedPath of trackedPaths) {
-        const absolutePath = join(rootDirectory, trackedPath);
-        let size;
-        try {
-            const metadata = await lstat(absolutePath);
-            if (metadata.isSymbolicLink()) {
-                blockers.push(`Archive reference scan cannot inspect symbolic link ${trackedPath}; scan fails closed.`);
-                continue;
-            }
-            size = metadata.size;
-        }
-        catch (error) {
-            blockers.push(`Archive reference scan cannot inspect ${trackedPath}: ${archiveErrorMessage(error)}`);
-            continue;
-        }
-        if (size > MAX_ARCHIVE_REFERENCE_FILE_BYTES) {
-            blockers.push(`Archive reference scan cannot inspect ${trackedPath}; file exceeds the ${MAX_ARCHIVE_REFERENCE_FILE_BYTES}-byte safety limit.`);
-            continue;
-        }
-        totalBytes += size;
-        if (totalBytes > MAX_ARCHIVE_REFERENCE_TOTAL_BYTES) {
-            blockers.push(`Archive reference scan exceeds the ${MAX_ARCHIVE_REFERENCE_TOTAL_BYTES}-byte safety limit.`);
-            break;
-        }
-        let bytes;
-        try {
-            bytes = await readFile(absolutePath);
-        }
-        catch (error) {
-            blockers.push(`Archive reference scan cannot read ${trackedPath}: ${archiveErrorMessage(error)}`);
-            continue;
-        }
-        for (const token of tokens) {
-            if (normalizeRepoPath(trackedPath) === normalizeRepoPath(token.sourcePath))
-                continue;
-            for (const literal of token.literals) {
-                const needle = Buffer.from(literal, "utf8");
-                let offset = bytes.indexOf(needle);
-                while (offset >= 0) {
-                    matchCount += 1;
-                    if (matchCount > MAX_ARCHIVE_REFERENCE_MATCHES) {
-                        blockers.push(`Archive reference scan exceeds the ${MAX_ARCHIVE_REFERENCE_MATCHES}-match safety limit.`);
-                        break;
-                    }
-                    const line = lineNumberAtOffset(bytes, offset);
-                    const existing = references.get(token.taskId) ?? [];
-                    if (!existing.some((reference) => reference.path === trackedPath && reference.line === line && reference.literal === literal)) {
-                        existing.push({
-                            path: trackedPath,
-                            line,
-                            literal,
-                            kind: archiveReferenceKind(trackedPath, rootDirectory, taskDirectory, activeFiles),
-                        });
-                        references.set(token.taskId, existing);
-                    }
-                    offset = bytes.indexOf(needle, offset + needle.length);
-                }
-                if (matchCount > MAX_ARCHIVE_REFERENCE_MATCHES)
-                    break;
-            }
-            if (matchCount > MAX_ARCHIVE_REFERENCE_MATCHES)
-                break;
-        }
-        if (matchCount > MAX_ARCHIVE_REFERENCE_MATCHES)
-            break;
-    }
-    return { references, blockers: [...new Set(blockers)] };
 }
 function archivePlanError(plan) {
     return new Error([
@@ -1212,7 +1007,11 @@ async function moveArchiveFile(source, destination) {
         throw error;
     }
 }
-export async function previewArchiveTasks(rootDirectory, taskDirectory, taskIds) {
+export async function previewArchiveTasks(rootDirectory, taskDirectory, taskIds, progress) {
+    const { plans } = await inspectArchiveTasks(rootDirectory, taskDirectory, taskIds, progress);
+    return { plans };
+}
+async function inspectArchiveTasks(rootDirectory, taskDirectory, taskIds, progress) {
     const activeFiles = await listTaskFiles(rootDirectory, taskDirectory);
     const candidates = taskIds === undefined
         ? activeFiles.filter((file) => isArchiveTerminalState(file.task.state))
@@ -1242,7 +1041,8 @@ export async function previewArchiveTasks(rootDirectory, taskDirectory, taskIds)
     catch (error) {
         archiveBlockers.push(`Archive preview cannot parse existing archive files: ${archiveErrorMessage(error)}; repair the archive before moving terminal tasks.`);
     }
-    const scan = await scanArchiveReferences(rootDirectory, taskDirectory, candidates, activeFiles, archivedFiles);
+    const name = (file) => archiveRelativePath(rootDirectory, file.path);
+    const scan = await scanArchiveReferences(rootDirectory, normalizeRepoPath(taskDirectory).replace(/\/$/, ""), candidates.map(file => ({ taskId: file.task.id, source: name(file) })), activeFiles.map(name), archivedFiles.map(name), progress);
     const gitSafety = await inspectArchiveGitSafety(rootDirectory, candidates.map(archivePathForFile));
     const plans = await Promise.all(candidates.map(async (file) => {
         const sourcePath = archiveRelativePath(rootDirectory, file.path);
@@ -1266,6 +1066,7 @@ export async function previewArchiveTasks(rootDirectory, taskDirectory, taskIds)
         blockers.push(...scan.blockers);
         const dependents = findTaskDependents(activeFiles, file.task.id, archivedFiles);
         return {
+            scan: scan.stats,
             taskId: file.task.id,
             state: file.task.state,
             sourcePath,
@@ -1276,16 +1077,26 @@ export async function previewArchiveTasks(rootDirectory, taskDirectory, taskIds)
             canArchive: blockers.length === 0,
         };
     }));
-    return { plans };
+    return { plans, scan };
 }
-async function applyArchiveTasks(rootDirectory, taskDirectory, taskIds) {
+function requireSameArchiveInputs(expected, actual) {
+    if (!actual.stats.complete || actual.index !== expected.index
+        || actual.contents.size !== expected.contents.size
+        || [...expected.contents].some(([path, digest]) => actual.contents.get(path) !== digest)) {
+        throw new Error("Archive inputs or Git index changed. Re-run preview and apply.");
+    }
+}
+async function applyArchiveTasks(rootDirectory, taskDirectory, taskIds, progress) {
     return withTaskMutationLock(rootDirectory, taskDirectory, "task archive", undefined, async () => {
-        const preview = await previewArchiveTasks(rootDirectory, taskDirectory, taskIds);
+        const preview = await inspectArchiveTasks(rootDirectory, taskDirectory, taskIds, progress);
         const previewSourceHashes = new Map();
         for (const plan of preview.plans.filter((candidate) => candidate.canArchive)) {
             previewSourceHashes.set(plan.taskId, await fileSha256(join(rootDirectory, plan.sourcePath)));
         }
-        const finalPreview = await previewArchiveTasks(rootDirectory, taskDirectory, taskIds);
+        const finalPreview = await inspectArchiveTasks(rootDirectory, taskDirectory, taskIds, progress);
+        if (preview.scan.stats.complete && finalPreview.scan.stats.complete) {
+            requireSameArchiveInputs(preview.scan, finalPreview.scan);
+        }
         if (JSON.stringify(preview.plans) !== JSON.stringify(finalPreview.plans)) {
             throw new Error("Archive preview changed before mutation; re-run the preview and apply the current plan.");
         }
@@ -1314,7 +1125,9 @@ async function applyArchiveTasks(rootDirectory, taskDirectory, taskIds) {
                 const destination = join(rootDirectory, plan.archivePath);
                 await resolveContainedRepositoryPath(rootDirectory, plan.sourcePath, "file");
                 await resolveContainedRepositoryPath(rootDirectory, plan.archivePath, "file");
-                const latestPlan = await previewArchiveTask(rootDirectory, taskDirectory, plan.taskId);
+                const latest = await inspectArchiveTasks(rootDirectory, taskDirectory, [plan.taskId], progress);
+                const latestPlan = latest.plans[0];
+                requireSameArchiveInputs(currentPreview.scan, latest.scan);
                 if (archivePlanSafetySignature(latestPlan, taskDirectory) !== archivePlanSafetySignature(plan, taskDirectory)) {
                     throw new Error(`Archive plan changed before mutation for task ${plan.taskId}; re-run the preview and apply the current plan.`);
                 }
@@ -1326,7 +1139,11 @@ async function applyArchiveTasks(rootDirectory, taskDirectory, taskIds) {
                 const gitBlocker = (await inspectArchiveGitSafety(rootDirectory, [plan.archivePath])).get(plan.archivePath)?.blocker;
                 if (gitBlocker)
                     throw new Error(gitBlocker);
+                await latest.scan.validate();
                 await moveArchiveFile(source, destination);
+                // Advance only the expected path of this byte-preserving move.
+                currentPreview.scan.contents.set(plan.archivePath, expectedSourceHashes.get(plan.taskId));
+                currentPreview.scan.contents.delete(plan.sourcePath);
                 const result = { taskId: plan.taskId, sourcePath: plan.sourcePath, archivePath: plan.archivePath };
                 moved.push(result);
                 archived.push(result);
@@ -1350,16 +1167,16 @@ async function applyArchiveTasks(rootDirectory, taskDirectory, taskIds) {
         return { archived, skipped };
     });
 }
-export async function previewArchiveTask(rootDirectory, taskDirectory, taskId) {
-    const result = await previewArchiveTasks(rootDirectory, taskDirectory, [taskId]);
+export async function previewArchiveTask(rootDirectory, taskDirectory, taskId, progress) {
+    const result = await previewArchiveTasks(rootDirectory, taskDirectory, [taskId], progress);
     return result.plans[0];
 }
-export async function archiveTask(rootDirectory, taskDirectory, taskId) {
-    const result = await applyArchiveTasks(rootDirectory, taskDirectory, [taskId]);
+export async function archiveTask(rootDirectory, taskDirectory, taskId, progress) {
+    const result = await applyArchiveTasks(rootDirectory, taskDirectory, [taskId], progress);
     return result.archived[0];
 }
-export async function archiveAllTasks(rootDirectory, taskDirectory) {
-    return applyArchiveTasks(rootDirectory, taskDirectory);
+export async function archiveAllTasks(rootDirectory, taskDirectory, progress) {
+    return applyArchiveTasks(rootDirectory, taskDirectory, undefined, progress);
 }
 function assertTaskDirectoryInput(taskDirectory) {
     const issue = repositoryRelativeDirectoryIssue(taskDirectory);

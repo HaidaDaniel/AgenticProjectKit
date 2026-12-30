@@ -7,7 +7,7 @@ export interface ArchiveGitSafety {
   blocker?: string;
 }
 
-async function hasGitMarker(rootDirectory: string): Promise<boolean> {
+export async function hasArchiveGitMarker(rootDirectory: string): Promise<boolean> {
   let directory = resolve(rootDirectory);
   for (let depth = 0; depth < 64; depth++) {
     try {
@@ -65,7 +65,7 @@ export async function inspectArchiveGitSafety(
       throw new Error("destination inspection exceeds the 4096-path / 1 MiB limit or contains a NUL path");
     }
     const repository = await inspectGit(rootDirectory, ["rev-parse", "--is-inside-work-tree"]);
-    if (repository.code === 128 && /^fatal: not a git repository \(or any/i.test(repository.stderr) && !(await hasGitMarker(rootDirectory))) {
+    if (repository.code === 128 && /^fatal: not a git repository \(or any/i.test(repository.stderr) && !(await hasArchiveGitMarker(rootDirectory))) {
       return all({ status: "non-git" });
     }
     if (repository.code !== 0 || repository.stdout.trim() !== "true" || repository.stderr) {

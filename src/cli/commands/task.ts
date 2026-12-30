@@ -306,10 +306,14 @@ const TASK_ARCHIVE_HELP_TEXT = [
   "Only tasks in state 'done' or 'canceled' can be archived.",
 ].join("\n");
 
+function archiveProgress(scan: TaskArchivePlan["scan"]): void {
+  console.error(`Archive scan: ${scan.files} files, ${scan.bytes} bytes, ${scan.reused} repeated inputs.`);
+}
+
 function renderArchivePlan(plan: TaskArchivePlan, prefix: string): void {
   console.log(`${prefix}: ${plan.taskId} [${plan.state}] ${plan.sourcePath} -> ${plan.archivePath}`);
   console.log(`  Dependents: ${plan.dependents.length === 0 ? "none" : plan.dependents.map((dependent) => `${dependent.id} [${dependent.state}]${dependent.archived ? " (archived)" : ""}`).join(", ")}`);
-  console.log(`  Literal references: ${plan.references.length === 0 ? "none" : plan.references.map((reference) => `${reference.path}:${reference.line} (${reference.kind})`).join(", ")}`);
+  console.log(`  Literal references: ${!plan.scan.complete ? "incomplete" : plan.references.length === 0 ? "none" : plan.references.map((reference) => `${reference.path}:${reference.line} (${reference.kind})`).join(", ")}`);
   if (plan.blockers.length === 0) {
     console.log("  Decision: archive");
   } else {
@@ -686,7 +690,7 @@ async function runArchiveSubcommand(argv: string[]): Promise<number> {
       throw new Error("Use either --preview or --apply, not both.");
     }
     if (hasFlag(argv, "--preview")) {
-      const preview = await previewArchiveTasks(rootDirectory, config.taskDirectory);
+      const preview = await previewArchiveTasks(rootDirectory, config.taskDirectory, undefined, archiveProgress);
       if (preview.plans.length === 0) {
         console.log("No done or canceled tasks to archive.");
         return 0;
@@ -696,7 +700,7 @@ async function runArchiveSubcommand(argv: string[]): Promise<number> {
       return 0;
     }
 
-    const result = await archiveAllTasks(rootDirectory, config.taskDirectory);
+    const result = await archiveAllTasks(rootDirectory, config.taskDirectory, archiveProgress);
     if (result.archived.length === 0 && result.skipped.length === 0) {
       console.log("No done or canceled tasks to archive.");
       return 0;
@@ -720,12 +724,12 @@ async function runArchiveSubcommand(argv: string[]): Promise<number> {
     throw new Error("Use either --preview or --apply, not both.");
   }
   if (hasFlag(argv, "--preview")) {
-    const plan = await previewArchiveTask(rootDirectory, config.taskDirectory, taskId);
+    const plan = await previewArchiveTask(rootDirectory, config.taskDirectory, taskId, archiveProgress);
     console.log("Archive preview (no files moved):");
     renderArchivePlan(plan, "Plan");
     return 0;
   }
-  const result = await archiveTask(rootDirectory, config.taskDirectory, taskId);
+  const result = await archiveTask(rootDirectory, config.taskDirectory, taskId, archiveProgress);
   console.log(`Archived: ${result.taskId} -> ${result.archivePath}`);
   return 0;
 }

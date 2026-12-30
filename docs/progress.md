@@ -6,6 +6,23 @@ The [implementation handoff](handoff/v0.6.13.md) covers 0458–0483.
 Keep v0.6.12 as the validated installation until separate qualification
 and promotion. Require consumer scenarios and paired measurements before freeze.
 
+### 0469 · Archive reference scanning in progress
+
+Paused at the operator's request with the task still owned and in progress.
+The original scanner refused three separate fixtures containing one
+1,048,577-byte file, seventeen 1 MiB files and 4,097 one-byte files.
+The streaming implementation previewed and archived each fixture with
+identical task bytes. Including the card, the previews read 1,052,959,
+17,830,174 and 8,479 bytes respectively. The processes peaked at 67,688,
+69,556 and 102,872 KiB RSS through apply on Linux with Node 22.24.0.
+The last preview reused 4,096 matches after checking file contents.
+
+The build and 33 existing archive tests passed locally. Resume by
+checking changes during the final Git safety probes and adding the
+task's named core and CLI regressions, including interrupted reads,
+boundary matches and concurrent edits. Documentation, canonical
+verification, independent review and gate remain open.
+
 ### 0468 · Worker preview and guarded issuance
 
 In the original fixture, the default prompt at budget 1,000 estimated

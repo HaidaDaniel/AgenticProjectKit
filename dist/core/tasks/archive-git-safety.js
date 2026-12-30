@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { lstat } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
-async function hasGitMarker(rootDirectory) {
+export async function hasArchiveGitMarker(rootDirectory) {
     let directory = resolve(rootDirectory);
     for (let depth = 0; depth < 64; depth++) {
         try {
@@ -57,7 +57,7 @@ export async function inspectArchiveGitSafety(rootDirectory, destinations) {
             throw new Error("destination inspection exceeds the 4096-path / 1 MiB limit or contains a NUL path");
         }
         const repository = await inspectGit(rootDirectory, ["rev-parse", "--is-inside-work-tree"]);
-        if (repository.code === 128 && /^fatal: not a git repository \(or any/i.test(repository.stderr) && !(await hasGitMarker(rootDirectory))) {
+        if (repository.code === 128 && /^fatal: not a git repository \(or any/i.test(repository.stderr) && !(await hasArchiveGitMarker(rootDirectory))) {
             return all({ status: "non-git" });
         }
         if (repository.code !== 0 || repository.stdout.trim() !== "true" || repository.stderr) {
