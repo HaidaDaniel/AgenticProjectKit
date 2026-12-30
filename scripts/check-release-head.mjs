@@ -1,0 +1,256 @@
+#!/usr/bin/env node
+// Read-only release-head preflight and hosted proof check. Never fetches,
+// mutates selectors, publishes refs or grants hosted proof from local data.
+import { readFileSync } from "node:fs";
+
+export const PREFLIGHT_PROTOCOL = "apk-release-head-preflight-v1";
+export const PROOF_PROTOCOL = "apk-release-proof-check-v1";
+
+const SHA = /^[0-9a-f]{40}$/;
+
+function branch(value) {
+  return typeof value === "string" ? value.trim().replace(/^refs\/heads\//, "") : "";
+}
+
+function text(value) {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+export function preflightReleaseHead(input = {}) {
+  const expected = {
+    ref: branch(input.expectedRef ?? input.expectedBranch ?? input.expected?.ref ?? input.expected?.branch),
+    sha: text(input.expectedSha ?? input.expected?.sha),
+    repository: text(input.repository ?? input.expected?.repository),
+  };
+  const observed = {
+    selector: text(input.selector ?? input.variable ?? input.APK_RELEASE_CANDIDATE_BRANCH),
+    selectorAccessible: input.selectorAccessible !== false && input.accessible !== false,
+    repository: text(input.repository ?? input.expected?.repository),
+    headRepository: text(input.headRepository),
+    headRef: branch(input.headRef),
+    headSha: text(input.headSha),
+    event: text(input.event ?? "pull_request"),
+  };
+  const reasons = [];
+  const add = (code, action) => reasons.push({ code, action });
+  if (!expected.ref) add("expected-ref-missing", "Supply the exact release branch name or refs/heads/<branch>.");
+  if (!expected.sha || !SHA.test(expected.sha)) add("expected-sha-invalid", "Supply the exact 40-character reviewed head SHA.");
+  if (!expected.repository || !expected.repository.includes("/")) add("repository-missing", "Supply the canonical owner/repository identity.");
+  if (!observed.selectorAccessible) add("selector-inaccessible", "Confirm the repository variable APK_RELEASE_CANDIDATE_BRANCH is readable by the workflow before retrying.");
+  if (!observed.selector) add("selector-unset", "Set repository variable APK_RELEASE_CANDIDATE_BRANCH to the exact release branch before opening or retrying the candidate PR.");
+  else if (expected.ref && observed.selector !== expected.ref) add("selector-mismatch", `Update APK_RELEASE_CANDIDATE_BRANCH from ${JSON.stringify(observed.selector)} to ${JSON.stringify(expected.ref)} before retrying.`);
+  if (observed.repository && expected.repository && observed.repository !== expected.repository) add("repository-mismatch", "Run the preflight from the canonical repository and reconcile the supplied repository identity.");
+  if (!observed.headRepository) add("head-repository-missing", "Observe the pull request head repository explicitly; do not assume a fork matches the base repository.");
+  else if (observed.headRepository !== expected.repository) add("forked-head", "The exact candidate job requires a same-repository pull request head; a fork cannot satisfy it.");
+  if (!observed.headRef) add("head-ref-missing", "Observe the pull request head ref explicitly.");
+  else if (expected.ref && observed.headRef !== expected.ref) add("head-ref-mismatch", `The PR head is ${JSON.stringify(observed.headRef)}, not the expected release ref ${JSON.stringify(expected.ref)}; retarget or use the correct PR.`);
+  if (!observed.headSha || !SHA.test(observed.headSha)) add("head-sha-invalid", "Observe the exact pull request head commit SHA.");
+  else if (expected.sha && observed.headSha !== expected.sha) add("stale-head-sha", "The PR head moved or differs from the reviewed candidate; refresh the reviewed SHA and retry on the exact payload.");
+  if (observed.event && observed.event !== "pull_request") add("event-not-pull-request", "Only a pull_request event can select the exact candidate job.");
+  return {
+    protocol: PREFLIGHT_PROTOCOL,
+    ok: reasons.length === 0,
+    state: reasons.length === 0 ? "selected" : "blocked",
+    authority: "none",
+    localPreview: true,
+    hostedProof: false,
+    expected,
+    observed,
+    reasons,
+    action: reasons.length === 0
+      ? "Selector, repository, branch and head SHA match the expected local release candidate. This preview grants no hosted proof; open or retry the same-repository PR and inspect both hosted jobs."
+      : reasons[0].action,
+  };
+}
+
+function jobName(job) {
+  return text(job?.name ?? job?.jobName).toLowerCase();
+}
+
+function isExactJob(job) {
+  const name = jobName(job);
+  return job?.role === "exact" || (name.includes("exact") && name.includes("release") && name.includes("candidate"));
+}
+
+function isOrdinaryJob(job) {
+  const name = jobName(job);
+  return job?.role === "ordinary" || (name.includes("clean-checkout") && name.includes("quality") && !isExactJob(job));
+}
+
+function jobSha(job) {
+  return text(job?.checkoutSha ?? job?.checkout_sha ?? job?.checkout?.sha ?? job?.headSha ?? job?.head_sha);
+}
+
+function jobAttempt(job, fallback) {
+  const value = job?.attempt ?? job?.runAttempt ?? job?.run_attempt;
+  return Number.isInteger(value) ? value : fallback;
+}
+
+function jobRunId(job) {
+  return job?.runId ?? job?.run_id;
+}
+
+function jobConclusionReason(job, role) {
+  const status = text(job?.status).toLowerCase();
+  const conclusion = text(job?.conclusion).toLowerCase();
+  if (conclusion === "skipped" || status === "skipped") return `${role}-job-skipped`;
+  if (conclusion === "cancelled" || conclusion === "canceled" || status === "cancelled" || status === "canceled") return `${role}-job-canceled`;
+  if (conclusion === "failure" || conclusion === "failed" || status === "failure" || status === "failed") return `${role}-job-failed`;
+  if (status !== "completed" || conclusion !== "success") return `${role}-job-not-successful`;
+  return undefined;
+}
+
+export function checkHostedReleaseProof(input = {}) {
+  const expected = {
+    sha: text(input.expected?.sha ?? input.expectedSha ?? input.headSha),
+    branch: branch(input.expected?.branch ?? input.expectedBranch ?? input.expectedRef),
+    repository: text(input.expected?.repository ?? input.expectedRepository ?? input.repository),
+    mergeSha: text(input.expected?.mergeSha ?? input.mergeSha),
+  };
+  const selectorRaw = input.selector ?? input.variable?.value ?? input.APK_RELEASE_CANDIDATE_BRANCH;
+  const selector = typeof selectorRaw === "string" ? text(selectorRaw) : text(selectorRaw?.value);
+  const selectorAccessible = typeof selectorRaw === "object" && selectorRaw !== null
+    ? selectorRaw.accessible !== false
+    : input.selectorAccessible !== false && input.accessible !== false;
+  const run = input.run ?? {};
+  const runId = run.id ?? run.runId ?? input.runId;
+  const attempt = run.attempt ?? run.run_attempt ?? input.attempt;
+  const event = text(run.event ?? run.eventName ?? input.event);
+  const repository = text(run.repository ?? input.repository);
+  const headRepository = text(run.headRepository ?? run.head_repository ?? input.headRepository);
+  const headRef = branch(run.headRef ?? run.head_ref ?? input.headRef);
+  const headSha = text(run.headSha ?? run.head_sha ?? input.headSha);
+  const mergeSha = text(run.mergeSha ?? run.merge_sha ?? input.mergeSha ?? expected.mergeSha);
+  const jobs = Array.isArray(input.jobs) ? input.jobs : [];
+  const reasons = [];
+  const add = (code, detail) => reasons.push({ code, detail });
+  if (!selectorAccessible) add("selector-inaccessible", "APK_RELEASE_CANDIDATE_BRANCH was not readable when the run started.");
+  if (!selector) add("selector-unset", "APK_RELEASE_CANDIDATE_BRANCH was empty or unavailable.");
+  else if (expected.branch && selector !== expected.branch) add("selector-mismatch", `Selector ${JSON.stringify(selector)} does not match expected branch ${JSON.stringify(expected.branch)}.`);
+  if (event !== "pull_request") add(event ? "event-not-pull-request" : "event-missing", "Only pull_request runs can qualify the exact release candidate.");
+  if (!expected.repository || repository !== expected.repository) add("repository-mismatch", "Run repository does not match the expected repository.");
+  if (!headRepository) add("head-repository-missing", "The pull request head repository was not observed.");
+  else if (headRepository !== expected.repository) add("forked-head", "Same-repository PR head is required; forks cannot satisfy the exact job.");
+  if (!headRef) add("head-ref-missing", "The pull request head ref was not observed.");
+  else if (expected.branch && headRef !== expected.branch) add("head-ref-mismatch", "The PR head ref does not match the expected release branch.");
+  if (!expected.sha || !SHA.test(expected.sha)) add("expected-sha-invalid", "Expected reviewed SHA must be a full 40-character commit.");
+  if (!headSha || !SHA.test(headSha)) add("head-sha-invalid", "Observed PR head SHA must be a full 40-character commit.");
+  else if (expected.sha && headSha !== expected.sha) add("stale-head-sha", "The PR head SHA differs from the expected reviewed commit.");
+  if (!Number.isInteger(runId) && !text(runId)) add("run-id-missing", "Observe the workflow run id explicitly.");
+  if (!Number.isInteger(attempt) || attempt < 1) add("attempt-invalid", "Observe the positive workflow run attempt explicitly.");
+  const exactJobs = jobs.filter(isExactJob);
+  const ordinaryJobs = jobs.filter(isOrdinaryJob);
+  if (exactJobs.length === 0) add(ordinaryJobs.length > 0 ? "merge-only-job" : "exact-job-missing", "A successful Exact release candidate Quality job is required; an ordinary merge/PR job alone cannot qualify.");
+  if (ordinaryJobs.length === 0) add("clean-checkout-job-missing", "A successful Clean-checkout quality job is also required.");
+  if (exactJobs.length > 1) add("exact-job-ambiguous", "Multiple exact release candidate jobs exist; select one explicit attempt.");
+  if (ordinaryJobs.length > 1) add("ordinary-job-ambiguous", "Multiple clean-checkout jobs exist; select one explicit attempt.");
+  const exact = exactJobs[0];
+  const ordinary = ordinaryJobs[0];
+  let exactAttempt;
+  let ordinaryAttempt;
+  let reusedSuccessfulJob = false;
+  if (exact) {
+    exactAttempt = jobAttempt(exact, undefined);
+    const reason = jobConclusionReason(exact, "exact");
+    if (reason) add(reason, "The exact release candidate job must be completed successfully in the selected attempt.");
+    if (jobRunId(exact) !== undefined && runId !== undefined && String(jobRunId(exact)) !== String(runId)) add("job-run-mismatch", "Exact job run id differs from the selected run.");
+    if (!Number.isInteger(exactAttempt)) add("exact-attempt-missing", "Observe the exact job attempt explicitly.");
+    else if (Number.isInteger(attempt) && exactAttempt !== attempt) add("exact-attempt-mismatch", "The exact job must be from the selected attempt, not a reused older attempt.");
+    const sha = jobSha(exact);
+    if (!sha || sha !== expected.sha) add("exact-checkout-mismatch", "Exact job checkout SHA does not match the expected reviewed commit.");
+    if (text(exact.event) && text(exact.event) !== "pull_request") add("exact-event-mismatch", "Exact job did not run from a pull_request event.");
+    if (text(exact.headRef ?? exact.head_ref) && branch(exact.headRef ?? exact.head_ref) !== expected.branch) add("exact-head-ref-mismatch", "Exact job checkout ref does not match the release branch.");
+  }
+  if (ordinary) {
+    ordinaryAttempt = jobAttempt(ordinary, undefined);
+    const reason = jobConclusionReason(ordinary, "ordinary");
+    if (reason) add(reason, "The clean-checkout quality job must also be completed successfully.");
+    if (jobRunId(ordinary) !== undefined && runId !== undefined && String(jobRunId(ordinary)) !== String(runId)) add("job-run-mismatch", "Clean-checkout job run id differs from the selected run.");
+    if (!Number.isInteger(ordinaryAttempt)) add("ordinary-attempt-missing", "Observe the clean-checkout job attempt explicitly.");
+    else if (Number.isInteger(attempt) && ordinaryAttempt > attempt) add("ordinary-attempt-future", "Clean-checkout job attempt cannot exceed the selected run attempt.");
+    else if (Number.isInteger(attempt) && ordinaryAttempt < attempt) {
+      reusedSuccessfulJob = true;
+      if (!mergeSha || !SHA.test(mergeSha)) add("merge-payload-unproven", "A reused clean-checkout job requires the observed merge payload SHA.");
+      const ordinarySha = jobSha(ordinary);
+      if (!ordinarySha || ordinarySha !== mergeSha) add("reused-job-payload-changed", "The reused clean-checkout job does not match the selected attempt's merge payload.");
+    }
+    const ordinarySha = jobSha(ordinary);
+    if (mergeSha && ordinarySha && ordinarySha !== mergeSha) add("clean-checkout-sha-mismatch", "Clean-checkout job checkout SHA differs from the observed merge payload.");
+    if (text(ordinary.event) && text(ordinary.event) !== "pull_request") add("ordinary-event-mismatch", "Clean-checkout job did not run from a pull_request event.");
+  }
+  const accepted = reasons.length === 0;
+  return {
+    protocol: PROOF_PROTOCOL,
+    accepted,
+    state: accepted ? "accepted" : "rejected",
+    authority: "none",
+    hostedProof: accepted,
+    run: { id: runId ?? null, attempt: attempt ?? null, event: event || null, repository: repository || null, headRepository: headRepository || null, headRef: headRef || null, headSha: headSha || null, mergeSha: mergeSha || null },
+    selector: { value: selector || null, accessible: selectorAccessible },
+    expected,
+    observations: {
+      exactJob: exact ? { name: exact.name ?? null, id: exact.id ?? null, attempt: exactAttempt ?? null, checkoutSha: jobSha(exact) || null, status: exact.status ?? null, conclusion: exact.conclusion ?? null } : null,
+      cleanCheckoutJob: ordinary ? { name: ordinary.name ?? null, id: ordinary.id ?? null, attempt: ordinaryAttempt ?? null, checkoutSha: jobSha(ordinary) || null, status: ordinary.status ?? null, conclusion: ordinary.conclusion ?? null } : null,
+      reusedSuccessfulJob,
+      newAttempt: Number.isInteger(attempt) && Number.isInteger(exactAttempt) ? exactAttempt === attempt : null,
+    },
+    reasons,
+  };
+}
+
+function parseArgs(argv) {
+  const options = {};
+  for (let index = 0; index < argv.length; index += 1) {
+    const arg = argv[index];
+    if (arg === "--help" || arg === "-h") { options.help = true; continue; }
+    if (arg === "--json") continue;
+    if (!arg.startsWith("--")) throw new Error(`Unexpected argument: ${arg}`);
+    const key = arg.slice(2);
+    const value = argv[++index];
+    if (value === undefined || value.startsWith("--")) throw new Error(`${arg} requires a value.`);
+    options[key] = value;
+  }
+  return options;
+}
+
+function main(argv) {
+  try {
+    const options = parseArgs(argv);
+    if (options.help) {
+      console.log([
+        "Usage:",
+        "  node scripts/check-release-head.mjs --expected-ref <branch> --expected-sha <full-sha> --repository <owner/repo> --selector <branch> --head-repository <owner/repo> --head-ref <branch> --head-sha <full-sha> [--event pull_request]",
+        "  node scripts/check-release-head.mjs --proof <fixture.json|->",
+        "Read-only: prints JSON, exits 0 only for a selected preflight or accepted hosted proof, and never grants hosted proof from local preview.",
+      ].join("\n"));
+      return 0;
+    }
+    if (options.proof) {
+      const raw = options.proof === "-" ? readFileSync(0, "utf8") : readFileSync(options.proof, "utf8");
+      const result = checkHostedReleaseProof(JSON.parse(raw));
+      console.log(JSON.stringify(result, null, 2));
+      return result.accepted ? 0 : 1;
+    }
+    const input = {
+      expectedRef: options["expected-ref"] ?? process.env.APK_RELEASE_REF,
+      expectedSha: options["expected-sha"] ?? process.env.APK_RELEASE_SHA,
+      repository: options.repository ?? process.env.GITHUB_REPOSITORY,
+      selector: options.selector ?? process.env.APK_RELEASE_CANDIDATE_BRANCH,
+      selectorAccessible: options["selector-accessible"] === undefined ? options.accessible !== "false" : options["selector-accessible"] !== "false",
+      headRepository: options["head-repository"] ?? process.env.GITHUB_HEAD_REPOSITORY,
+      headRef: options["head-ref"] ?? process.env.GITHUB_HEAD_REF,
+      headSha: options["head-sha"] ?? process.env.GITHUB_HEAD_SHA,
+      event: options.event ?? "pull_request",
+    };
+    const result = preflightReleaseHead(input);
+    console.log(JSON.stringify(result, null, 2));
+    return result.ok ? 0 : 1;
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    return 1;
+  }
+}
+
+if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) {
+  process.exitCode = main(process.argv.slice(2));
+}

@@ -186,6 +186,51 @@ publication and object checks. Never copy the tool into the candidate or
 substitute its checkout for the candidate. Keep the installed CLI, lock,
 distribution and hosted checkout checks bound to the original release.
 
+## Hosted release-head preflight
+
+Before opening or retrying the same-repository release-candidate PR, run the
+read-only local preflight. It compares the expected release ref, explicitly
+observed `APK_RELEASE_CANDIDATE_BRANCH`, canonical repository, PR head
+repository/ref and exact PR head SHA. It reports unset, wrong, inaccessible,
+forked, stale and event-mismatch reasons with an actionable repair; it never
+changes repository variables, pushes, fetches, starts a hosted run or grants
+hosted proof.
+
+```sh
+node scripts/check-release-head.mjs \
+  --expected-ref release/v0.6.12 --expected-sha <full-reviewed-sha> \
+  --repository HaidaDaniel/AgenticProjectKit \
+  --selector "${APK_RELEASE_CANDIDATE_BRANCH:-}" \
+  --head-repository HaidaDaniel/AgenticProjectKit \
+  --head-ref release/v0.6.12 --head-sha <observed-pr-head-sha>
+```
+
+The JSON result `apk-release-head-preflight-v1` always has
+`authority: "none"`, `localPreview: true` and `hostedProof: false`; exit 0 only
+means the local inputs select the expected release job. After the hosted run,
+construct a sanitized local proof fixture containing the expected SHA/branch/
+repository/merge payload, observed selector accessibility, run id/attempt/
+event/repository/head-repository/head-ref/head-sha/merge-sha and both job
+records (`Clean-checkout quality` and `Exact release candidate Quality`) with
+job id, run id, attempt, status, conclusion, event and checkout SHA. Check it
+with:
+
+```sh
+node scripts/check-release-head.mjs --proof <fixture.json>
+```
+
+`apk-release-proof-check-v1` accepts only a pull_request run from the same
+repository with matching selector and exact reviewed SHA, a successful
+fresh-attempt exact-head job whose checkout equals the expected SHA, and a
+successful clean-checkout job whose checkout equals the merge payload. An
+ordinary merge/PR job alone is `merge-only-job`; skipped, failed and canceled
+jobs are refused. A carried successful clean-checkout job from an earlier
+attempt is accepted only when the merge payload matches (distinguishing reused
+successful jobs from a new attempt). PR 17 attempts 1 and 2 skipped the exact
+job and are rejected; attempt 3 succeeded on the same payload. Keep secrets,
+tokens, administrative settings and raw logs out of the fixture; do not edit
+workflow selectors or trigger extra hosted runs for ordinary development.
+
 ## Publication procedure
 
 Use the exact frozen commit throughout (0431 for v0.6.8, 0440 for v0.6.9, 0454 for v0.6.12). In post-tag-ref mode the

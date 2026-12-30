@@ -6,6 +6,30 @@ The [implementation handoff](handoff/v0.6.13.md) covers 0458–0483.
 Keep v0.6.12 as the validated installation until separate qualification
 and promotion. Require consumer scenarios and paired measurements before freeze.
 
+### 0477 · Hosted release-head preflight and proof check
+
+Added read-only `scripts/check-release-head.mjs` with two explicit JSON modes.
+The local `apk-release-head-preflight-v1` compares expected release ref/SHA,
+explicit `APK_RELEASE_CANDIDATE_BRANCH`/accessibility, canonical repository,
+PR head repository/ref and exact head SHA; it reports unset, wrong,
+inaccessible, forked, stale, event and input errors with repair actions and
+always carries `authority: "none"`, `localPreview: true` and
+`hostedProof: false`. The `apk-release-proof-check-v1` validates run id/attempt,
+pull_request event, same-repository PR head, selector, exact reviewed SHA and
+both clean-checkout and exact-head job successes, rejecting skipped, failed,
+canceled, merge-only, forked, stale and mismatched attempts while accepting a
+reused clean-checkout job only on the same merge payload. PR 17 attempts 1/2
+skipped exact-job fixtures are rejected and the attempt-3 same-payload retry
+passes. No selector mutation, fetch, push, secret/admin input or extra hosted
+run is introduced; `docs/releases/intermediate.md` documents the local command
+and external observation fixture procedure.
+
+Named `0613-0477` tests in `scripts/check-release-head.test.mjs` cover correct
+selection, unset/wrong/inaccessible selectors, skipped/failed/canceled and
+merge-only jobs, forked head, stale SHA, exact checkout/attempt mismatch,
+successful same-payload retry, reused job payload drift and read-only CLI JSON
+behavior.
+
 ### 0476 · Shared knowledge validation preflight
 
 Added read-only `apk collaboration knowledge --ref <full-ref> --expect <commit> --validate`
