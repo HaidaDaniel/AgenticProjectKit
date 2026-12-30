@@ -75,6 +75,24 @@ Even a local pass leaves the target ineligible without separate review of
 the immutable source, archive, installed bytes, enrollment and operations.
 Keep the existing profile available for settlement.
 
+## Outcome and conditional-work downgrade boundary
+
+Tasks that declare an explicit `Outcome` (`qualified`, `rejected`, or
+`inconclusive`) are opt-in v0.6.13 contracts. A pre-0471 reader rejects the
+unknown section heading before dispatch, and pre-0471 writers refuse the card
+instead of stripping the declaration. The evidence journal also gains the
+additive `outcome` record type: older evidence readers reject that journal
+rather than silently ignoring the result. Ordinary tasks without `Outcome`
+retain their bytes, hashes, and done-only dependency semantics.
+
+Do not downgrade or share a checkout while an outcome task or its journal is
+active. Finish it on a compatible build, or prove a disposable-copy rollback
+that preserves the journal and never restores an older writer over it.
+Conditional dependency requirements introduced for v0.6.13 follow the same
+fail-closed rule: old readers must reject the opt-in card syntax before any
+dispatch, never treat a conditional prerequisite as ordinary unconditional
+work.
+
 ## Orchestrator changes to review separately
 
 The following map comes from a read-only inspection of revision

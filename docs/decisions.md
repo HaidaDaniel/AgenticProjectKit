@@ -3246,3 +3246,32 @@ self-references are excluded before the match ceiling, self-matching
 content is not cached, and the earliest 256 known reference locations
 across all needles are retained when the ceiling is exceeded while the
 scan remains incomplete.
+
+
+## ADR-0166 - Record investigation outcomes as opt-in candidate-bound evidence
+
+Completed studies can end with no winner, so treating `done` or adoption
+prose as success loses the result. Add a single-line `Outcome` task section
+with the bounded vocabulary `qualified`, `rejected`, and `inconclusive`.
+It is opt-in: unannotated task rendering, semantics, and material contract
+hashes remain unchanged. Pre-0471 readers reject the unknown section heading
+before dispatch, and pre-0471 writers cannot parse or rewrite the card, so
+they cannot silently drop the requirement.
+
+The task owner records the matching result while `doing` or `review` with
+`apk task outcome` (or `recordTaskOutcome`). Recording requires the declared
+outcome, a proven candidate scope (or approved attribution), and one or more
+unique current gate-eligible passing evidence ids from the same task; outcome,
+completion, and human-decision records cannot be cited. The append-only
+`outcome` record stores the value, accepted evidence set, and the normal
+candidate subject binding task, contract epoch/baseline, candidate, and
+worktree. Conflicting, duplicate, stale, mismatched, or wrong-candidate
+records are refused. The completion gate independently requires one current
+matching outcome, validates its cited accepted evidence, pins both outcome
+and cited ids in the completion evidence set, and still enforces verification,
+evidence categories, and review. Outcome evidence cannot substitute for
+verification or review, alter a historical pass, or be inferred from prose,
+stdout, or `done`. Historical replay and provenance consume the pinned
+records, and evidence inspection displays the outcome and accepted ids. Older
+evidence readers refuse the additive record type rather than ignore it; the
+downgrade boundary is documented in the consumer migration guide.

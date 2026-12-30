@@ -1,4 +1,5 @@
 import { readVerifiedArchiveFile, scanArchiveReferences, verifyArchiveMovedFile, type ArchiveProgress, type ArchiveScanStats } from "./archive-references.js";
+import { parseTaskOutcome, type TaskOutcome } from "./outcomes.js";
 import { parseCheckIgnoreOutput, runCheckIgnore } from "../init/operational-paths.js";
 import { MAX_TASK_ATTRIBUTION_COMMITS, MAX_TASK_ATTRIBUTION_FILES, renderScopeAttribution } from "./attribution.js";
 import { withLifecycleAdmission, withLifecycleCheckoutAdmission } from "../repository/lifecycle-publication.js";
@@ -36,7 +37,7 @@ import {
   type TaskApkOperation,
   type TaskApkOperationRunner,
 } from "./apk-verification.js";
-import { validForeignCompletionEvidence } from "./gate.js";
+import { captureTaskCompletionCandidate, validForeignCompletionEvidence } from "./gate.js";
 import { taskEvidenceCategoryBlockers, taskEvidenceCategoryRemediation } from "./policy.js";
 import {
   LifecycleInputChanged, assertLifecycleCheckoutRoot, assertLifecycleSourceInventory, lifecycleGitArgs, lifecycleGitEnvironment,
@@ -173,6 +174,8 @@ export interface ProjectTask {
   verification?: TaskVerificationCheck[];
   /** Backward-compatible automated command projection. */
   verificationCommands: string[];
+  /** Optional opt-in outcome declaration for an investigation contract. */
+  outcome?: TaskOutcome;
   documentationUpdates: string[];
   notes: string[];
 }
@@ -211,6 +214,7 @@ type SectionKey =
   | "requiredEvidence"
   | "reviewQuestions"
   | "counterexampleSearches"
+  | "outcome"
   | "verification"
   | "verificationCommands"
   | "documentationUpdates"
@@ -229,6 +233,7 @@ const SECTION_TITLES: Record<string, SectionKey> = {
   "Required evidence": "requiredEvidence",
   "Review questions": "reviewQuestions",
   "Counterexample searches": "counterexampleSearches",
+  Outcome: "outcome",
   Verification: "verification",
   "Verification commands": "verificationCommands",
   "Documentation updates": "documentationUpdates",
@@ -248,6 +253,7 @@ const SECTION_ORDER: readonly [SectionKey, string][] = [
   ["requiredEvidence", "Required evidence"],
   ["reviewQuestions", "Review questions"],
   ["counterexampleSearches", "Counterexample searches"],
+  ["outcome", "Outcome"],
   ["verificationCommands", "Verification commands"],
   ["documentationUpdates", "Documentation updates"],
   ["notes", "Notes"],
@@ -912,6 +918,19 @@ export function parseTaskMarkdown(markdown: string): ProjectTask {
       ? { reviewQuestions: optionalLists.reviewQuestions } : {}),
     ...(optionalLists.counterexampleSearches && optionalLists.counterexampleSearches.length > 0
       ? { counterexampleSearches: optionalLists.counterexampleSearches } : {}),
+    ...(sections.outcome === undefined ? {} : (() => {
+      const items = parseList(sections.outcome, "Outcome", "single-line");
+      if (items.length !== 1) {
+        issues.push("Outcome must contain exactly one value: qualified, rejected, or inconclusive.");
+        return {};
+      }
+      try {
+        return { outcome: parseTaskOutcome(items[0]!) };
+      } catch (error: unknown) {
+        issues.push(error instanceof Error ? error.message : String(error));
+        return {};
+      }
+    })()),
     ...(hasStructuredVerification ? { verification } : {}),
     verificationCommands,
     documentationUpdates: parseList(
@@ -978,6 +997,7 @@ export function renderTaskMarkdown(task: ProjectTask): string {
       "reviewQuestions",
       "counterexampleSearches",
     ] as string[]).includes(key) || ((task[key] as string[] | undefined)?.length ?? 0) > 0)
+    && (key !== "outcome" || Boolean(task.outcome))
   ));
   const verificationIndex = sectionOrder.findIndex(([key]) => key === "documentationUpdates");
   sectionOrder.splice(verificationIndex, 0, [
@@ -990,9 +1010,11 @@ export function renderTaskMarkdown(task: ProjectTask): string {
       ? task.goal
       : key === "steps"
         ? renderSteps(value as string[])
-        : key === "verification"
-          ? renderVerification(verification)
-          : renderList(
+        : key === "outcome"
+          ? `- ${task.outcome ?? ""}`
+          : key === "verification"
+            ? renderVerification(verification)
+            : renderList(
             value as string[],
             title,
             (["contextFiles", "externalEvidence", "allowedFiles", "forbiddenFiles"] as SectionKey[]).includes(key)
@@ -2291,6 +2313,7 @@ export interface TaskCreateInput {
   requiredEvidence?: string[];
   reviewQuestions?: string[];
   counterexampleSearches?: string[];
+  outcome?: TaskOutcome;
   verification?: TaskVerificationCheck[];
   /** Backward-compatible input for flat command verification. */
   verificationCommands?: string[];
@@ -2674,6 +2697,7 @@ export async function createTaskUnderTaskLock(
         ? { reviewQuestions: input.reviewQuestions } : {}),
       ...(input.counterexampleSearches && input.counterexampleSearches.length > 0
         ? { counterexampleSearches: input.counterexampleSearches } : {}),
+      ...(input.outcome ? { outcome: input.outcome } : {}),
       verification,
       verificationCommands: verificationCommandsFromChecks(verification),
       documentationUpdates: input.documentationUpdates,
@@ -5266,6 +5290,118 @@ export async function assessTaskContractPin(
   return {
     diagnostic: "Task contract pinning is unavailable for this legacy baseline; claim the task with current metadata before relying on new evidence.",
   };
+}
+
+export async function recordTaskOutcome(options: {
+  rootDirectory: string;
+  taskDirectory: string;
+  taskId: string;
+  owner: string;
+  outcome: TaskOutcome;
+  evidenceIds: readonly string[];
+  summary?: string;
+}): Promise<TaskEvidenceRecord> {
+  return withLifecycleAdmission(options.rootDirectory, () =>
+    withCommonTaskLock(options.rootDirectory, options.taskId, "task outcome", () =>
+      recordTaskOutcomeAdmitted(options)));
+}
+
+async function recordTaskOutcomeAdmitted(options: {
+  rootDirectory: string;
+  taskDirectory: string;
+  taskId: string;
+  owner: string;
+  outcome: TaskOutcome;
+  evidenceIds: readonly string[];
+  summary?: string;
+}): Promise<TaskEvidenceRecord> {
+  const taskPath = await findTaskFile(options.rootDirectory, options.taskId, options.taskDirectory);
+  const { task } = await loadTaskFile(taskPath);
+  const owner = await requireAgent(options.rootDirectory, options.owner);
+  if (task.state !== "doing" && task.state !== "review") {
+    throw new Error(`Task ${task.id} is ${task.state}; outcome evidence can only be recorded while doing or review.`);
+  }
+  if (task.owner !== owner.id) {
+    throw new Error(`Task ${task.id} is owned by ${task.owner}, not ${owner.id}; only the task owner can record outcome evidence.`);
+  }
+  if (!task.outcome) throw new Error(`Task ${task.id} does not declare an Outcome section.`);
+  const outcome = parseTaskOutcome(options.outcome);
+  if (task.outcome !== outcome) {
+    throw new Error(`Task ${task.id} declares outcome ${task.outcome}; recorded result ${outcome} does not match.`);
+  }
+  if (options.evidenceIds.length === 0) throw new Error("Outcome recording requires at least one accepted evidence id.");
+  if (new Set(options.evidenceIds).size !== options.evidenceIds.length) {
+    throw new Error("Outcome evidence ids must be unique.");
+  }
+  if (options.summary !== undefined && (/[\r\n]/.test(options.summary) || options.summary.length > TASK_EVIDENCE_SUMMARY_MAX_LENGTH)) {
+    throw new Error(`--summary must be single-line and at most ${TASK_EVIDENCE_SUMMARY_MAX_LENGTH} characters.`);
+  }
+  const candidate = await captureTaskCompletionCandidate({
+    rootDirectory: options.rootDirectory,
+    taskDirectory: options.taskDirectory,
+    taskId: task.id,
+  });
+  const scopeEligible = candidate.comparisonKnown
+    && candidate.scope.outOfScopeFiles.length === 0
+    && candidate.scope.forbiddenTouchedFiles.length === 0;
+  const attributionApproved = !scopeEligible && (await currentTaskAttributionApproval({
+    rootDirectory: options.rootDirectory,
+    task,
+    baseline: candidate.baseline,
+    subject: candidate.subject,
+    changedFiles: candidate.changedFiles,
+    outOfScopeFiles: candidate.scope.outOfScopeFiles,
+    forbiddenTouchedFiles: candidate.scope.forbiddenTouchedFiles,
+  }))?.valid === true;
+  if (!scopeEligible && !attributionApproved) {
+    throw new Error(`Task ${task.id} has an unproven or out-of-scope candidate; outcome evidence must bind an accepted candidate.`);
+  }
+  const records = await readTaskEvidence(options.rootDirectory, task.id);
+  const registeredAgents = new Set((await listAgents(options.rootDirectory)).map((agent) => agent.id));
+  const selected = options.evidenceIds.map((id) => {
+    const record = records.find((entry) => entry.id === id);
+    if (!record) throw new Error(`Unknown evidence id for outcome: ${id}.`);
+    if (record.taskId !== task.id) throw new Error(`Outcome evidence ${id} belongs to another task.`);
+    if (record.result !== "pass") throw new Error(`Outcome evidence ${id} is not a passing record.`);
+    if (record.gateEligible !== true || !registeredAgents.has(record.agent)) {
+      throw new Error(`Outcome evidence ${id} is not gate-eligible accepted evidence.`);
+    }
+    if (record.type === "outcome" || record.type === "completion" || record.type === "human-decision") {
+      throw new Error(`Outcome evidence ${id} cannot cite ${record.type} records.`);
+    }
+    if (compareTaskEvidenceFreshness(record, candidate.subject).freshness !== "current") {
+      throw new Error(`Outcome evidence ${id} is not current for the evaluated candidate.`);
+    }
+    return record.id;
+  });
+  const currentOutcomes = records.filter((record) => (
+    record.type === "outcome"
+    && compareTaskEvidenceFreshness(record, candidate.subject).freshness === "current"
+  ));
+  if (currentOutcomes.length > 0) {
+    const conflict = currentOutcomes.find((record) => record.outcome !== task.outcome);
+    if (conflict) {
+      throw new Error(`Conflicting outcome evidence ${conflict.id} records ${conflict.outcome ?? "unknown"}; task ${task.id} declares ${task.outcome}.`);
+    }
+    throw new Error(`A current outcome is already recorded for task ${task.id}: ${currentOutcomes[0]!.id}.`);
+  }
+  const final = await loadTaskFile(taskPath);
+  if (final.task.owner !== owner.id || (final.task.state !== "doing" && final.task.state !== "review")
+    || final.task.outcome !== outcome) {
+    throw new Error(`Task ${task.id} changed while recording outcome evidence.`);
+  }
+  return appendTaskEvidence(options.rootDirectory, {
+    taskId: task.id,
+    runId: `outcome-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+    agent: owner.id,
+    gateEligible: true,
+    type: "outcome",
+    result: "pass",
+    outcome,
+    evidenceSet: selected,
+    subject: candidate.subject,
+    ...(options.summary ? { summary: options.summary } : {}),
+  });
 }
 
 export async function previewTaskContractAmendment(options: {
@@ -9920,6 +10056,7 @@ export function renderTaskDeps(result: TaskDepsResult): string {
 }
 
 export * from "./evidence.js";
+export * from "./outcomes.js";
 export * from "./lock.js";
 export * from "./verification-runs.js";
 export * from "./package-contract.js";

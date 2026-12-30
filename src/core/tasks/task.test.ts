@@ -65,6 +65,7 @@ import {
   listTaskReviews,
   listTaskHumanDecisions,
   recordTaskHumanDecision,
+  recordTaskOutcome,
   type TaskHumanDecisionResult,
   loadTaskFile,
   nextTaskId,
@@ -23578,5 +23579,208 @@ test("0613-0470 valid resume reuses current evidence without launching commands 
     const evidence = await readTaskEvidence(directory, "0007");
     assert.deepEqual(evidence.map((record) => record.result), ["pass", "pass"]);
     assert.notEqual(evidence[0]?.subject.candidateId, evidence[1]?.subject.candidateId);
+  });
+});
+
+
+test("0613-0471 opt-in outcome declarations round-trip while ordinary task bytes and contract hashes stay unchanged", () => {
+  const ordinaryMarkdown = renderTaskMarkdown(TASK);
+  assert.doesNotMatch(ordinaryMarkdown, /## Outcome/);
+  assert.equal(renderTaskMarkdown(parseTaskMarkdown(ordinaryMarkdown)), ordinaryMarkdown);
+  assert.equal(taskContractHash(parseTaskMarkdown(ordinaryMarkdown)), taskContractHash(TASK));
+  for (const outcome of ["qualified", "rejected", "inconclusive"] as const) {
+    const task: ProjectTask = { ...TASK, outcome };
+    const rendered = renderTaskMarkdown(task);
+    assert.match(rendered, new RegExp(`## Outcome\\n\\n- ${outcome}\\n`));
+    const parsed = parseTaskMarkdown(rendered);
+    assert.equal(parsed.outcome, outcome);
+    assert.deepEqual(parsed, task);
+    assert.notEqual(taskContractHash(parsed), taskContractHash(TASK));
+  }
+  assert.throws(() => parseTaskMarkdown(ordinaryMarkdown.replace("## Verification commands", "## Outcome\n\nqualified\n\n## Verification commands")), /single physical list line/);
+  assert.throws(() => parseTaskMarkdown(ordinaryMarkdown.replace("## Verification commands", "## Outcome\n\n- maybe\n\n## Verification commands")), /Outcome must be one of/);
+  assert.throws(() => parseTaskMarkdown(ordinaryMarkdown.replace("## Verification commands", "## Outcome\n\n- qualified\n- rejected\n\n## Verification commands")), /Outcome must contain exactly one/);
+});
+
+async function setupOutcomeTaskFixture(
+  directory: string,
+  outcome: "qualified" | "rejected" | "inconclusive" | undefined,
+  options: { verification?: boolean; runVerification?: boolean; owner?: string } = {},
+): Promise<{ owner: string; verificationId?: string }> {
+  const owner = options.owner ?? "agent-a";
+  const git = async (...args: string[]) => { await execFileAsync("git", args, { cwd: directory }); };
+  await git("init", "--quiet");
+  await git("config", "user.email", "codex@example.test");
+  await git("config", "user.name", "Codex");
+  await mkdir(join(directory, ".tasks"), { recursive: true });
+  await mkdir(join(directory, "src"), { recursive: true });
+  await writeFile(join(directory, ".gitignore"), ".agentic/\n");
+  const verification = options.verification === false ? [] : [
+    { id: "unit", type: "automated" as const, required: true, environment: "local" as const, profile: "deterministic" as const, command: "true" },
+  ];
+  await writeTaskFile(join(directory, ".tasks", "0007-outcome-task.md"), {
+    ...TASK,
+    id: "0007",
+    title: "Outcome Task",
+    state: "todo",
+    owner: "none",
+    risk: "low",
+    tags: [],
+    dependsOn: [],
+    allowedFiles: ["src/**"],
+    forbiddenFiles: [],
+    verificationCommands: [],
+    verification,
+    ...(outcome ? { outcome } : {}),
+  });
+  await writeFile(join(directory, "src", "change.ts"), "export const value = 1;\n");
+  await git("add", ".");
+  await git("commit", "--quiet", "-m", "initial task");
+  await registerAgent(directory, { id: owner, developer: "alice", platform: "opencode", model: "m1" });
+  await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner });
+  await writeFile(join(directory, "src", "change.ts"), "export const value = 2;\n");
+  await git("add", "src/change.ts");
+  await git("commit", "--quiet", "-m", "candidate");
+  if (verification.length > 0 && options.runVerification !== false) {
+    const verified = await verifyTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner, runCommand: async () => 0 });
+    assert.equal(verified.passed, true, verified.diagnostics.join("; "));
+    const record = (await readTaskEvidence(directory, "0007")).find((entry) => entry.type === "automated-test" && entry.checkId === "unit");
+    assert.ok(record);
+    return { owner, verificationId: record.id };
+  }
+  return { owner };
+}
+
+test("0613-0471 qualified rejected and inconclusive investigations complete, inspect, archive and replay with bound evidence", { timeout: 90_000 }, async () => {
+  for (const outcome of ["qualified", "rejected", "inconclusive"] as const) {
+    await withTempDirectory(async (directory) => {
+      const { owner, verificationId } = await setupOutcomeTaskFixture(directory, outcome);
+      const options = { rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner };
+      const before = await evaluateTaskCompletionGate(options);
+      assert.equal(before.passed, false);
+      assert.ok(before.blockers.some((blocker) => blocker.includes(`Missing current outcome evidence for declared outcome ${outcome}`)));
+      const recorded = await recordTaskOutcome({ ...options, outcome, evidenceIds: [verificationId!] });
+      assert.equal(recorded.type, "outcome");
+      assert.equal(recorded.outcome, outcome);
+      assert.equal(recorded.result, "pass");
+      assert.equal(recorded.gateEligible, true);
+      assert.deepEqual(recorded.evidenceSet, [verificationId]);
+      const gate = await evaluateTaskCompletionGate(options);
+      assert.equal(gate.passed, true, gate.blockers.join("; "));
+      assert.ok(gate.evidenceIds.includes(recorded.id));
+      assert.ok(gate.evidenceIds.includes(verificationId!));
+      const rendered = renderTaskEvidence(await readTaskEvidence(directory, "0007"), "0007");
+      assert.match(rendered, new RegExp(`Outcome: ${outcome}; accepted-evidence=${verificationId}`));
+      const provenance = await buildTaskProvenance(directory, ".tasks", "0007");
+      assert.ok(provenance.evidence.some((entry) => entry.type === "outcome" && entry.outcome === outcome));
+      assert.match(renderTaskProvenance(provenance), new RegExp(`outcome=${outcome}`));
+      await doneTask(options);
+      const replayed = await evaluateTaskCompletionGate(options);
+      assert.equal(replayed.passed, true, replayed.blockers.join("; "));
+      assert.equal(replayed.evidenceIds.includes(recorded.id), true);
+      await execFileAsync("git", ["add", ".tasks/0007-outcome-task.md"], { cwd: directory });
+      await execFileAsync("git", ["commit", "--quiet", "-m", "record done card"], { cwd: directory });
+      const archived = await archiveTask(directory, ".tasks", "0007");
+      assert.equal(archived.taskId, "0007");
+      const archivedEvidence = await readTaskEvidence(directory, "0007");
+      assert.ok(archivedEvidence.some((entry) => entry.id === recorded.id && entry.outcome === outcome));
+      assert.match(renderTaskEvidence(archivedEvidence, "0007"), new RegExp(`Outcome: ${outcome}; accepted-evidence=${verificationId}`));
+    });
+  }
+});
+
+test("0613-0471 outcomes reject conflicts, stale candidates and substitution for verification or review while ordinary tasks stay unchanged", { timeout: 90_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    const { owner, verificationId } = await setupOutcomeTaskFixture(directory, "qualified");
+    const options = { rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner };
+    await assert.rejects(() => recordTaskOutcome({ ...options, outcome: "rejected", evidenceIds: [verificationId!] }), /declares outcome qualified/);
+    await assert.rejects(() => recordTaskOutcome({ ...options, outcome: "qualified", evidenceIds: [] }), /requires at least one/);
+    await assert.rejects(() => recordTaskOutcome({ ...options, outcome: "qualified", evidenceIds: ["missing"] }), /Unknown evidence id/);
+    const recorded = await recordTaskOutcome({ ...options, outcome: "qualified", evidenceIds: [verificationId!] });
+    await assert.rejects(() => recordTaskOutcome({ ...options, outcome: "qualified", evidenceIds: [verificationId!] }), /already recorded/);
+    const conflicting = await appendTaskEvidence(directory, {
+      taskId: "0007",
+      runId: "outcome-conflict",
+      agent: owner,
+      gateEligible: true,
+      type: "outcome",
+      result: "pass",
+      outcome: "rejected",
+      evidenceSet: [verificationId!],
+      subject: recorded.subject,
+    });
+    const conflictGate = await evaluateTaskCompletionGate(options);
+    assert.equal(conflictGate.passed, false);
+    assert.ok(conflictGate.blockers.some((blocker) => blocker.includes("Conflicting outcome evidence")));
+    assert.ok(conflictGate.blockers.some((blocker) => blocker.includes("Multiple current outcome")));
+    assert.ok(conflicting.id);
+  });
+
+  await withTempDirectory(async (directory) => {
+    const { owner, verificationId } = await setupOutcomeTaskFixture(directory, "inconclusive");
+    const options = { rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner };
+    const recorded = await recordTaskOutcome({ ...options, outcome: "inconclusive", evidenceIds: [verificationId!] });
+    await writeFile(join(directory, "src", "change.ts"), "export const value = 3;\n");
+    await execFileAsync("git", ["add", "src/change.ts"], { cwd: directory });
+    await execFileAsync("git", ["commit", "--quiet", "-m", "changed candidate"], { cwd: directory });
+    const staleGate = await evaluateTaskCompletionGate(options);
+    assert.equal(staleGate.passed, false);
+    assert.ok(staleGate.blockers.some((blocker) => blocker.includes("Outcome evidence belongs to another candidate revision")));
+    await assert.rejects(() => recordTaskOutcome({ ...options, outcome: "inconclusive", evidenceIds: [verificationId!] }), /not current for the evaluated candidate/);
+    assert.ok(recorded.id);
+  });
+
+  await withTempDirectory(async (directory) => {
+    const { owner } = await setupOutcomeTaskFixture(directory, "rejected", { runVerification: false });
+    const options = { rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner };
+    const candidate = await captureTaskCompletionCandidate(options);
+    const report = await appendTaskEvidence(directory, {
+      taskId: "0007", runId: "report-1", agent: owner, gateEligible: true,
+      type: "report", result: "pass", evidence: "report-ref", subject: candidate.subject,
+    });
+    const outcome = await appendTaskEvidence(directory, {
+      taskId: "0007", runId: "outcome-1", agent: owner, gateEligible: true,
+      type: "outcome", result: "pass", outcome: "rejected", evidenceSet: [report.id], subject: candidate.subject,
+    });
+    assert.ok(outcome.id);
+    const gate = await evaluateTaskCompletionGate(options);
+    assert.equal(gate.passed, false);
+    assert.ok(gate.blockers.some((blocker) => blocker.includes("Missing current outcome evidence")) === false);
+    assert.ok(gate.blockers.some((blocker) => blocker.includes("verification evidence") || blocker.includes("Scope violation")));
+  });
+
+  await withTempDirectory(async (directory) => {
+    const { owner } = await setupOutcomeTaskFixture(directory, "qualified");
+    const options = { rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner };
+    const candidate = await captureTaskCompletionCandidate(options);
+    const outcome = await appendTaskEvidence(directory, {
+      taskId: "0007", runId: "outcome-missing", agent: owner, gateEligible: true,
+      type: "outcome", result: "pass", outcome: "qualified", evidenceSet: ["missing-id"], subject: candidate.subject,
+    });
+    assert.ok(outcome.id);
+    const gate = await evaluateTaskCompletionGate(options);
+    assert.equal(gate.passed, false);
+    assert.ok(gate.blockers.some((blocker) => blocker.includes("not accepted current evidence")));
+  });
+
+  await withTempDirectory(async (directory) => {
+    const { owner, verificationId } = await setupOutcomeTaskFixture(directory, "qualified");
+    const options = { rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner };
+    const recorded = await recordTaskOutcome({ ...options, outcome: "qualified", evidenceIds: [verificationId!] });
+    const epoch = await startTaskEpoch({ ...options, reason: "new verification epoch" });
+    assert.notEqual(epoch.baselineId, recorded.subject.baselineId);
+    const gate = await evaluateTaskCompletionGate(options);
+    assert.equal(gate.passed, false);
+    assert.ok(gate.blockers.some((blocker) => blocker.includes("Outcome evidence belongs to another candidate revision") || blocker.includes("Missing current outcome evidence")));
+  });
+
+  await withTempDirectory(async (directory) => {
+    const { owner } = await setupOutcomeTaskFixture(directory, undefined);
+    const options = { rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner };
+    const gate = await evaluateTaskCompletionGate(options);
+    assert.equal(gate.passed, true, gate.blockers.join("; "));
+    await doneTask(options);
+    const replayed = await evaluateTaskCompletionGate(options);
+    assert.equal(replayed.passed, true, replayed.blockers.join("; "));
   });
 });

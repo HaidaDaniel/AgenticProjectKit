@@ -10,6 +10,7 @@ import { assertLifecycleInputVersions, assertLifecycleSourceInventory, listLifec
 import { withLocalMutationLock } from "./lock.js";
 import type { ResourceCostClass } from "../resources/index.js";
 import { TASK_APK_OPERATIONS, type TaskApkOperation } from "./apk-verification.js";
+import { TASK_OUTCOMES, type TaskOutcome } from "./outcomes.js";
 
 export const TASK_EVIDENCE_PATH = ".agentic/evidence.jsonl";
 export const TASK_EVIDENCE_LOCK_PATH = ".agentic/evidence.append.lock";
@@ -27,6 +28,7 @@ export const TASK_EVIDENCE_TYPES = [
   "report",
   "review",
   "human-decision",
+  "outcome",
   "completion",
 ] as const;
 export type TaskEvidenceType = (typeof TASK_EVIDENCE_TYPES)[number];
@@ -145,6 +147,7 @@ export interface TaskEvidenceRecord {
   /** Cost class captured when a resource-backed record was produced. */
   resourceCostClass?: ResourceCostClass;
   resourceFamily?: string;
+  outcome?: TaskOutcome;
   /** Human-decision records: the bounded decision, operator actor, resolved blocker condition, and trust model. */
   decision?: string;
   actor?: string;
@@ -202,6 +205,7 @@ export interface AddTaskEvidenceInput {
   resourceId?: string;
   resourceCostClass?: ResourceCostClass;
   resourceFamily?: string;
+  outcome?: TaskOutcome;
   decision?: TaskHumanDecisionKind;
   actor?: string;
   resolvedBlocker?: string;
@@ -563,6 +567,9 @@ function normalizeEvidenceRecord(
       ? undefined
       : oneOf(value.resourceCostClass, TASK_RESOURCE_COST_CLASSES, `${prefix}.resourceCostClass`, issues),
     resourceFamily: optionalText(value.resourceFamily, `${prefix}.resourceFamily`, issues, 160),
+    outcome: value.outcome === undefined
+      ? undefined
+      : oneOf(value.outcome, TASK_OUTCOMES, `${prefix}.outcome`, issues),
     decision: value.decision === undefined
       ? undefined
       : oneOf(value.decision, TASK_HUMAN_DECISIONS, `${prefix}.decision`, issues),
@@ -580,6 +587,19 @@ function normalizeEvidenceRecord(
     evidenceRequiredAtDone: optionalBoolean(value.evidenceRequiredAtDone, `${prefix}.evidenceRequiredAtDone`, issues),
     completionTimeSnapshot: parseCompletionTimeSnapshot(value.completionTimeSnapshot, prefix, issues),
   };
+
+  if (record.type === "outcome") {
+    if (!record.outcome) issues.push(`${prefix}.outcome is required for outcome evidence.`);
+    if (record.result !== "pass") issues.push(`${prefix}.result must be pass for outcome evidence.`);
+    if (record.gateEligible !== true) issues.push(`${prefix}.gateEligible must be true for outcome evidence.`);
+    if (!record.evidenceSet || record.evidenceSet.length === 0) {
+      issues.push(`${prefix}.evidenceSet must contain accepted evidence ids for outcome evidence.`);
+    } else if (new Set(record.evidenceSet).size !== record.evidenceSet.length) {
+      issues.push(`${prefix}.evidenceSet must not contain duplicate ids.`);
+    }
+  } else if (record.outcome !== undefined) {
+    issues.push(`${prefix}.outcome is only allowed on outcome evidence records.`);
+  }
 
   if (record.type !== "completion" && value.completionTimeSnapshot !== undefined) {
     issues.push(`${prefix}.completionTimeSnapshot is only allowed on completion evidence records.`);
@@ -889,6 +909,9 @@ export function renderTaskEvidence(
     }
     if (record.type === "human-decision") {
       lines.push(`    Decision: ${record.decision}; actor=${record.actor}; resolves=${record.resolvedBlocker ?? "none"}; grant=${record.reviewBudgetGrant ?? 0}; trust-model=${record.trustModel}`);
+    }
+    if (record.type === "outcome") {
+      lines.push(`    Outcome: ${record.outcome}; accepted-evidence=${record.evidenceSet?.join(",") ?? "none"}`);
     }
   if (record.type === "dogfood") {
       lines.push(`    Scenario: ${record.scenario}`);

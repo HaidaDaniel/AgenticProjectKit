@@ -4,8 +4,8 @@ import { readTaskTimeline, renderTaskTimeline } from "../../core/tasks/timeline.
 import { readAgenticConfigFile } from "../../core/config/index.js";
 import { resolveContainedAgenticPath, resolveContainedRepositoryPath } from "../../core/config/paths.js";
 import { getTaskTemplate, resolveTaskTemplateType, TASK_TEMPLATE_TYPES, } from "../../core/templates/task-templates.js";
-import { TASK_HUMAN_DECISIONS, MAX_HUMAN_REVIEW_GRANT_PASSES, recordTaskHumanDecision, renderTaskHumanDecisionResult, cancelTask, previewTaskContractAmendment, startTaskEpoch, } from "../../core/tasks/index.js";
-import { archiveAllTasks, archiveTask, previewArchiveTask, previewArchiveTasks, buildTaskProvenance, buildTaskDeps, createTask, evaluateTaskCompletionGate, findTaskFile, listArchivedTaskFiles, listTaskFiles, loadTaskFile, readTaskEvidence, renderTaskPolicy, renderTaskDeps, renderTaskEvidence, renderTaskCompletionGate, projectTaskGateJson, renderTaskProvenance, renderTaskVerifyResult, renderRecordManualVerificationResult, recordManualVerification, renderDogfoodResult, renderDogfoodSession, recordDogfoodResult, resolveTaskPolicy, startDogfoodSession, TASK_MODES, TASK_RISKS, TASK_VERIFICATION_PROFILES, PACKAGED_DIST_CHECK_ID, mayIncludePackagedSource, repositoryPackagedDistContract, normalizeVerificationCommands, taskPathPatternMayMatchDistOutput, planTaskVerification, verifyTask, } from "../../core/tasks/index.js";
+import { TASK_HUMAN_DECISIONS, MAX_HUMAN_REVIEW_GRANT_PASSES, recordTaskHumanDecision, renderTaskHumanDecisionResult, cancelTask, previewTaskContractAmendment, startTaskEpoch, recordTaskOutcome, } from "../../core/tasks/index.js";
+import { archiveAllTasks, archiveTask, previewArchiveTask, previewArchiveTasks, buildTaskProvenance, buildTaskDeps, createTask, evaluateTaskCompletionGate, findTaskFile, listArchivedTaskFiles, listTaskFiles, loadTaskFile, readTaskEvidence, renderTaskPolicy, renderTaskDeps, renderTaskEvidence, renderTaskCompletionGate, projectTaskGateJson, renderTaskProvenance, renderTaskVerifyResult, renderRecordManualVerificationResult, recordManualVerification, renderDogfoodResult, renderDogfoodSession, recordDogfoodResult, resolveTaskPolicy, startDogfoodSession, TASK_MODES, TASK_OUTCOMES, TASK_RISKS, TASK_VERIFICATION_PROFILES, PACKAGED_DIST_CHECK_ID, mayIncludePackagedSource, repositoryPackagedDistContract, normalizeVerificationCommands, taskPathPatternMayMatchDistOutput, planTaskVerification, verifyTask, } from "../../core/tasks/index.js";
 import { TASK_EVIDENCE_LOCK_PATH } from "../../core/tasks/evidence.js";
 import { applyHistoricalReconciliation, previewHistoricalReconciliation, renderTaskReconciliation, } from "../../core/tasks/reconciliation.js";
 import { classifyDuplicateTaskCompletions, inspectTaskClaim, recoverTaskClaim, renderDuplicateCompletionClassification, renderTaskClaimInspection, renderTaskClaimRecovery, } from "../../core/tasks/claim-recovery.js";
@@ -171,6 +171,7 @@ const TASK_CREATE_HELP_TEXT = [
     "  --required-evidence <csv>  Evidence references required by the task.",
     "  --review-questions <csv>  Questions for an independent reviewer.",
     "  --counterexample-searches <csv>  Counterexamples the reviewer should seek.",
+    "  --outcome <qualified|rejected|inconclusive>  Declare the explicit outcome required from this investigation.",
     "  --docs <csv>            Comma-separated documentation updates.",
     "  --notes <csv>           Comma-separated notes.",
     "  Supply each option once. Choose --verification or --verification-json.",
@@ -324,7 +325,7 @@ async function runCreateSubcommand(argv) {
         "--goal", "--template", "--type",
         "--depends", "--tags", "--context", "--allowed", "--forbidden",
         "--steps", "--acceptance", "--verification", "--verification-json", "--docs", "--notes",
-        "--assumptions", "--invariants", "--required-evidence", "--review-questions", "--counterexample-searches", "--lists-json",
+        "--assumptions", "--invariants", "--required-evidence", "--review-questions", "--counterexample-searches", "--outcome", "--lists-json",
     ]);
     const options = new Map();
     for (let i = 0; i < argv.length; i++) {
@@ -389,6 +390,10 @@ async function runCreateSubcommand(argv) {
     const requiredEvidence = parseCsvFlag(options.get("--required-evidence"));
     const reviewQuestions = parseCsvFlag(options.get("--review-questions"));
     const counterexampleSearches = parseCsvFlag(options.get("--counterexample-searches"));
+    const outcomeRaw = options.get("--outcome");
+    if (outcomeRaw !== undefined && !TASK_OUTCOMES.includes(outcomeRaw)) {
+        throw new Error(`--outcome must be one of: ${TASK_OUTCOMES.join(", ")}.`);
+    }
     const resolvedCorrectnessAssumptions = correctnessAssumptions.length > 0
         ? correctnessAssumptions : template?.defaults.correctnessAssumptions ?? [];
     const resolvedInvariants = invariants.length > 0 ? invariants : template?.defaults.invariants ?? [];
@@ -494,6 +499,7 @@ async function runCreateSubcommand(argv) {
         requiredEvidence: resolvedRequiredEvidence,
         reviewQuestions: resolvedReviewQuestions,
         counterexampleSearches: resolvedCounterexampleSearches,
+        ...(outcomeRaw ? { outcome: outcomeRaw } : {}),
         verification: finalVerification,
         documentationUpdates: resolvedDocs.length > 0 ? resolvedDocs : template?.defaults.documentationUpdates ?? [],
         notes: resolvedNotes.length > 0 ? resolvedNotes : template?.defaults.notes ?? [],
@@ -1458,6 +1464,58 @@ async function runRecoverSubcommand(argv) {
     }
     return 0;
 }
+async function runOutcomeSubcommand(argv) {
+    if (hasHelpFlag(argv)) {
+        console.log("Usage: apk task outcome <task-id> --owner <agent-id> --result <qualified|rejected|inconclusive> --evidence <csv> [--summary <text>]");
+        return 0;
+    }
+    const knownFlags = new Set(["--owner", "--result", "--evidence", "--summary"]);
+    const options = new Map();
+    const positional = [];
+    for (let index = 0; index < argv.length; index += 1) {
+        const arg = argv[index];
+        if (knownFlags.has(arg)) {
+            if (options.has(arg))
+                throw new Error(`Repeated option ${arg}.`);
+            const value = argv[++index];
+            if (value === undefined || value.startsWith("-"))
+                throw new Error(`${arg} requires a value.`);
+            options.set(arg, value);
+            continue;
+        }
+        if (arg.startsWith("-"))
+            throw new Error(`Unknown option: ${arg}`);
+        positional.push(arg);
+    }
+    if (positional.length !== 1)
+        throw new Error("Usage: apk task outcome <task-id> --owner <agent-id> --result <qualified|rejected|inconclusive> --evidence <csv>");
+    const owner = options.get("--owner");
+    const result = options.get("--result");
+    const evidence = options.get("--evidence");
+    const summary = options.get("--summary");
+    if (!owner || !result || !evidence)
+        throw new Error("--owner, --result and --evidence are required.");
+    if (!TASK_OUTCOMES.includes(result)) {
+        throw new Error(`--result must be one of: ${TASK_OUTCOMES.join(", ")}.`);
+    }
+    if (summary !== undefined && (/[\r\n]/.test(summary) || summary.length > 1000)) {
+        throw new Error("--summary must be single-line and at most 1000 characters.");
+    }
+    const rootDirectory = resolve(process.cwd());
+    const config = await readAgenticConfigFile(rootDirectory);
+    const record = await recordTaskOutcome({
+        rootDirectory,
+        taskDirectory: config.taskDirectory,
+        taskId: positional[0],
+        owner,
+        outcome: result,
+        evidenceIds: parseCsvFlag(evidence),
+        ...(summary ? { summary } : {}),
+    });
+    console.log(`Recorded outcome: ${record.outcome} for task ${record.taskId}`);
+    console.log(`Evidence: ${record.id}`);
+    return 0;
+}
 export async function runTaskCommand(argv) {
     try {
         if (argv.length === 0) {
@@ -1512,6 +1570,9 @@ export async function runTaskCommand(argv) {
         }
         if (subcommand === "recover") {
             return await runRecoverSubcommand(subArgs);
+        }
+        if (subcommand === "outcome") {
+            return await runOutcomeSubcommand(subArgs);
         }
         if (subcommand === "create") {
             return await runCreateSubcommand(subArgs);

@@ -1266,6 +1266,65 @@ async function evaluateCompletionGateForCandidate(
       : `Missing current ${category} evidence.`);
   }
 
+  if (task.outcome) {
+    const allOutcomeRecords = records.filter((record) => (
+      record.type === "outcome"
+      && isGateEligibleEvidence(record, registeredAgents)
+      && inEvidenceSet(record.id)
+    ));
+    const currentOutcomes = allOutcomeRecords.filter((record) => (
+      compareTaskEvidenceFreshness(record, subject).freshness === "current"
+    ));
+    const conflicting = currentOutcomes.filter((record) => (
+      record.outcome !== task.outcome || record.result !== "pass"
+    ));
+    if (conflicting.length > 0) {
+      blockers.push(
+        `Conflicting outcome evidence for task ${task.id}: declared ${task.outcome}, observed ${conflicting.map((record) => record.outcome ?? "unknown").join(", ")}.`,
+      );
+    }
+    if (currentOutcomes.length > 1) {
+      blockers.push(`Multiple current outcome evidence records exist for task ${task.id}; exactly one accepted outcome is required.`);
+    }
+    const matchingOutcomes = currentOutcomes.filter((record) => (
+      record.outcome === task.outcome && record.result === "pass"
+    ));
+    if (matchingOutcomes.length === 0) {
+      const otherCandidate = allOutcomeRecords.find((record) => isOtherCandidate(record, subject));
+      blockers.push(otherCandidate
+        ? `Outcome evidence belongs to another candidate revision.`
+        : `Missing current outcome evidence for declared outcome ${task.outcome}.`);
+    } else if (matchingOutcomes.length === 1) {
+      const currentOutcome = matchingOutcomes[0]!;
+      appendUnique(evidenceIds, currentOutcome.id);
+      if (predatesReconciliation(currentOutcome.time)) {
+        blockers.push(`Outcome evidence predates the historical reconciliation ${reconciliation!.id}; fresh outcome evidence is required.`);
+      }
+      const cited = currentOutcome.evidenceSet ?? [];
+      if (cited.length === 0) {
+        blockers.push(`Outcome evidence ${currentOutcome.id} does not cite accepted evidence.`);
+      }
+      for (const evidenceId of cited) {
+        const citedRecord = records.find((record) => record.id === evidenceId);
+        const accepted = citedRecord !== undefined
+          && citedRecord.taskId === task.id
+          && citedRecord.result === "pass"
+          && citedRecord.gateEligible === true
+          && registeredAgents.has(citedRecord.agent)
+          && citedRecord.type !== "outcome"
+          && citedRecord.type !== "completion"
+          && citedRecord.type !== "human-decision"
+          && compareTaskEvidenceFreshness(citedRecord, currentOutcome.subject).freshness === "current"
+          && inEvidenceSet(citedRecord.id);
+        if (!accepted) {
+          blockers.push(`Outcome evidence ${currentOutcome.id} cites ${evidenceId}, which is not accepted current evidence.`);
+          continue;
+        }
+        appendUnique(evidenceIds, citedRecord.id);
+      }
+    }
+  }
+
   const reviewBudget = policy.requirements.reviewBudget;
   const allReviewRecords = await listTaskReviews(options.rootDirectory, task.id, options.diagnosticSnapshot);
   const reviewRecords = allReviewRecords.filter((record) => isGateEligibleEvidence(record, registeredAgents));
@@ -1525,7 +1584,8 @@ async function evaluateCompletionGateForCandidate(
 
   const evidenceRequiredAtDone = getTaskVerification(task).some((check) => check.required)
     || requiredCategories.length > 0
-    || policy.requirements.independentReview;
+    || policy.requirements.independentReview
+    || Boolean(task.outcome);
 
   return {
     taskId: task.id,

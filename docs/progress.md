@@ -6,6 +6,30 @@ The [implementation handoff](handoff/v0.6.13.md) covers 0458–0483.
 Keep v0.6.12 as the validated installation until separate qualification
 and promotion. Require consumer scenarios and paired measurements before freeze.
 
+### 0471 · Explicit investigation outcomes
+
+Opt-in `Outcome` task sections declare exactly one of `qualified`, `rejected`,
+or `inconclusive`; unannotated cards keep their previous rendering and
+material contract hashes. Owners record the matching result with
+`apk task outcome` against current accepted evidence. The new `outcome`
+evidence record binds the task, contract epoch/baseline, candidate, worktree,
+and cited evidence set. The gate independently requires one current matching
+outcome, validates its citations, pins both in the completion evidence set,
+and still enforces verification and review. Missing, conflicting, duplicate,
+stale, wrong-candidate, mismatched, and non-accepted citations are covered by
+the named `0613-0471` regressions in `src/core/tasks/task.test.ts` and
+`src/cli/cli.test.ts`; positive, negative, and inconclusive lifecycles,
+inspection, provenance, archive retention, and historical replay pass.
+
+Older-reader demonstration: the pre-0471 reader at
+`1fff11c9cc3984ecb2aa3dd58ceed97a2ddc31fa` (`dist/cli/index.js`) accepted an
+ordinary fixture with exit 0, while the same fixture with `## Outcome` failed
+with exit 1 and `Unsupported task section heading at line 37: "Outcome"`.
+The current source reader accepted that outcome fixture with exit 0. Hosted
+tests are self-contained; the older-reader matrix will be repeated in 0478.
+Downgrade limits are documented: old writers refuse the card, and older
+evidence readers reject the additive `outcome` record rather than ignoring it.
+
 ### 0470 · Shared immutable Git lookups
 
 On the paired local probe (Node 26.15.0, Git 2.43.0), the stale workflow

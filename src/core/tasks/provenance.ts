@@ -499,7 +499,9 @@ export async function buildTaskProvenance(
       outcome: record.result === "pass" ? "ok" : "error",
       reason: record.type === "human-decision"
         ? `human decision ${record.decision} actor=${record.actor} (${record.trustModel})`
-        : `evidence ${record.type}`,
+        : record.type === "outcome"
+          ? `outcome ${record.outcome ?? "unknown"} accepted-evidence=${record.evidenceSet?.join(",") ?? "none"}`
+          : `evidence ${record.type}`,
     }));
   const allRuns = [...runs, ...syntheticRuns]
     .sort((left, right) => left.time.localeCompare(right.time) || left.runId?.localeCompare(right.runId ?? "") || 0)
@@ -683,7 +685,7 @@ export function renderTaskProvenance(provenance: TaskProvenance): string {
       : ["  - none"]),
     "Evidence:",
     ...(provenance.evidence.length > 0
-      ? provenance.evidence.map((record) => `  - ${record.id} ${record.type}=${record.result} run=${record.runId} freshness=${record.freshness} at-decision=${record.freshnessAtDecision}${record.supersededBy.length > 0 ? ` superseded-by=${record.supersededBy.join(",")}` : ""}`)
+      ? provenance.evidence.map((record) => `  - ${record.id} ${record.type}=${record.result}${record.type === "outcome" ? ` outcome=${record.outcome ?? "unknown"} accepted-evidence=${record.evidenceSet?.join(",") ?? "none"}` : ""} run=${record.runId} freshness=${record.freshness} at-decision=${record.freshnessAtDecision}${record.supersededBy.length > 0 ? ` superseded-by=${record.supersededBy.join(",")}` : ""}`)
       : ["  - none"]),
     `Completion: ${provenance.completion ? `${provenance.completion.evidenceId} freshness=${provenance.completion.currentFreshness} evidence-set=${provenance.completion.evidenceSet.join(",") || "none"}` : "none"}`,
   ];

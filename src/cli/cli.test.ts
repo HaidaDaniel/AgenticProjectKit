@@ -7795,3 +7795,64 @@ test("0613-0469 CLI reports streaming progress and refuses incomplete scans", { 
     await assert.rejects(() => stat(join(directory, ".tasks/archive/0001-done-task.md")), /ENOENT/);
   });
 });
+
+
+test("0613-0471 CLI creates and records an explicit rejected outcome and refuses mismatched results", { timeout: 60_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    await initGitRepo(directory);
+    const git = (...args: string[]) => execFileAsync("git", args, { cwd: directory });
+    const created = await runCli([
+      "task", "create", "--title", "Outcome Study", "--mode", "mvp", "--lane", "research",
+      "--scope", "docs", "--risk", "low", "--context", "README.md", "--allowed", "README.md",
+      "--outcome", "rejected", "--verification", "true",
+    ], directory);
+    assert.equal(created.exitCode, 0, created.stderr + created.stdout);
+    const taskPath = ".tasks/0001-outcome-study.md";
+    const card = await readFile(join(directory, taskPath), "utf8");
+    assert.match(card, /## Outcome\n\n- rejected\n/);
+    await git("add", "--", ".gitignore", taskPath);
+    await git("commit", "-qm", "task");
+    for (const args of [
+      ["agent", "register", "--id", "owner", "--platform", "generic", "--model", "fixture"],
+      ["claim", "0001", "--owner", "owner"],
+    ]) {
+      const result = await runCli(args, directory);
+      assert.equal(result.exitCode, 0, result.stderr + result.stdout);
+    }
+    await writeFile(join(directory, "README.md"), "candidate\n");
+    await git("add", "README.md");
+    await git("commit", "-qm", "candidate");
+    const verified = await runCli(["task", "verify", "0001", "--owner", "owner"], directory);
+    assert.equal(verified.exitCode, 0, verified.stderr + verified.stdout);
+    const records = (await readFile(join(directory, ".agentic/evidence.jsonl"), "utf8"))
+      .trim().split("\n").map((line) => JSON.parse(line) as { id: string; type: string; result: string });
+    const passing = records.find((record) => record.type === "automated-test" && record.result === "pass");
+    assert.ok(passing);
+    const wrong = await runCli([
+      "task", "outcome", "0001", "--owner", "owner", "--result", "qualified", "--evidence", passing.id,
+    ], directory);
+    assert.equal(wrong.exitCode, 1);
+    assert.match(wrong.stderr, /declares outcome rejected/);
+    const recorded = await runCli([
+      "task", "outcome", "0001", "--owner", "owner", "--result", "rejected", "--evidence", passing.id,
+    ], directory);
+    assert.equal(recorded.exitCode, 0, recorded.stderr + recorded.stdout);
+    assert.match(recorded.stdout, /Recorded outcome: rejected for task 0001/);
+    const evidence = await runCli(["task", "evidence", "0001"], directory);
+    assert.equal(evidence.exitCode, 0, evidence.stderr);
+    assert.match(evidence.stdout, /pass outcome/);
+    assert.match(evidence.stdout, /Outcome: rejected; accepted-evidence=/);
+    const gate = await runCli(["task", "gate", "0001", "--json"], directory);
+    assert.equal(gate.exitCode, 0, gate.stderr + gate.stdout);
+    const parsedGate = JSON.parse(gate.stdout) as { passed: boolean; evidenceIds: string[] };
+    assert.equal(parsedGate.passed, true);
+    const done = await runCli(["done", "0001", "--owner", "owner"], directory);
+    assert.equal(done.exitCode, 0, done.stderr + done.stdout);
+    const invalidCreate = await runCli([
+      "task", "create", "--title", "Bad", "--mode", "mvp", "--lane", "research", "--scope", "docs", "--risk", "low", "--allowed", "README.md",
+      "--context", "README.md", "--outcome", "maybe", "--verification", "true",
+    ], directory);
+    assert.equal(invalidCreate.exitCode, 1);
+    assert.match(invalidCreate.stderr, /--outcome must be one of/);
+  });
+});
