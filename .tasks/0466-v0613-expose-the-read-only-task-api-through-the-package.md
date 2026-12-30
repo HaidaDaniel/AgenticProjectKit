@@ -1,6 +1,6 @@
 # Task 0466 - v0.6.13 Expose the read-only task API through the package
 
-State: doing
+State: review
 Owner: apk-v0613
 Mode: maintenance
 Lane: maintenance
