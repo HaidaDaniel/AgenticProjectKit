@@ -24455,3 +24455,40 @@ test("0613-0475 reviewed SHA comes from review evidence and historical build ide
     assert.ok(stale.issues.some((issue) => /review is stale/i.test(issue)));
   });
 });
+
+
+test("0613-0485 diagnostic snapshots honor GIT_CONFIG_NOSYSTEM and file-only verification preserves candidate identity", async () => {
+  await withTempDirectory(async (directory) => {
+    await writeTaskFile(join(directory, ".tasks", "0007-add-task-system.md"), TASK);
+    const fileOnly = await verifyTask({
+      rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007",
+      checkFilesOnly: true, changedFiles: ["src/core/tasks/index.ts"],
+    });
+    assert.equal(fileOnly.passed, true, fileOnly.diagnostics.join("; "));
+  });
+  await withTempDirectory(async (directory) => {
+    const git = async (...args: string[]) => { await execFileAsync("git", args, { cwd: directory }); };
+    await git("init", "--quiet");
+    await git("config", "user.email", "codex@example.test");
+    await git("config", "user.name", "Codex");
+    await mkdir(join(directory, ".tasks"), { recursive: true });
+    await writeTaskFile(join(directory, ".tasks", "0007-add-task-system.md"), {
+      ...TASK, dependsOn: [], risk: "low", verificationCommands: [],
+      verification: [{ id: "unit", type: "automated", required: true, environment: "local", profile: "deterministic", command: "true" }],
+    });
+    await git("add", ".");
+    await git("commit", "--quiet", "-m", "initial");
+    const previous = process.env.GIT_CONFIG_NOSYSTEM;
+    process.env.GIT_CONFIG_NOSYSTEM = "1";
+    try {
+      const result = await verifyTask({
+        rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007",
+        runCommand: async () => 0,
+      });
+      assert.equal(result.passed, true, result.diagnostics.join("; "));
+    } finally {
+      if (previous === undefined) delete process.env.GIT_CONFIG_NOSYSTEM;
+      else process.env.GIT_CONFIG_NOSYSTEM = previous;
+    }
+  });
+});
