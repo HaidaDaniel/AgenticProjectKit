@@ -6356,6 +6356,52 @@ test("CLI guarded verification compares the exact plan before starting a run", a
   });
 });
 
+test("0613-0461 the exact output choice binds guarded verification and safe resume runs no command", async () => {
+  await withTempDirectory(async (directory) => {
+    await initGitRepo(directory);
+    const git = (...args: string[]) => execFileAsync("git", args, { cwd: directory });
+    const ok = async (...args: string[]) => {
+      const result = await runCli(args, directory);
+      assert.equal(result.exitCode, 0, result.stderr + result.stdout);
+      return result.stdout;
+    };
+    await ok("init", ".");
+    await ok("task", "create", "--title", "Logged", "--mode", "mvp", "--lane", "verification", "--scope", "docs",
+      "--risk", "low", "--allowed", "README.md", "--context", "README.md", "--verification", "echo ran >> .git/launch && echo result");
+    await git("add", "--", ".gitignore", ".tasks/0002-logged.md");
+    await git("commit", "-qm", "task");
+    await ok("agent", "register", "--id", "owner", "--platform", "codex", "--model", "test");
+    await ok("claim", "0002", "--owner", "owner");
+    await writeFile(join(directory, "README.md"), "one file\n");
+    await git("add", "--", "README.md", ".tasks/0002-logged.md");
+    await git("commit", "-qm", "candidate");
+    const before = (await git("status", "--porcelain")).stdout;
+    const base = ["task", "verify", "0002", "--owner", "owner"];
+    const log = ".agentic/verify/private-result.log";
+    const logged = [...base, "--output-log", log];
+    const preview = await ok(...logged, "--plan", "--json");
+    assert.doesNotMatch(preview, /private-result|echo ran/);
+    const plan = JSON.parse(preview);
+    assert.equal(plan.summary.run, 1);
+    for (const extra of [[], ["--output-log", log + ".other"]]) {
+      const stale = await runCli([...base, ...extra, "--expect-plan", plan.planId], directory);
+      assert.equal(stale.exitCode, 1);
+      assert.match(stale.stderr, /plan changed/);
+    }
+    for (const path of [log, ".git/launch", ".agentic/verification-runs.jsonl"]) {
+      await assert.rejects(stat(join(directory, path)), { code: "ENOENT" });
+    }
+    await ok(...logged, "--expect-plan", plan.planId);
+    assert.match(await readFile(join(directory, log), "utf8"), /result/);
+    const resume = JSON.parse(await ok(...logged, "--resume", "--plan", "--json"));
+    assert.equal(resume.summary.reusable, 1);
+    await ok(...logged, "--resume", "--expect-plan", resume.planId);
+    assert.equal(await readFile(join(directory, ".git/launch"), "utf8"), "ran\n");
+    assert.equal((await git("status", "--porcelain")).stdout, before);
+    assert.equal(JSON.parse(await ok("task", "gate", "0002", "--json")).passed, true);
+  });
+});
+
 test("CLI verification plan never starts checks or records evidence, even with conflicting flags", async () => {
   await withTempDirectory(async (directory) => {
     await initGitRepo(directory);
@@ -6384,7 +6430,7 @@ test("CLI verification plan never starts checks or records evidence, even with c
     for (const extra of [["--record"], ["--check-files-only"], ["--output-log", "anything"], ["--owner", "other"]]) {
       const failed = await runCli([...args, ...extra], directory);
       assert.equal(failed.exitCode, 1);
-      assert.match(failed.stderr, /Cannot combine|Duplicate option/);
+      assert.match(failed.stderr, /Cannot combine|Duplicate option|Unsafe --output-log/);
     }
     assert.equal(await readFile(join(directory, file), "utf8"), before);
     for (const path of ["effect.log", ".agentic/evidence.jsonl", ".agentic/verification-runs.jsonl"]) {

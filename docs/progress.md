@@ -6,6 +6,16 @@ The [implementation handoff](handoff/v0.6.13.md) covers 0458–0483.
 Keep v0.6.12 as the validated installation until separate qualification
 and promotion. Require consumer scenarios and paired measurements before freeze.
 
+### 0461 · Verification log admission
+
+Three disposable one-file repositories exercised planning, command launch,
+gate and resume. Both the no-log control and fresh init with an ignored
+log passed with one launch each. An old checkout missing the rule stopped
+before launch on both attempts. Six existing compatibility tests passed.
+The `0613-0461` cases cover guarded path choices, untracked and tracked
+destinations, aliases, negations, resume and a real unrelated edit.
+The output option leaves task scope unchanged.
+
 ### 0460 · Verification paths
 
 The initial fixture exposed both verification logs and the append lock to Git.

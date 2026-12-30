@@ -1,3 +1,4 @@
+import { parseCheckIgnoreOutput, runCheckIgnore } from "../init/operational-paths.js";
 import { MAX_TASK_ATTRIBUTION_COMMITS, MAX_TASK_ATTRIBUTION_FILES, renderScopeAttribution } from "./attribution.js";
 import { withLifecycleAdmission, withLifecycleCheckoutAdmission } from "../repository/lifecycle-publication.js";
 import type { HistoricalCompletionFormat } from "./completion-format.js";
@@ -8646,11 +8647,53 @@ function unknownTaskEvidenceSubject(
   };
 }
 
+async function resolveValidatedOutputLogPath(
+  options: Pick<TaskVerifyOptions, "rootDirectory" | "outputLogPath">,
+  snapshot?: TaskDiagnosticSnapshot,
+): Promise<string | undefined> {
+  const { rootDirectory, outputLogPath: path } = options;
+  if (path === undefined) return undefined;
+  if (!path.startsWith(".agentic/verify/") || path.split("/").some(part => /^\.git(?:ignore|attributes)?$/i.test(part))) {
+    throw new Error("outputLogPath must be a repository-relative path under .agentic/verify/; lifecycle journals and Git control files are never valid command logs.");
+  }
+  const resolved = await resolveContainedAgenticPath(rootDirectory, path, "file");
+  const existingLog = await lstat(resolved).catch((error: unknown) => {
+    if (isMissingPathError(error)) return undefined;
+    throw error;
+  });
+  if (existingLog && (!existingLog.isFile() || existingLog.nlink !== 1)) {
+    throw new Error("outputLogPath must resolve to a regular single-link file under .agentic/verify/; lifecycle journals and hardlink aliases are refused.");
+  }
+  if (!(await requireLifecycleCheckoutRoot(rootDirectory, { allowNonGit: true }))) return resolved;
+
+  // Literal matching prevents a filename containing glob characters from
+  // matching a different index entry. An ignore rule alone cannot untrack it.
+  const components = path.split("/");
+  let directory = rootDirectory;
+  for (const part of components.slice(0, -1)) {
+    directory = join(directory, part);
+    const nested = await lstat(join(directory, ".git")).catch((error: unknown) => {
+      if (isMissingPathError(error)) return undefined;
+      throw error;
+    });
+    if (nested) throw new Error("Refusing a nested checkout for outputLogPath.");
+    if (snapshot) await snapshot.watchInput(rootDirectory, join(directory, ".gitignore"));
+  }
+  const tracked = await gitOutput(rootDirectory, ["ls-files", "--stage", "-z", "--", `:(literal)${path}`]);
+  if (tracked) throw new Error("Tracked outputLogPath. Keep the existing file and choose an untracked, ignored .agentic/verify/ path.");
+  const response = await runCheckIgnore(rootDirectory, [path]);
+  const match = parseCheckIgnoreOutput(response.stdout, [path])?.get(path);
+  if (response.code !== 0 || !match || match.pattern.startsWith("!")) {
+    throw new Error("outputLogPath must be effectively ignored by Git. Preview apk adopt, check nested ignore rules and negations, or omit --output-log.");
+  }
+  return resolved;
+}
+
 class VerificationPlanError extends Error {}
 
 /** A read-only observation. Verification still performs admission and rechecks each result. */
 export async function planTaskVerification(options: Pick<TaskVerifyOptions,
-  "rootDirectory" | "taskDirectory" | "taskId" | "profile" | "resume"
+  "rootDirectory" | "taskDirectory" | "taskId" | "profile" | "resume" | "outputLogPath"
 > & { owner: string }) {
   const { rootDirectory, taskDirectory, taskId, owner } = options;
   rejectGitAuthorityOverrides();
@@ -8663,6 +8706,13 @@ export async function planTaskVerification(options: Pick<TaskVerifyOptions,
     await requireAgent(rootDirectory, owner, snapshot);
     const issue = verificationCommandIssue(task);
     if (issue) throw new VerificationPlanError("Verification planning requires valid check commands.");
+    if (options.outputLogPath !== undefined) {
+      try {
+        await resolveValidatedOutputLogPath(options, snapshot);
+      } catch {
+        throw new VerificationPlanError("Unsafe --output-log. Choose a contained single-link file under .agentic/verify/ that is untracked and ignored by Git. Inspect apk doctor or omit the option.");
+      }
+    }
     const baseline = await readTaskBaseline(rootDirectory, task.id, snapshot);
     if (!baseline) throw new VerificationPlanError("Verification planning requires a claim baseline.");
     const pin = await assessTaskContractPin(rootDirectory, task, baseline);
@@ -8740,6 +8790,7 @@ export async function planTaskVerification(options: Pick<TaskVerifyOptions,
     const latestClaim = (await readTaskBaselineHistory(rootDirectory, task.id, snapshot)).at(-1);
     const planId = "plan:" + hashCandidatePart([
       plan, subject, identity, task.state, latestClaim?.baselineId, latestClaim?.time,
+      ...(options.outputLogPath === undefined ? [] : [hashCandidatePart(options.outputLogPath)]),
       reconciliation?.id, runs.map(run => [run.runId, run.event]),
     ]);
     return { ...plan, planId };
@@ -8834,6 +8885,7 @@ async function verifyAdmittedTask(options: TaskVerifyOptions): Promise<TaskVerif
   // and the guardian receipt become visible under the same task lock cleanup
   // holds through native worktree removal. Cleanup therefore either observes
   // an unsettled run and refuses, or completes before this block can begin.
+  await resolveValidatedOutputLogPath(options);
   const verificationLock = { timeoutMs: 60_000 } as const;
   const settlement = await withCommonTaskLock(options.rootDirectory, task.id, "verification-admission", () => (
     startVerificationRun(options.rootDirectory, {
@@ -8900,28 +8952,10 @@ async function verifyAdmittedTask(options: TaskVerifyOptions): Promise<TaskVerif
   if (!Number.isInteger(maxOutputBytes) || maxOutputBytes < MIN_TASK_OUTPUT_CAPTURE_BYTES || maxOutputBytes > MAX_TASK_OUTPUT_CAPTURE_BYTES) {
     throw new Error(`maxOutputBytes must be an integer between ${MIN_TASK_OUTPUT_CAPTURE_BYTES} and ${MAX_TASK_OUTPUT_CAPTURE_BYTES}; set --max-output-bytes.`);
   }
-  const resolveValidatedOutputLogPath = async (): Promise<string | undefined> => {
-    if (!options.outputLogPath) return undefined;
-    const normalizedLogPath = options.outputLogPath.replace(/\\/g, "/");
-    if (!normalizedLogPath.startsWith(".agentic/verify/")) {
-      throw new Error("outputLogPath must be a repository-relative path under .agentic/verify/; lifecycle journals and other .agentic files are never valid command logs.");
-    }
-    const resolved = await resolveContainedAgenticPath(options.rootDirectory, options.outputLogPath, "file");
-    const existingLog = await lstat(resolved).catch((error: unknown) => {
-      if (error && typeof error === "object" && "code" in error && error.code === "ENOENT") return undefined;
-      throw error;
-    });
-    if (existingLog && (!existingLog.isFile() || existingLog.nlink > 1)) {
-      throw new Error("outputLogPath must resolve to a regular single-link file under .agentic/verify/; lifecycle journals and hardlink aliases are refused.");
-    }
-    return resolved;
-  };
-  let outputLogPath = await resolveValidatedOutputLogPath();
-
   for (const check of checks) {
     // Revalidate immediately before each command: a prior check can replace the
     // .agentic/verify directory or the log with a symlink or hardlink alias.
-    if (options.outputLogPath) outputLogPath = await resolveValidatedOutputLogPath();
+    const outputLogPath = options.outputLogPath === undefined ? undefined : await resolveValidatedOutputLogPath(options);
     let status: TaskVerifyCheckStatus = "not-run";
     let reason: string | undefined;
     let exitCode: number | undefined;

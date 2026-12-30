@@ -8236,8 +8236,49 @@ test("a reclaimed task cannot consume another owner's verification evidence", as
   });
 });
 
+test("0613-0461 unsafe Git logs fail before verification admission and before any host check", async () => {
+  await withTempDirectory(async (directory) => {
+    await mkdir(join(directory, ".agentic/verify"), { recursive: true });
+    await writeFile(join(directory, ".gitignore"), ".agentic/verify/*.log\n!.agentic/verify/open.log\n");
+    const file = (name: string) => join(directory, ".agentic/verify", name);
+    await writeFile(file("tracked.log"), "tracked");
+    await setupClaimedVerificationTask(directory, [{ id: "check", type: "automated", required: true,
+      environment: "local", profile: "deterministic", command: "echo launched >> .git/launch" }]);
+    await execFileAsync("git", ["add", "-f", "--", ".agentic/verify/tracked.log"], { cwd: directory });
+    await fsPromises.link(file("tracked.log"), file("hard.log"));
+    await symlink("tracked.log", file("symbolic.log"));
+    for (const name of ["tracked.log", "open.log", "no-rule", "hard.log", "symbolic.log", "../evidence.jsonl", ".gitignore"]) {
+      const options = { rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a",
+        outputLogPath: ".agentic/verify/" + name, resume: true };
+      await assert.rejects(planTaskVerification(options), /Unsafe --output-log/);
+      await assert.rejects(verifyTask(options), /outputLogPath|Refusing|symbolic link/);
+    }
+    assert.equal(await readFile(file("tracked.log"), "utf8"), "tracked");
+    assert.deepEqual(await readVerificationRunRecords(directory, "0007"), []);
+    for (const path of [".git/launch", ".agentic/evidence.jsonl", ".agentic/verification-runs.jsonl"]) {
+      await assert.rejects(stat(join(directory, path)), { code: "ENOENT" });
+    }
+  });
+});
+
+test("0613-0461 a real edit by a logged check remains visible at the gate", async () => {
+  await withTempDirectory(async (directory) => {
+    await writeFile(join(directory, ".gitignore"), ".agentic/verify/*\n");
+    await setupClaimedVerificationTask(directory, [{ id: "edit", type: "automated", required: true,
+      environment: "local", profile: "deterministic", command: "echo changed > unrelated.txt" }]);
+    const options = { rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a",
+      outputLogPath: ".agentic/verify/result.log" };
+    await verifyTask(options);
+    assert.equal(await readFile(join(directory, "unrelated.txt"), "utf8"), "changed\n");
+    const gate = await evaluateTaskCompletionGate(options);
+    assert.equal(gate.passed, false);
+    assert.match(gate.blockers.join(" "), /unrelated\.txt/);
+  });
+});
+
 test("output log revalidation refuses a mid-run parent symlink swap", async () => {
   await withTempDirectory(async (directory) => {
+    await writeFile(join(directory, ".gitignore"), ".agentic/verify/*\n");
     await mkdir(join(directory, ".tasks"), { recursive: true });
     await mkdir(join(directory, ".agentic", "verify"), { recursive: true });
     await mkdir(join(directory, "src"), { recursive: true });
@@ -8285,6 +8326,7 @@ test("output log revalidation refuses a mid-run parent symlink swap", async () =
       }),
       /symbolic link|outputLogPath|Refusing/i,
     );
+    assert.ok((await fsPromises.lstat(join(directory, ".agentic/verify"))).isSymbolicLink());
     assert.equal(await readFile(join(directory, ".agentic", "runs.jsonl"), "utf8"), "protected-lifecycle-data\n");
   });
 });

@@ -105,7 +105,7 @@ const TASK_HELP_TEXT = [
   "  apk task dogfood start <task-id> --owner <agent-id> --tool <tool> --scenario <text>",
   "  apk task dogfood result <task-id> --owner <agent-id> --session <session-id> --outcome <pass|fail>",
   "  apk task verify <task-id> --expect-plan <plan-id> --owner <agent-id> [--resume] [--profile <profile|all>]",
-  "  apk task verify <task-id> --plan --owner <agent-id> [--resume] [--profile <profile|all>] [--json]",
+  "  apk task verify <task-id> --plan --owner <agent-id> [--resume] [--profile <profile|all>] [--output-log <path>] [--json]",
   "  apk task verify <task-id> [--check-files-only] [--profile <profile|all>] [--owner <agent-id>]",
   "  apk task verify <task-id> --record --owner <agent-id> --check <check-id> --result <pass|fail> --evidence <reference> [--summary <text>]",
   "  apk task create --title <title> --scope <csv> --allowed <csv> [--type <name>|--template <name>] [--mode <mode>] [--lane <lane>] [--risk <risk>] [--context <csv>] [--verification <csv>] [--verification-json <json>] [--lists-json <json>] [--goal <text>]",
@@ -269,13 +269,14 @@ const TASK_VERIFY_HELP_TEXT = [
   "",
   "Usage:",
   "  apk task verify <task-id> --expect-plan <plan-id> --owner <agent-id> [--resume] [--profile <profile|all>]",
-  "  apk task verify <task-id> --plan --owner <agent-id> [--resume] [--profile <profile|all>] [--json]",
+  "  apk task verify <task-id> --plan --owner <agent-id> [--resume] [--profile <profile|all>] [--output-log <path>] [--json]",
   "  apk task verify <task-id> [--check-files-only] [--profile <profile|all>] [--owner <agent-id>] [--resume] [--command-timeout-ms <ms>] [--max-output-bytes <bytes>] [--output-log <path>]",
   "  apk task verify <task-id> --record --owner <agent-id> --check <check-id> --result <pass|fail> --evidence <reference> [--summary <text>]",
   "",
   "Checks changed files against task allowed/forbidden files.",
   "Runs selected eligible automated checks and records per-check evidence.",
   "The default per-command timeout is 10 minutes (600000 ms); override it with --command-timeout-ms or taskVerification.commandTimeoutMs, bounded from 1000 ms to 24 hours.",
+  "Plan with the same --output-log path used at execution. Git must ignore this untracked file. Preview apk adopt to inspect missing rules.",
   "Command output is drained and bounded at 2 MiB by default; a verbose command is never failed solely for output volume. Use --max-output-bytes (1024 to 64 MiB) or --output-log <repository .agentic/verify/... path> for explicit bounded capture.",
   "Timeout, output overflow, external signal, cancellation, spawn failure, and observed exit are reported distinctly with duration and configured limits.",
   "Manual/live and unselected checks remain visible as unavailable or not-run.",
@@ -1184,6 +1185,7 @@ async function runVerifySubcommand(argv: string[]): Promise<number> {
   const recording = hasFlag(argv, "--record");
   const planning = hasFlag(argv, "--plan");
   const guarded = hasFlag(argv, "--expect-plan");
+  if (argv.filter((arg) => arg === "--output-log").length > 1) throw new Error("Duplicate option: --output-log");
   if (guarded) {
     const seen = new Set<string>();
     for (const flag of argv.filter(arg => arg.startsWith("-"))) {
@@ -1201,7 +1203,7 @@ async function runVerifySubcommand(argv: string[]): Promise<number> {
   if (planning) {
     const seen = new Set<string>();
     for (const flag of argv.filter(arg => arg.startsWith("-"))) {
-      if (!["--plan", "--owner", "--profile", "--resume", "--json"].includes(flag)) {
+      if (!["--plan", "--owner", "--profile", "--resume", "--output-log", "--json"].includes(flag)) {
         throw new Error(`Cannot combine --plan with ${flag}.`);
       }
       if (seen.has(flag)) throw new Error(`Duplicate option: ${flag}`);
@@ -1273,6 +1275,7 @@ async function runVerifySubcommand(argv: string[]): Promise<number> {
       rootDirectory, taskDirectory: config.taskDirectory, taskId: positional[0], owner,
       profile: profile as (typeof TASK_VERIFICATION_PROFILES)[number] | "all" | undefined,
       resume: hasFlag(argv, "--resume"),
+      outputLogPath: parseFlag(argv, "--output-log"),
     });
     if (hasFlag(argv, "--json")) console.log(JSON.stringify(plan, null, 2));
     else {
@@ -1324,7 +1327,7 @@ async function runVerifySubcommand(argv: string[]): Promise<number> {
       ...(maxOutputBytes !== undefined || config.taskVerification?.maxOutputBytes !== undefined
         ? { maxOutputBytes: maxOutputBytes ?? config.taskVerification?.maxOutputBytes }
         : {}),
-      ...(outputLogPath ? { outputLogPath } : {}),
+      ...(outputLogPath !== undefined ? { outputLogPath } : {}),
     });
 
     console.log(renderTaskVerifyResult(result));

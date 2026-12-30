@@ -78,6 +78,19 @@ Keep `.agentic/config.json` trackable. Inspect the actual destination with
 `git ls-files --stage -- .agentic/verify/run.log`. Doctor samples log and
 extensionless paths. An individual filename may have its own exception.
 
+Use the same output choice for preview and execution. The plan ID binds
+the path without printing it. A valid plan never writes the log.
+
+```sh
+apk task verify 0042 --owner agent-a --plan --output-log .agentic/verify/run.log
+apk task verify 0042 --owner agent-a --expect-plan "$PLAN_ID" --output-log .agentic/verify/run.log
+```
+
+If the file is tracked, re-included or outside the permitted directory,
+preserve it and choose another destination. For an older project, inspect
+`apk adopt --preview` before making any changes, or omit `--output-log`.
+Reusing a passing check with `--resume` does not regenerate command output.
+
 A lock age is diagnostic only. Check writer identity and settlement first.
 Preserve the journal, task evidence and needed logs. Neither a preview nor
 an ignore rule changes what Git already tracks.
