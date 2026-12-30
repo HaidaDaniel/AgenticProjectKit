@@ -20487,6 +20487,70 @@ test("guardian cannot launch a verification command if APK dies before publishin
   });
 });
 
+test("guardian retries only a vanished procfs entry and requires a complete bounded scan", { skip: process.platform !== "linux", timeout: 30_000 }, async () => {
+  // Isolate the synthetic procfs from other tests and the parent test runner.
+  const sourceMode = import.meta.url.endsWith(".ts");
+  const guardianModule = new URL(sourceMode ? "./verification-processes.ts" : "./verification-processes.js", import.meta.url).href;
+  const loader = sourceMode ? ["--import", import.meta.resolve("tsx")] : [];
+  const program = `
+    import assert from "node:assert/strict";
+    import fs from "node:fs/promises";
+    import { syncBuiltinESMExports } from "node:module";
+    import { inspectGuardianIdentities } from ${JSON.stringify(guardianModule)};
+    const record = {
+      pid: 4101, ticks: "1",
+      boot: (await fs.readFile("/proc/sys/kernel/random/boot_id", "utf8")).trim(),
+      namespace: await fs.readlink("/proc/self/ns/pid"),
+    };
+    const readFile = fs.readFile;
+    fs.readFile = async (path, ...args) => {
+      if (path === "/proc/4101/stat") throw Object.assign(new Error("exited leader"), { code: "ENOENT" });
+      if (path === "/proc/4102/stat") return "4102 (dead) Z 1 4102 4102 " + "0 ".repeat(15) + "2";
+      if (path === "/proc/4103/stat") return "4103 (live) S 1 4103 4101 " + "0 ".repeat(15) + "3";
+      return readFile(path, ...args);
+    };
+    async function probe({ code = "ENOENT", syscall = "lstat", path = "/proc/4104", retry, atOpen = false }) {
+      let opens = 0, closed = 0;
+      const failure = Object.assign(new Error("interrupted scan"), { code, syscall, path });
+      fs.opendir = async (root) => {
+        assert.equal(root, "/proc");
+        if (++opens > 2) throw new Error("too many retries");
+        if (atOpen) throw failure;
+        return (async function* () {
+          try {
+            yield { name: "4102" };
+            if (opens === 1 || retry === "fail") throw failure;
+            if (retry === "survivor") yield { name: "4103" };
+            if (retry === "limit") {
+              for (let i = 1; i < 32768; i++) yield { name: "4102" };
+            }
+          } finally { closed++; }
+        })();
+      };
+      syncBuiltinESMExports();
+      const result = await inspectGuardianIdentities("test-procfs", [record]);
+      assert.equal(closed, atOpen ? 0 : opens);
+      return { result, opens };
+    }
+    for (const code of ["ENOENT", "ESRCH"]) {
+      assert.deepEqual(await probe({ code }), { result: undefined, opens: 2 });
+    }
+    const refusal = "guardian recovery could not establish process identity: interrupted scan";
+    assert.deepEqual(await probe({ retry: "fail" }), { result: refusal, opens: 2 });
+    for (const options of [{ code: "EACCES" }, { path: "/proc/self" }, { path: "/proc/4104/stat" },
+      { path: "/tmp/4104" }, { syscall: "stat" }, { atOpen: true }]) {
+      assert.deepEqual(await probe(options), { result: refusal, opens: 1 });
+    }
+    assert.deepEqual(await probe({ retry: "survivor" }), {
+      opens: 2, result: "PID 4103 still occupies a recorded verification session; no signals were sent",
+    });
+    assert.deepEqual(await probe({ retry: "limit" }), {
+      opens: 2, result: "guardian process-group inspection exceeded its process bound",
+    });
+  `;
+  await execFileAsync(process.execPath, [...loader, "--input-type=module", "-e", program]);
+});
+
 test("guardian recovery never signals a reused process ID and remains repeatable", { skip: process.platform !== "linux", timeout: 30_000 }, async () => {
   await withTempDirectory(async (directory) => {
     const unrelated = spawn(process.execPath, ["-e", "setInterval(()=>{},1000)"], { detached: true, stdio: "ignore" });

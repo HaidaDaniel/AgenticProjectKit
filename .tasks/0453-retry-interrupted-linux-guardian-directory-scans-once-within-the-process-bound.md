@@ -1,7 +1,7 @@
 # Task 0453 - Retry interrupted Linux guardian directory scans once within the process bound
 
-State: todo
-Owner: none
+State: doing
+Owner: apk-collaboration
 Mode: maintenance
 Lane: maintenance
 Scope: verification,recovery,workspaces

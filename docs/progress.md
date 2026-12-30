@@ -1,5 +1,15 @@
 # Progress
 
+## Linux process inspection
+
+0453 addresses two workspace cleanup failures in
+[main Quality attempt 1](https://github.com/HaidaDaniel/AgenticProjectKit/actions/runs/52720338478/attempts/1).
+If a numeric PID disappears during directory entry lookup, APK starts
+one fresh scan within the original process limit. A surviving process,
+another interruption or uncertain identity still prevents cleanup.
+This change retries only the inspection. It leaves the frozen v0.6.10
+candidate and recorded removal operations unchanged.
+
 ## Manual contribution interface
 
 0452 adds [packet drafting and inspection](guides/collaboration.md#inspect-a-proposed-external-contribution)
