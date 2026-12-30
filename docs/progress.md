@@ -23,7 +23,7 @@ terminal tasks measured 3,12 and 102 full content-scan progress events
 (times 0.71, 2.39 and 21.93 s; peak RSS 163,100, 167,632 and 193,580
 KiB on Node 26.15.0). The corrected batch apply keeps two content scans
 (preview and final revalidation) for all three batch sizes: 2,2 and 2
-events, 1.00, 1.31 and 4.31 s, peak RSS 163,432, 172,720 and 173,484
+events, 1.77, 1.50 and 6.52 s, peak RSS 165,744, 167,228 and 189,656
 KiB. Per-move checks revalidate inventory including ignored cards,
 metadata, Git index, destination ignore rules and exact source bytes
 after the metadata walk without rereading every repository file, verify
@@ -52,6 +52,20 @@ edits, destination tampering/removal, rollback conflicts, 257 self
 references, relative roots, second-scan diagnostics, progress output
 and incomplete previews. All existing archive tests passed after
 updating the Git wrapper probe count to match the reduced final probes.
+A second independent review found six more issues in that fix: active
+card replacement after link could be deleted, failed-unlink cleanup
+could remove a replacement destination, final batch validation preceded
+the last ignore/card checks, parsed eligibility was separate from the
+scanned bytes, hard-link aliases changed inode ctime, preflight EIO and
+deadline checks lacked consistent guidance, and match-ceiling failures
+retained zero known references. The corrected implementation verifies
+both linked paths before unlinking, preserves conflicting material on
+failure and rollback, binds eligibility to verified source bytes,
+re-enumerates ignored cards and rechecks ignore/destinations after the
+completed-batch validation, refreshes only verified hard-link aliases,
+checks the deadline immediately before mutation, wraps preflight errors
+with retry guidance, and retains the first 256 known references while
+reporting an incomplete scan. Regressions cover those counterexamples.
 Fresh review and gate remain open. No model, remote service or release
 mutation ran.
 

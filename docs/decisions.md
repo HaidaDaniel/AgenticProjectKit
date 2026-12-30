@@ -3201,20 +3201,26 @@ interrupted, missing, changed, or exhausted scan fails closed and
 blocks all candidates.
 
 A snapshot witnesses file and parent metadata plus the Git index.
-Preview and final apply share the same content scan and each move
-revalidates that snapshot, re-enumerates active and archived task card
-names including Git-ignored cards, then rechecks destination ignore
-safety and exact source identity/bytes after the metadata walk and
-immediately before mutation; the completed batch is validated again
-before returning. After the move, the destination's regular-file
-identity and digest must match the source before its new path is
-accepted. Rollback verifies each archived destination's identity and
-digest and preserves a changed or replaced conflict instead of moving
-it into the active task path. Batch apply therefore performs two content
-scans regardless of the number of moved tasks instead of one full scan
-per task; per-move metadata and Git checks remain proportional to moved
-tasks. Freshness and data-preservation checks are not relaxed.
-Duplicate search results are reused only for identical bytes under the
-same literal set and only after file identity, metadata, and
-working-tree reads agree; a card's self-references are excluded before
-the match ceiling and self-matching content is not cached.
+Parsed candidate eligibility is bound to the same identity- and
+digest-verified source bytes that feed the scan. Preview and final apply
+share the same content scan and each move revalidates that snapshot,
+re-enumerates active and archived task card names including Git-ignored
+cards, then rechecks destination ignore safety, the deadline and exact
+source identity/bytes after the metadata walk and immediately before
+mutation; preflight read/parse errors preserve retry guidance, and the
+completed batch is validated again with fresh ignore and destination
+checks before returning. Moves verify both linked paths before unlinking,
+accept a destination only after its identity and bytes match the source,
+and account for hard-link aliases whose inode ctime legitimately changed.
+Rollback verifies each archived destination's identity and digest, uses
+the same verified move primitive, and preserves a changed or replaced
+conflict instead of moving it into the active task path. Batch apply
+therefore performs two content scans regardless of the number of moved
+tasks instead of one full scan per task; per-move metadata and Git checks
+remain proportional to moved tasks. Freshness and data-preservation
+checks are not relaxed. Duplicate search results are reused only for
+identical bytes under the same literal set and only after file identity,
+metadata, and working-tree reads agree; a card's self-references are
+excluded before the match ceiling, self-matching content is not cached,
+and up to 256 known reference locations are retained when the ceiling is
+exceeded while the scan remains incomplete.

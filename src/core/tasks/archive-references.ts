@@ -38,6 +38,7 @@ export interface ArchiveScanResult {
   contents: Map<string, string>;
   index: string | undefined;
   validate: () => Promise<void>;
+  assertTime: () => void;
   acceptDirectory: (path: string) => Promise<void>;
   advanceMove: (source: string, destination: string, digest: string) => Promise<string>;
   fileIdentity: (path: string) => string;
@@ -165,10 +166,9 @@ async function taskCardPaths(root: string, taskDirectory: string, checkTime: () 
   return cards;
 }
 
-/** Verify the exact regular file moved into the archive before trusting its new path. */
-export async function verifyArchiveMovedFile(
-  rootDirectory: string, relativePath: string, expectedIdentity: string, expectedDigest: string,
-): Promise<string> {
+async function inspectVerifiedArchiveFile(
+  rootDirectory: string, relativePath: string, expectedIdentity: string, expectedDigest: string, collect: boolean,
+): Promise<{ version: string; bytes?: Buffer }> {
   if (isAbsolute(relativePath) || relativePath.includes("\\")
     || relativePath.split("/").some(part => !part || part === "." || part === "..")) {
     throw new Error("Unrepresentable archive file path.");
@@ -185,6 +185,7 @@ export async function verifyArchiveMovedFile(
     const size = Number(info.size);
     const hash = createHash("sha256");
     const buffer = Buffer.alloc(chunk);
+    const parts: Buffer[] = [];
     let total = 0;
     for (;;) {
       const { bytesRead } = await handle.read(buffer, 0, buffer.length, null);
@@ -192,6 +193,7 @@ export async function verifyArchiveMovedFile(
       total += bytesRead;
       if (total > size) throw new Error(`Archive file ${JSON.stringify(relativePath)} changed during verification.`);
       hash.update(buffer.subarray(0, bytesRead));
+      if (collect) parts.push(Buffer.from(buffer.subarray(0, bytesRead)));
     }
     if (total !== size || (await handle.read(buffer, 0, 1, null)).bytesRead) {
       throw new Error(`Archive file ${JSON.stringify(relativePath)} changed during verification.`);
@@ -201,10 +203,26 @@ export async function verifyArchiveMovedFile(
       throw new Error(`Archive file ${JSON.stringify(relativePath)} changed during verification.`);
     }
     if (hash.digest("hex") !== expectedDigest) throw new Error(`Archive file ${JSON.stringify(relativePath)} content changed.`);
-    return snapshotFingerprint(after);
+    return { version: snapshotFingerprint(after), ...(collect ? { bytes: Buffer.concat(parts) } : {}) };
   } finally {
     await handle.close();
   }
+}
+
+/** Verify the exact regular file moved into the archive before trusting its new path. */
+export async function verifyArchiveMovedFile(
+  rootDirectory: string, relativePath: string, expectedIdentity: string, expectedDigest: string,
+): Promise<string> {
+  return (await inspectVerifiedArchiveFile(rootDirectory, relativePath, expectedIdentity, expectedDigest, false)).version;
+}
+
+/** Read task bytes only when they match the scanned identity and digest. */
+export async function readVerifiedArchiveFile(
+  rootDirectory: string, relativePath: string, expectedIdentity: string, expectedDigest: string,
+): Promise<{ version: string; bytes: Buffer }> {
+  const result = await inspectVerifiedArchiveFile(rootDirectory, relativePath, expectedIdentity, expectedDigest, true);
+  if (!result.bytes) throw new Error(`Archive file ${JSON.stringify(relativePath)} could not be read.`);
+  return { version: result.version, bytes: result.bytes };
 }
 
 function matcher(taskDirectory: string, targets: Target[]) {
@@ -215,7 +233,7 @@ function matcher(taskDirectory: string, targets: Target[]) {
   const prefixes = [Buffer.from(taskDirectory + "/"), Buffer.from(taskDirectory.replace(/\//g, "\\") + "\\")];
   function search(
     block: Buffer, committed: number, line: number, matches: Hit[],
-    selfSource: string, selfState: { referenced: boolean },
+    selfSource: string, selfState: { referenced: boolean; overflow: boolean },
   ) {
     // Each start position belongs to exactly one committed prefix. Delay the
     // remaining starts (and their newlines) until there is enough lookahead.
@@ -227,7 +245,10 @@ function matcher(taskDirectory: string, targets: Target[]) {
             selfState.referenced = true;
             continue;
           }
-          if (found.length + matches.length >= limits.hits) throw new Error("Reference match limit exceeded.");
+          if (found.length + matches.length >= limits.hits) {
+            selfState.overflow = true;
+            continue;
+          }
           found.push({ offset, target, literal });
         }
       }
@@ -343,6 +364,19 @@ class ArchiveSnapshot {
     this.paths = [...this.paths.filter(path => path !== source), destination].sort();
     this.versions.set(sourcePath, absent);
     this.versions.set(destinationPath, destinationVersion);
+    const expectedFields = expectedIdentity.split(":");
+    for (const [path, version] of this.versions) {
+      if (path === sourcePath || path === destinationPath || version === "ENOENT") continue;
+      const fields = version.split(":");
+      if (fields[0] !== expectedFields[0] || fields[1] !== expectedFields[1]) continue;
+      const current = await this.version(path);
+      const currentFields = current.split(":");
+      if (currentFields.length !== 6
+        || currentFields.slice(0, 5).some((value, index) => value !== expectedFields[index])) {
+        throw new Error("Archive hard-link alias changed during move.");
+      }
+      this.versions.set(path, current);
+    }
     let directory = dirname(destinationPath);
     for (;;) {
       await this.refresh(directory);
@@ -365,6 +399,7 @@ export async function scanArchiveReferences(
   const result: ArchiveScanResult = {
     stats, references, blockers, contents, index: undefined,
     validate: async () => {},
+    assertTime: () => {},
     acceptDirectory: async () => {},
     advanceMove: async () => { throw new Error("Archive scan has no candidates."); },
     fileIdentity: () => { throw new Error("Archive scan has no candidates."); },
@@ -397,10 +432,12 @@ export async function scanArchiveReferences(
     let count = 0;
     let nextBytes = 64 * 1024 * 1024;
 
+    result.assertTime = () => { checkTime(); };
     result.validate = async () => {
       checkTime();
       if (!snapshot || await realpath(directory) !== root || !await snapshot.current(checkTime)
-        || JSON.stringify(await list()) !== JSON.stringify(snapshot.paths) || await indexVersion(root) !== index) {
+        || JSON.stringify(await list()) !== JSON.stringify(snapshot.paths) || !await snapshot.current(checkTime)
+        || await indexVersion(root) !== index) {
         throw new Error("Archive inputs or Git index changed. Re-run preview and apply.");
       }
       checkTime();
@@ -430,7 +467,7 @@ export async function scanArchiveReferences(
       if (!await snapshot.observe(full)) throw new Error("Missing file.");
       const handle = await open(full, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
       let hits: Hit[] = [];
-      const selfState = { referenced: false };
+      const selfState = { referenced: false, overflow: false };
       try {
         const info = await handle.stat({ bigint: true });
         if (!info.isFile() || !snapshot.matches(full, info)) throw new Error("Changed or nonregular input.");
@@ -470,7 +507,7 @@ export async function scanArchiveReferences(
           stats.reused++;
         } else {
           if (size <= chunk) search(data.subarray(0, size), size, 1, hits, path, selfState);
-          if (!selfState.referenced && cache.size < limits.cache) cache.set(digest, hits);
+          if (!selfState.referenced && !selfState.overflow && cache.size < limits.cache) cache.set(digest, hits);
         }
       } finally {
         await handle.close();
@@ -486,6 +523,7 @@ export async function scanArchiveReferences(
         group.push({ path, line, literal, kind });
         references.set(target.taskId, group);
       }
+      if (selfState.overflow) throw new Error("Reference match limit exceeded.");
       if (++stats.files % 1024 === 0) progress?.({ ...stats });
     }
     current = "";
