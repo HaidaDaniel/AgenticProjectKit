@@ -1,7 +1,7 @@
 # Task 0479 - v0.6.13 Measure paired audit context and verification performance
 
-State: todo
-Owner: none
+State: done
+Owner: apk-v0613
 Mode: maintenance
 Lane: maintenance
 Scope: benchmarks,performance,qualification
