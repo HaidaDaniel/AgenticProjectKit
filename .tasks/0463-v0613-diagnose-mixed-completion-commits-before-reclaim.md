@@ -1,6 +1,6 @@
 # Task 0463 - v0.6.13 Diagnose mixed completion commits before reclaim
 
-State: doing
+State: done
 Owner: apk-v0613
 Mode: maintenance
 Lane: maintenance
