@@ -100,7 +100,28 @@ try {
   const result = check("knowledge", [...ref, tip, "--query", "offline probe"]);
   assert.equal(result.items[0].id, card.id);
   assert.equal(result.advisory, true);
+  const validation = check("knowledge", [...ref, tip, "--validate"]);
+  assert.equal(validation.protocol, "apk-knowledge-validation-v1");
+  assert.equal(validation.state, "valid");
+  assert.equal(validation.counts.scanned, 1);
+  const aliasValidation = check("validate", [...ref, tip]);
+  assert.equal(aliasValidation.state, "valid");
   check("knowledge", [...ref, base], "", /changed ref/);
+  git("checkout", "-qb", "incompatible", tip);
+  mkdirSync(join(project, "docs/proposals/project"), { recursive: true });
+  writeFileSync(join(project, "docs/proposals/project/note.md"), "# Free-form private-note-body\n");
+  git("add", "--", "docs/proposals/project/note.md");
+  git("commit", "-qm", "incompatible nested collection");
+  const incompatibleTip = git("rev-parse", "HEAD");
+  git("checkout", "-q", "sample");
+  const incompatible = spawnSync(process.execPath, [join(installed, "dist/cli/index.js"), "collaboration", "knowledge",
+    "--ref", "refs/heads/incompatible", "--expect", incompatibleTip, "--validate"], { cwd: project, env, encoding: "utf8", timeout: 60000 });
+  assert.equal(incompatible.status, 1);
+  const incompatibleJson = JSON.parse(incompatible.stdout);
+  assert.equal(incompatibleJson.state, "incompatible");
+  assert.ok(incompatibleJson.diagnostics.some((entry) => entry.code === "nested-directory"));
+  assert.doesNotMatch(incompatible.stdout + incompatible.stderr, /private-note-body/);
+  observations.push({ command: "knowledge --validate", exit: 0 }, { command: "knowledge --validate incompatible", exit: 1 });
   const status = check("status", [...ref, tip, ...identity]);
   assert.deepEqual(status.snapshot, snapshot);
   assert.equal(status.authority, "none");

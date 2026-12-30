@@ -8148,3 +8148,57 @@ test("0613-0475 CLI exports redacted receipt to stdout and checks digest, revisi
     await rm(receiptPath);
   });
 });
+
+
+test("0613-0476 CLI knowledge validation reports empty valid incompatible and stale refusals read-only", { timeout: 60_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    await initGitRepo(directory);
+    const git = (...args: string[]) => execFileAsync("git", args, { cwd: directory });
+    const base = (await git("rev-parse", "HEAD")).stdout.trim();
+    const branch = (await git("branch", "--show-current")).stdout.trim();
+    await git("branch", "valid-empty", base);
+    const backlog = await runCli(["backlog", "add", "--title", "Valid idea", "--json"], directory);
+    assert.equal(backlog.exitCode, 0, backlog.stderr + backlog.stdout);
+    const proposal = await runCli(["proposal", "add", "--title", "Valid proposal", "--summary", "Curated summary.", "--json"], directory);
+    assert.equal(proposal.exitCode, 0, proposal.stderr + proposal.stdout);
+    await git("add", "-A");
+    await git("commit", "-qm", "valid collection");
+    const validSha = (await git("rev-parse", "HEAD")).stdout.trim();
+    await git("branch", "valid", validSha);
+    const empty = await runCli(["collaboration", "knowledge", "--ref", "refs/heads/valid-empty", "--expect", base, "--validate"], directory);
+    assert.equal(empty.exitCode, 0, empty.stderr + empty.stdout);
+    assert.equal((JSON.parse(empty.stdout) as { state: string }).state, "empty");
+    const valid = await runCli(["collaboration", "knowledge", "--ref", "refs/heads/valid", "--expect", validSha, "--validate"], directory);
+    assert.equal(valid.exitCode, 0, valid.stderr + valid.stdout);
+    const validJson = JSON.parse(valid.stdout) as { protocol: string; state: string; counts: { scanned: number }; diagnostics: unknown[] };
+    assert.equal(validJson.protocol, "apk-knowledge-validation-v1");
+    assert.equal(validJson.state, "valid");
+    assert.equal(validJson.counts.scanned, 2);
+    assert.deepEqual(validJson.diagnostics, []);
+    await git("checkout", "-qb", "bad");
+    await mkdir(join(directory, "docs/proposals/project"), { recursive: true });
+    await writeFile(join(directory, "docs/proposals/project/card.md"), "# Nested project\n\nUNTRUSTED_BODY_MARKER\n");
+    await git("add", "-A");
+    await git("commit", "-qm", "bad nested collection");
+    const badSha = (await git("rev-parse", "HEAD")).stdout.trim();
+    await git("checkout", "-q", branch);
+    const beforeHead = (await git("rev-parse", "HEAD")).stdout.trim();
+    const beforeRefs = (await git("for-each-ref", "--format=%(refname) %(objectname)")).stdout;
+    const beforeStatus = (await git("status", "--porcelain")).stdout;
+    const bad = await runCli(["collaboration", "knowledge", "--ref", "refs/heads/bad", "--expect", badSha, "--validate"], directory);
+    assert.equal(bad.exitCode, 1);
+    const badJson = JSON.parse(bad.stdout) as { state: string; diagnostics: Array<{ code: string }> };
+    assert.equal(badJson.state, "incompatible");
+    assert.ok(badJson.diagnostics.some((diagnostic) => diagnostic.code === "nested-directory"));
+    assert.equal(bad.stdout.includes("UNTRUSTED_BODY_MARKER"), false);
+    const alias = await runCli(["collaboration", "validate", "--ref", "refs/heads/bad", "--expect", badSha], directory);
+    assert.equal(alias.exitCode, 1);
+    assert.equal((JSON.parse(alias.stdout) as { state: string }).state, "incompatible");
+    const stale = await runCli(["collaboration", "knowledge", "--ref", "refs/heads/valid", "--expect", base, "--validate"], directory);
+    assert.equal(stale.exitCode, 1);
+    assert.match(stale.stderr, /changed ref|Missing|expected/i);
+    assert.equal((await git("rev-parse", "HEAD")).stdout.trim(), beforeHead);
+    assert.equal((await git("for-each-ref", "--format=%(refname) %(objectname)")).stdout, beforeRefs);
+    assert.equal((await git("status", "--porcelain")).stdout, beforeStatus);
+  });
+});

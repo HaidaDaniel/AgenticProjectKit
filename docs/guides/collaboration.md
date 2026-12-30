@@ -41,6 +41,31 @@ validated cards before filtering. Search is a case-insensitive substring
 match in path and Markdown. ID lookup is exact and case-sensitive. On
 error the command exits 1 without returning a partial index.
 
+## Validate a collection before sharing
+
+Use the explicit read-only validation mode against a full local ref pinned to
+its expected commit. It uses the same directory traversal, card sizes,
+128-card and 1 MiB aggregate limits as the knowledge reader, but returns only
+bounded path/reason diagnostics and counts (never card bodies or a partial
+index). States are `empty`, `valid`, `incompatible` and `incomplete`.
+
+```sh
+apk collaboration knowledge --ref "$ref" --expect "$approved_sha" --validate
+apk collaboration validate --ref "$ref" --expect "$approved_sha"
+```
+
+Incompatible collections report nested directories, unsupported file modes,
+unsupported filenames, non-schema Markdown (for example a free-form research
+note), duplicate IDs, missing successors and size/count overflow with distinct
+codes. Incomplete collections report missing objects, malformed trees or a ref
+that changed during validation; stale `--expect` commits remain a refusal.
+Both incompatible and incomplete states exit 1, while empty and valid
+collections exit 0. Keep shared knowledge as curated flat backlog/proposal
+cards under the configured directories, or publish a dedicated curated ref;
+APK never converts or publishes project documents automatically. A valid
+preflight does not authenticate the publisher or replace reading the current
+canonical checkout.
+
 ## Author and publish
 
 Use the [branch workflow](branch-policy.md) for normal code and plans.

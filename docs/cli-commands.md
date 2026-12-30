@@ -51,6 +51,8 @@ The command synopsis and option list below are rendered from `src/cli/command-re
 - `apkit backlog validate [--json]` - validate backlog cards and report duplicate identities or malformed Markdown.
 - `apkit backlog promote <slug> --preview|--apply [task fields] [--lists-json <json>] [--confirm <criterion-id>] [--expect-criteria <fingerprint>] [--reason <text>] [--json]` - preview or explicitly promote one card through the canonical task creator; human-only criteria require operator-asserted confirmations bound to the previewed criteria revision.
 - `apkit collaboration knowledge --ref <full-ref> --expect <commit> [--query <text>|--id <id>] [--json]` - search committed ideas and proposals offline or read one untrusted card by ID.
+- `apkit collaboration knowledge --ref <full-ref> --expect <commit> --validate [--json]` - validate a shared knowledge collection read-only and report empty, valid, incompatible or incomplete states with bounded diagnostics.
+- `apkit collaboration validate --ref <full-ref> --expect <commit> [--json]` - alias for collaboration knowledge --validate.
 - `apkit collaboration snapshot --repository <owner/project> --baseline <commit> --tasks <id[:label[:area]],...> [--pending <ids>] [--json]` - print a manually selected public summary for review without writing or publishing.
 - `apkit collaboration status --ref <full-ref> --expect <commit> --repository <owner/project> --baseline <commit> [--json]` - inspect an advisory snapshot and compare its declared baseline with local history.
 - `apkit collaboration packet --repository <owner/project> --baseline <commit> --task <id> --files <csv> --checks <csv> [--exclude <csv>] [--json]` - draft a manual contribution packet for selected files and inert check names.

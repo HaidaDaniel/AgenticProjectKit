@@ -6,6 +6,27 @@ The [implementation handoff](handoff/v0.6.13.md) covers 0458–0483.
 Keep v0.6.12 as the validated installation until separate qualification
 and promotion. Require consumer scenarios and paired measurements before freeze.
 
+### 0476 · Shared knowledge validation preflight
+
+Added read-only `apk collaboration knowledge --ref <full-ref> --expect <commit> --validate`
+(alias `apk collaboration validate`) returning `apk-knowledge-validation-v1`
+with distinct `empty`, `valid`, `incompatible` and `incomplete` states,
+counts, bounded path/reason diagnostics and a curated-flat-cards/dedicated-ref
+remedy. It shares the reader's traversal and 128-card/1 MiB/per-card limits,
+reports nested directories, unsupported modes/filenames, non-schema Markdown,
+duplicate IDs, missing successors and size/count overflow, never returns card
+bodies or a partial index, and rechecks the ref before returning. Stale
+`--expect` commits and changed refs/missing objects remain refusals. The
+existing all-or-nothing reader, snapshot and packet behaviors are unchanged.
+
+Named `0613-0476` tests in `src/cli/backlog-integration.test.ts` and
+`src/cli/cli.test.ts` cover seven synthetic collections (five valid including
+empty/backlog/proposal/mixed/successor and two incompatible nested-project and
+free-form research note), duplicate/missing-successor/mode/size/count
+diagnostics, untrusted-body redaction, stale refs, CLI alias and read-only
+state. `scripts/qualify-collaboration.mjs` exercises positive and negative
+installed-command validation.
+
 ### 0475 · Minimal completion receipts
 
 Added stdout-only `apk task receipt <task-id> [--candidate <full-sha>]`

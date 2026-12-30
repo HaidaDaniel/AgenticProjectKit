@@ -79,6 +79,83 @@ function treeEntries(git, oid) {
     }
     return entries;
 }
+export const COLLABORATION_DIRECTORY_ENTRY_LIMIT = 128;
+export const COLLABORATION_BLOB_LIMIT = 128;
+export const COLLABORATION_BYTE_LIMIT = 1024 * 1024;
+export function inspectDirectoryEntries(git, rootTree, directory) {
+    const diagnostics = [];
+    const parts = directory.split("/");
+    if (parts.length > 12 || directory.length > 240 || parts.some(part => !/^[a-zA-Z0-9_.-]+$/.test(part) && ![".", "..", ".git"].includes(part.toLowerCase()))) {
+        return { entries: [], diagnostics: [{ code: "unsupported-directory", path: directory.slice(0, 240), reason: "Unsupported collaboration directory." }], complete: false };
+    }
+    if (parts.some((part) => !/^[a-zA-Z0-9_.-]+$/.test(part) || [".", "..", ".git"].includes(part.toLowerCase()))) {
+        return { entries: [], diagnostics: [{ code: "unsupported-directory", path: directory.slice(0, 240), reason: "Unsupported collaboration directory." }], complete: false };
+    }
+    let tree = rootTree;
+    try {
+        for (const part of parts) {
+            const entry = treeEntries(git, tree).get(part);
+            if (!entry)
+                return { entries: [], diagnostics, complete: true };
+            if (entry.mode !== "40000") {
+                return { entries: [], diagnostics: [{ code: "nested-directory", path: directory.slice(0, 240), reason: "Expected a directory at this collection path." }], complete: false };
+            }
+            tree = entry.oid;
+        }
+        const entries = [...treeEntries(git, tree)];
+        if (entries.length > COLLABORATION_DIRECTORY_ENTRY_LIMIT) {
+            diagnostics.push({ code: "count-limit", path: directory.slice(0, 240), reason: `Collection directory exceeds ${COLLABORATION_DIRECTORY_ENTRY_LIMIT} entries.` });
+            return { entries: [], diagnostics, complete: false };
+        }
+        if (entries.length === 0)
+            return { entries: [], diagnostics, complete: true };
+        const blobs = [];
+        for (const [name, entry] of entries) {
+            const path = `${directory}/${name}`;
+            if (entry.mode === "40000") {
+                diagnostics.push({ code: "nested-directory", path: path.slice(0, 240), reason: "Nested directories are unsupported; use flat curated cards." });
+                continue;
+            }
+            if (entry.mode !== "100644") {
+                diagnostics.push({ code: "unsupported-file-mode", path: path.slice(0, 240), reason: "Only regular non-executable Markdown files are supported." });
+                continue;
+            }
+            if (!/^[a-z0-9][a-z0-9.-]{0,95}$/.test(name)) {
+                diagnostics.push({ code: "unsupported-filename", path: path.slice(0, 240), reason: "Unsupported card filename; use a lowercase flat filename." });
+                continue;
+            }
+            blobs.push({ path, oid: entry.oid, bytes: 0 });
+        }
+        if (blobs.length === 0)
+            return { entries: [], diagnostics, complete: diagnostics.every((entry) => entry.code !== "object-unavailable") };
+        let sizes;
+        try {
+            sizes = decode(git(["cat-file", "--batch-check"], blobs.map((entry) => entry.oid + "\n").join(""))).split("\n");
+        }
+        catch {
+            diagnostics.push({ code: "object-unavailable", path: directory.slice(0, 240), reason: "Local Git object data is unavailable or incomplete." });
+            return { entries: [], diagnostics, complete: false };
+        }
+        if (sizes.pop() !== "" || sizes.length !== blobs.length) {
+            diagnostics.push({ code: "object-unavailable", path: directory.slice(0, 240), reason: "Incomplete object list." });
+            return { entries: [], diagnostics, complete: false };
+        }
+        for (const [index, blob] of blobs.entries()) {
+            const header = sizes[index]?.split(" ") ?? [];
+            if (header.length !== 3 || header[0] !== blob.oid || header[1] !== "blob" || !/^\d+$/.test(header[2] ?? "")) {
+                diagnostics.push({ code: "object-unavailable", path: blob.path.slice(0, 240), reason: "Expected a local regular-file blob." });
+                return { entries: [], diagnostics, complete: false };
+            }
+            blob.bytes = Number(header[2]);
+        }
+        return { entries: blobs, diagnostics, complete: true };
+    }
+    catch (error) {
+        const message = error instanceof Error && /UTF-8/.test(error.message) ? "Invalid UTF-8 in Git tree entry." : "Malformed, oversized or unavailable Git tree.";
+        diagnostics.push({ code: /UTF-8/.test(message) ? "invalid-utf8" : "malformed-tree", path: directory.slice(0, 240), reason: message });
+        return { entries: [], diagnostics, complete: false };
+    }
+}
 export function directoryEntries(git, rootTree, directory) {
     const parts = directory.split("/");
     requireValid(parts.length <= 12 && directory.length <= 240 && parts.every(part => /^[a-zA-Z0-9_.-]+$/.test(part) && ![".", "..", ".git"].includes(part.toLowerCase())), "Unsupported collaboration directory.");

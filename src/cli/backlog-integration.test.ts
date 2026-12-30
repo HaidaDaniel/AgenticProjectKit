@@ -10,6 +10,7 @@ import test from "node:test";
 import { format, promisify } from "node:util";
 
 import { createBacklogItem } from "../core/backlog/index.js";
+import { createProposal, proposalRelativePath, transitionProposal } from "../core/proposals/index.js";
 import { dispatchPublicCommand } from "./command-registry.js";
 
 const execFileAsync = promisify(execFile);
@@ -621,5 +622,138 @@ test("collaboration packet and response inspection keeps commands, claims and pr
     await writeFile(file, task);
     await git(root, "commit", "--allow-empty", "-qm", "intervening change");
     await assert.rejects(inspect(valid), /baseline at HEAD/);
+  });
+});
+
+
+test("0613-0476 validation separates five valid collections from nested and free-form incompatible collections", async () => {
+  await withTempDirectory(async (directory) => {
+    await initializeGitRepository(directory);
+    await mkdir(join(directory, ".agentic"), { recursive: true });
+    await writeFile(join(directory, ".agentic/config.json"), JSON.stringify({ taskDirectory: ".tasks", docsDirectory: "docs" }));
+    await commitAll(directory, "base");
+    const base = (await execFileAsync("git", ["rev-parse", "HEAD"], { cwd: directory })).stdout.trim();
+    const branch = async (name: string, setup: () => Promise<void>): Promise<string> => {
+      await git(directory, "checkout", "--quiet", "-b", name, base);
+      await setup();
+      await commitAll(directory, name);
+      const sha = (await execFileAsync("git", ["rev-parse", "HEAD"], { cwd: directory })).stdout.trim();
+      await git(directory, "checkout", "--quiet", base);
+      return sha;
+    };
+    const validate = async (name: string, sha: string) => {
+      const result = await runCommand(["collaboration", "knowledge", "--ref", `refs/heads/${name}`, "--expect", sha, "--validate"], directory);
+      return { result, json: JSON.parse(result.stdout) as { state: string; diagnostics: Array<{ code: string; path: string; reason: string }>; counts: { scanned: number }; remedy: string } };
+    };
+    await git(directory, "branch", "valid-empty", base);
+    const empty = base;
+    const backlogOnly = await branch("valid-backlog", async () => { await createBacklogItem(directory, ".tasks", { title: "Curated backlog", motivation: "Shared idea" }); });
+    const proposalOnly = await branch("valid-proposal", async () => { await createProposal(directory, "docs", { title: "Curated proposal", summary: "Shared proposal" }); });
+    const mixed = await branch("valid-mixed", async () => {
+      await createBacklogItem(directory, ".tasks", { title: "Mixed backlog" });
+      await createProposal(directory, "docs", { title: "Mixed proposal", summary: "Mixed." });
+    });
+    const successor = await branch("valid-successor", async () => {
+      const first = await createProposal(directory, "docs", { title: "Old proposal", summary: "Old." });
+      const second = await createProposal(directory, "docs", { title: "New proposal", summary: "New." });
+      await transitionProposal({ rootDirectory: directory, docsDirectory: "docs", idOrSlug: first.slug, decision: "superseded", actor: "operator", reason: "Replaced.", successor: second.id });
+    });
+    const nested = await branch("bad-nested", async () => {
+      await mkdir(join(directory, "docs/proposals/project"), { recursive: true });
+      await writeFile(join(directory, "docs/proposals/project/card.md"), "# Nested project card\n");
+    });
+    const freeform = await branch("bad-freeform", async () => {
+      await mkdir(join(directory, "docs/proposals"), { recursive: true });
+      await writeFile(join(directory, "docs/proposals/research-note.md"), "# Free-form research note\n\nUNTRUSTED_BODY_MARKER secret observations.\n");
+    });
+    for (const [name, sha, expected, count] of [
+      ["valid-empty", empty, "empty", 0],
+      ["valid-backlog", backlogOnly, "valid", 1],
+      ["valid-proposal", proposalOnly, "valid", 1],
+      ["valid-mixed", mixed, "valid", 2],
+      ["valid-successor", successor, "valid", 2],
+    ] as const) {
+      const { result, json } = await validate(name, sha);
+      assert.equal(result.exitCode, 0, result.stderr + result.stdout);
+      assert.equal(json.state, expected, `${name}: ${result.stdout}`);
+      assert.equal(json.counts.scanned, count);
+      assert.equal(json.diagnostics.length, 0);
+      assert.match(json.remedy, /flat curated|dedicated curated ref/);
+    }
+    const nestedResult = await validate("bad-nested", nested);
+    assert.equal(nestedResult.result.exitCode, 1);
+    assert.equal(nestedResult.json.state, "incompatible");
+    assert.ok(nestedResult.json.diagnostics.some((diagnostic) => diagnostic.code === "nested-directory"));
+    const freeformResult = await validate("bad-freeform", freeform);
+    assert.equal(freeformResult.result.exitCode, 1);
+    assert.equal(freeformResult.json.state, "incompatible");
+    assert.ok(freeformResult.json.diagnostics.some((diagnostic) => diagnostic.code === "invalid-markdown"));
+    assert.equal(freeformResult.result.stdout.includes("UNTRUSTED_BODY_MARKER"), false);
+    assert.notDeepEqual(nestedResult.json.diagnostics.map((diagnostic) => diagnostic.code), freeformResult.json.diagnostics.map((diagnostic) => diagnostic.code));
+  });
+});
+
+test("0613-0476 validation reports duplicate ids, missing successors, unsupported modes and size/count limits", async () => {
+  await withTempDirectory(async (directory) => {
+    await initializeGitRepository(directory);
+    await mkdir(join(directory, ".agentic"), { recursive: true });
+    await writeFile(join(directory, ".agentic/config.json"), JSON.stringify({ taskDirectory: ".tasks", docsDirectory: "docs" }));
+    await commitAll(directory, "base");
+    const base = (await execFileAsync("git", ["rev-parse", "HEAD"], { cwd: directory })).stdout.trim();
+    const branch = async (name: string, setup: () => Promise<void>): Promise<string> => {
+      await git(directory, "checkout", "--quiet", "-b", name, base);
+      await setup();
+      await commitAll(directory, name);
+      const sha = (await execFileAsync("git", ["rev-parse", "HEAD"], { cwd: directory })).stdout.trim();
+      await git(directory, "checkout", "--quiet", base);
+      return sha;
+    };
+    const validate = async (name: string, sha: string) => {
+      const result = await runCommand(["collaboration", "knowledge", "--ref", `refs/heads/${name}`, "--expect", sha, "--validate"], directory);
+      return { result, json: JSON.parse(result.stdout) as { state: string; diagnostics: Array<{ code: string; path: string; reason: string }> } };
+    };
+    const duplicate = await branch("bad-duplicate", async () => {
+      const item = await createProposal(directory, "docs", { title: "Duplicate source", summary: "Duplicate." });
+      const content = await readFile(join(directory, proposalRelativePath("docs", item.slug)), "utf8");
+      await writeFile(join(directory, "docs/proposals/duplicate-copy.md"), content);
+    });
+    const missing = await branch("bad-missing-successor", async () => {
+      const first = await createProposal(directory, "docs", { title: "Superseded", summary: "Old." });
+      const second = await createProposal(directory, "docs", { title: "Successor", summary: "New." });
+      await transitionProposal({ rootDirectory: directory, docsDirectory: "docs", idOrSlug: first.slug, decision: "superseded", actor: "operator", reason: "Replaced.", successor: second.id });
+      await rm(join(directory, proposalRelativePath("docs", second.slug)));
+    });
+    const mode = await branch("bad-mode", async () => {
+      const item = await createProposal(directory, "docs", { title: "Executable card", summary: "Mode." });
+      await fsPromises.chmod(join(directory, proposalRelativePath("docs", item.slug)), 0o755);
+    });
+    const size = await branch("bad-size", async () => {
+      await mkdir(join(directory, ".tasks/backlog"), { recursive: true });
+      await writeFile(join(directory, ".tasks/backlog/oversized.md"), `# Oversized\n\n${"x".repeat(70 * 1024)}\n`);
+    });
+    const count = await branch("bad-count", async () => {
+      await mkdir(join(directory, ".tasks/backlog"), { recursive: true });
+      for (let index = 0; index < 129; index += 1) {
+        await writeFile(join(directory, ".tasks/backlog", `card-${String(index).padStart(3, "0")}.md`), "# Card\n");
+      }
+    });
+    for (const [name, sha, code] of [
+      ["bad-duplicate", duplicate, "duplicate-id"],
+      ["bad-missing-successor", missing, "missing-successor"],
+      ["bad-mode", mode, "unsupported-file-mode"],
+      ["bad-size", size, "size-limit"],
+      ["bad-count", count, "count-limit"],
+    ] as const) {
+      const { result, json } = await validate(name, sha);
+      assert.equal(result.exitCode, 1, `${name}: ${result.stdout}${result.stderr}`);
+      assert.equal(json.state, "incompatible", `${name}: ${result.stdout}`);
+      assert.ok(json.diagnostics.some((diagnostic) => diagnostic.code === code), `${name}: ${result.stdout}`);
+    }
+    const stale = await runCommand(["collaboration", "knowledge", "--ref", "refs/heads/bad-duplicate", "--expect", "0".repeat(40), "--validate"], directory);
+    assert.equal(stale.exitCode, 1);
+    assert.match(stale.stderr, /changed ref|Missing|expected/i);
+    const alias = await runCommand(["collaboration", "validate", "--ref", "refs/heads/bad-mode", "--expect", mode], directory);
+    assert.equal(alias.exitCode, 1);
+    assert.equal((JSON.parse(alias.stdout) as { state: string }).state, "incompatible");
   });
 });
