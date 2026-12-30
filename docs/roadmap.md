@@ -74,6 +74,18 @@ Keep the 0415 manual delegation pilot separate for evaluation in v0.7.0.
 Reconsider automatic status publication in v0.7.1 after the manual trial.
 Neither experiment changes the supervised pin or authorizes a rollout.
 
+## Planned v0.6.13
+
+The [audit plan](handoff/v0.6.13.md) assigns all 0458–0483 to v0.6.13.
+Tasks 0458–0464 cover contracts, verification, upgrades and evidence recovery.
+Tasks 0465–0470 cover the public task interface, worker budgets, archive
+scaling and verification cost. Tasks 0471–0477 cover conditional admission,
+operational proof, branch comparison, collaboration and hosted checks.
+Require the consumer matrix and paired measurements in 0478–0479 before
+the combined freeze, hosted qualification, approved tag and promotion
+in 0480–0483. Keep the validated release and supervised pin unchanged
+during implementation.
+
 ## Current state
 
 AgenticProjectKit remains the product identity. Tasks 0149 and 0150 remain

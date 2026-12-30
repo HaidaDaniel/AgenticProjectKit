@@ -1,5 +1,13 @@
 # Progress
 
+## Planned audit fixes for v0.6.13
+
+The [implementation handoff](handoff/v0.6.13.md) groups 26 proposed task
+contracts, 0458–0483, into one release. Begin with task creation and
+round-trip checks. Require all fixes, consumer scenarios and paired
+measurements before freezing a candidate. This entry records planning
+only. Implementation, publication and installation status remain unchanged.
+
 ## Stable installation guidance
 
 The latest validated, installable release is [v0.6.12](releases/v0.6.12.md).
