@@ -110,7 +110,7 @@ export const PUBLIC_COMMANDS = [
         command: "claim",
         summary: "Claim a todo task for an agent.",
         handler: taskState("claim"),
-        variants: [{ usage: "claim <task-id> --owner <agent-id>", description: "claim a todo task and capture its task baseline; another doing/review task in the same checkout must be released first, or work must use the coordinator `workspaces prepare` path." }],
+        variants: [{ usage: "claim <task-id> --owner <agent-id>", description: "claim a todo task and capture its task baseline; conditional outcome prerequisites are rechecked at admission, and another doing/review task in the same checkout must be released first or work must use the coordinator `workspaces prepare` path." }],
     },
     {
         command: "context",
@@ -201,7 +201,7 @@ export const PUBLIC_COMMANDS = [
         command: "next-task",
         summary: "Print the next actionable task.",
         handler: simple(runNextTaskCommand),
-        variants: [{ usage: "next-task", description: "select a todo task whose dependencies are complete." }],
+        variants: [{ usage: "next-task", description: "select a todo task whose dependencies are complete and whose conditional outcome requirements are proven." }],
     },
     {
         command: "perf",
@@ -303,7 +303,7 @@ export const PUBLIC_COMMANDS = [
         variants: [
             { usage: "task archive <task-id> [--preview|--apply]", description: "preview or archive a done or canceled task with literal-reference safety checks." },
             { usage: "task archive --all [--preview|--apply]", description: "preview or archive all eligible terminal tasks, skipping unsafe moves with reasons." },
-            { usage: "task deps <task-id>", description: "inspect prerequisites, dependents, and graph problems." },
+            { usage: "task deps <task-id>", description: "inspect prerequisites, dependents, graph problems, and conditional outcome requirements with observed versus required results." },
             { usage: "task evidence <task-id>", description: "list bounded evidence references and subject identities, including explicit outcome records and their accepted evidence ids." },
             { usage: "task lock status [--kind <task|evidence>] [--json]", description: "inspect task/evidence lock ownership and liveness." },
             { usage: "task lock recover --kind <task|evidence> [--force]", description: "recover a confirmed-dead lock; uncertain metadata requires `--force` and independent operator inspection." },
@@ -338,7 +338,7 @@ export const PUBLIC_COMMANDS = [
         summary: "Issue a worker handoff or record its result.",
         handler: simple(runWorkCommand),
         variants: [
-            { usage: "work <task-id> --owner <agent-id> --target <agent> [--resource <worker-id>] [--role implement|review|fix|verify] [--level 1|2|3|auto] [--budget <units>] [--expect-input <digest>] [--write-session] [--json]", description: "claim or continue a task and persist an `apk-worker-v1` package; this does not launch an agent." },
+            { usage: "work <task-id> --owner <agent-id> --target <agent> [--resource <worker-id>] [--role implement|review|fix|verify] [--level 1|2|3|auto] [--budget <units>] [--expect-input <digest>] [--write-session] [--json]", description: "claim or continue a task and persist an `apk-worker-v1` package; conditional outcome admission is checked before issuance and this does not launch an agent." },
             { usage: "work preview <task-id> --owner <agent-id> --target <agent> [--resource <worker-id>] [--role implement|review|fix|verify] [--level 1|2|3|auto] [--budget <units>] [--json]", description: "inspect worker inputs, costs, outputs and a digest without claiming or issuing a session." },
             { usage: "work result <task-id> --owner <agent-id> --run-id <run-id> --role <implement|review|fix|verify> --status <completed|failed|changes_requested> [--commit-id <sha>] [--diff-id <id>] [--evidence-json <json>] [--finding <text>] [--reason <text>] [--json]", description: "submit a result for the exact activated worker run; results do not replace canonical verification or review evidence. A completed review pass requires each optional finding and reason to be one line starting with `advisory: `; report defects as changes_requested with a reason." },
             { usage: "work result <task-id> --owner <agent-id> --result-json <json> [--json]", description: "submit the complete JSON-compatible result instead of individual result fields; never combine it with conflicting or duplicate result options." },

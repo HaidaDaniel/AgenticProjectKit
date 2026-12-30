@@ -5,7 +5,7 @@ import {
   listArchivedTaskFiles,
   listTaskFiles,
   renderNextTask,
-  selectNextTask,
+  selectNextTaskWithAdmission,
   type NextTaskSelection,
 } from "../../core/tasks/index.js";
 
@@ -54,7 +54,7 @@ export async function runNextTaskCommand(argv: string[]): Promise<number> {
       listTaskFiles(rootDirectory, config.taskDirectory),
       listArchivedTaskFiles(rootDirectory, config.taskDirectory),
     ]);
-    const selection = selectNextTask(files, archived);
+    const selection = await selectNextTaskWithAdmission(rootDirectory, config.taskDirectory, files, archived);
     console.log(renderNextTask(withRelativePath(rootDirectory, selection)));
     return 0;
   } catch (error: unknown) {

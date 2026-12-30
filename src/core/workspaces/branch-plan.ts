@@ -5,7 +5,7 @@ import { CONFIG_PATH, readAgenticConfigFile } from "../config/file.js";
 import { parseAgenticConfig, parseAgenticConfigJson } from "../config/schema.js";
 import { BRANCH_COORDINATION, BRANCH_PREFIXES, type BranchPolicy } from "../config/types.js";
 import { requireCompleteGitHistory } from "../repository/lifecycle-sources.js";
-import { findTaskFile, loadTaskFile, parseTaskMarkdown, readTaskBaselineHistory, taskContractHash, type ProjectTask } from "../tasks/index.js";
+import { conditionalDependencyBlockers, evaluateTaskDependencyAdmission, findTaskFile, loadTaskFile, parseTaskMarkdown, readTaskBaselineHistory, taskContractHash, type ProjectTask, type TaskAdmissionResult } from "../tasks/index.js";
 import {
   findWorktreeEntry, git, hashText, readAllWorkspaceIntents, readAllWorkspaceRecords, readWorkspaceMarker, resolveCanonicalWorkspaceContext, worktreeGitDirectory,
   type CanonicalWorkspaceContext, type WorkspaceCreationIntent, type WorkspaceRecord,
@@ -47,6 +47,8 @@ export interface BranchPlan {
   exceptions: string[];
   warnings: string[];
   nextAction: string;
+  /** Candidate-bound dependency admission summary; included in planId. */
+  admission?: TaskAdmissionResult;
 }
 
 /** The initial decision survives a crash before the worktree or marker exists. */
@@ -252,6 +254,9 @@ export async function resolveBranchPlan(input: BranchInput, direct = false): Pro
   const taskPath = taskId ? await findTaskFile(root, taskId, config.taskDirectory) : undefined;
   const task = taskPath ? (await loadTaskFile(taskPath)).task : undefined;
   if (task && task.id !== taskId) throw new Error("Task file and requested ID differ.");
+  const admission = task && task.dependsOn.length > 0
+    ? await evaluateTaskDependencyAdmission({ rootDirectory: root, taskDirectory: config.taskDirectory, task })
+    : undefined;
   const intent = INTENTS.find((item) => item === (input.intent ?? (task?.tags.includes("hotfix") ? "hotfix" : "task")));
   if (!intent) throw new Error(`Unknown branch intent. Choose ${INTENTS.join(", ")}.`);
   const executable = intent === "task" || intent === "hotfix";
@@ -264,12 +269,18 @@ export async function resolveBranchPlan(input: BranchInput, direct = false): Pro
     protocol: BRANCH_PLAN_PROTOCOL, policyVersion: 1, policyId, mode: policy.mode, intent, taskId,
     currentRef, currentRole: branchRole(policy, currentRef), baseRef: null, baselineHeadSha: null, branch: null, target: null, planId: "", resume: false,
     reasons: [], exceptions: [], warnings: [], nextAction: "",
+    ...(admission ? { admission } : {}),
   };
   const finish = () => {
     plan.planId = hashText(JSON.stringify([plan, checkout.head, canonical.repositoryId, task && taskContractHash(task)]));
     return plan;
   };
   if (!currentRef) plan.warnings.push("HEAD is detached. Do not implement directly here.");
+  const admissionBlockers = admission ? conditionalDependencyBlockers(admission) : [];
+  if (admissionBlockers.length > 0) {
+    plan.warnings.push(...admissionBlockers.map((blocker) => `admission blocked: ${blocker}`));
+    plan.nextAction = `Task ${taskId} cannot be admitted until dependency requirements are satisfied: ${admissionBlockers.join("; ")}`;
+  }
   if (intent === "idea") {
     if (input.target) throw new Error("Backlog ideas have no branch target.");
     plan.reasons.push("An idea has no executable task or branch.");

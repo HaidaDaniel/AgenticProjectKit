@@ -35,7 +35,7 @@ import {
 import { directBranchAdmission, recheckBranchPlan, type BranchPlan } from "../workspaces/branch-plan.js";
 import { withCommonTaskLock } from "../tasks/common-lock.js";
 import { claimTask, requireTaskActor, reviewTask } from "../tasks/workflow.js";
-import { readTaskBaselineHistory, renderTaskMarkdown, assessTaskContractPin, taskContractSnapshot, findTaskFile, loadTaskFile, withTaskMutationLock, type ProjectTask } from "../tasks/index.js";
+import { readTaskBaselineHistory, renderTaskMarkdown, assessTaskContractPin, taskContractSnapshot, findTaskFile, loadTaskFile, withTaskMutationLock, conditionalDependencyBlockers, evaluateTaskDependencyAdmission, type ProjectTask } from "../tasks/index.js";
 import type { TaskEvidenceCandidateSubject } from "../tasks/evidence.js";
 import {
   createWorkerPackage,
@@ -1006,6 +1006,17 @@ async function issueCoordinatedWork(options: WorkOptions, budgetHeld: boolean, b
   requireTaskActor(agent.id);
   const taskFile = await findTaskFile(options.rootDirectory, options.taskId, config.taskDirectory);
   let { task } = await loadTaskFile(taskFile);
+  if (task.dependsOn.length > 0) {
+    const admission = await evaluateTaskDependencyAdmission({
+      rootDirectory: options.rootDirectory,
+      taskDirectory: config.taskDirectory,
+      task,
+    });
+    const blockers = conditionalDependencyBlockers(admission);
+    if (blockers.length > 0) {
+      throw new Error(`Task ${task.id} cannot be admitted: ${blockers.join("; ")}`);
+    }
+  }
   const role = options.role ?? await resolveWorkRole(options.rootDirectory, task);
   if (!role) {
     throw new Error(`Task ${task.id} has no pending worker role; run apk task gate ${task.id} or apk done ${task.id} --owner ${options.owner}.`);

@@ -24,6 +24,7 @@ import { DEFAULT_CONFIG, writeAgenticConfigFile } from "../config/index.js";
 import { APK_OPERATIONAL_IGNORE_ENTRIES, initProject } from "../init/index.js";
 import { startPerfSession } from "../perf/index.js";
 import { withWorkerReviewLifecycleLock } from "../work/session.js";
+import { startWork } from "../work/index.js";
 import {
   registerAgent,
   listAgents,
@@ -56,6 +57,7 @@ import {
   compareTaskEvidenceFreshness,
   diverseAssuranceContributingReviews,
   evaluateTaskCompletionGate,
+  evaluateTaskDependencyAdmission,
   findTaskDependents,
   findTaskFile,
   getTaskVerification,
@@ -167,6 +169,7 @@ import { withCommonTaskLock } from "./common-lock.js";
 import { acquireTaskReservation, branchReservationId, forceReleaseTaskReservation, readTaskReservation, rebindTaskReservation } from "../workspaces/reservations.js";
 import { createWorkspace, listCommonGitWorktreeInventory, listWorkspaceStatuses, prepareWorkspace, preserveWorkspaceLifecycle, readAllWorkspaceRecords, removeWorkspace, workspaceRecordPath } from "../workspaces/index.js";
 import { adoptWorkspace } from "../workspaces/adoption.js";
+import { resolveBranchPlan } from "../workspaces/branch-plan.js";
 import {
   claimTask,
   blockTask,
@@ -23782,5 +23785,227 @@ test("0613-0471 outcomes reject conflicts, stale candidates and substitution for
     await doneTask(options);
     const replayed = await evaluateTaskCompletionGate(options);
     assert.equal(replayed.passed, true, replayed.blockers.join("; "));
+  });
+});
+
+
+async function setupOutcomeAdmissionFixture(
+  directory: string,
+  options: { parentOutcome?: "qualified" | "rejected" | "inconclusive"; conditional?: boolean; parentDependencies?: string[] } = {},
+): Promise<void> {
+  const git = async (...args: string[]) => { await execFileAsync("git", args, { cwd: directory }); };
+  await git("init", "--quiet");
+  await git("config", "user.email", "codex@example.test");
+  await git("config", "user.name", "Codex");
+  await mkdir(join(directory, ".tasks"), { recursive: true });
+  await mkdir(join(directory, "src"), { recursive: true });
+  await writeFile(join(directory, ".gitignore"), ".agentic/\n");
+  const verification = [
+    { id: "unit", type: "automated" as const, required: true, environment: "local" as const, profile: "deterministic" as const, command: "true" },
+  ];
+  await writeTaskFile(join(directory, ".tasks", "0007-study.md"), {
+    ...TASK, id: "0007", title: "Study", state: "todo", owner: "none", risk: "low", tags: [],
+    dependsOn: options.parentDependencies ?? [], allowedFiles: ["src/**"], forbiddenFiles: [],
+    verificationCommands: [], verification,
+    ...(options.parentOutcome ? { outcome: options.parentOutcome } : {}),
+  });
+  const conditional = options.conditional !== false;
+  await writeTaskFile(join(directory, ".tasks", "0008-integration.md"), {
+    ...TASK, id: "0008", title: "Integration", state: "todo", owner: "none", risk: "low", tags: [],
+    dependsOn: ["0007"], ...(conditional ? { dependencyOutcomes: { "0007": "qualified" as const } } : {}),
+    allowedFiles: ["src/**"], forbiddenFiles: [], verificationCommands: [], verification, outcome: "qualified",
+  });
+  await writeTaskFile(join(directory, ".tasks", "0009-ui.md"), {
+    ...TASK, id: "0009", title: "UI", state: "todo", owner: "none", risk: "low", tags: [],
+    dependsOn: ["0008"], dependencyOutcomes: { "0008": "qualified" }, allowedFiles: ["src/**"], forbiddenFiles: [],
+    verificationCommands: [], verification, outcome: "qualified",
+  });
+  await git("add", ".");
+  await git("commit", "--quiet", "-m", "initial admission chain");
+  await registerAgent(directory, { id: "agent-a", developer: "alice", platform: "opencode", model: "m1" });
+  await registerAgent(directory, { id: "agent-b", developer: "bob", platform: "opencode", model: "m1" });
+  await registerAgent(directory, { id: "reviewer", developer: "carol", platform: "opencode", model: "m1" });
+}
+
+async function completeAdmissionTask(
+  directory: string,
+  id: string,
+  file: string,
+  outcome?: "qualified" | "rejected" | "inconclusive",
+  options: { epoch?: boolean; owner?: string } = {},
+): Promise<void> {
+  const owner = options.owner ?? "agent-a";
+  const optionsBase = { rootDirectory: directory, taskDirectory: ".tasks", taskId: id, owner };
+  await claimTask(optionsBase);
+  await writeFile(join(directory, "src", file), `export const task${id} = true;\n`);
+  await execFileAsync("git", ["add", `src/${file}`], { cwd: directory });
+  await execFileAsync("git", ["commit", "--quiet", "-m", `implement ${id}`], { cwd: directory });
+  if (options.epoch) await startTaskEpoch({ ...optionsBase, reason: `amended evidence epoch for ${id}` });
+  const verified = await verifyTask({ ...optionsBase, runCommand: async () => 0 });
+  assert.equal(verified.passed, true, verified.diagnostics.join("; "));
+  if (outcome) {
+    const verificationRecord = (await readTaskEvidence(directory, id)).find((entry) => entry.type === "automated-test" && entry.checkId === "unit");
+    assert.ok(verificationRecord);
+    await recordTaskOutcome({ ...optionsBase, outcome, evidenceIds: [verificationRecord.id] });
+  }
+  await doneTask(optionsBase);
+  await execFileAsync("git", ["add", ".tasks"], { cwd: directory });
+  await execFileAsync("git", ["commit", "--quiet", "-m", `record done ${id}`], { cwd: directory });
+}
+
+test("0613-0472 conditional edges admit only proven qualifying parents while legacy edges stay done-only", { timeout: 120_000 }, async () => {
+  for (const outcome of ["rejected", "inconclusive"] as const) {
+    await withTempDirectory(async (directory) => {
+      await setupOutcomeAdmissionFixture(directory, { parentOutcome: outcome });
+      await completeAdmissionTask(directory, "0007", "study.ts", outcome);
+      const options = { rootDirectory: directory, taskDirectory: ".tasks", taskId: "0008", owner: "agent-a" };
+      const admission = await evaluateTaskDependencyAdmission({ rootDirectory: directory, taskDirectory: ".tasks", task: (await loadTaskFile(join(directory, ".tasks/0008-integration.md"))).task });
+      assert.equal(admission.allowed, false);
+      assert.equal(admission.dependencies[0]?.requiredOutcome, "qualified");
+      assert.equal(admission.dependencies[0]?.observedOutcome, outcome);
+      assert.match(admission.blockers[0] ?? "", new RegExp(`requires outcome qualified, observed ${outcome}`));
+      await assert.rejects(() => claimTask(options), new RegExp(`requires outcome qualified, observed ${outcome}`));
+      await assert.rejects(() => prepareWorkspace({ rootDirectory: directory, taskId: "0008", owner: "agent-a", name: "blocked" }), /cannot be admitted/);
+      await assert.rejects(() => createWorkspace({ rootDirectory: directory, taskId: "0008", owner: "agent-a", name: "blocked" }), /cannot be admitted/);
+      const gate = await evaluateTaskCompletionGate(options);
+      assert.equal(gate.passed, false);
+      assert.ok(gate.blockers.some((blocker) => blocker.includes(`requires outcome qualified, observed ${outcome}`)));
+      assert.equal((await loadTaskFile(join(directory, ".tasks/0008-integration.md"))).task.state, "todo");
+    });
+  }
+
+  await withTempDirectory(async (directory) => {
+    await setupOutcomeAdmissionFixture(directory, { parentOutcome: "qualified" });
+    await completeAdmissionTask(directory, "0007", "study.ts", "qualified", { epoch: true });
+    const integration = { rootDirectory: directory, taskDirectory: ".tasks", taskId: "0008", owner: "agent-a" };
+    assert.equal((await evaluateTaskDependencyAdmission({ rootDirectory: directory, taskDirectory: ".tasks", task: (await loadTaskFile(join(directory, ".tasks/0008-integration.md"))).task })).allowed, true);
+    await claimTask(integration);
+    await writeFile(join(directory, "src", "integration.ts"), "export const integration = true;\n");
+    await execFileAsync("git", ["add", "src/integration.ts"], { cwd: directory });
+    await execFileAsync("git", ["commit", "--quiet", "-m", "implement 0008"], { cwd: directory });
+    const verified = await verifyTask({ ...integration, runCommand: async () => 0 });
+    assert.equal(verified.passed, true, verified.diagnostics.join("; "));
+    const verificationRecord = (await readTaskEvidence(directory, "0008")).find((entry) => entry.type === "automated-test" && entry.checkId === "unit");
+    assert.ok(verificationRecord);
+    await recordTaskOutcome({ ...integration, outcome: "qualified", evidenceIds: [verificationRecord.id] });
+    await doneTask(integration);
+    await execFileAsync("git", ["add", ".tasks"], { cwd: directory });
+    await execFileAsync("git", ["commit", "--quiet", "-m", "record done 0008"], { cwd: directory });
+    const uiAdmission = await evaluateTaskDependencyAdmission({ rootDirectory: directory, taskDirectory: ".tasks", task: (await loadTaskFile(join(directory, ".tasks/0009-ui.md"))).task });
+    assert.equal(uiAdmission.allowed, true, uiAdmission.blockers.join("; "));
+    await completeAdmissionTask(directory, "0009", "ui.ts", "qualified");
+  });
+
+  await withTempDirectory(async (directory) => {
+    await setupOutcomeAdmissionFixture(directory, { parentOutcome: undefined });
+    await completeAdmissionTask(directory, "0007", "study.ts");
+    const task = (await loadTaskFile(join(directory, ".tasks/0008-integration.md"))).task;
+    const admission = await evaluateTaskDependencyAdmission({ rootDirectory: directory, taskDirectory: ".tasks", task });
+    assert.equal(admission.allowed, false);
+    assert.equal(admission.dependencies[0]?.observedOutcome, "missing");
+  });
+
+  await withTempDirectory(async (directory) => {
+    await setupOutcomeAdmissionFixture(directory, { parentOutcome: undefined, conditional: false });
+    await completeAdmissionTask(directory, "0007", "study.ts");
+    const task = (await loadTaskFile(join(directory, ".tasks/0008-integration.md"))).task;
+    const admission = await evaluateTaskDependencyAdmission({ rootDirectory: directory, taskDirectory: ".tasks", task });
+    assert.equal(admission.allowed, true, admission.blockers.join("; "));
+    await claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0008", owner: "agent-a" });
+  });
+
+  await withTempDirectory(async (directory) => {
+    await setupOutcomeAdmissionFixture(directory, { parentOutcome: "qualified" });
+    const parentPath = join(directory, ".tasks/0007-study.md");
+    const parent = (await loadTaskFile(parentPath)).task;
+    await writeTaskFile(parentPath, { ...parent, state: "canceled", owner: "none" });
+    const task = (await loadTaskFile(join(directory, ".tasks/0008-integration.md"))).task;
+    const canceledAdmission = await evaluateTaskDependencyAdmission({ rootDirectory: directory, taskDirectory: ".tasks", task });
+    assert.equal(canceledAdmission.allowed, false);
+    assert.ok(canceledAdmission.blockers.some((blocker) => blocker.includes("is canceled, not done; requires outcome qualified")));
+  });
+
+  await withTempDirectory(async (directory) => {
+    await setupOutcomeAdmissionFixture(directory, { parentOutcome: "qualified" });
+    await completeAdmissionTask(directory, "0007", "study.ts", "qualified");
+    const archived = await archiveTask(directory, ".tasks", "0007");
+    assert.equal(archived.taskId, "0007");
+    await execFileAsync("git", ["add", ".tasks"], { cwd: directory });
+    await execFileAsync("git", ["commit", "--quiet", "-m", "archive parent"], { cwd: directory });
+    const task = (await loadTaskFile(join(directory, ".tasks/0008-integration.md"))).task;
+    const admitted = await evaluateTaskDependencyAdmission({ rootDirectory: directory, taskDirectory: ".tasks", task });
+    assert.equal(admitted.allowed, true, admitted.blockers.join("; "));
+    const archivedPath = join(directory, ".tasks/archive/0007-study.md");
+    const original = await readFile(archivedPath, "utf8");
+    await writeFile(archivedPath, original.replace("## Goal\n\nImplement task file parsing and generation support.", "## Goal\n\nEdited replacement claim."));
+    const blocked = await evaluateTaskDependencyAdmission({ rootDirectory: directory, taskDirectory: ".tasks", task });
+    assert.equal(blocked.allowed, false);
+    assert.ok(blocked.blockers.some((blocker) => /contract|differs|history|baseline|completion/i.test(blocker)));
+    await writeFile(archivedPath, original);
+    assert.equal((await evaluateTaskDependencyAdmission({ rootDirectory: directory, taskDirectory: ".tasks", task })).allowed, true);
+  });
+});
+
+test("0613-0472 stale and changed parents block work, verification, review, dogfood, recovery and invalidate positive plans", { timeout: 120_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    await setupOutcomeAdmissionFixture(directory, { parentOutcome: "qualified" });
+    await completeAdmissionTask(directory, "0007", "study.ts", "qualified");
+    const planBefore = await resolveBranchPlan({ rootDirectory: directory, taskId: "0008", branch: "task/0008-integration" });
+    assert.equal(planBefore.admission?.allowed, true, planBefore.admission?.blockers.join("; "));
+    const integration = { rootDirectory: directory, taskDirectory: ".tasks", taskId: "0008", owner: "agent-a" };
+    await claimTask(integration);
+    const journalPath = join(directory, ".agentic/evidence.jsonl");
+    const journal = (await readFile(journalPath, "utf8")).trim().split("\n").map((line) => JSON.parse(line) as Record<string, unknown>);
+    const outcomeIndex = journal.findIndex((record) => record.taskId === "0007" && record.type === "outcome");
+    assert.ok(outcomeIndex >= 0);
+    journal[outcomeIndex] = { ...journal[outcomeIndex], outcome: "rejected" };
+    await writeFile(journalPath, `${journal.map((record) => JSON.stringify(record)).join("\n")}\n`);
+    const planAfter = await resolveBranchPlan({ rootDirectory: directory, taskId: "0008", branch: "task/0008-integration" });
+    assert.equal(planAfter.admission?.allowed, false);
+    assert.notEqual(planAfter.planId, planBefore.planId);
+    const task = (await loadTaskFile(join(directory, ".tasks/0008-integration.md"))).task;
+    const admission = await evaluateTaskDependencyAdmission({ rootDirectory: directory, taskDirectory: ".tasks", task });
+    assert.equal(admission.allowed, false);
+    assert.equal(admission.dependencies[0]?.observedOutcome, "rejected");
+    await assert.rejects(() => verifyTask({ ...integration, runCommand: async () => { throw new Error("must not run"); } }), /cannot be verified/);
+    const planned = await planTaskVerification({ ...integration, owner: "agent-a" });
+    assert.ok(planned.blockers.some((blocker) => blocker.includes("requires outcome qualified")));
+    const gate = await evaluateTaskCompletionGate(integration);
+    assert.equal(gate.passed, false);
+    assert.ok(gate.blockers.some((blocker) => blocker.includes("requires outcome qualified")));
+    await assert.rejects(() => startWork({ rootDirectory: directory, taskId: "0008", owner: "agent-a", target: "codex", level: "auto" }), /cannot be admitted/);
+    await assert.rejects(() => startDogfoodSession({
+      rootDirectory: directory, taskDirectory: ".tasks", taskId: "0008", owner: "agent-a",
+      tool: "fixture", scenario: "blocked dogfood", sessionId: "blocked-session",
+    }), /cannot be admitted/);
+    await assert.rejects(() => prepareTaskReview({
+      rootDirectory: directory, taskDirectory: ".tasks", taskId: "0008", reviewer: "reviewer",
+    }), /cannot be admitted/);
+    await assert.rejects(() => recoverTaskClaim({
+      rootDirectory: directory, taskDirectory: ".tasks", taskId: "0008",
+      actor: "operator", reason: "transfer blocked task", fromOwner: "agent-a", toOwner: "agent-b",
+    }), /cannot be recovered to a new owner/);
+    const released = await recoverTaskClaim({
+      rootDirectory: directory, taskDirectory: ".tasks", taskId: "0008",
+      actor: "operator", reason: "release-only recovery remains available", fromOwner: "agent-a",
+    });
+    assert.equal(released.applied, true);
+    assert.equal((await loadTaskFile(join(directory, ".tasks/0008-integration.md"))).task.state, "todo");
+  });
+
+  await withTempDirectory(async (directory) => {
+    await setupOutcomeAdmissionFixture(directory, { parentOutcome: "qualified" });
+    await completeAdmissionTask(directory, "0007", "study.ts", "qualified");
+    const journalPath = join(directory, ".agentic/evidence.jsonl");
+    const journal = (await readFile(journalPath, "utf8")).trim().split("\n").map((line) => JSON.parse(line) as Record<string, unknown>);
+    const outcomeIndex = journal.findIndex((record) => record.taskId === "0007" && record.type === "outcome");
+    assert.ok(outcomeIndex >= 0);
+    const subject = journal[outcomeIndex]!.subject as Record<string, unknown>;
+    journal[outcomeIndex] = { ...journal[outcomeIndex], subject: { ...subject, candidateId: "candidate:stale" } };
+    await writeFile(journalPath, `${journal.map((record) => JSON.stringify(record)).join("\n")}\n`);
+    const task = (await loadTaskFile(join(directory, ".tasks/0008-integration.md"))).task;
+    const admission = await evaluateTaskDependencyAdmission({ rootDirectory: directory, taskDirectory: ".tasks", task });
+    assert.equal(admission.allowed, false);
+    assert.ok(admission.blockers.some((blocker) => /outcome|stale|candidate/i.test(blocker)));
   });
 });

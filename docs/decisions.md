@@ -3275,3 +3275,29 @@ stdout, or `done`. Historical replay and provenance consume the pinned
 records, and evidence inspection displays the outcome and accepted ids. Older
 evidence readers refuse the additive record type rather than ignore it; the
 downgrade boundary is documented in the consumer migration guide.
+
+
+## ADR-0167 - Gate conditional dependency edges with one outcome-aware evaluator
+
+Existing dependency edges can opt in to an outcome requirement with
+`Depends on: <task-id>:<qualified|rejected|inconclusive>`. Ordinary IDs retain
+legacy done-only semantics. Parsing and creation reject malformed IDs,
+duplicate or incompatible requirements, unknown outcomes, missing parents and
+cycles; lint reports the same graph/requirement issues, and the task contract
+hash covers the requirement. Pre-0472 readers see the colon token as a missing
+dependency id rather than an unconditional edge; older direct-claim paths lack
+dependency admission, so the downgrade guide requires a compatible build.
+
+One shared evaluator resolves every edge for graph inspection,
+recommendations, status, workspace planning/preparation, direct claim, worker
+issuance, dogfood, standalone review, verification planning/execution, the
+completion gate, recovery to a new owner and historical replay. A conditional
+edge opens only when the parent is done, its historical completion gate passes,
+and a current gate-eligible outcome record matching the required result is
+pinned in the parent completion evidence set; blockers report the parent,
+required outcome and observed result (including missing, stale, unproved,
+rejected, inconclusive or canceled). Release-only recovery stays available and
+ordinary edges keep prior behavior. Plan identities include admission state so
+a changed parent invalidates a previously positive plan. Archived parent cards
+re-prove their original contract and evidence through the active baseline
+path; edited or unproved replacements fail closed.

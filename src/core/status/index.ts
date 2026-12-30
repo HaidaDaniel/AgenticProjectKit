@@ -11,7 +11,7 @@ import {
   buildTaskProvenance,
   evaluateTaskCompletionGate,
   parseTaskMarkdown,
-  selectNextTask,
+  selectNextTaskWithAdmission,
   type ProjectTask,
   type ProjectTaskFile,
   type TaskCompletionGateResult,
@@ -617,7 +617,9 @@ async function summarizeCapturedStatus(rootDirectory: string, diagnosticSnapshot
     }
     archivedCount = archivedTasks.length;
 
-    const next = inventory.complete ? selectNextTask(activeTasks, archivedTasks) : undefined;
+    const next = inventory.complete
+      ? await selectNextTaskWithAdmission(rootDirectory, config.taskDirectory, activeTasks, archivedTasks, diagnosticSnapshot)
+      : undefined;
     if (next) {
       nextTask = {
         id: next.task.id,

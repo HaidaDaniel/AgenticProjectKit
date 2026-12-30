@@ -20,7 +20,7 @@ import { readTaskRecoveries } from "../tasks/claim-recovery.js";
 import { readTaskEvidenceWithSources } from "../tasks/evidence.js";
 import { readTaskReconciliations } from "../tasks/reconciliation.js";
 import { inspectVerificationGuardians, parseVerificationGuardianJournal, VERIFICATION_PROCESS_RECEIPTS } from "../tasks/verification-processes.js";
-import { evaluateTaskCompletionGate, findTaskFile, loadTaskFile, readMergedTaskBaselineHistory, readTaskBaseline, readTaskBaselineDiagnostics, type TaskState } from "../tasks/index.js";
+import { conditionalDependencyBlockers, evaluateTaskCompletionGate, evaluateTaskDependencyAdmission, findTaskFile, loadTaskFile, readMergedTaskBaselineHistory, readTaskBaseline, readTaskBaselineDiagnostics, type ProjectTask, type TaskState } from "../tasks/index.js";
 import { normalizeVerificationRunRecord, readPreservationVerificationRuns, readVerificationRunRecords, VERIFICATION_RUNS_PATH } from "../tasks/verification-runs.js";
 import { withLocalMutationLock } from "../tasks/lock.js";
 import { withCommonTaskLock, type TaskCoordinationOptions } from "../tasks/common-lock.js";
@@ -1476,6 +1476,19 @@ export async function withWorkspaceLock<T>(
   }));
 }
 
+async function requireWorkspaceTaskAdmission(
+  rootDirectory: string,
+  taskDirectory: string,
+  task: ProjectTask,
+): Promise<void> {
+  if (task.dependsOn.length === 0) return;
+  const admission = await evaluateTaskDependencyAdmission({ rootDirectory, taskDirectory, task });
+  const blockers = conditionalDependencyBlockers(admission);
+  if (blockers.length > 0) {
+    throw new WorkspaceSafetyError(`Task ${task.id} cannot be admitted: ${blockers.join("; ")}`);
+  }
+}
+
 export async function createWorkspace(options: CreateWorkspaceOptions): Promise<CreateWorkspaceResult> {
   let publishedIntent: WorkspaceCreationIntent | undefined;
   let publishedError: string | undefined;
@@ -1486,6 +1499,9 @@ export async function createWorkspace(options: CreateWorkspaceOptions): Promise<
     publishedError = message;
   };
   try {
+    const initialConfig = await readAgenticConfigFile(options.rootDirectory);
+    const initialTask = (await loadTaskFile(await findTaskFile(options.rootDirectory, options.taskId, initialConfig.taskDirectory))).task;
+    await requireWorkspaceTaskAdmission(options.rootDirectory, initialConfig.taskDirectory, initialTask);
     const before = await planWorkspaceMutation(options);
     return await withWorkspaceLock(options.rootDirectory, options.taskId, "workspace create", async () => {
       const run = async () => {
@@ -1539,6 +1555,7 @@ async function createWorkspaceLocked(
 
   const taskPath = await findTaskFile(options.rootDirectory, options.taskId, taskDirectory);
   const { task } = await loadTaskFile(taskPath);
+  await requireWorkspaceTaskAdmission(options.rootDirectory, taskDirectory, task);
   if (options.allowTodoTask) {
     if (task.state !== "todo") {
       throw new WorkspaceSafetyError(`Task ${task.id} is ${task.state}; workspace prepare requires a todo task.`);
@@ -2050,6 +2067,7 @@ export async function prepareWorkspace(options: PrepareWorkspaceOptions): Promis
       `Task ${task.id} is ${task.state}/${task.owner}; prepare requires an unclaimed todo task.`,
     );
   }
+  await requireWorkspaceTaskAdmission(options.rootDirectory, config.taskDirectory, task);
   const before = await planWorkspaceMutation(options);
   const baseline = before?.baselineHeadSha ?? options.baseline ?? "HEAD";
   let baselineSha: string;
@@ -2099,6 +2117,7 @@ export async function prepareWorkspace(options: PrepareWorkspaceOptions): Promis
           `Task ${task.id} changed to ${currentTask.state}/${currentTask.owner}; prepare requires an unclaimed todo task.`,
         );
       }
+      await requireWorkspaceTaskAdmission(options.rootDirectory, config.taskDirectory, currentTask);
       const existingRecords = (await readAllWorkspaceRecords(recordsRoot)).records
         .filter((record) => record.taskId === task.id);
       if (existingRecords.length > 1) {

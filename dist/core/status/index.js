@@ -6,7 +6,7 @@ import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { readRunLog, REASON_DISPLAY_LIMIT, summarizeReasonText } from "../agents/index.js";
 import { syncAgentExports } from "../sync/index.js";
-import { buildTaskProvenance, evaluateTaskCompletionGate, parseTaskMarkdown, selectNextTask, TASK_STATES, } from "../tasks/index.js";
+import { buildTaskProvenance, evaluateTaskCompletionGate, parseTaskMarkdown, selectNextTaskWithAdmission, TASK_STATES, } from "../tasks/index.js";
 import { TASK_EVIDENCE_LOCK_PATH } from "../tasks/evidence.js";
 import { inspectLocalMutationLock, renderLocalLockInspection } from "../tasks/lock.js";
 import { detectRepositoryRelocation, listCommonGitWorktreeInventory, listWorkspaceStatuses } from "../workspaces/index.js";
@@ -473,7 +473,9 @@ async function summarizeCapturedStatus(rootDirectory, diagnosticSnapshot) {
             taskCounts[file.task.state] += 1;
         }
         archivedCount = archivedTasks.length;
-        const next = inventory.complete ? selectNextTask(activeTasks, archivedTasks) : undefined;
+        const next = inventory.complete
+            ? await selectNextTaskWithAdmission(rootDirectory, config.taskDirectory, activeTasks, archivedTasks, diagnosticSnapshot)
+            : undefined;
         if (next) {
             nextTask = {
                 id: next.task.id,

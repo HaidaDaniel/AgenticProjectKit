@@ -12,7 +12,7 @@ import { readTaskEvidenceWithSources } from "./evidence.js";
 // 0364: gate.ts only ever loads this module lazily, so this static import
 // keeps the module graph acyclic.
 import { isGateEligibleEvidence } from "./gate.js";
-import { ensureTaskBaseline, findTaskFile, loadTaskFile, readTaskBaseline, readTaskBaselineDiagnostics, readTaskBaselineHistory, readTaskBaselineLocations, recordTaskHandoff, taskContractHash, taskContractSnapshot, withTaskMutationLock, writeTaskFile, } from "./index.js";
+import { ensureTaskBaseline, conditionalDependencyBlockers, evaluateTaskDependencyAdmission, findTaskFile, loadTaskFile, readTaskBaseline, readTaskBaselineDiagnostics, readTaskBaselineHistory, readTaskBaselineLocations, recordTaskHandoff, taskContractHash, taskContractSnapshot, withTaskMutationLock, writeTaskFile, } from "./index.js";
 export const TASK_RECOVERIES_PATH = ".agentic/task-recoveries.jsonl";
 export const TASK_RECOVERY_PROTOCOL = "apk-task-recovery-v1";
 export class TaskClaimRecoveryError extends Error {
@@ -697,6 +697,19 @@ async function recoverAdmittedTaskClaim(options) {
                 throw new TaskClaimRecoveryError([
                     `Task ${task.id} ownership changed from the expected ${options.fromOwner} to ${task.owner}; recovery fails closed.`,
                 ]);
+            }
+            if (options.toOwner !== undefined && task.dependsOn.length > 0) {
+                const admission = await evaluateTaskDependencyAdmission({
+                    rootDirectory: options.rootDirectory,
+                    taskDirectory: options.taskDirectory,
+                    task,
+                });
+                const blockers = conditionalDependencyBlockers(admission);
+                if (blockers.length > 0) {
+                    throw new TaskClaimRecoveryError([
+                        `Task ${task.id} cannot be recovered to a new owner: ${blockers.join("; ")}`,
+                    ]);
+                }
             }
             const orphanReservation = task.state === "todo" && task.owner === "none" && current.reservation !== undefined;
             if (task.state !== "doing" && task.state !== "review" && task.state !== "blocked" && !orphanReservation) {

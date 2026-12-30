@@ -9,7 +9,7 @@ import { appendTaskEvidence, readTaskEvidence } from "./evidence.js";
 import { captureTaskCompletionCandidate, evaluateTaskCompletionGate, TaskCompletionGateError, } from "./gate.js";
 import { listTaskHumanDecisions } from "./review.js";
 import { readTaskReconciliation } from "./reconciliation.js";
-import { allTaskFiles, assessTaskContractPin, parseTaskContractSnapshot, readTaskBaseline, readTaskBaselineHistory, pausedCompletionIssue, findTaskFile, ensureTaskBaseline, loadTaskFile, normalizeRepoPath, proveTaskCompletionOwner, readMergedTaskBaselineHistory, recordTaskHandoff, startTaskVerificationEpoch, taskContractHash, taskContractSnapshot, withTaskMutationLock, writeTaskFile, } from "./index.js";
+import { allTaskFiles, assessTaskContractPin, parseTaskContractSnapshot, readTaskBaseline, readTaskBaselineHistory, pausedCompletionIssue, findTaskFile, ensureTaskBaseline, conditionalDependencyBlockers, evaluateTaskDependencyAdmission, loadTaskFile, normalizeRepoPath, proveTaskCompletionOwner, readMergedTaskBaselineHistory, recordTaskHandoff, startTaskVerificationEpoch, taskContractHash, taskContractSnapshot, withTaskMutationLock, writeTaskFile, } from "./index.js";
 import { resolveContainedRepositoryPath } from "../config/paths.js";
 import { requireLifecycleCheckoutRoot } from "../repository/lifecycle-sources.js";
 async function withTaskLock(rootDirectory, taskDirectory, command, taskId, run) {
@@ -240,6 +240,15 @@ export function requireTaskActor(owner) {
         throw new Error("A task actor must have a registered id other than none, at most 120 characters.");
     }
 }
+async function requireDependencyAdmission(rootDirectory, taskDirectory, task) {
+    if (task.dependsOn.length === 0)
+        return;
+    const admission = await evaluateTaskDependencyAdmission({ rootDirectory, taskDirectory, task });
+    const blockers = conditionalDependencyBlockers(admission);
+    if (blockers.length > 0) {
+        throw new Error(`Task ${task.id} cannot be admitted: ${blockers.join("; ")}`);
+    }
+}
 export async function claimTask(options) {
     // Acquire the reservation after checkout admission while holding the task
     // coordination and checkout mutation locks.
@@ -263,6 +272,7 @@ export async function claimTask(options) {
                     throw new Error("Task contract changed during preflight. Retry with the current contract.");
                 }
                 recheckBranchPlan(before, await directBranchAdmission(options.rootDirectory, task.id), options);
+                await requireDependencyAdmission(options.rootDirectory, options.taskDirectory, task);
                 await options.beforeReservation?.();
                 const acquired = await acquireTaskReservationDetailed(options.rootDirectory, task.id, options.owner);
                 // An existing reservation belongs to its original claim and cannot
@@ -358,9 +368,10 @@ export async function blockTask(options) {
     });
 }
 export async function reviewTask(options) {
-    return (options.coordinationHeld ? transitionLocked : transition)(options, "review", (task) => {
+    return (options.coordinationHeld ? transitionLocked : transition)(options, "review", async (task) => {
         requireState(task, ["doing"]);
         requireOwner(task, options.owner);
+        await requireDependencyAdmission(options.rootDirectory, options.taskDirectory, task);
         return {
             ...task,
             state: "review",

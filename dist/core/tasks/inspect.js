@@ -190,8 +190,11 @@ function dependencies(active, archived) {
             throw new Refusal("output-limit");
     });
     return ({ task, path }) => {
-        const prerequisites = task.dependsOn.map(id => forward.get(id)
-            ?? { id, title: "(unknown)", state: "done", archived: false });
+        const prerequisites = task.dependsOn.map(id => {
+            const edge = forward.get(id) ?? { id, title: "(unknown)", state: "done", archived: false };
+            const requiredOutcome = task.dependencyOutcomes?.[id];
+            return requiredOutcome ? { ...edge, requiredOutcome } : edge;
+        });
         const cycleIssues = cycles.get(task.id) ?? [];
         // Check expansion before serializing potentially repeated large titles.
         let size = 0;

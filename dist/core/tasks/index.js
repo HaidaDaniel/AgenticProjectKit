@@ -1,5 +1,5 @@
 import { readVerifiedArchiveFile, scanArchiveReferences, verifyArchiveMovedFile } from "./archive-references.js";
-import { parseTaskOutcome } from "./outcomes.js";
+import { dependencyOutcomeRequirement, parseDependencySpecs, parseTaskOutcome, renderDependencySpecs, TASK_OUTCOMES } from "./outcomes.js";
 import { parseCheckIgnoreOutput, runCheckIgnore } from "../init/operational-paths.js";
 import { MAX_TASK_ATTRIBUTION_COMMITS, MAX_TASK_ATTRIBUTION_FILES, renderScopeAttribution } from "./attribution.js";
 import { withLifecycleAdmission, withLifecycleCheckoutAdmission } from "../repository/lifecycle-publication.js";
@@ -17,7 +17,7 @@ import { resolveContainedAgenticPath, resolveContainedRepositoryPath, repository
 import { readAgenticConfigFile } from "../config/index.js";
 import { appendTaskEvidence, validCompletionExclusions, compareTaskEvidenceFreshness, readTaskEvidence, readTaskEvidenceWithSources, TASK_EVIDENCE_COMMAND_MAX_LENGTH, TASK_EVIDENCE_REFERENCE_MAX_LENGTH, TASK_EVIDENCE_SUMMARY_MAX_LENGTH, } from "./evidence.js";
 import { TASK_APK_OPERATIONS, runTaskApkOperation, } from "./apk-verification.js";
-import { captureTaskCompletionCandidate, validForeignCompletionEvidence } from "./gate.js";
+import { captureTaskCompletionCandidate, evaluateTaskCompletionGate, validForeignCompletionEvidence } from "./gate.js";
 import { taskEvidenceCategoryBlockers, taskEvidenceCategoryRemediation } from "./policy.js";
 import { LifecycleInputChanged, assertLifecycleCheckoutRoot, assertLifecycleSourceInventory, lifecycleGitArgs, lifecycleGitEnvironment, listLifecycleSources, readLifecycleTextFiles, rejectGitAuthorityOverrides, requireCompleteGitHistory, requireLifecycleCheckoutRoot, } from "../repository/lifecycle-sources.js";
 import { PROCESS_START, withLocalMutationLock } from "./lock.js";
@@ -551,6 +551,8 @@ export function parseTaskMarkdown(markdown) {
     const modeValue = readRequiredMetadata(lines, "Mode", issues);
     const riskValue = readRequiredMetadata(lines, "Risk", issues);
     const dependsOnValue = readRequiredMetadata(lines, "Depends on", issues);
+    const parsedDependencies = parseDependencySpecs(parseCsv(dependsOnValue));
+    issues.push(...parsedDependencies.issues);
     const state = requireOneOf(stateValue, TASK_STATES, "State", issues);
     const mode = requireOneOf(modeValue, TASK_MODES, "Mode", issues);
     const sections = parseSections(lines, issues);
@@ -600,7 +602,8 @@ export function parseTaskMarkdown(markdown) {
         parallel: lines.some((line) => line.startsWith("Parallel:"))
             ? parseBoolean(readRequiredMetadata(lines, "Parallel", issues), issues)
             : false,
-        dependsOn: parseCsv(dependsOnValue),
+        dependsOn: parsedDependencies.dependsOn,
+        ...(parsedDependencies.dependencyOutcomes ? { dependencyOutcomes: parsedDependencies.dependencyOutcomes } : {}),
         tags,
         goal: requireSection(sections, "goal", "Goal", issues).trim(),
         contextFiles: parseList(requireSection(sections, "contextFiles", "Context files", issues), "Context files", "single-line"),
@@ -712,7 +715,7 @@ export function renderTaskMarkdown(task) {
         `Scope: ${renderCsv(task.scope)}`,
         `Risk: ${task.risk}`,
         `Parallel: ${task.parallel ? "true" : "false"}`,
-        `Depends on: ${renderCsv(task.dependsOn)}`,
+        `Depends on: ${renderDependencySpecs(task.dependsOn, task.dependencyOutcomes).join(",") || "none"}`,
         `Tags: ${renderCsv(task.tags)}`,
         "",
         sections.join("\n\n"),
@@ -1624,6 +1627,7 @@ export function selectNextTask(files, archivedFiles = []) {
         return byId === 0 ? left.path.localeCompare(right.path) : byId;
     })
         .find((file) => (file.task.state === "todo" &&
+        !(file.task.dependencyOutcomes && Object.keys(file.task.dependencyOutcomes).length > 0) &&
         file.task.dependsOn.every((dependency) => completed.has(dependency))));
     if (!next) {
         return undefined;
@@ -1666,6 +1670,140 @@ export function renderNextTask(selection) {
         "",
     ].join("\n");
 }
+export async function evaluateTaskDependencyAdmission(options) {
+    const { rootDirectory, taskDirectory, task, diagnosticSnapshot } = options;
+    const files = options.files ?? await listTaskFiles(rootDirectory, taskDirectory, diagnosticSnapshot);
+    const archivedFiles = options.archivedFiles ?? await listArchivedTaskFiles(rootDirectory, taskDirectory, [], diagnosticSnapshot);
+    const all = [...files, ...archivedFiles];
+    const dependencies = [];
+    const blockers = [];
+    for (const depId of [...new Set(task.dependsOn)]) {
+        const requiredOutcome = dependencyOutcomeRequirement(task, depId);
+        const parentFile = all.find((file) => file.task.id === depId);
+        if (!parentFile) {
+            const blocker = `Dependency ${depId} is missing.`;
+            blockers.push(blocker);
+            dependencies.push({ taskId: depId, ...(requiredOutcome ? { requiredOutcome } : {}), satisfied: false, reason: blocker, blocker });
+            continue;
+        }
+        const parent = parentFile.task;
+        if (!requiredOutcome) {
+            if (parent.state === "done") {
+                dependencies.push({ taskId: depId, state: parent.state, satisfied: true, reason: `Dependency ${depId} is done.` });
+            }
+            else {
+                const blocker = `Dependency ${depId} is ${parent.state}, not done.`;
+                blockers.push(blocker);
+                dependencies.push({ taskId: depId, state: parent.state, satisfied: false, reason: blocker, blocker });
+            }
+            continue;
+        }
+        if (parent.state !== "done") {
+            const blocker = `Dependency ${depId} is ${parent.state}, not done; requires outcome ${requiredOutcome}.`;
+            blockers.push(blocker);
+            dependencies.push({ taskId: depId, state: parent.state, requiredOutcome, satisfied: false, observedOutcome: "missing", reason: blocker, blocker });
+            continue;
+        }
+        const parentGate = await evaluateTaskCompletionGate({
+            rootDirectory,
+            taskDirectory,
+            taskId: depId,
+            diagnosticSnapshot,
+        });
+        const evidenceRead = await readTaskEvidenceWithSources(rootDirectory, depId, diagnosticSnapshot);
+        const completion = evidenceRead.records.find((record) => (record.type === "completion"
+            && record.result === "pass"
+            && record.gateEligible === true
+            && record.subject.taskId === depId
+            && record.subject.candidateId === parentGate.subject.candidateId
+            && record.subject.baselineId === parentGate.subject.baselineId
+            && record.subject.worktreeId === parentGate.subject.worktreeId));
+        const evidenceSet = new Set(completion?.evidenceSet ?? []);
+        const outcomeRecords = evidenceRead.records.filter((record) => (record.type === "outcome"
+            && record.subject.taskId === depId
+            && evidenceSet.has(record.id)
+            && record.result === "pass"
+            && record.gateEligible === true));
+        const matchingOutcome = outcomeRecords.find((record) => (record.outcome === requiredOutcome
+            && completion !== undefined
+            && compareTaskEvidenceFreshness(record, completion.subject).freshness === "current"
+            && (completion.completionTimeSnapshot === undefined
+                || completion.completionTimeSnapshot.agentIds.includes(record.agent))));
+        let observedOutcome = "missing";
+        if (outcomeRecords.length > 0) {
+            const stale = outcomeRecords.some((record) => completion !== undefined
+                && compareTaskEvidenceFreshness(record, completion.subject).freshness !== "current");
+            observedOutcome = stale ? "stale" : (outcomeRecords.at(-1)?.outcome ?? "unproved");
+        }
+        else if (parentGate.blockers.some((blocker) => /Outcome evidence|outcome evidence/i.test(blocker))) {
+            observedOutcome = "unproved";
+        }
+        if (parentGate.passed && completion && matchingOutcome) {
+            dependencies.push({
+                taskId: depId,
+                state: parent.state,
+                requiredOutcome,
+                observedOutcome: matchingOutcome.outcome,
+                satisfied: true,
+                reason: `Dependency ${depId} is done with proven outcome ${requiredOutcome}.`,
+            });
+            continue;
+        }
+        const detail = parentGate.passed
+            ? completion === undefined
+                ? "completion proof is missing or unproved"
+                : `completion evidence set does not contain a current ${requiredOutcome} outcome`
+            : parentGate.blockers[0] ?? "parent completion gate is blocked";
+        const blocker = `Dependency ${depId} requires outcome ${requiredOutcome}, observed ${observedOutcome}: ${detail}`;
+        blockers.push(blocker);
+        dependencies.push({
+            taskId: depId,
+            state: parent.state,
+            requiredOutcome,
+            observedOutcome,
+            satisfied: false,
+            reason: blocker,
+            blocker,
+        });
+    }
+    return { taskId: task.id, allowed: blockers.length === 0, dependencies, blockers };
+}
+export function conditionalDependencyBlockers(admission) {
+    return admission.dependencies
+        .filter((dependency) => dependency.requiredOutcome !== undefined && !dependency.satisfied)
+        .map((dependency) => dependency.blocker ?? dependency.reason);
+}
+export async function selectNextTaskWithAdmission(rootDirectory, taskDirectory, files, archivedFiles, diagnosticSnapshot) {
+    const completed = new Set([
+        ...completedTaskIds(files),
+        ...completedTaskIds(archivedFiles),
+    ]);
+    const candidates = [...files]
+        .sort((left, right) => {
+        const byId = taskSortValue(left.task) - taskSortValue(right.task);
+        return byId === 0 ? left.path.localeCompare(right.path) : byId;
+    })
+        .filter((file) => file.task.state === "todo"
+        && file.task.dependsOn.every((dependency) => completed.has(dependency)));
+    for (const candidate of candidates) {
+        const admission = await evaluateTaskDependencyAdmission({
+            rootDirectory,
+            taskDirectory,
+            task: candidate.task,
+            files,
+            archivedFiles,
+            ...(diagnosticSnapshot ? { diagnosticSnapshot } : {}),
+        });
+        if (admission.allowed) {
+            return {
+                path: candidate.path,
+                task: candidate.task,
+                contextCommand: `pnpm exec apk context ${candidate.task.id} --level 3`,
+            };
+        }
+    }
+    return undefined;
+}
 export function validateTaskDependencies(files, archivedFiles = [], onCycle) {
     const issues = [];
     const allIds = new Set([
@@ -1673,6 +1811,23 @@ export function validateTaskDependencies(files, archivedFiles = [], onCycle) {
         ...archivedFiles.map((file) => file.task.id),
     ]);
     for (const file of files) {
+        const requirements = file.task.dependencyOutcomes ?? {};
+        for (const depId of Object.keys(requirements)) {
+            if (!file.task.dependsOn.includes(depId)) {
+                issues.push({
+                    kind: "requirement",
+                    taskId: file.task.id,
+                    message: `Task ${file.task.id} declares an outcome requirement for ${depId}, which is not a dependency edge.`,
+                });
+            }
+            if (!TASK_OUTCOMES.includes(requirements[depId])) {
+                issues.push({
+                    kind: "requirement",
+                    taskId: file.task.id,
+                    message: `Task ${file.task.id} has an unknown outcome requirement ${String(requirements[depId])} for dependency ${depId}.`,
+                });
+            }
+        }
         for (const depId of file.task.dependsOn) {
             if (!allIds.has(depId)) {
                 issues.push({
@@ -1722,7 +1877,7 @@ export function validateTaskDependencies(files, archivedFiles = [], onCycle) {
         const byTaskId = a.taskId.localeCompare(b.taskId);
         if (byTaskId !== 0)
             return byTaskId;
-        const kindOrder = { cycle: 0, missing: 1 };
+        const kindOrder = { cycle: 0, missing: 1, requirement: 2 };
         const byKind = (kindOrder[a.kind] ?? 0) - (kindOrder[b.kind] ?? 0);
         if (byKind !== 0)
             return byKind;
@@ -1772,11 +1927,13 @@ export function buildTaskDeps(files, taskId, filePath, archivedFiles = []) {
         const depFile = files.find((f) => f.task.id === depId);
         const archivedDep = archivedFiles.find((f) => f.task.id === depId);
         const isArchived = depFile === undefined && archivedDep !== undefined;
+        const requiredOutcome = dependencyOutcomeRequirement(file.task, depId);
         return {
             id: depId,
             title: (depFile ?? archivedDep)?.task.title ?? "(unknown)",
             state: (depFile ?? archivedDep)?.task.state ?? "done",
             archived: isArchived,
+            ...(requiredOutcome ? { requiredOutcome } : {}),
         };
     });
     const missingDeps = file.task.dependsOn.filter((depId) => !allIds.has(depId));
@@ -1917,6 +2074,12 @@ export async function createTaskUnderTaskLock(rootDirectory, taskDirectory, inpu
         throw err;
     }
     const verification = input.verification ?? normalizeVerificationCommands(input.verificationCommands ?? []);
+    const parsedInputDependencies = parseDependencySpecs(input.dependsOn);
+    if (parsedInputDependencies.issues.length > 0) {
+        const err = new Error(`Dependency validation failed:\n- ${parsedInputDependencies.issues.join("\n- ")}`);
+        err.name = "TaskCreateError";
+        throw err;
+    }
     const task = {
         id,
         title: input.title,
@@ -1928,7 +2091,8 @@ export async function createTaskUnderTaskLock(rootDirectory, taskDirectory, inpu
         scope: input.scope,
         risk: input.risk,
         parallel: input.parallel,
-        dependsOn: input.dependsOn,
+        dependsOn: parsedInputDependencies.dependsOn,
+        ...(parsedInputDependencies.dependencyOutcomes ? { dependencyOutcomes: parsedInputDependencies.dependencyOutcomes } : {}),
         tags: input.tags,
         goal: input.goal,
         contextFiles: input.contextFiles,
@@ -7840,6 +8004,12 @@ export async function planTaskVerification(options) {
         const subject = { ...captured, baselineId: baseline.baselineId };
         snapshot.bindCandidate(subject);
         const blockers = [];
+        if (task.dependsOn.length > 0) {
+            const admission = await evaluateTaskDependencyAdmission({
+                rootDirectory, taskDirectory, task, diagnosticSnapshot: snapshot,
+            });
+            blockers.push(...conditionalDependencyBlockers(admission));
+        }
         if (subject.candidateId === "candidate:unknown")
             blockers.push("unknown-candidate");
         if (!scope.comparisonKnown || scope.outOfScopeFiles.length || scope.forbiddenTouchedFiles.length) {
@@ -7952,6 +8122,18 @@ async function verifyAdmittedTask(options) {
         const contractPin = await assessTaskContractPin(options.rootDirectory, task, baseline, snapshot);
         if (contractPin.mismatch) {
             throw new Error(contractPin.mismatch);
+        }
+        if (task.dependsOn.length > 0) {
+            const admission = await evaluateTaskDependencyAdmission({
+                rootDirectory: options.rootDirectory,
+                taskDirectory: options.taskDirectory,
+                task,
+                diagnosticSnapshot: snapshot,
+            });
+            const blockers = conditionalDependencyBlockers(admission);
+            if (blockers.length > 0) {
+                throw new Error(`Task ${task.id} cannot be verified: ${blockers.join("; ")} No checks started.`);
+            }
         }
         const ownerMismatch = Boolean(ownerAgent) && task.owner !== "none" && task.owner !== ownerAgent.id;
         const ownerlessTask = task.owner === "none";
@@ -8592,7 +8774,12 @@ export function renderTaskDeps(result) {
             const status = prereq.state === "done" ? "[done]"
                 : prereq.state === "canceled" || prereq.state === "blocked" ? `[${prereq.state}]`
                     : `[${prereq.state}]`;
-            lines.push(`  - ${prereq.id} ${status}${archiveTag} ${prereq.title}`);
+            const requirement = prereq.requiredOutcome
+                ? ` requires=${prereq.requiredOutcome}${prereq.observedOutcome ? ` observed=${prereq.observedOutcome}` : ""}${prereq.satisfied === false ? " blocked" : ""}`
+                : "";
+            lines.push(`  - ${prereq.id} ${status}${archiveTag} ${prereq.title}${requirement}`);
+            if (prereq.blocker)
+                lines.push(`    ${prereq.blocker}`);
         }
     }
     lines.push("");
@@ -8618,6 +8805,13 @@ export function renderTaskDeps(result) {
         lines.push("Cycle issues:");
         for (const c of result.cycleIssues) {
             lines.push(`  - ${c}`);
+        }
+        lines.push("");
+    }
+    if (result.blockers && result.blockers.length > 0) {
+        lines.push("Admission blockers:");
+        for (const blocker of result.blockers) {
+            lines.push(`  - ${blocker}`);
         }
         lines.push("");
     }

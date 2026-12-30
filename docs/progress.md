@@ -6,6 +6,31 @@ The [implementation handoff](handoff/v0.6.13.md) covers 0458–0483.
 Keep v0.6.12 as the validated installation until separate qualification
 and promotion. Require consumer scenarios and paired measurements before freeze.
 
+### 0472 · Conditional outcome admission
+
+Dependency edges support opt-in `id:qualified|rejected|inconclusive` syntax
+while ordinary edges retain legacy done-only behavior. Parsing, creation and
+lint reject malformed IDs, duplicate or incompatible requirements, unknown
+results, missing parents and cycles; the requirement is part of the material
+contract hash. One shared evaluator resolves edges for next-task/status,
+API/CLI graph inspection, workspace planning and preparation, claim, work,
+dogfood, standalone review, verification planning/execution, gate, recovery to
+a new owner and historical replay. It reports the parent, required outcome and
+observed result, rechecks freshness at mutation boundaries, and includes
+admission state in branch plan IDs so changed parents invalidate positive
+plans. Release-only recovery remains available.
+
+Named `0613-0472` regressions in `src/core/tasks/task.test.ts` and
+`src/cli/cli.test.ts` cover the qualified three-task chain, rejected,
+inconclusive, missing, stale, canceled, ordinary done and archived parents,
+epoch-amended evidence, edited archived replacement refusal, blocked
+claim/workspace/work/verification/review/dogfood/recovery paths, plan
+invalidation, legacy ordinary edges, API `requiredOutcome` output, CLI
+`task deps` blockers and create/lint validation. Archived parent completion
+replay now accepts the active baseline card path while still checking the
+pinned contract. Older-reader downgrade limits are documented in task-system guidance
+and ADR-0167; the older-reader matrix is repeated in 0478.
+
 ### 0471 · Explicit investigation outcomes
 
 Opt-in `Outcome` task sections declare exactly one of `qualified`, `rejected`,

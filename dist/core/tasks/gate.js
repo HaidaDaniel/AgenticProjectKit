@@ -2,7 +2,7 @@ import { renderScopeAttribution } from "./attribution.js";
 import { withDiagnosticSnapshot } from "./diagnostics.js";
 import { relative } from "node:path";
 import { listAgents, } from "../agents/index.js";
-import { allTaskFiles, assessCompletionGitTree, assessTaskContractPin, captureTaskScope, captureTaskEvidenceSubject, currentTaskAttributionApproval, findTaskFile, getTaskVerification, loadTaskFile, normalizeRepoPath, proveTaskCompletionOwner, readTaskBaseline, readMergedTaskBaselineHistory, readTaskBaselineLocations, sameEvidenceCandidate, validatePinnedCommitProvenance, verifyTaskFileScope, } from "./index.js";
+import { allTaskFiles, assessCompletionGitTree, assessTaskContractPin, captureTaskScope, captureTaskEvidenceSubject, currentTaskAttributionApproval, evaluateTaskDependencyAdmission, findTaskFile, getTaskVerification, loadTaskFile, normalizeRepoPath, proveTaskCompletionOwner, readTaskBaseline, readMergedTaskBaselineHistory, readTaskBaselineLocations, sameEvidenceCandidate, validatePinnedCommitProvenance, verifyTaskFileScope, } from "./index.js";
 import { compareTaskEvidenceFreshness, validCompletionExclusions, readTaskEvidenceWithSources, } from "./evidence.js";
 import { assessTaskHumanDecisions, assessTaskReviews, listTaskHumanDecisions, listTaskReviews, MAX_HUMAN_REVIEW_GRANT_PASSES, TASK_DECISION_RESOLVED_BLOCKER, } from "./review.js";
 import { MAX_EFFECTIVE_REVIEW_PASSES, resolveTaskPolicy, } from "./policy.js";
@@ -530,11 +530,12 @@ async function evaluateDoneTaskCompletionGate(options, task, taskPath) {
         return historicalBlockedResult(task, subject, [`The persisted completion record for task ${task.id} is not bound to a committed Git candidate (repository=${subject.repository}, head=${headSha ?? "none"}); historical completion fails closed.`], diagnostics);
     }
     const taskRelativePath = normalizeRepoPath(relative(options.rootDirectory, taskPath));
+    const activeTaskRelativePath = taskRelativePath.replace(/^(.*\/)archive\/([^/]+)$/, "$1$2");
     const baseline = [...baselineHistory]
         .filter((record) => (record.repository === "git"
         && record.baselineId === subject.baselineId
         && ((record.phase ?? "claim") === "claim" || record.phase === "epoch")
-        && record.taskFile === taskRelativePath))
+        && (record.taskFile === taskRelativePath || record.taskFile === activeTaskRelativePath)))
         .at(-1);
     if (!baseline) {
         const locations = await readTaskBaselineLocations(options.rootDirectory, task.id, options.diagnosticSnapshot);
@@ -550,7 +551,7 @@ async function evaluateDoneTaskCompletionGate(options, task, taskPath) {
         await proveTaskCompletionOwner({
             rootDirectory: options.rootDirectory,
             taskId: task.id,
-            taskFile: taskRelativePath,
+            taskFile: baseline.taskFile,
             baselineId: baseline.baselineId,
             owner: completion.agent,
             headSha,
@@ -827,6 +828,16 @@ async function evaluateCompletionGateForCandidate(options, candidate, historical
         }
     }
     const dependencies = [];
+    const conditionalDependencies = task.dependsOn.filter((dependency) => task.dependencyOutcomes?.[dependency] !== undefined);
+    let dependencyAdmission;
+    if (conditionalDependencies.length > 0) {
+        dependencyAdmission = await evaluateTaskDependencyAdmission({
+            rootDirectory: options.rootDirectory,
+            taskDirectory: options.taskDirectory,
+            task,
+            ...(options.diagnosticSnapshot ? { diagnosticSnapshot: options.diagnosticSnapshot } : {}),
+        });
+    }
     if (snapshot !== undefined) {
         // 0363: The dependency set declared at completion is snapshotted. The live
         // task-file declaration must still match (the contract pin also covers
@@ -837,7 +848,26 @@ async function evaluateCompletionGateForCandidate(options, candidate, historical
             blockers.push(`The completion-time snapshot for task ${task.id} lists dependencies [${snapshot.dependencyIds.join(",") || "none"}] that do not match the task's declared dependencies [${declared.join(",") || "none"}]; the snapshot is inconsistent and fails closed.`);
         }
         else {
-            dependencies.push(...declared);
+            for (const dependency of declared) {
+                const conditional = conditionalDependencies.includes(dependency);
+                if (!conditional) {
+                    dependencies.push(dependency);
+                    continue;
+                }
+                const admission = dependencyAdmission?.dependencies.find((entry) => entry.taskId === dependency);
+                if (admission?.satisfied)
+                    dependencies.push(dependency);
+                else
+                    blockers.push(admission?.blocker ?? `Dependency ${dependency} requires outcome ${task.dependencyOutcomes?.[dependency]}; admission proof is missing.`);
+            }
+        }
+    }
+    else if (dependencyAdmission) {
+        for (const admission of dependencyAdmission.dependencies) {
+            if (admission.satisfied)
+                dependencies.push(admission.taskId);
+            else if (admission.blocker)
+                blockers.push(admission.blocker);
         }
     }
     else {

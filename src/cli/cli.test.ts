@@ -7856,3 +7856,102 @@ test("0613-0471 CLI creates and records an explicit rejected outcome and refuses
     assert.match(invalidCreate.stderr, /--outcome must be one of/);
   });
 });
+
+
+test("0613-0472 CLI and API expose conditional edges and block rejected parents at admission", { timeout: 90_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    await initGitRepo(directory);
+    const git = (...args: string[]) => execFileAsync("git", args, { cwd: directory });
+    const ok = async (...args: string[]) => {
+      const result = await runCli(args, directory);
+      assert.equal(result.exitCode, 0, result.stderr + result.stdout);
+      return result.stdout;
+    };
+    await ok("agent", "register", "--id", "owner", "--platform", "generic", "--model", "fixture");
+    const createStudy = async (title: string, outcome: string) => {
+      const created = await runCli([
+        "task", "create", "--title", title, "--mode", "mvp", "--lane", "research",
+        "--scope", "docs", "--risk", "low", "--context", "README.md", "--allowed", "README.md",
+        "--outcome", outcome, "--verification", "true",
+      ], directory);
+      assert.equal(created.exitCode, 0, created.stderr + created.stdout);
+      const id = /Created: \.tasks\/(\d{4,})/.exec(created.stdout)?.[1];
+      assert.ok(id);
+      await git("add", "--", ".tasks");
+      await git("commit", "-qm", `task ${id}`);
+      await ok("claim", id, "--owner", "owner");
+      await writeFile(join(directory, "README.md"), `candidate ${id}\n`);
+      await git("add", "README.md");
+      await git("commit", "-qm", `candidate ${id}`);
+      await ok("task", "verify", id, "--owner", "owner");
+      const records = (await readFile(join(directory, ".agentic/evidence.jsonl"), "utf8"))
+        .trim().split("\n").map((line) => JSON.parse(line) as { id: string; taskId: string; type: string; result: string });
+      const passing = records.find((record) => record.taskId === id && record.type === "automated-test" && record.result === "pass");
+      assert.ok(passing);
+      await ok("task", "outcome", id, "--owner", "owner", "--result", outcome, "--evidence", passing.id);
+      await ok("done", id, "--owner", "owner");
+      await git("add", "--", ".tasks");
+      await git("commit", "-qm", `done ${id}`);
+      return id;
+    };
+    const rejected = await createStudy("Rejected Study", "rejected");
+    const qualified = await createStudy("Qualified Study", "qualified");
+    const createIntegration = async (title: string, depends: string) => {
+      const created = await runCli([
+        "task", "create", "--title", title, "--mode", "mvp", "--lane", "implementation",
+        "--scope", "docs", "--risk", "low", "--context", "README.md", "--allowed", "README.md",
+        "--outcome", "qualified", "--verification", "true", "--depends", depends,
+      ], directory);
+      assert.equal(created.exitCode, 0, created.stderr + created.stdout);
+      const id = /Created: \.tasks\/(\d{4,})/.exec(created.stdout)?.[1];
+      assert.ok(id);
+      return id;
+    };
+    const blocked = await createIntegration("Blocked Integration", `${rejected}:qualified`);
+    const allowed = await createIntegration("Allowed Integration", `${qualified}:qualified`);
+    await git("add", "--", ".tasks");
+    await git("commit", "-qm", "integration tasks");
+    const blockedDeps = await runCli(["task", "deps", blocked], directory);
+    assert.equal(blockedDeps.exitCode, 0, blockedDeps.stderr);
+    assert.match(blockedDeps.stdout, /requires=qualified observed=rejected blocked/);
+    assert.match(blockedDeps.stdout, /Admission blockers:/);
+    const allowedDeps = await runCli(["task", "deps", allowed], directory);
+    assert.equal(allowedDeps.exitCode, 0, allowedDeps.stderr);
+    assert.match(allowedDeps.stdout, /requires=qualified observed=qualified/);
+    assert.doesNotMatch(allowedDeps.stdout, /Admission blockers:/);
+    const next = await runCli(["next-task"], directory);
+    assert.equal(next.exitCode, 0, next.stderr);
+    assert.match(next.stdout, new RegExp(`Task: ${allowed}`));
+    assert.doesNotMatch(next.stdout, new RegExp(`Task: ${blocked}`));
+    const inspected = await runCli(["tasks", "inspect", "--ids", `${blocked},${allowed}`, "--include", "deps", "--json"], directory);
+    assert.equal(inspected.exitCode, 0, inspected.stderr);
+    const snapshot = JSON.parse(inspected.stdout) as { tasks: Array<{ id: string; deps?: { prerequisites: Array<{ id: string; requiredOutcome?: string }> } }> };
+    assert.equal(snapshot.tasks.find((task) => task.id === blocked)?.deps?.prerequisites[0]?.requiredOutcome, "qualified");
+    assert.equal(snapshot.tasks.find((task) => task.id === allowed)?.deps?.prerequisites[0]?.requiredOutcome, "qualified");
+    const refused = await runCli(["claim", blocked, "--owner", "owner"], directory);
+    assert.equal(refused.exitCode, 1);
+    assert.match(refused.stderr, /requires outcome qualified, observed rejected/);
+    assert.equal((await runCli(["claim", allowed, "--owner", "owner"], directory)).exitCode, 0);
+    const badUnknown = await runCli([
+      "task", "create", "--title", "Bad Unknown", "--mode", "mvp", "--lane", "research",
+      "--scope", "docs", "--risk", "low", "--context", "README.md", "--allowed", "README.md",
+      "--verification", "true", "--depends", `${rejected}:maybe`,
+    ], directory);
+    assert.equal(badUnknown.exitCode, 1);
+    assert.match(badUnknown.stderr, /unknown outcome requirement/);
+    const badDuplicate = await runCli([
+      "task", "create", "--title", "Bad Duplicate", "--mode", "mvp", "--lane", "research",
+      "--scope", "docs", "--risk", "low", "--context", "README.md", "--allowed", "README.md",
+      "--verification", "true", "--depends", `${rejected}:qualified,${rejected}:rejected`,
+    ], directory);
+    assert.equal(badDuplicate.exitCode, 1);
+    assert.match(badDuplicate.stderr, /duplicate or incompatible outcome requirement/);
+    const blockedCard = `.tasks/${blocked}-blocked-integration.md`;
+    const original = await readFile(join(directory, blockedCard), "utf8");
+    await writeFile(join(directory, blockedCard), original.replace(`Depends on: ${rejected}:qualified`, `Depends on: ${rejected}:qualified,${rejected}:rejected`));
+    const lint = await runCli(["lint", "--json"], directory);
+    assert.equal(lint.exitCode, 1);
+    assert.match(lint.stdout, /duplicate or incompatible outcome requirement/);
+    await writeFile(join(directory, blockedCard), original);
+  });
+});

@@ -15,7 +15,7 @@ import { cleanupPreparedWorkerReview, prepareTaskReview, recordTaskReview, withT
 import { directBranchAdmission, recheckBranchPlan } from "../workspaces/branch-plan.js";
 import { withCommonTaskLock } from "../tasks/common-lock.js";
 import { claimTask, requireTaskActor, reviewTask } from "../tasks/workflow.js";
-import { readTaskBaselineHistory, renderTaskMarkdown, assessTaskContractPin, taskContractSnapshot, findTaskFile, loadTaskFile, withTaskMutationLock } from "../tasks/index.js";
+import { readTaskBaselineHistory, renderTaskMarkdown, assessTaskContractPin, taskContractSnapshot, findTaskFile, loadTaskFile, withTaskMutationLock, conditionalDependencyBlockers, evaluateTaskDependencyAdmission } from "../tasks/index.js";
 import { createWorkerPackage, parseWorkerPackage, parseWorkerResult, serializeWorkerPackage, validateWorkerRunId, validateWorkerInputs, WORKER_PROTOCOL, WORKER_ROLES, WORKER_STATUSES, } from "./contract.js";
 import { readActiveWorkerSession, withWorkerReviewLifecycleLock, WORK_SESSION_DIRECTORY } from "./session.js";
 export * from "./contract.js";
@@ -776,6 +776,17 @@ async function issueCoordinatedWork(options, budgetHeld, branchPlan, plan) {
     requireTaskActor(agent.id);
     const taskFile = await findTaskFile(options.rootDirectory, options.taskId, config.taskDirectory);
     let { task } = await loadTaskFile(taskFile);
+    if (task.dependsOn.length > 0) {
+        const admission = await evaluateTaskDependencyAdmission({
+            rootDirectory: options.rootDirectory,
+            taskDirectory: config.taskDirectory,
+            task,
+        });
+        const blockers = conditionalDependencyBlockers(admission);
+        if (blockers.length > 0) {
+            throw new Error(`Task ${task.id} cannot be admitted: ${blockers.join("; ")}`);
+        }
+    }
     const role = options.role ?? await resolveWorkRole(options.rootDirectory, task);
     if (!role) {
         throw new Error(`Task ${task.id} has no pending worker role; run apk task gate ${task.id} or apk done ${task.id} --owner ${options.owner}.`);

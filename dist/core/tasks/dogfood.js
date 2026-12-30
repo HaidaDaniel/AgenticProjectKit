@@ -5,7 +5,7 @@ import { resolveContainedAgenticPath } from "../config/paths.js";
 import { withLifecycleAdmission } from "../repository/lifecycle-publication.js";
 import { withCommonTaskLock } from "./common-lock.js";
 import { appendTaskEvidence, readTaskEvidence, } from "./evidence.js";
-import { captureTaskEvidenceSubject, captureTaskScope, findTaskFile, loadTaskFile, readTaskBaseline, taskContractSnapshot, parseTaskContractSnapshot, withTaskMutationLock, } from "./index.js";
+import { captureTaskEvidenceSubject, captureTaskScope, conditionalDependencyBlockers, evaluateTaskDependencyAdmission, findTaskFile, loadTaskFile, readTaskBaseline, taskContractSnapshot, parseTaskContractSnapshot, withTaskMutationLock, } from "./index.js";
 import { claimTask, requireTaskActor } from "./workflow.js";
 export const DOGFOOD_SESSION_DIRECTORY = ".agentic/sessions/dogfood";
 export const DOGFOOD_PROTOCOL_VERSION = "dogfood-v1";
@@ -195,6 +195,17 @@ async function startAdmittedDogfoodSession(options) {
     if (task.state !== "todo" && ((task.state !== "doing" && task.state !== "review") || task.owner !== options.owner)) {
         throw new Error(`Task ${task.id} is ${task.state} owned by ${task.owner}; expected todo or task owned by ${options.owner}.`);
     }
+    if (task.dependsOn.length > 0) {
+        const admission = await evaluateTaskDependencyAdmission({
+            rootDirectory: options.rootDirectory,
+            taskDirectory: options.taskDirectory,
+            task,
+        });
+        const blockers = conditionalDependencyBlockers(admission);
+        if (blockers.length > 0) {
+            throw new Error(`Task ${task.id} cannot be admitted: ${blockers.join("; ")}`);
+        }
+    }
     // The dogfood result carries both the task and its subject as evidence.
     requireSingleLine(task.id, "dogfood evidence task id", 160);
     const expectedContract = taskContractSnapshot(task);
@@ -233,6 +244,17 @@ async function startAdmittedDogfoodSession(options) {
         const current = (await loadTaskFile(taskFile)).task;
         if (current.owner !== options.owner || current.state !== task.state || taskContractSnapshot(current) !== expectedContract) {
             throw new Error("Dogfood task changed before session publication.");
+        }
+        if (current.dependsOn.length > 0) {
+            const currentAdmission = await evaluateTaskDependencyAdmission({
+                rootDirectory: options.rootDirectory,
+                taskDirectory: options.taskDirectory,
+                task: current,
+            });
+            const blockers = conditionalDependencyBlockers(currentAdmission);
+            if (blockers.length > 0) {
+                throw new Error(`Task ${task.id} cannot be admitted: ${blockers.join("; ")}`);
+            }
         }
         await checkDestination();
         await mkdir(directory, { recursive: true });

@@ -28,6 +28,8 @@ import { readTaskEvidenceWithSources } from "./evidence.js";
 import { isGateEligibleEvidence } from "./gate.js";
 import {
   ensureTaskBaseline,
+  conditionalDependencyBlockers,
+  evaluateTaskDependencyAdmission,
   findTaskFile,
   loadTaskFile,
   readTaskBaseline,
@@ -894,6 +896,19 @@ async function recoverAdmittedTaskClaim(options: RecoverTaskClaimOptions): Promi
           throw new TaskClaimRecoveryError([
             `Task ${task.id} ownership changed from the expected ${options.fromOwner} to ${task.owner}; recovery fails closed.`,
           ]);
+        }
+        if (options.toOwner !== undefined && task.dependsOn.length > 0) {
+          const admission = await evaluateTaskDependencyAdmission({
+            rootDirectory: options.rootDirectory,
+            taskDirectory: options.taskDirectory,
+            task,
+          });
+          const blockers = conditionalDependencyBlockers(admission);
+          if (blockers.length > 0) {
+            throw new TaskClaimRecoveryError([
+              `Task ${task.id} cannot be recovered to a new owner: ${blockers.join("; ")}`,
+            ]);
+          }
         }
         const orphanReservation = task.state === "todo" && task.owner === "none" && current.reservation !== undefined;
         if (task.state !== "doing" && task.state !== "review" && task.state !== "blocked" && !orphanReservation) {

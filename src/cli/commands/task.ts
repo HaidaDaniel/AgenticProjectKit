@@ -38,6 +38,7 @@ import {
   renderTaskPolicy,
   renderTaskDeps,
   renderTaskEvidence,
+  evaluateTaskDependencyAdmission,
   renderTaskCompletionGate,
   projectTaskGateJson,
   renderTaskProvenance,
@@ -245,7 +246,7 @@ const TASK_CREATE_HELP_TEXT = [
   "  --verification <csv>    Comma-separated legacy verification commands; normalized to required local deterministic checks.",
   "  --verification-json <json>  Structured checks; use apkOperation lint|doctor|sync-check|status for local read-only APK checks, or command for host tools; use short evidenceRef (legacy evidence alias) for locators and summary for bounded narrative.",
   "  --goal <text>           Task goal text (default: title).",
-  "  --depends <csv>         Comma-separated dependency task ids.",
+  "  --depends <csv>         Comma-separated dependency task ids; use <id>:<qualified|rejected|inconclusive> for a conditional outcome requirement.",
   "  --tags <csv>            Comma-separated tags.",
   "  --parallel              Mark task as parallel (default: false).",
   "  --forbidden <csv>       Comma-separated forbidden file paths.",
@@ -661,6 +662,27 @@ async function runDepsSubcommand(argv: string[]): Promise<number> {
 
   if (!result) {
     throw new Error(`Task file not found for id: ${taskId}`);
+  }
+  const loaded = await loadTaskFile(taskFile);
+  if (loaded.task.dependsOn.length > 0) {
+    const admission = await evaluateTaskDependencyAdmission({
+      rootDirectory,
+      taskDirectory: config.taskDirectory,
+      task: loaded.task,
+      files,
+      archivedFiles: archived,
+    });
+    result.prerequisites = result.prerequisites.map((prerequisite) => {
+      const entry = admission.dependencies.find((dependency) => dependency.taskId === prerequisite.id);
+      return entry ? {
+        ...prerequisite,
+        ...(entry.requiredOutcome ? { requiredOutcome: entry.requiredOutcome } : {}),
+        ...(entry.observedOutcome ? { observedOutcome: entry.observedOutcome } : {}),
+        satisfied: entry.satisfied,
+        ...(entry.blocker ? { blocker: entry.blocker } : {}),
+      } : prerequisite;
+    });
+    result.blockers = admission.blockers;
   }
 
   console.log(renderTaskDeps(result));

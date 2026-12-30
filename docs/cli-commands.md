@@ -57,7 +57,7 @@ The command synopsis and option list below are rendered from `src/cli/command-re
 - `apkit collaboration inspect --repository <owner/project> --baseline <commit> --expect <packet-sha256> [--json]` - inspect one bounded contribution envelope on stdin without applying or verifying any edit.
 - `apkit block <task-id> --owner <agent-id> [--reason <text>]` - block a task with an optional reason.
 - `apkit cancel <task-id> --owner <agent-id> [--reason <text>]` - cancel a task with an optional reason.
-- `apkit claim <task-id> --owner <agent-id>` - claim a todo task and capture its task baseline; another doing/review task in the same checkout must be released first, or work must use the coordinator `workspaces prepare` path.
+- `apkit claim <task-id> --owner <agent-id>` - claim a todo task and capture its task baseline; conditional outcome prerequisites are rechecked at admission, and another doing/review task in the same checkout must be released first or work must use the coordinator `workspaces prepare` path.
 - `apkit context <task-id> [--level 1|2|3] [--budget <units>] [--section <heading>]` - select task context; budget units approximate tokens, section emits exact heading excerpts, and required files are never dropped.
 - `apkit done <task-id> --owner <agent-id>` - evaluate the completion gate and record completion evidence; there is no force bypass.
 - `apkit upgrade check --json` - preview a target build against local contracts and installation metadata without writing.
@@ -75,7 +75,7 @@ The command synopsis and option list below are rendered from `src/cli/command-re
 - `apkit language reset` - remove the local preference and use the English fallback.
 - `apkit lint [--json]` - run read-only contract lint; JSON output is stable for automation.
 - `apkit mode [mode]` - inspect or set the repository's current workflow mode.
-- `apkit next-task` - select a todo task whose dependencies are complete.
+- `apkit next-task` - select a todo task whose dependencies are complete and whose conditional outcome requirements are proven.
 - `apkit perf start --label <label>` - start an opt-in local performance session; APK invocations are recorded automatically.
 - `apkit perf status` - show the active local performance session.
 - `apkit perf stop` - stop the active local performance session.
@@ -106,7 +106,7 @@ The command synopsis and option list below are rendered from `src/cli/command-re
 - `apkit sync [agent] [--write]` - check generated files by default; write missing or stale files only with `--write`.
 - `apkit task archive <task-id> [--preview|--apply]` - preview or archive a done or canceled task with literal-reference safety checks.
 - `apkit task archive --all [--preview|--apply]` - preview or archive all eligible terminal tasks, skipping unsafe moves with reasons.
-- `apkit task deps <task-id>` - inspect prerequisites, dependents, and graph problems.
+- `apkit task deps <task-id>` - inspect prerequisites, dependents, graph problems, and conditional outcome requirements with observed versus required results.
 - `apkit task evidence <task-id>` - list bounded evidence references and subject identities, including explicit outcome records and their accepted evidence ids.
 - `apkit task lock status [--kind <task|evidence>] [--json]` - inspect task/evidence lock ownership and liveness.
 - `apkit task lock recover --kind <task|evidence> [--force]` - recover a confirmed-dead lock; uncertain metadata requires `--force` and independent operator inspection.
@@ -127,7 +127,7 @@ The command synopsis and option list below are rendered from `src/cli/command-re
 - `apkit task create --title <title> --scope <csv> --allowed <csv> [--type <name>|--template <name>] [--mode <mode>] [--lane <lane>] [--risk <risk>] [--context <csv>] [--forbidden <csv>] [--depends <csv>] [--parallel] [--tags <csv>] [--verification <csv>] [--verification-json <json>] [--lists-json <json>] [--goal <text>] [--steps <csv>] [--acceptance <csv>] [--docs <csv>] [--notes <csv>] [--assumptions <csv>] [--invariants <csv>] [--required-evidence <csv>] [--review-questions <csv>] [--counterexample-searches <csv>] [--outcome <qualified|rejected|inconclusive>]` - generate a validated task file. Supply each option once. Explicit values override typed template defaults.
 - `apkit tasks [--all] [--state <state>] [--owner <agent-id>] [--json]` - list active tasks or filter the complete lifecycle set; json emits a machine-readable projection.
 - `apkit tasks inspect <--all|--ids ids> [--include <deps,policy,context>] [--level 1|2|3] [--open] [--json]` - read one versioned JSON snapshot of task summaries, dependencies, policy and context paths.
-- `apkit work <task-id> --owner <agent-id> --target <agent> [--resource <worker-id>] [--role implement|review|fix|verify] [--level 1|2|3|auto] [--budget <units>] [--expect-input <digest>] [--write-session] [--json]` - claim or continue a task and persist an `apk-worker-v1` package; this does not launch an agent.
+- `apkit work <task-id> --owner <agent-id> --target <agent> [--resource <worker-id>] [--role implement|review|fix|verify] [--level 1|2|3|auto] [--budget <units>] [--expect-input <digest>] [--write-session] [--json]` - claim or continue a task and persist an `apk-worker-v1` package; conditional outcome admission is checked before issuance and this does not launch an agent.
 - `apkit work preview <task-id> --owner <agent-id> --target <agent> [--resource <worker-id>] [--role implement|review|fix|verify] [--level 1|2|3|auto] [--budget <units>] [--json]` - inspect worker inputs, costs, outputs and a digest without claiming or issuing a session.
 - `apkit work result <task-id> --owner <agent-id> --run-id <run-id> --role <implement|review|fix|verify> --status <completed|failed|changes_requested> [--commit-id <sha>] [--diff-id <id>] [--evidence-json <json>] [--finding <text>] [--reason <text>] [--json]` - submit a result for the exact activated worker run; results do not replace canonical verification or review evidence. A completed review pass requires each optional finding and reason to be one line starting with `advisory: `; report defects as changes_requested with a reason.
 - `apkit work result <task-id> --owner <agent-id> --result-json <json> [--json]` - submit the complete JSON-compatible result instead of individual result fields; never combine it with conflicting or duplicate result options.

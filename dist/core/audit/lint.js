@@ -400,7 +400,7 @@ export async function lintRepositoryContracts(rootDirectory) {
     for (const issue of dependencyIssues) {
         addFinding(findings, {
             level: "error",
-            code: issue.kind === "cycle" ? "dependency-cycle" : "dependency-missing",
+            code: issue.kind === "cycle" ? "dependency-cycle" : issue.kind === "requirement" ? "dependency-requirement-invalid" : "dependency-missing",
             area: "dependencies",
             message: issue.message,
             taskId: issue.taskId,

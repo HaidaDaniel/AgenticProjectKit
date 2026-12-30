@@ -33,6 +33,8 @@ import {
   pausedCompletionIssue,
   findTaskFile,
   ensureTaskBaseline,
+  conditionalDependencyBlockers,
+  evaluateTaskDependencyAdmission,
   loadTaskFile,
   normalizeRepoPath,
   proveTaskCompletionOwner,
@@ -362,6 +364,19 @@ export function requireTaskActor(owner: string): void {
   }
 }
 
+async function requireDependencyAdmission(
+  rootDirectory: string,
+  taskDirectory: string,
+  task: ProjectTask,
+): Promise<void> {
+  if (task.dependsOn.length === 0) return;
+  const admission = await evaluateTaskDependencyAdmission({ rootDirectory, taskDirectory, task });
+  const blockers = conditionalDependencyBlockers(admission);
+  if (blockers.length > 0) {
+    throw new Error(`Task ${task.id} cannot be admitted: ${blockers.join("; ")}`);
+  }
+}
+
 export async function claimTask(options: TaskTransitionOptions & {
   beforeReservation?: () => Promise<void>;
   onClaimRecorded?: (id: string) => void;
@@ -389,6 +404,7 @@ export async function claimTask(options: TaskTransitionOptions & {
           throw new Error("Task contract changed during preflight. Retry with the current contract.");
         }
         recheckBranchPlan(before, await directBranchAdmission(options.rootDirectory, task.id), options);
+        await requireDependencyAdmission(options.rootDirectory, options.taskDirectory, task);
         await options.beforeReservation?.();
         const acquired = await acquireTaskReservationDetailed(options.rootDirectory, task.id, options.owner);
         // An existing reservation belongs to its original claim and cannot
@@ -492,9 +508,10 @@ export async function blockTask(options: TaskTransitionOptions): Promise<Project
 }
 
 export async function reviewTask(options: TaskTransitionOptions): Promise<ProjectTask> {
-  return (options.coordinationHeld ? transitionLocked : transition)(options, "review", (task) => {
+  return (options.coordinationHeld ? transitionLocked : transition)(options, "review", async (task) => {
     requireState(task, ["doing"]);
     requireOwner(task, options.owner);
+    await requireDependencyAdmission(options.rootDirectory, options.taskDirectory, task);
     return {
       ...task,
       state: "review",

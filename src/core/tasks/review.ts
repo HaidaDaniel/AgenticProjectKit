@@ -11,7 +11,9 @@ import {
   loadTaskFile,
   readTaskBaseline,
   captureTaskScope,
+  conditionalDependencyBlockers,
   currentTaskAttributionApproval,
+  evaluateTaskDependencyAdmission,
   validateTaskAttributionApproval,
   type ProjectTask,
 } from "./index.js";
@@ -412,6 +414,17 @@ async function prepareTaskReviewAdmitted(options: Parameters<typeof prepareTaskR
   const taskPath = await findTaskFile(options.rootDirectory, options.taskId, options.taskDirectory);
   const { task } = await loadTaskFile(taskPath);
   requireReviewableTask(task, reviewer.id);
+  if (task.dependsOn.length > 0) {
+    const admission = await evaluateTaskDependencyAdmission({
+      rootDirectory: options.rootDirectory,
+      taskDirectory: options.taskDirectory,
+      task,
+    });
+    const blockers = conditionalDependencyBlockers(admission);
+    if (blockers.length > 0) {
+      throw new Error(`Task ${task.id} cannot be admitted for review: ${blockers.join("; ")}`);
+    }
+  }
   const resourceCostClass = await resolveReviewResourceCostClass(options);
   await assertReviewBudgetAllowsRecord({
     rootDirectory: options.rootDirectory,
@@ -459,6 +472,17 @@ async function prepareTaskReviewAdmitted(options: Parameters<typeof prepareTaskR
     throw new Error(`Review run origin binding is malformed: ${preparedRunId}.`);
   }
   await withWorkerReviewLifecycleLock(options.rootDirectory, task.id, preparedRunId, async () => {
+    if (task.dependsOn.length > 0) {
+      const currentAdmission = await evaluateTaskDependencyAdmission({
+        rootDirectory: options.rootDirectory,
+        taskDirectory: options.taskDirectory,
+        task,
+      });
+      const blockers = conditionalDependencyBlockers(currentAdmission);
+      if (blockers.length > 0) {
+        throw new Error(`Task ${task.id} cannot be admitted for review: ${blockers.join("; ")}`);
+      }
+    }
     await writePreparedReview(options.rootDirectory, {
       protocol: "review-v1",
       reviewRunId: preparedRunId,

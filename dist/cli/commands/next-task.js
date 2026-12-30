@@ -1,6 +1,6 @@
 import { relative, resolve } from "node:path";
 import { readAgenticConfigFile } from "../../core/config/index.js";
-import { listArchivedTaskFiles, listTaskFiles, renderNextTask, selectNextTask, } from "../../core/tasks/index.js";
+import { listArchivedTaskFiles, listTaskFiles, renderNextTask, selectNextTaskWithAdmission, } from "../../core/tasks/index.js";
 const NEXT_TASK_HELP_TEXT = [
     "Agentic Project Kit",
     "",
@@ -37,7 +37,7 @@ export async function runNextTaskCommand(argv) {
             listTaskFiles(rootDirectory, config.taskDirectory),
             listArchivedTaskFiles(rootDirectory, config.taskDirectory),
         ]);
-        const selection = selectNextTask(files, archived);
+        const selection = await selectNextTaskWithAdmission(rootDirectory, config.taskDirectory, files, archived);
         console.log(renderNextTask(withRelativePath(rootDirectory, selection)));
         return 0;
     }

@@ -5,7 +5,7 @@ import { readAgenticConfigFile } from "../../core/config/index.js";
 import { resolveContainedAgenticPath, resolveContainedRepositoryPath } from "../../core/config/paths.js";
 import { getTaskTemplate, resolveTaskTemplateType, TASK_TEMPLATE_TYPES, } from "../../core/templates/task-templates.js";
 import { TASK_HUMAN_DECISIONS, MAX_HUMAN_REVIEW_GRANT_PASSES, recordTaskHumanDecision, renderTaskHumanDecisionResult, cancelTask, previewTaskContractAmendment, startTaskEpoch, recordTaskOutcome, } from "../../core/tasks/index.js";
-import { archiveAllTasks, archiveTask, previewArchiveTask, previewArchiveTasks, buildTaskProvenance, buildTaskDeps, createTask, evaluateTaskCompletionGate, findTaskFile, listArchivedTaskFiles, listTaskFiles, loadTaskFile, readTaskEvidence, renderTaskPolicy, renderTaskDeps, renderTaskEvidence, renderTaskCompletionGate, projectTaskGateJson, renderTaskProvenance, renderTaskVerifyResult, renderRecordManualVerificationResult, recordManualVerification, renderDogfoodResult, renderDogfoodSession, recordDogfoodResult, resolveTaskPolicy, startDogfoodSession, TASK_MODES, TASK_OUTCOMES, TASK_RISKS, TASK_VERIFICATION_PROFILES, PACKAGED_DIST_CHECK_ID, mayIncludePackagedSource, repositoryPackagedDistContract, normalizeVerificationCommands, taskPathPatternMayMatchDistOutput, planTaskVerification, verifyTask, } from "../../core/tasks/index.js";
+import { archiveAllTasks, archiveTask, previewArchiveTask, previewArchiveTasks, buildTaskProvenance, buildTaskDeps, createTask, evaluateTaskCompletionGate, findTaskFile, listArchivedTaskFiles, listTaskFiles, loadTaskFile, readTaskEvidence, renderTaskPolicy, renderTaskDeps, renderTaskEvidence, evaluateTaskDependencyAdmission, renderTaskCompletionGate, projectTaskGateJson, renderTaskProvenance, renderTaskVerifyResult, renderRecordManualVerificationResult, recordManualVerification, renderDogfoodResult, renderDogfoodSession, recordDogfoodResult, resolveTaskPolicy, startDogfoodSession, TASK_MODES, TASK_OUTCOMES, TASK_RISKS, TASK_VERIFICATION_PROFILES, PACKAGED_DIST_CHECK_ID, mayIncludePackagedSource, repositoryPackagedDistContract, normalizeVerificationCommands, taskPathPatternMayMatchDistOutput, planTaskVerification, verifyTask, } from "../../core/tasks/index.js";
 import { TASK_EVIDENCE_LOCK_PATH } from "../../core/tasks/evidence.js";
 import { applyHistoricalReconciliation, previewHistoricalReconciliation, renderTaskReconciliation, } from "../../core/tasks/reconciliation.js";
 import { classifyDuplicateTaskCompletions, inspectTaskClaim, recoverTaskClaim, renderDuplicateCompletionClassification, renderTaskClaimInspection, renderTaskClaimRecovery, } from "../../core/tasks/claim-recovery.js";
@@ -160,7 +160,7 @@ const TASK_CREATE_HELP_TEXT = [
     "  --verification <csv>    Comma-separated legacy verification commands; normalized to required local deterministic checks.",
     "  --verification-json <json>  Structured checks; use apkOperation lint|doctor|sync-check|status for local read-only APK checks, or command for host tools; use short evidenceRef (legacy evidence alias) for locators and summary for bounded narrative.",
     "  --goal <text>           Task goal text (default: title).",
-    "  --depends <csv>         Comma-separated dependency task ids.",
+    "  --depends <csv>         Comma-separated dependency task ids; use <id>:<qualified|rejected|inconclusive> for a conditional outcome requirement.",
     "  --tags <csv>            Comma-separated tags.",
     "  --parallel              Mark task as parallel (default: false).",
     "  --forbidden <csv>       Comma-separated forbidden file paths.",
@@ -534,6 +534,27 @@ async function runDepsSubcommand(argv) {
     const result = buildTaskDeps(files, taskId, relativePath, archived);
     if (!result) {
         throw new Error(`Task file not found for id: ${taskId}`);
+    }
+    const loaded = await loadTaskFile(taskFile);
+    if (loaded.task.dependsOn.length > 0) {
+        const admission = await evaluateTaskDependencyAdmission({
+            rootDirectory,
+            taskDirectory: config.taskDirectory,
+            task: loaded.task,
+            files,
+            archivedFiles: archived,
+        });
+        result.prerequisites = result.prerequisites.map((prerequisite) => {
+            const entry = admission.dependencies.find((dependency) => dependency.taskId === prerequisite.id);
+            return entry ? {
+                ...prerequisite,
+                ...(entry.requiredOutcome ? { requiredOutcome: entry.requiredOutcome } : {}),
+                ...(entry.observedOutcome ? { observedOutcome: entry.observedOutcome } : {}),
+                satisfied: entry.satisfied,
+                ...(entry.blocker ? { blocker: entry.blocker } : {}),
+            } : prerequisite;
+        });
+        result.blockers = admission.blockers;
     }
     console.log(renderTaskDeps(result));
     return 0;

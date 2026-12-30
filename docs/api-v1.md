@@ -37,6 +37,16 @@ before scheduling an audit. A failed read has `complete: false`, no
 rows and a diagnostic code. Never turn a failed lookup into an empty queue.
 A successful read can still contain blocked work, cycles or missing parents.
 
+With `include: ["deps"]`, each prerequisite edge exposes an optional
+`requiredOutcome` (`qualified`, `rejected`, or `inconclusive`) for conditional
+dependency syntax `Depends on: <id>:<outcome>`. Ordinary edges omit it and keep
+the legacy done-only meaning. Inspection remains one read-only inventory with
+no Git, lifecycle-journal or evidence read; live admission and observed result
+blockers are resolved by the shared evaluator in status, CLI `task deps`,
+workspace preparation, claim, work, verification and gate paths. The CLI and
+API agree on the dependency graph, parent IDs, missing edges and cycle issues;
+observed outcomes remain lifecycle state rather than a second graph model.
+
 For another language, run the installed CLI once and decode stdout as JSON.
 
 ```sh

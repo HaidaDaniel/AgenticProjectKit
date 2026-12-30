@@ -15,6 +15,7 @@ import {
   captureTaskScope,
   captureTaskEvidenceSubject,
   currentTaskAttributionApproval,
+  evaluateTaskDependencyAdmission,
   findTaskFile,
   getTaskVerification,
   loadTaskFile,
@@ -840,12 +841,13 @@ async function evaluateDoneTaskCompletionGate(
   }
 
   const taskRelativePath = normalizeRepoPath(relative(options.rootDirectory, taskPath));
+  const activeTaskRelativePath = taskRelativePath.replace(/^(.*\/)archive\/([^/]+)$/, "$1$2");
   const baseline = [...baselineHistory]
     .filter((record) => (
       record.repository === "git"
       && record.baselineId === subject.baselineId
       && ((record.phase ?? "claim") === "claim" || record.phase === "epoch")
-      && record.taskFile === taskRelativePath
+      && (record.taskFile === taskRelativePath || record.taskFile === activeTaskRelativePath)
     ))
     .at(-1);
   if (!baseline) {
@@ -874,7 +876,7 @@ async function evaluateDoneTaskCompletionGate(
     await proveTaskCompletionOwner({
       rootDirectory: options.rootDirectory,
       taskId: task.id,
-      taskFile: taskRelativePath,
+      taskFile: baseline.taskFile,
       baselineId: baseline.baselineId,
       owner: completion.agent,
       headSha,
@@ -1175,6 +1177,16 @@ async function evaluateCompletionGateForCandidate(
   }
 
   const dependencies: string[] = [];
+  const conditionalDependencies = task.dependsOn.filter((dependency) => task.dependencyOutcomes?.[dependency] !== undefined);
+  let dependencyAdmission: Awaited<ReturnType<typeof evaluateTaskDependencyAdmission>> | undefined;
+  if (conditionalDependencies.length > 0) {
+    dependencyAdmission = await evaluateTaskDependencyAdmission({
+      rootDirectory: options.rootDirectory,
+      taskDirectory: options.taskDirectory,
+      task,
+      ...(options.diagnosticSnapshot ? { diagnosticSnapshot: options.diagnosticSnapshot } : {}),
+    });
+  }
   if (snapshot !== undefined) {
     // 0363: The dependency set declared at completion is snapshotted. The live
     // task-file declaration must still match (the contract pin also covers
@@ -1186,7 +1198,21 @@ async function evaluateCompletionGateForCandidate(
         `The completion-time snapshot for task ${task.id} lists dependencies [${snapshot.dependencyIds.join(",") || "none"}] that do not match the task's declared dependencies [${declared.join(",") || "none"}]; the snapshot is inconsistent and fails closed.`,
       );
     } else {
-      dependencies.push(...declared);
+      for (const dependency of declared) {
+        const conditional = conditionalDependencies.includes(dependency);
+        if (!conditional) {
+          dependencies.push(dependency);
+          continue;
+        }
+        const admission = dependencyAdmission?.dependencies.find((entry) => entry.taskId === dependency);
+        if (admission?.satisfied) dependencies.push(dependency);
+        else blockers.push(admission?.blocker ?? `Dependency ${dependency} requires outcome ${task.dependencyOutcomes?.[dependency]}; admission proof is missing.`);
+      }
+    }
+  } else if (dependencyAdmission) {
+    for (const admission of dependencyAdmission.dependencies) {
+      if (admission.satisfied) dependencies.push(admission.taskId);
+      else if (admission.blocker) blockers.push(admission.blocker);
     }
   } else {
     const allFiles = await allTaskFiles(options.rootDirectory, options.taskDirectory, options.diagnosticSnapshot);
