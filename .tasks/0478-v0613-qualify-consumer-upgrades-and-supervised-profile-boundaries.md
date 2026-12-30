@@ -1,7 +1,7 @@
 # Task 0478 - v0.6.13 Qualify consumer upgrades and supervised profile boundaries
 
-State: todo
-Owner: none
+State: done
+Owner: apk-v0613
 Mode: maintenance
 Lane: maintenance
 Scope: consumers,migration,qualification
