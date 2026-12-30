@@ -1,7 +1,7 @@
 # Task 0474 - v0.6.13 Compare task identities across pinned branches
 
-State: todo
-Owner: none
+State: done
+Owner: apk-v0613
 Mode: maintenance
 Lane: maintenance
 Scope: branches,inventory,tasks
