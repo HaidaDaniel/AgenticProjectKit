@@ -369,3 +369,34 @@ test("0613-0467 explicit child sources override discovery skips but never includ
     }
   });
 });
+
+test("0613-0468 worker context charges governance once, projects the claim and separates new outputs", async () => {
+  const { workerContextInputs } = await import("./context.js");
+  await withTempRepo(async directory => {
+    const taskFile = ".tasks/0007-context-task.md";
+    const decisions = "docs/decisions.md";
+    const input = "src/input.ts";
+    const plannedTask = "doing".repeat(10);
+    const task = { ...CONTEXT_TASK, dependsOn: ["0002"], contextFiles: [input, "src\\input.ts"],
+      allowedFiles: ["src/future.ts", input, "src/*.ts"] };
+    await writeFiles(directory, { [taskFile]: "todo", [input]: "🌗\r\n", [decisions]: "x".repeat(45679),
+      ".tasks/0002-dependency.md": "dependency", ".tasks/.apk.lock": "active", ".agentic/task-locks/x": "active" });
+    const base = { taskFile, plannedTask, budget: 20000 };
+    const full = await workerContextInputs(directory, task, 3, base);
+    assert.deepEqual(full.outputs, ["src/future.ts"]);
+    assert.ok(!full.context.files.includes("src/future.ts"));
+    assert.deepEqual(full.entries.filter(row => row.path === decisions).map(row => row.units), [11420]);
+    assert.deepEqual(full.entries.filter(row => row.path === input).map(row => row.units), [2]);
+    assert.equal(full.entries.find(row => row.path === taskFile)?.units, 13);
+    assert.equal(full.entries.find(row => row.path.includes("0002-"))?.reason, "declared dependency");
+    assert.equal(full.estimatedUnits, full.entries.reduce((sum, entry) => sum + entry.units, 0));
+    const overflow = await workerContextInputs(directory, task, 3, { ...base, budget: 100 });
+    assert.deepEqual(overflow.entries, full.entries.filter(entry => entry.tier === "required"));
+    assert.equal(overflow.context.diagnostics?.[0].requiredUnits, overflow.estimatedUnits);
+    const repeated = await workerContextInputs(directory, { ...task, contextFiles: [...task.contextFiles, decisions, decisions] }, 3, base);
+    assert.equal(repeated.estimatedUnits, full.estimatedUnits);
+    const legacy = await workerContextInputs(directory, task, 3, { taskFile, plannedTask });
+    assert.deepEqual(legacy.context, selectTaskContext(task, 3, { taskFile, includeModeGuidance: true }));
+    assert.equal(legacy.entries.find(row => row.path === "src/future.ts")?.units, 0);
+  });
+});

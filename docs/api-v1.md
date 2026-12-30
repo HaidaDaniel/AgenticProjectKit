@@ -62,3 +62,36 @@ a repository, start a worker, claim a task or publish evidence. Keep the
 original file for byte identity. Use the normal APK commands and current
 gate for lifecycle changes. Avoid private imports for new integrations.
 Legacy entry points remain available for existing consumers.
+
+## Preview worker inputs
+
+```js
+import { previewWork, WORK_PREVIEW_PROTOCOL } from "agentic-project-kit/dist/api/v1.js";
+
+const view = await previewWork({
+  rootDirectory: process.cwd(),
+  taskId: "0007",
+  owner: "writer",
+  target: "codex",
+  role: "implement",
+  level: 3,
+  budget: 16000,
+});
+if (view.protocol === WORK_PREVIEW_PROTOCOL && !view.diagnostics.length) {
+  console.log(view.inputId, view.files, view.estimatedUnits);
+}
+```
+
+Supply a registered owner, target and level (1, 2, 3 or `"auto"`).
+Optional fields are `role`, `resourceId` and `budget`. Invalid requests
+and inconsistent reads reject the promise. The resolved
+`apk-work-preview-v1` view includes the task, owner, resource if set,
+resolved level and role, selected files, per-file entries, output
+paths, total units, diagnostics and input digest. Check diagnostics
+before using the digest. File contents and handoff text stay local.
+
+Pass the same options to `work` with `--expect-input`. Compare the
+returned `preview` object directly and compare its `files` to
+`workerPackage.context.files`. Only issuance can provide an active
+run. Preview does not grant admission, issue credentials, consume a
+review pass or establish that the task is ready for completion.

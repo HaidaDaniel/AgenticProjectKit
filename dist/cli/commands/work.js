@@ -1,11 +1,12 @@
 import { resolve } from "node:path";
-import { parseWorkerRole, parseWorkerResult, parseWorkerStatus, recordWorkerResult, renderWorkResult, renderWorkerRunResult, startWork, WORKER_PROTOCOL, WORKER_ROLES, } from "../../core/work/index.js";
+import { parseWorkerRole, parseWorkerResult, parseWorkerStatus, recordWorkerResult, renderWorkResult, renderWorkerRunResult, startWork, previewWork, renderWorkPreview, WORKER_PROTOCOL, WORKER_ROLES, } from "../../core/work/index.js";
 import { readAgenticConfigFile } from "../../core/config/index.js";
 const WORK_HELP_TEXT = [
     "Agentic Project Kit",
     "",
     "Usage:",
-    `  apk work <task-id> --owner <agent-id> --target <agent> [--resource <worker-id>] [--role ${WORKER_ROLES.join("|")}] [--level 1|2|3|auto] [--write-session] [--json]`,
+    `  apk work <task-id> --owner <agent-id> --target <agent> [--resource <worker-id>] [--role ${WORKER_ROLES.join("|")}] [--level 1|2|3|auto] [--budget <units>] [--expect-input <digest>] [--write-session] [--json]`,
+    `  apk work preview <task-id> --owner <agent-id> --target <agent> [--resource <worker-id>] [--role ${WORKER_ROLES.join("|")}] [--level 1|2|3|auto] [--budget <units>] [--json]`,
     "  apk work result <task-id> --owner <agent-id> --run-id <run-id> --role <role> --status <status> [--finding <text>] [--reason <text>] [--json]",
     "  apk work result <task-id> --owner <agent-id> --result-json <json> [--json]",
     "",
@@ -23,7 +24,7 @@ const WORK_MIGRATION_TEXT = [
 function renderWorkHelp() {
     return `${WORK_HELP_TEXT}\n${WORK_MIGRATION_TEXT}`;
 }
-const WORK_VALUE_FLAGS = new Set(["--owner", "--target", "--resource", "--role", "--level"]);
+const WORK_VALUE_FLAGS = new Set(["--owner", "--target", "--resource", "--role", "--level", "--budget", "--expect-input"]);
 const RESULT_VALUE_FLAGS = new Set([
     "--owner", "--run-id", "--role", "--status", "--result-json", "--diff-id", "--evidence-json",
     "--commit-id", "--finding", "--reason",
@@ -85,11 +86,22 @@ export async function runWorkCommand(argv) {
         if (argv[0] === "result") {
             return await runWorkResultCommand(argv.slice(1));
         }
-        const knownFlags = new Set(["--owner", "--target", "--resource", "--role", "--level", "--write-session", "--json"]);
+        const preview = argv[0] === "preview";
+        if (preview)
+            argv = argv.slice(1);
+        const knownFlags = new Set([...WORK_VALUE_FLAGS, "--write-session", "--json"]);
+        if (preview) {
+            knownFlags.delete("--write-session");
+            knownFlags.delete("--expect-input");
+        }
         for (const arg of argv) {
             if (arg.startsWith("-") && !knownFlags.has(arg)) {
                 throw new Error(`Unknown option: ${arg}`);
             }
+        }
+        for (const flag of knownFlags) {
+            if (argv.indexOf(flag) !== argv.lastIndexOf(flag))
+                throw new Error(`Duplicate work option: ${flag}`);
         }
         const positional = positionalArgs(argv, WORK_VALUE_FLAGS);
         if (positional.length !== 1) {
@@ -105,8 +117,12 @@ export async function runWorkCommand(argv) {
             throw new Error("--target is required.");
         }
         const roleValue = readFlagValue(argv, "--role");
-        const result = await startWork({
-            onBranchWarning: (message) => console.error(message),
+        const rawBudget = readFlagValue(argv, "--budget");
+        if (rawBudget !== undefined && (!/^[1-9][0-9]*$/.test(rawBudget) || Number(rawBudget) > 1_000_000)) {
+            throw new Error("--budget must be an integer between 1 and 1000000.");
+        }
+        const options = {
+            ...(rawBudget === undefined ? {} : { budget: Number(rawBudget) }),
             rootDirectory: resolve(process.cwd()),
             taskId: positional[0],
             owner,
@@ -114,6 +130,15 @@ export async function runWorkCommand(argv) {
             ...(resourceId === undefined ? {} : { resourceId }),
             ...(roleValue === undefined ? {} : { role: parseWorkerRole(roleValue) }),
             level: parseLevel(readFlagValue(argv, "--level")),
+        };
+        if (preview) {
+            const view = await previewWork(options);
+            console.log(argv.includes("--json") ? JSON.stringify(view, null, 2) : renderWorkPreview(view));
+            return view.diagnostics.length ? 1 : 0;
+        }
+        const result = await startWork({
+            ...options, expectInput: readFlagValue(argv, "--expect-input"),
+            onBranchWarning: (message) => console.error(message),
             writeSession: argv.includes("--write-session"),
         });
         if (argv.includes("--json")) {
@@ -121,6 +146,7 @@ export async function runWorkCommand(argv) {
                 task: result.task.id,
                 runId: result.runId,
                 workerPackage: result.workerPackage,
+                ...(result.preview ? { preview: result.preview } : {}),
                 session: {
                     package: result.packagePath,
                     metadata: result.metadataPath,

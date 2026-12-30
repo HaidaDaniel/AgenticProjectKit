@@ -3171,3 +3171,18 @@ without an `exports` map. Even a wildcard map breaks CommonJS directory
 requests ending in a slash. Guarantee this single public subpath within
 the byte-verified distribution, check the manifest against redirects
 and test the packed module and CLI in a fresh offline consumer.
+
+## ADR-0164 - Guard optional worker budgets with the projected inputs
+
+Use one builder for read-only preview and guarded issuance. Estimate
+the planned lifecycle state and bind the original card separately.
+Bind the owner, target, resolved role and level, checkout, baseline
+history, raw configuration, selected files and any current fix handoff.
+Recheck under the task lock before a reservation or publication.
+A successful claim changes exactly the expected card and appends one
+claim record. Later failures preserve the existing recovery rules.
+
+Keep the preview alongside the worker-v1 package in the issuance
+response. It has no run identifier, session, authority to mutate, or
+effect on verification and review budgets. Legacy work without either
+guard keeps its existing issuance path.

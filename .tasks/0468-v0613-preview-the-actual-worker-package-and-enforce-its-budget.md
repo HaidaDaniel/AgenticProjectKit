@@ -1,7 +1,7 @@
 # Task 0468 - v0.6.13 Preview the actual worker package and enforce its budget
 
-State: todo
-Owner: none
+State: doing
+Owner: apk-v0613
 Mode: maintenance
 Lane: maintenance
 Scope: work,context,budget,cli

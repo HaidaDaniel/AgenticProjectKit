@@ -32,6 +32,10 @@ async function main(): Promise<number> {
     const { runCollaborationCommand } = await import("./commands/collaboration.js");
     return runCollaborationCommand(argv.slice(1));
   }
+  if (argv[0] === "work" && (argv[1] === "preview" || argv.includes("--budget") || argv.includes("--expect-input"))) {
+    const { runWorkCommand } = await import("./commands/work.js");
+    return runWorkCommand(argv.slice(1));
+  }
   if (argv[0] === "tasks" && argv[1] === "inspect") {
     const { runTasksCommand } = await import("./commands/tasks.js");
     return runTasksCommand(argv.slice(1));

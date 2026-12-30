@@ -6,3 +6,4 @@ export {
   parseTaskMarkdown, renderTaskMarkdown,
   findTaskPathContractOverlaps, renderTaskPathContractOverlap,
 } from "../core/tasks/index.js";
+export { previewWork, WORK_PREVIEW_PROTOCOL } from "../core/work/index.js";

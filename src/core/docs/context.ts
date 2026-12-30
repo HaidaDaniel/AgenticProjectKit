@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { repositoryRelativePathIssue } from "../config/paths.js";
 import { isOperationalContextPath } from "../init/operational-paths.js";
 import { constants, type BigIntStats } from "node:fs";
@@ -578,6 +579,7 @@ export async function buildTaskContextPack(
   task: ProjectTask,
   level: ContextLevel,
   options: TaskContextOptions = {},
+  plannedTaskUnits?: number,
 ): Promise<TaskContextSelection> {
   if (options.section !== undefined) {
     return withSectionSelection(rootDirectory, selectTaskContext(task, level, options), options.section);
@@ -601,6 +603,10 @@ export async function buildTaskContextPack(
   const supplied = options.fileSizes && suppliedUnits(options);
   for (const candidate of plan.candidates) {
     if (!plan.needed(candidate)) break;
+    if (candidate.path === options.taskFile && plannedTaskUnits !== undefined) {
+      plan.admit(candidate, plannedTaskUnits);
+      continue;
+    }
     if (supplied) {
       plan.admit(candidate, supplied.get(candidate.path));
       continue;
@@ -611,6 +617,100 @@ export async function buildTaskContextPack(
   }
   await observed.validate(rootDirectory);
   return plan.result();
+}
+
+export interface WorkerContextInputs {
+  context: TaskContextSelection;
+  entries: Array<ContextPackEntry & { source: "file" | "planned" | "missing" | "pattern" | "output" }>;
+  outputs: string[];
+  estimatedUnits: number;
+  digest: string;
+}
+
+/** Describe the files the worker will see. Never turn a missing output into
+ * a required read. The task may be rewritten before activation. */
+export async function workerContextInputs(
+  directory: string,
+  task: ProjectTask,
+  level: ContextLevel,
+  options: Pick<TaskContextOptions, "budget" | "taskDirectory" | "docsDirectory"> & {
+    taskFile: string;
+    plannedTask: string;
+    reviewPaths?: string[];
+  },
+): Promise<WorkerContextInputs> {
+  const root = await realpath(directory);
+  const observed = new ContextMetadata(root);
+  const { plannedTask, taskFile, reviewPaths, ...rest } = options;
+  const selection = { ...rest, taskFile, includeModeGuidance: true };
+  const required = new Set(task.contextFiles.map(normalizePath));
+  const missingOutputs: string[] = [];
+  const outputCandidates = new Set(task.allowedFiles.map(normalizePath));
+  for (const path of outputCandidates) {
+    if (path.includes("*") || required.has(path) || isOperationalFile(path, options.taskDirectory)) continue;
+    if (await observed.file(path) === undefined) missingOutputs.push(path);
+  }
+  const context = options.budget === undefined
+    ? selectTaskContext(task, level, selection)
+    : await buildTaskContextPack(root, { ...task, contextFiles: [...task.contextFiles, ...reviewPaths ?? []] },
+        level, { ...selection, excludePaths: missingOutputs }, contextByteUnits(Buffer.byteLength(plannedTask)));
+  const outputs = missingOutputs.filter(path => !context.entries?.some(row => row.path === path && row.tier === "required"));
+  const entries: WorkerContextInputs["entries"] = [];
+  const digest = createHash("sha256");
+  const room = !context.diagnostics?.length;
+  let bytes = 0;
+  const sources = context.entries ?? uniqueFiles(context.files.map(normalizePath)).map(path => ({
+    path, tier: "required" as const, reason: "unbudgeted level selection",
+  }));
+  for (const candidate of sources) {
+    const { path } = candidate;
+    let source: WorkerContextInputs["entries"][number]["source"];
+    let units: number;
+    if (path === taskFile) {
+      source = "planned";
+      units = contextByteUnits(Buffer.byteLength(plannedTask));
+      digest.update(plannedTask);
+    } else if (path.includes("*")) {
+      source = "pattern";
+      units = Math.max(1, Math.ceil(path.length / 4));
+    } else {
+      const entry = await observed.file(path);
+      if (entry === null) throw new Error(`Unsafe or non-regular worker input: ${path}.`);
+      if (entry === undefined) {
+        source = outputs.includes(path) ? "output" : "missing";
+        units = source === "output" ? 0 : Math.max(1, Math.ceil(path.length / 4));
+      } else {
+        source = "file";
+        units = contextByteUnits(Number(entry.size));
+        if (room) {
+          if ((bytes += Number(entry.size)) > 32 * 1024 * 1024) {
+            throw new Error("Worker input inspection exceeds 32 MiB. Choose a narrower context or supply a budget.");
+          }
+          const handle = await open(join(root, path), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+          try {
+            if (!sameVersion(entry, await handle.stat({ bigint: true }))) throw new Error("Worker input changed before reading.");
+            const data = Buffer.alloc(Number(entry.size) + 1);
+            let offset = 0;
+            while (offset < data.length) {
+              const { bytesRead } = await handle.read(data, offset, data.length - offset, null);
+              if (!bytesRead) break;
+              offset += bytesRead;
+            }
+            if (offset !== Number(entry.size) || !sameVersion(entry, await handle.stat({ bigint: true }))) {
+              throw new Error("Worker input changed while reading.");
+            }
+            digest.update(createHash("sha256").update(data.subarray(0, offset)).digest());
+          } finally {
+            await handle.close();
+          }
+        }
+      }
+    }
+    if ("units" in candidate && units !== candidate.units) throw new Error("Worker input changed after sizing.");
+    entries.push({ ...candidate, units, source });
+  }
+  await observed.validate(directory);
+  return { context, entries, outputs, estimatedUnits: entries.reduce((sum, row) => sum + row.units, 0), digest: digest.digest("hex") };
 }
 
 export function modeGuidanceFor(mode: TaskMode): string[] {

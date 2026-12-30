@@ -6,6 +6,22 @@ The [implementation handoff](handoff/v0.6.13.md) covers 0458–0483.
 Keep v0.6.12 as the validated installation until separate qualification
 and promotion. Require consumer scenarios and paired measurements before freeze.
 
+### 0468 · Worker preview and guarded issuance
+
+In the original fixture, the default prompt at budget 1,000 estimated
+136 units. Level-three work included a further 45,679-byte decisions
+file and an absent edit target, and rejected the budget option.
+The preview charges 11,420 units for the file, marks the target as
+an output and refuses insufficient capacity before a claim.
+
+Focused tests matched the API and CLI preview against issued and
+persisted worker inputs. Preview left the index, card, trace and path
+inventory unchanged. Replacing content under the task lock prevented
+reservation for a new claim and session publication for an owned task.
+The review transition and subsequent fix handoff matched the preview.
+Existing CLI reference, help, session and refusal checks also passed.
+Estimates cover selected files only. No model or remote service ran.
+
 ### 0467 · Budgeted context
 
 The initial paired fixture used 512 binary assets of 64 KiB, 512 source

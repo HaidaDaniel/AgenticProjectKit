@@ -6,8 +6,9 @@ import { join, relative } from "node:path";
 import { appendRunLog, requireAgent } from "../agents/index.js";
 import { readAgenticConfigFile } from "../config/index.js";
 import { resolveContainedAgenticPath } from "../config/paths.js";
-import { buildTaskPromptInput, renderTaskPrompt } from "../docs/prompt.js";
-import type { ContextLevel } from "../docs/context.js";
+import { buildTaskPromptInput, parsePromptAgent, renderTaskPrompt } from "../docs/prompt.js";
+import { withDiagnosticSnapshot } from "../tasks/diagnostics.js";
+import { workerContextInputs, type WorkerContextInputs, type ContextBudgetDiagnostic, type ContextLevel } from "../docs/context.js";
 import {
   appendTaskEvidence,
   compareTaskEvidenceFreshness,
@@ -34,7 +35,7 @@ import {
 import { directBranchAdmission, recheckBranchPlan, type BranchPlan } from "../workspaces/branch-plan.js";
 import { withCommonTaskLock } from "../tasks/common-lock.js";
 import { claimTask, requireTaskActor, reviewTask } from "../tasks/workflow.js";
-import { assessTaskContractPin, taskContractSnapshot, findTaskFile, loadTaskFile, withTaskMutationLock, type ProjectTask } from "../tasks/index.js";
+import { readTaskBaselineHistory, renderTaskMarkdown, assessTaskContractPin, taskContractSnapshot, findTaskFile, loadTaskFile, withTaskMutationLock, type ProjectTask } from "../tasks/index.js";
 import type { TaskEvidenceCandidateSubject } from "../tasks/evidence.js";
 import {
   createWorkerPackage,
@@ -69,6 +70,8 @@ export interface WorkOptions {
   level: WorkLevel;
   role?: WorkerRole;
   writeSession?: boolean;
+  budget?: number;
+  expectInput?: string;
   /** Test-only seam for failure after review preparation but before worker-session publication. */
   afterReviewPreparation?: (preparation: TaskReviewPreparation) => Promise<void>;
   /** Test-only seam for exercising the review issuance transaction boundary. */
@@ -76,6 +79,7 @@ export interface WorkOptions {
 }
 
 export interface WorkResult {
+  preview?: WorkPreview;
   task: ProjectTask;
   runId: string;
   workerPackage: WorkerPackage;
@@ -206,6 +210,7 @@ async function persistIssuedWorkerRun(options: {
   issuedAt: string;
   worktreeLocationId: string;
   writePrompt?: string;
+  recheckInputs?: () => Promise<void>;
 }): Promise<{ packagePath: string; metadataPath: string; packageHash: string; promptPath?: string }> {
   const packageContent = serializeWorkerPackage(options.workerPackage);
   const metadata: IssuedWorkerRunMetadata = {
@@ -235,6 +240,7 @@ async function persistIssuedWorkerRun(options: {
   const metadataContent = `${JSON.stringify(metadata)}\n`;
   return withTaskMutationLock(options.rootDirectory, options.taskDirectory, "worker session staging", options.taskId, async () => {
     validateWorkerRunId(options.runId);
+    await options.recheckInputs?.();
     const directory = issuedSessionDirectory(options.rootDirectory, options.taskId, options.runId);
     const parent = join(options.rootDirectory, WORK_SESSION_DIRECTORY, options.taskId);
     await resolveContainedAgenticPath(options.rootDirectory, relative(options.rootDirectory, parent).replace(/\\/g, "/"), "directory");
@@ -260,6 +266,7 @@ async function persistIssuedWorkerRun(options: {
         await withLifecyclePublication(options.rootDirectory, "worker session publication", async () => {
           await resolveContainedAgenticPath(options.rootDirectory, relative(options.rootDirectory, parent).replace(/\\/g, "/"), "directory");
           if (await pathExists(directory)) throw new Error(`Worker run collision: issued run ${options.runId} already exists; existing session is immutable.`);
+          await options.recheckInputs?.();
           await rename(temporaryDirectory, directory);
         });
         temporaryCreated = false;
@@ -293,6 +300,7 @@ async function activateIssuedWorkerRun(options: {
   taskId: string;
   runId: string;
   packageHash: string;
+  recheckInputs?: () => Promise<void>;
 }): Promise<string> {
   const { rootDirectory, taskDirectory, taskId, runId, packageHash } = options;
   validateWorkerRunId(runId);
@@ -316,6 +324,7 @@ async function activateIssuedWorkerRun(options: {
       await withLifecyclePublication(rootDirectory, "worker activation publication", async () => {
         const path = await resolveContainedAgenticPath(rootDirectory, marker, "file");
         await resolveContainedAgenticPath(rootDirectory, temporary, "file");
+        await options.recheckInputs?.();
         await link(stage, path).catch((error: NodeJS.ErrnoException) => {
           if (error.code !== "EEXIST") throw error;
           throw new Error(`Worker run ${runId} is already activated; issued sessions are immutable.`);
@@ -825,11 +834,145 @@ async function rejectDuplicateIssuance(options: WorkOptions, role: WorkerRole, s
  * inner implementation re-reads the task after the lock is acquired so a
  * concurrent caller cannot issue against stale budget or candidate state.
  */
-export async function startWork(options: WorkOptions): Promise<WorkResult> {
-  return withLifecycleAdmission(options.rootDirectory, () => startAdmittedWork(options));
+export const WORK_PREVIEW_PROTOCOL = "apk-work-preview-v1";
+export type WorkPreviewOptions = Pick<WorkOptions, "rootDirectory" | "taskId" | "owner" | "target" | "role" | "level" | "resourceId" | "budget">;
+
+export interface WorkPreview {
+  protocol: typeof WORK_PREVIEW_PROTOCOL;
+  taskId: string;
+  role: WorkerRole;
+  owner: string;
+  target: string;
+  resourceId?: string;
+  level: ContextLevel;
+  budget?: number;
+  estimatedUnits: number;
+  entries: WorkerContextInputs["entries"];
+  outputs: string[];
+  files: string[];
+  diagnostics: ContextBudgetDiagnostic[];
+  inputId: string;
 }
 
-async function startAdmittedWork(options: WorkOptions): Promise<WorkResult> {
+type Projection = Awaited<ReturnType<typeof projectWorkerInputs>>;
+
+async function projectWorkerInputs(options: WorkPreviewOptions) {
+  const { rootDirectory: root, taskId, owner, target, resourceId, budget } = options;
+  if (![root, taskId, owner, target].every(value => typeof value === "string" && value.trim())
+    || ![1, 2, 3, "auto"].includes(options.level)
+    || (options.role !== undefined && !WORKER_ROLES.includes(options.role))
+    || (resourceId !== undefined && (typeof resourceId !== "string" || !resourceId))
+    || (budget !== undefined && (!Number.isSafeInteger(budget) || budget < 1 || budget > 1_000_000))) {
+    throw new Error("Invalid worker inputs. Use a budget between 1 and 1000000.");
+  }
+  requireTaskActor(owner);
+  parsePromptAgent(target);
+  return withDiagnosticSnapshot(root, undefined, async snapshot => {
+    const { config, taskDirectory } = snapshot;
+    const agent = await requireAgent(root, owner, snapshot);
+    const taskPath = await findTaskFile(root, taskId, taskDirectory, snapshot);
+    const { task } = await loadTaskFile(taskPath, snapshot);
+    const taskFile = relative(root, taskPath).replace(/\\/g, "/");
+    if (resourceId && !config.resources?.workers.some(worker => worker.id === resourceId)) {
+      throw new Error(`Unknown worker resource: ${resourceId}.`);
+    }
+    const subjectOptions = { rootDirectory: root, taskId, taskDirectory, diagnosticSnapshot: snapshot };
+    const role = options.role ?? (task.state === "todo" ? "implement" :
+      resolveWorkerRoleFromGate(task, await evaluateTaskCompletionGate(subjectOptions)));
+    if (!role) throw new Error(`Task ${task.id} has no pending worker role.`);
+    requireWorkRole(task, owner, target, role);
+    const candidate = role === "fix" || role === "review"
+      ? await captureTaskCompletionCandidate(subjectOptions) : undefined;
+    const handoff = role === "fix" && candidate
+      ? await resolveLatestHandoff(root, taskId, candidate.subject) : undefined;
+    const level = resolveLevel(task, options.level);
+    const claimed = task.state === "todo";
+    const reviewing = role === "review" && task.state === "doing";
+    const raw = (await snapshot.readBytes(root, taskPath)).toString("utf8");
+    const plannedTask = claimed ? renderTaskMarkdown({ ...task, state: "doing", owner })
+      : reviewing ? renderTaskMarkdown({ ...task, state: "review" }) : raw;
+    const { context, entries, estimatedUnits, outputs, digest } = await workerContextInputs(root, task, level, {
+      budget, taskDirectory, docsDirectory: config.docsDirectory, taskFile, plannedTask,
+      ...(role === "review" ? { reviewPaths: candidate?.changedFiles } : {}),
+    });
+    const history = await readTaskBaselineHistory(root, taskId, snapshot);
+    const configHash = snapshot.configExists
+      ? createHash("sha256").update(await snapshot.readBytes(root, join(root, ".agentic/config.json"))).digest("hex")
+      : null;
+    const view = {
+      protocol: WORK_PREVIEW_PROTOCOL, taskId, role, owner, target, level,
+      ...(resourceId ? { resourceId } : {}), ...(budget === undefined ? {} : { budget }),
+      entries, estimatedUnits, outputs, files: context.files, diagnostics: context.diagnostics ?? [],
+    } as const;
+    // A new claim creates a baseline and rewrites the card. Keep those
+    // predecessor inputs separate from material that cannot change.
+    const material = hashText(JSON.stringify([view, agent, configHash, await worktreeLocationId(root),
+      await snapshot.verificationCheckout(), taskFile, plannedTask, digest, handoff, candidate?.subject, candidate?.changedFiles]));
+    const inputId = hashText(JSON.stringify([material, raw, history]));
+    const preview: WorkPreview = { ...view, inputId };
+    return { preview, material, raw, plannedTask, claimed, reviewing, history, context, taskFile, handoff };
+  });
+}
+
+export async function previewWork(options: WorkPreviewOptions): Promise<WorkPreview> {
+  const fields = ["rootDirectory", "taskId", "owner", "target", "role", "level", "resourceId", "budget"];
+  if (!options || Object.keys(options).some(field => !fields.includes(field))) throw new Error("Unsupported worker preview option.");
+  return (await projectWorkerInputs(options)).preview;
+}
+
+function requireFit(view: WorkPreview): void {
+  if (view.diagnostics.length) {
+    const required = view.entries.filter(entry => entry.tier === "required")
+      .map(entry => `${entry.path} (${entry.units})`);
+    throw new Error(`${view.diagnostics[0].message} Required inputs: ${required.join(", ")}`);
+  }
+}
+
+function staleInputs(): never {
+  throw new Error("Worker inputs changed. Repeat work preview with the current task, owner and budget.");
+}
+
+async function recheckWorkerInputs(options: WorkOptions, plan: Projection, claimedBaseline?: string, activating = false): Promise<void> {
+  const now = await projectWorkerInputs(claimedBaseline ? { ...options, role: plan.preview.role } : options);
+  requireFit(now.preview);
+  if (activating && plan.reviewing) {
+    if (now.reviewing || now.raw !== plan.plannedTask || now.material !== plan.material
+      || JSON.stringify(now.history) !== JSON.stringify(plan.history)) staleInputs();
+    return;
+  }
+  if (!claimedBaseline) {
+    if (now.preview.inputId !== plan.preview.inputId) staleInputs();
+    return;
+  }
+  const latest = now.history.at(-1);
+  if (!plan.claimed || now.claimed || now.raw !== plan.plannedTask || now.material !== plan.material
+    || !latest || latest.baselineId !== claimedBaseline || latest.phase !== "claim"
+    || latest.owner !== options.owner || latest.taskFile !== plan.taskFile
+    || JSON.stringify(now.history.slice(0, -1)) !== JSON.stringify(plan.history)) staleInputs();
+}
+
+export function renderWorkPreview(view: WorkPreview): string {
+  return [
+    `Task: ${view.taskId} (${view.role}, level ${view.level})`,
+    `Input: ${view.inputId}`,
+    `Estimated units: ${view.estimatedUnits}${view.budget === undefined ? "" : " / " + view.budget}`,
+    ...view.entries.map(entry => `- ${entry.path} [${entry.units} units, ${entry.source}, ${entry.reason}]`),
+    ...view.outputs.map(path => `- ${path} [write-only output]`),
+    ...view.diagnostics.map(issue => issue.message),
+  ].join("\n");
+}
+
+export async function startWork(options: WorkOptions): Promise<WorkResult> {
+  const plan = options.budget !== undefined || options.expectInput !== undefined
+    ? await projectWorkerInputs(options) : undefined;
+  if (plan) {
+    requireFit(plan.preview);
+    if (options.expectInput !== undefined && options.expectInput !== plan.preview.inputId) staleInputs();
+  }
+  return withLifecycleAdmission(options.rootDirectory, () => startAdmittedWork(options, plan));
+}
+
+async function startAdmittedWork(options: WorkOptions, plan?: Projection): Promise<WorkResult> {
   const config = await readAgenticConfigFile(options.rootDirectory);
   const taskFile = await findTaskFile(options.rootDirectory, options.taskId, config.taskDirectory);
   const { task } = await loadTaskFile(taskFile);
@@ -840,7 +983,7 @@ async function startAdmittedWork(options: WorkOptions): Promise<WorkResult> {
   const needsBudgetLock = role === "review" || selectedResource?.costClass === "scarce-frontier";
   const branchPlan = role === "implement" || role === "fix" ? await directBranchAdmission(options.rootDirectory, task.id) : undefined;
   const issue = () => withCommonTaskLock(options.rootDirectory, task.id, "worker issuance",
-    () => issueCoordinatedWork(options, needsBudgetLock, branchPlan));
+    () => issueCoordinatedWork(options, needsBudgetLock, branchPlan, plan));
   if (!needsBudgetLock) return issue();
   return withTaskReviewBudgetLock(
     options.rootDirectory,
@@ -849,7 +992,7 @@ async function startAdmittedWork(options: WorkOptions): Promise<WorkResult> {
   );
 }
 
-async function issueCoordinatedWork(options: WorkOptions, budgetHeld: boolean, branchPlan?: BranchPlan): Promise<WorkResult> {
+async function issueCoordinatedWork(options: WorkOptions, budgetHeld: boolean, branchPlan?: BranchPlan, plan?: Projection): Promise<WorkResult> {
   const config = await readAgenticConfigFile(options.rootDirectory);
   const selectedResource = options.resourceId !== undefined
     ? config.resources?.workers.find((worker) => worker.id === options.resourceId)
@@ -875,6 +1018,7 @@ async function issueCoordinatedWork(options: WorkOptions, budgetHeld: boolean, b
   // The registry validates protocol support. Role aliases and availability
   // belong to execution routing, not the explicit resource identity binding.
   const claimed = task.state === "todo";
+  if (plan && (plan.claimed !== claimed || plan.preview.role !== role)) staleInputs();
   const projected = claimed ? { ...task, state: "doing" as const, owner: options.owner } : task;
   const promptInput = buildTaskPromptInput(
     options.target,
@@ -886,6 +1030,7 @@ async function issueCoordinatedWork(options: WorkOptions, budgetHeld: boolean, b
       taskFile: relative(options.rootDirectory, taskFile).replace(/\\/g, "/"),
     },
   );
+  if (plan) promptInput.context = plan.context;
   const runId = workRunId();
   if (selectedResource?.costClass === "scarce-frontier") {
     const budget = resolveTaskPolicy(task).requirements.reviewBudget;
@@ -943,6 +1088,7 @@ async function issueCoordinatedWork(options: WorkOptions, budgetHeld: boolean, b
       task = await claimTask({
         rootDirectory: options.rootDirectory, taskDirectory: config.taskDirectory,
         taskId: options.taskId, owner: options.owner, coordinationHeld: true, expectedContract: draft.contractSnapshot,
+        ...(plan ? { beforeReservation: () => recheckWorkerInputs(options, plan) } : {}),
       });
     }
     const candidate = await capture();
@@ -956,6 +1102,9 @@ async function issueCoordinatedWork(options: WorkOptions, budgetHeld: boolean, b
     const handoff = role === "fix"
       ? await resolveLatestHandoff(options.rootDirectory, task.id, candidate.subject)
       : undefined;
+    const recheckInputs = plan ? () => recheckWorkerInputs(options, plan, claimed ? candidate.baseline?.baselineId : undefined) : undefined;
+    if (plan && JSON.stringify(handoff) !== JSON.stringify(plan.handoff)) staleInputs();
+    if (role === "review") await recheckInputs?.();
     publishing = true;
     reviewPreparation = role === "review"
       ? await prepareTaskReview({
@@ -996,6 +1145,7 @@ async function issueCoordinatedWork(options: WorkOptions, budgetHeld: boolean, b
     const worktreeId = await worktreeLocationId(options.rootDirectory);
     const issuedAt = new Date().toISOString();
     const persisted = await persistIssuedWorkerRun({
+      recheckInputs,
       rootDirectory: options.rootDirectory,
       taskDirectory: config.taskDirectory,
       taskId: task.id,
@@ -1053,6 +1203,7 @@ async function issueCoordinatedWork(options: WorkOptions, budgetHeld: boolean, b
       }
     }
     const activate = () => activateIssuedWorkerRun({
+      recheckInputs: plan ? () => recheckWorkerInputs(options, plan, claimed ? candidate.baseline?.baselineId : undefined, true) : undefined,
       rootDirectory: options.rootDirectory,
       taskDirectory: config.taskDirectory,
       taskId: task.id,
@@ -1067,6 +1218,7 @@ async function issueCoordinatedWork(options: WorkOptions, budgetHeld: boolean, b
       task,
       runId,
       workerPackage,
+      ...(plan ? { preview: plan.preview } : {}),
       prompt,
       claimed,
       ...(persisted.promptPath ? { sessionPath: persisted.promptPath } : {}),
@@ -1279,6 +1431,7 @@ export function renderWorkResult(result: WorkResult): string {
     `Activation: ${result.activationPath}`,
     `Next role: ${nextRole}`,
     `Claimed: ${result.claimed ? "yes" : "no"}`,
+    ...(result.preview ? [renderWorkPreview(result.preview)] : []),
     ...(result.sessionPath ? [`Session: ${result.sessionPath}`] : []),
     "",
     result.prompt,

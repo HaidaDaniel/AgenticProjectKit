@@ -43,6 +43,25 @@ The frozen install preserves the recorded resolution; it does not promise that a
 
 APK's current source uses local filesystem operations and local Git subprocesses for these workflows; the CLI contains no HTTP client or model/provider runtime. The boundary does not make arbitrary task checks, package-manager operations, hooks, or external harnesses offline-safe. In particular, a declared test/build script may download packages, contact an API, or start/require a service. Inspect the exact command and its dependencies before treating a verification step as local-only.
 
+## Check the input cost before claiming
+
+From the intended checkout, use a registered identity and the target
+that will actually receive the work.
+
+```sh
+pnpm exec apkit work preview 0007 --owner writer --target codex --role implement --level 3 --budget 16000 --json
+```
+
+Inspect `entries`, `outputs` and `diagnostics`. On success, pass the
+returned `inputId` as `--expect-input` to `work 0007` with identical
+flags. A stale plan requires another preview. When required inputs
+exceed capacity, use an adequate budget or a separately authorized
+change to the task. Never remove required context silently. A failure
+after claim can retain a claim or an inactive run. Inspect provenance
+and resume in the owning checkout with the same role and a fresh
+preview. [Cost and read limits](../context-system.md#worker-inputs)
+apply to selected files.
+
 ## Operations that need a network or an external service
 
 | Command or operation | Network requirement | Local files and tools | External service or runtime |

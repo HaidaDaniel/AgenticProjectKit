@@ -359,7 +359,7 @@ export function requireTaskActor(owner: string): void {
   }
 }
 
-export async function claimTask(options: TaskTransitionOptions & { expectedContract?: string; onBranchWarning?: (message: string) => void }): Promise<ProjectTask> {
+export async function claimTask(options: TaskTransitionOptions & { beforeReservation?: () => Promise<void>; expectedContract?: string; onBranchWarning?: (message: string) => void }): Promise<ProjectTask> {
   // Acquire the reservation after checkout admission while holding the task
   // coordination and checkout mutation locks.
   requireTaskActor(options.owner);
@@ -381,6 +381,7 @@ export async function claimTask(options: TaskTransitionOptions & { expectedContr
           throw new Error("Task contract changed during preflight. Retry with the current contract.");
         }
         recheckBranchPlan(before, await directBranchAdmission(options.rootDirectory, task.id), options);
+        await options.beforeReservation?.();
         const acquired = await acquireTaskReservationDetailed(options.rootDirectory, task.id, options.owner);
         // An existing reservation belongs to its original claim and cannot
         // be rolled back by this invocation.

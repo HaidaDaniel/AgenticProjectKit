@@ -35,6 +35,31 @@ Budgeted packs select tiers in order:
 
 Required files are never evicted. If their estimated units exceed budget, the result keeps them all and returns `required-over-budget` with exit code 1. Otherwise selected files stay within budget. Ordering, tier, reason, and units are exposed in the context selection; prompt rendering consumes the same representation. Operational lock, registry, run, evidence, baseline, and archived-task paths remain excluded. Legacy `--level` calls without `--budget` keep the existing selection and output.
 
+## Worker inputs
+
+Use `work preview` with the intended owner, target, role, level and
+budget to estimate a worker. A generic prompt can use a different
+level or describe a card before the claim. A worker uses level 3 for
+high risk and level 2 otherwise when the level is automatic. At level
+3 a 45,679-byte decisions file costs 11,420 units once, even if named
+again. The estimate uses the planned card bytes after claim or review.
+
+With a budget, worker selection uses the same required tier and ranked
+extras as a budgeted prompt, including dependency signals. A reviewer
+also needs the current change paths. Missing concrete edit targets
+outside required inputs are outputs and consume no read budget. A
+missing required file stays visible with fallback cost. A pattern is a
+literal instruction, never a recursive read authorization. Check the
+cost again if expanding it. Unbudgeted work keeps its original level
+selection, including allowed paths. The preview counts normalized
+duplicates once and marks output-only entries at zero units.
+
+Units describe file inputs. They exclude prompt framing, constraints,
+review findings, subprocess output and later reads. The preview
+fingerprints selected content up to 32 MiB. Over-budget diagnostics
+need only metadata. A failed or over-budget projection cannot authorize
+issuance. See [worker preview](api-v1.md#preview-worker-inputs).
+
 ## Advisory hygiene estimates
 
 `apk lint` also exposes bounded, read-only advisory estimates built from the same canonical unit (`ceil(UTF-8 bytes / 4)`) and context selection: canonical always-loaded instructions, task-contract files, unique required context, and selected relevant/optional context. Each normalized selected source is counted once in the initial-load total, with overlap, missing, and unavailable sizes exposed explicitly; totals estimate selected text, not real model/harness tokens or total repository reasoning cost.

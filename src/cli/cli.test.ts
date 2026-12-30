@@ -7541,3 +7541,171 @@ test("0613-0484 upgrade check help matches command help without running an inspe
     assert.deepEqual(await readFile(trace), before);
   });
 });
+
+test("0613-0468 CLI and public preview match issuance without publishing a claim, perf or session on preview", async () => {
+  const api = await import("../api/v1.js");
+  await withTempDirectory(async directory => {
+    await initGitRepo(directory);
+    await mkdir(join(directory, ".tasks"));
+    await mkdir(join(directory, "docs"));
+    const card = join(directory, ".tasks/0001-task.md");
+    const original = buildTaskMarkdown("0001", "Inputs", "todo").replace("- .tasks/0001-task.md", "- new.js");
+    await writeFile(card, original);
+    const decisions = join(directory, "docs/decisions.md");
+    await writeFile(decisions, "a".repeat(45679));
+    const run = (...args: string[]) => runCli(["work", ...args], directory);
+    const options = { rootDirectory: directory, taskId: "0001", owner: "owner", target: "codex",
+      level: 3, role: "implement", budget: 12000 } as const;
+    const args = ["0001", "--owner", "owner", "--target", "codex", "--role", "implement", "--level", "3", "--json"];
+    assert.equal((await runCli(["agent", "register", "--id", "owner", "--platform", "generic", "--model", "fixture"], directory)).exitCode, 0);
+    const config = join(directory, ".agentic/config.json");
+    await writeFile(config, "{}");
+    assert.equal((await runCli(["perf", "start", "--label", "preview"], directory)).exitCode, 0);
+    assert.equal((await runCli(["perf", "status"], directory)).exitCode, 0);
+    const observe = async () => ({
+      inventory: (await readdir(directory, { recursive: true })).sort(),
+      trace: await readFile(join(directory, ".agentic/perf/trace.jsonl"), "utf8"),
+      index: await readFile(join(directory, ".git/index")),
+      card: await readFile(card, "utf8"),
+    });
+    const before = await observe();
+    const small = await run("preview", ...args, "--budget", "1000");
+    assert.equal(small.exitCode, 1);
+    const overflow = JSON.parse(small.stdout);
+    assert.equal(overflow.diagnostics[0].code, "required-over-budget");
+    assert.equal(overflow.entries.find((e: { path: string }) => e.path === "docs/decisions.md").units, 11420);
+    const denied = await run(...args, "--budget", "1000");
+    assert.equal(denied.exitCode, 1);
+    assert.match(denied.stderr, /Required context.*docs\/decisions.md \(11420\)/);
+    const preview = await api.previewWork(options);
+    assert.equal(preview.protocol, api.WORK_PREVIEW_PROTOCOL);
+    assert.deepEqual(preview.outputs, ["new.js"]);
+    assert.ok(!preview.files.includes("new.js"));
+    assert.ok(!("runId" in preview));
+    const flags = [...args, "--budget", "12000"];
+    assert.deepEqual(JSON.parse((await run("preview", ...flags)).stdout), preview);
+    for (const bad of [["--write-session"], ["--budget", "1"], ["--owner", "owner"], ["--expect-input", preview.inputId]]) {
+      assert.equal((await run("preview", ...flags, ...bad)).exitCode, 1);
+    }
+    for (const invalid of ["-1", "1.1", "0", "1e3", "1000001"]) {
+      assert.equal((await run(...args, "--budget", invalid)).exitCode, 1);
+    }
+    const issue = () => run(...flags, "--expect-input", preview.inputId);
+    for (const [path, changed] of [[config, "{}\n"], [card, original + "\n"], [decisions, "b".repeat(45679)]]) {
+      const initial = await readFile(path);
+      await writeFile(path, changed);
+      const result = await issue();
+      assert.equal(result.exitCode, 1);
+      assert.match(result.stderr, /inputs changed/i);
+      await writeFile(path, initial);
+    }
+    assert.deepEqual(await observe(), before);
+    const issued = await issue();
+    assert.equal(issued.exitCode, 0, issued.stderr);
+    const result = JSON.parse(issued.stdout);
+    assert.deepEqual(result.preview, preview);
+    const actual = parseWorkerPackage(await readFile(join(directory, result.session.package), "utf8"));
+    assert.deepEqual(actual.context.files, preview.files);
+    assert.equal(actual.context.estimatedUnits, preview.estimatedUnits);
+    assert.equal(actual.context.budget, preview.budget);
+    assert.equal(preview.entries.find(entry => entry.path === ".tasks/0001-task.md")?.units,
+      Math.ceil((await stat(card)).size / 4));
+    assert.equal((await run("result", "0001", "--owner", "owner", "--role", "implement",
+      "--run-id", result.runId, "--status", "completed", "--json")).exitCode, 0);
+    const verify = await api.previewWork({ ...options, role: "verify" });
+    const implement = await api.previewWork(options);
+    assert.notEqual(implement.inputId, verify.inputId);
+    assert.notEqual(implement.inputId, preview.inputId);
+    const stale = await run(...flags, "--expect-input", verify.inputId);
+    assert.equal(stale.exitCode, 1);
+    assert.match(stale.stderr, /inputs changed/i);
+    await writeFile(join(directory, "README.md"), "advance\n");
+    await gitOutput(directory, ["commit", "-qm", "advance", "--", "README.md"]);
+    assert.notEqual((await api.previewWork(options)).inputId, implement.inputId);
+  });
+});
+
+test("0613-0468 rechecks under the task lock before reservation and before issuing an owned session", async () => {
+  for (const owned of [false, true]) {
+    await withTempDirectory(async directory => {
+      await initGitRepo(directory);
+      await writeTaskFile(directory, "0001", "todo", "none");
+      const card = join(directory, ".tasks/0001-task.md");
+      const file = join(directory, "AGENTS.md");
+      await writeFile(file, "before");
+      assert.equal((await runCli(["agent", "register", "--id", "owner", "--platform", "generic", "--model", "fixture"], directory)).exitCode, 0);
+      if (owned) assert.equal((await runCli(["claim", "0001", "--owner", "owner"], directory)).exitCode, 0);
+      const input = await readFile(card, "utf8");
+      const baseline = join(directory, ".agentic/task-baselines.jsonl");
+      const reservation = join(directory, ".git/apk-reservations/0001.json");
+      const original = owned ? [await readFile(baseline), await readFile(reservation)] : [];
+      const hook = join(directory, "race.cjs");
+      await writeFile(hook, `
+        const fs = require("node:fs/promises");
+        const link = fs.link;
+        fs.link = async (from, to) => {
+          await link(from, to);
+          if (String(to).endsWith("/.tasks/.apk.lock")) {
+            await fs.writeFile("AGENTS.md", ${owned ? '"edited"' : '"x".repeat(50000)'});
+          }
+        };
+        require("node:module").syncBuiltinESMExports();
+      `);
+      const flags = ["0001", "--owner", "owner", "--target", "codex", "--role", "implement", "--level", "3", "--budget", "3000", "--json"];
+      const result = await runCli(["work", ...flags], directory, { ...process.env, NODE_OPTIONS: '--require="' + hook + '"' });
+      assert.equal(result.exitCode, 1);
+      assert.match(result.stderr, owned ? /inputs changed/i : /Required context/);
+      assert.equal((await stat(file)).size, owned ? 6 : 50000);
+      assert.equal(await readFile(card, "utf8"), input);
+      assert.equal(await pathExistsForTest(join(directory, ".agentic/sessions/work/0001")), false);
+      assert.equal(await pathExistsForTest(join(directory, ".agentic/evidence.jsonl")), false);
+      if (owned) assert.deepEqual([await readFile(baseline), await readFile(reservation)], original);
+      else for (const path of [reservation, baseline]) assert.equal(await pathExistsForTest(path), false);
+    });
+  }
+});
+
+test("0613-0468 review preview predicts the transition and binds the fixer to the current handoff", async () => {
+  await withTempDirectory(async directory => {
+    await initGitRepo(directory);
+    await mkdir(join(directory, ".tasks"));
+    const card = join(directory, ".tasks/0001-task.md");
+    await writeFile(card, buildTaskMarkdown("0001", "Review", "todo")
+      .replace("Risk: low", "Risk: medium").replace("Tags: none", "Tags: worker")
+      .replace("- .tasks/0001-task.md", "- change.txt")
+      .replace("## Verification commands\n\n- pnpm test",
+        '## Verification\n\n- `{"id":"report","type":"automated","required":true,"environment":"local","profile":"report","command":"true"}`'));
+    const run = async (...args: string[]) => {
+      const result = await runCli(args, directory);
+      assert.equal(result.exitCode, 0, result.stderr + result.stdout);
+      return result.stdout;
+    };
+    await gitOutput(directory, ["add", "--", ".tasks/0001-task.md"]);
+    await gitOutput(directory, ["commit", "-qm", "task"]);
+    for (const id of ["owner", "other"]) await run("agent", "register", "--id", id, "--platform", "generic", "--model", "test");
+    await run("claim", "0001", "--owner", "owner");
+    await writeFile(join(directory, "change.txt"), "verified\n");
+    await gitOutput(directory, ["add", "--", "change.txt"]);
+    await gitOutput(directory, ["commit", "-qm", "change"]);
+    await run("task", "verify", "0001", "--owner", "owner");
+    const issue = async (role: string, owner: string) => {
+      const flags = ["0001", "--role", role, "--owner", owner, "--target", "codex", "--budget", "10000", "--json"];
+      const view = JSON.parse(await run("work", "preview", ...flags));
+      const result = JSON.parse(await run("work", ...flags, "--expect-input", view.inputId));
+      assert.deepEqual(result.preview, view);
+      assert.deepEqual(result.workerPackage.context.files, view.files);
+      assert.equal(view.entries.find((entry: { path: string }) => entry.path === ".tasks/0001-task.md").units,
+        Math.ceil((await stat(card)).size / 4));
+      return result;
+    };
+    const review = await issue("review", "other");
+    assert.equal(parseTaskMarkdown(await readFile(card, "utf8")).state, "review");
+    assert.ok(review.preview.files.includes("change.txt"));
+    const findings = await runCli(["work", "result", "0001", "--role", "review", "--owner", "other",
+      "--run-id", review.runId, "--status", "changes_requested", "--reason", "repair the fixture"], directory);
+    assert.equal(findings.exitCode, 1);
+    assert.match(findings.stdout, /Next role: fix/);
+    const fix = await issue("fix", "owner");
+    assert.equal(fix.workerPackage.handoff.fromRunId, review.runId);
+  });
+});
