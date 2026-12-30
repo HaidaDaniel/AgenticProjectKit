@@ -1,6 +1,6 @@
 # Task 0460 - v0.6.13 Unify operational paths for init adoption and diagnostics
 
-State: doing
+State: done
 Owner: apk-v0613
 Mode: maintenance
 Lane: maintenance
