@@ -6,6 +6,15 @@ The [implementation handoff](handoff/v0.6.13.md) covers 0458–0483.
 Keep v0.6.12 as the validated installation until separate qualification
 and promotion. Require consumer scenarios and paired measurements before freeze.
 
+### 0484 · Upgrade help correction
+
+The registry test failed because the command accepted top-level help
+but rejected `upgrade check --help` with exit 1. Both help spellings
+now exit 0 at either level. Four invalid combinations still exit 1.
+The invalid-config fixture preserved the live perf trace. The new
+regression, the original 0462 CLI case and the unchanged registry-wide
+help test all passed. The inspection invocation remains `upgrade check --json`.
+
 ### 0465 · Queue inspection
 
 On the 164-card fixture the individual list, dependency, policy and

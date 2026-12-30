@@ -7521,3 +7521,23 @@ test("0613-0465 tasks inspect emits one JSON snapshot with stable order and no p
     assert.deepEqual(await snapshot(), before);
   });
 });
+
+test("0613-0484 upgrade check help matches command help without running an inspection", async () => {
+  await withTempDirectory(async root => {
+    assert.equal((await runCli(["perf", "start", "--label", "usage"], root)).exitCode, 0);
+    assert.equal((await runCli(["perf", "status"], root)).exitCode, 0);
+    const trace = join(root, ".agentic/perf/trace.jsonl");
+    const before = await readFile(trace);
+    await writeFile(join(root, ".agentic/config.json"), "invalid project");
+    const usage = "Usage: apk upgrade check --json\n";
+    for (const flag of ["-h", "--help"]) {
+      for (const args of [[flag], ["check", flag]]) {
+        assert.deepEqual(await runCli(["upgrade", ...args], root), { exitCode: 0, stdout: usage, stderr: "" });
+      }
+    }
+    for (const args of [["unknown", "--help"], ["check", "-h", "--json"], ["check", "--help", "--help"], ["check"]]) {
+      assert.deepEqual(await runCli(["upgrade", ...args], root), { exitCode: 1, stdout: "", stderr: usage });
+    }
+    assert.deepEqual(await readFile(trace), before);
+  });
+});

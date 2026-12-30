@@ -1,7 +1,9 @@
 import { checkUpgrade } from "../../core/doctor/upgrade.js";
 export async function runUpgradeCommand(args) {
     const usage = "Usage: apk upgrade check --json";
-    if (args.length === 1 && ["--help", "-h"].includes(args[0])) {
+    const help = args.at(-1);
+    if ((help === "--help" || help === "-h")
+        && (args.length === 1 || (args.length === 2 && args[0] === "check"))) {
         console.log(usage);
         return 0;
     }
