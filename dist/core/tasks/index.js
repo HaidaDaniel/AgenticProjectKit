@@ -1123,6 +1123,7 @@ async function moveArchiveFile(root, sourcePath, destinationPath, identity, dige
                 try {
                     await verifyArchiveMovedFile(root, destinationPath, identity, digest);
                     await verifyArchiveMovedFile(root, sourcePath, identity, digest);
+                    await verifyArchiveMovedFile(root, destinationPath, identity, digest);
                     await unlink(destination);
                 }
                 catch (cleanupError) {
@@ -1130,16 +1131,22 @@ async function moveArchiveFile(root, sourcePath, destinationPath, identity, dige
                 }
                 throw error;
             }
-            const sourceInfo = await pathIdentity(source);
             const destinationInfo = await pathIdentity(destination);
-            if (sourceInfo && destinationInfo && sourceInfo.dev === destinationInfo.dev && sourceInfo.ino === destinationInfo.ino) {
-                try {
-                    await unlink(destination);
+            const sourceInfo = destinationInfo ? await pathIdentity(source) : undefined;
+            if (destinationInfo && sourceInfo && sourceInfo.dev === destinationInfo.dev && sourceInfo.ino === destinationInfo.ino) {
+                const sourceAgain = await pathIdentity(source);
+                const destinationAgain = await pathIdentity(destination);
+                if (sourceAgain && destinationAgain
+                    && sourceAgain.dev === sourceInfo.dev && sourceAgain.ino === sourceInfo.ino
+                    && destinationAgain.dev === sourceInfo.dev && destinationAgain.ino === sourceInfo.ino) {
+                    try {
+                        await unlink(destination);
+                    }
+                    catch (cleanupError) {
+                        throw new Error(`${archiveErrorMessage(error)}; conflicting archive material preserved at ${destinationPath}: ${archiveErrorMessage(cleanupError)}`);
+                    }
+                    throw error;
                 }
-                catch (cleanupError) {
-                    throw new Error(`${archiveErrorMessage(error)}; conflicting archive material preserved at ${destinationPath}: ${archiveErrorMessage(cleanupError)}`);
-                }
-                throw error;
             }
             throw new Error(`${archiveErrorMessage(error)}; original material is not preserved at ${sourcePath}; conflicting archive material preserved at ${destinationPath}`);
         }
@@ -1151,7 +1158,7 @@ async function moveArchiveFile(root, sourcePath, destinationPath, identity, dige
 }
 export async function previewArchiveTasks(rootDirectory, taskDirectory, taskIds, progress) {
     try {
-        const { plans } = await inspectArchiveTasks(rootDirectory, taskDirectory, taskIds, progress);
+        const { plans } = await inspectArchiveTasks(rootDirectory, taskDirectory, taskIds, progress, performance.now());
         return { plans };
     }
     catch (error) {
@@ -1161,9 +1168,9 @@ export async function previewArchiveTasks(rootDirectory, taskDirectory, taskIds,
         throw new Error(`${message} Check inputs and re-run preview.`);
     }
 }
-async function inspectArchiveTasks(rootDirectory, taskDirectory, taskIds, progress) {
+async function inspectArchiveTasks(rootDirectory, taskDirectory, taskIds, progress, startedAt) {
     assertTaskDirectoryInput(taskDirectory);
-    const started = performance.now();
+    const started = startedAt ?? performance.now();
     const checkTime = () => {
         if (performance.now() - started > ARCHIVE_SCAN_TIMEOUT_MS) {
             throw new Error("Archive scan time limit exceeded. Check inputs and re-run preview.");
@@ -1201,10 +1208,10 @@ async function inspectArchiveTasks(rootDirectory, taskDirectory, taskIds, progre
     const activeIdCounts = new Map();
     for (const file of activeFiles)
         activeIdCounts.set(file.task.id, (activeIdCounts.get(file.task.id) ?? 0) + 1);
-    for (const [taskId, count] of activeIdCounts) {
-        if (count > 1) {
-            archiveBlockers.push(`Multiple active task files share task id ${taskId}; archive preview cannot safely choose one.`);
-        }
+    const duplicateActiveIds = [...activeIdCounts].filter(([, count]) => count > 1).map(([taskId]) => taskId);
+    if (duplicateActiveIds.length > 0) {
+        const shown = duplicateActiveIds.slice(0, 8).join(", ");
+        archiveBlockers.push(`Multiple active task files share ${duplicateActiveIds.length} task id(s): ${shown}${duplicateActiveIds.length > 8 ? ", ..." : ""}; archive preview cannot safely choose one.`);
     }
     try {
         archivedFiles = candidates.length === 0
@@ -1216,7 +1223,33 @@ async function inspectArchiveTasks(rootDirectory, taskDirectory, taskIds, progre
     }
     const name = (file) => archiveRelativePath(root, file.path);
     const scan = await scanArchiveReferences(root, normalizeRepoPath(taskDirectory).replace(/\/$/, ""), candidates.map(file => ({ taskId: file.task.id, source: name(file) })), activeFiles.map(name), archivedFiles.map(name), progress, started);
+    const noteDeadline = () => {
+        try {
+            checkTime();
+        }
+        catch (error) {
+            const message = archiveErrorMessage(error);
+            if (!scan.blockers.includes(message))
+                scan.blockers.push(message);
+            scan.stats.complete = false;
+        }
+    };
+    noteDeadline();
+    if (scan.stats.complete) {
+        const parsedCards = new Set([...activeFiles, ...archivedFiles].map(name));
+        const scanCards = new Set(scan.paths().filter((path) => {
+            const prefix = normalizeRepoPath(taskDirectory).replace(/\/$/, "") + "/";
+            return path.startsWith(prefix) && path.endsWith(".md")
+                && (!path.slice(prefix.length).includes("/") || (path.startsWith(prefix + "archive/") && !path.slice(prefix.length + "archive/".length).includes("/")));
+        }));
+        const added = [...scanCards].filter((path) => !parsedCards.has(path));
+        if (added.length > 0) {
+            scan.stats.complete = false;
+            scan.blockers.push(`Archive task card inventory changed after parsing: ${added.slice(0, 8).join(", ")}${added.length > 8 ? ", ..." : ""}. Check inputs and re-run preview.`);
+        }
+    }
     const gitSafety = await inspectArchiveGitSafety(root, candidates.map(archivePathForFile));
+    noteDeadline();
     const verifiedTasks = new Map();
     const sourceBlockers = new Map();
     if (scan.stats.complete) {
@@ -1265,6 +1298,7 @@ async function inspectArchiveTasks(rootDirectory, taskDirectory, taskIds, progre
         if (await pathExists(join(root, archivePath))) {
             blockers.push(`Archive path already exists: ${archivePath}`);
         }
+        noteDeadline();
         if (scan.references.has(file.task.id)) {
             for (const reference of scan.references.get(file.task.id)) {
                 blockers.push(`literal reference ${reference.path}:${reference.line} (${reference.kind}) uses ${reference.literal}; retain the task or update the reference in a separate scoped task.`);
@@ -1286,6 +1320,7 @@ async function inspectArchiveTasks(rootDirectory, taskDirectory, taskIds, progre
             canArchive: blockers.length === 0,
         };
     }));
+    noteDeadline();
     return { plans, scan };
 }
 function requireSameArchiveInputs(expected, actual) {
@@ -1297,10 +1332,11 @@ function requireSameArchiveInputs(expected, actual) {
 }
 async function applyArchiveTasks(rootDirectory, taskDirectory, taskIds, progress) {
     const root = await realpath(rootDirectory);
+    const operationStarted = performance.now();
     return withTaskMutationLock(root, taskDirectory, "task archive", undefined, async () => {
         const preflight = await (async () => {
-            const preview = await inspectArchiveTasks(root, taskDirectory, taskIds, progress);
-            const finalPreview = await inspectArchiveTasks(root, taskDirectory, taskIds, progress);
+            const preview = await inspectArchiveTasks(root, taskDirectory, taskIds, progress, operationStarted);
+            const finalPreview = await inspectArchiveTasks(root, taskDirectory, taskIds, progress, operationStarted);
             const samePlans = JSON.stringify(preview.plans) === JSON.stringify(finalPreview.plans);
             if (!samePlans) {
                 if (!preview.scan.stats.complete || !finalPreview.scan.stats.complete) {
@@ -1381,10 +1417,10 @@ async function applyArchiveTasks(rootDirectory, taskDirectory, taskIds, progress
             }
             const verifyCompletedBatch = async () => {
                 await currentPreview.scan.validate();
-                const finalSafety = await inspectArchiveGitSafety(root, archived.map((entry) => entry.archivePath));
-                const finalBlocker = [...finalSafety.values()].find((entry) => entry.blocker)?.blocker;
-                if (finalBlocker)
-                    throw new Error(finalBlocker);
+                const initialSafety = await inspectArchiveGitSafety(root, archived.map((entry) => entry.archivePath));
+                const initialBlocker = [...initialSafety.values()].find((entry) => entry.blocker)?.blocker;
+                if (initialBlocker)
+                    throw new Error(initialBlocker);
                 const verifyDestination = async (entry) => {
                     await resolveContainedRepositoryPath(root, entry.result.archivePath, "file");
                     const currentVersion = await verifyArchiveMovedFile(root, entry.result.archivePath, entry.sourceIdentity, entry.expectedHash);
@@ -1399,10 +1435,20 @@ async function applyArchiveTasks(rootDirectory, taskDirectory, taskIds, progress
                 await currentPreview.scan.verifyContents();
                 await currentPreview.scan.validate();
                 await currentPreview.scan.verifyContents();
+                await currentPreview.scan.validate();
                 const closingSafety = await inspectArchiveGitSafety(root, archived.map((entry) => entry.archivePath));
                 const closingBlocker = [...closingSafety.values()].find((entry) => entry.blocker)?.blocker;
                 if (closingBlocker)
                     throw new Error(closingBlocker);
+                for (const entry of moved)
+                    await verifyDestination(entry);
+                for (const entry of [...moved].reverse())
+                    await verifyDestination(entry);
+                await currentPreview.scan.validate();
+                const finalSafety = await inspectArchiveGitSafety(root, archived.map((entry) => entry.archivePath));
+                const finalBlocker = [...finalSafety.values()].find((entry) => entry.blocker)?.blocker;
+                if (finalBlocker)
+                    throw new Error(finalBlocker);
                 currentPreview.scan.assertTime();
             };
             if (moved.length > 0) {

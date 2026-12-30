@@ -43,6 +43,7 @@ export interface ArchiveScanResult {
   acceptDirectory: (path: string) => Promise<void>;
   advanceMove: (source: string, destination: string, digest: string) => Promise<string>;
   fileIdentity: (path: string) => string;
+  paths: () => string[];
 }
 
 async function git(root: string, args: string[]): Promise<string> {
@@ -204,7 +205,9 @@ async function inspectVerifiedArchiveFile(
       throw new Error(`Archive file ${JSON.stringify(relativePath)} changed during verification.`);
     }
     const after = await handle.stat({ bigint: true });
-    if (snapshotFingerprint(after) !== snapshotFingerprint(info)) {
+    const named = await lstat(join(rootDirectory, relativePath), { bigint: true });
+    if (snapshotFingerprint(after) !== snapshotFingerprint(info)
+      || !named.isFile() || snapshotFingerprint(named) !== snapshotFingerprint(after)) {
       throw new Error(`Archive file ${JSON.stringify(relativePath)} changed during verification.`);
     }
     if (hash.digest("hex") !== expectedDigest) throw new Error(`Archive file ${JSON.stringify(relativePath)} content changed.`);
@@ -415,6 +418,7 @@ export async function scanArchiveReferences(
     acceptDirectory: async () => {},
     advanceMove: async () => { throw new Error("Archive scan has no candidates."); },
     fileIdentity: () => { throw new Error("Archive scan has no candidates."); },
+    paths: () => [],
   };
   if (!targets.length) {
     stats.complete = true;
@@ -502,6 +506,7 @@ export async function scanArchiveReferences(
       if (!snapshot) throw new Error("Archive scan is incomplete.");
       return snapshot.fileIdentity(path);
     };
+    result.paths = () => snapshot ? [...snapshot.paths] : [];
 
     for (const path of paths) {
       current = path;
@@ -510,6 +515,8 @@ export async function scanArchiveReferences(
       if (!await snapshot.observe(full)) throw new Error("Missing file.");
       let hits: Hit[] = [];
       const selfState = { referenced: false, overflow: false };
+      let carry = 0;
+      let line = 1;
       try {
         const handle = await open(full, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
         try {
@@ -519,8 +526,6 @@ export async function scanArchiveReferences(
           const size = Number(info.size);
           const hash = createHash("sha256");
           let total = 0;
-          let carry = 0;
-          let line = 1;
           while (total < size) {
             checkTime();
             const { bytesRead } = await handle.read(data, carry, Math.min(chunk, size - total), null);
@@ -534,14 +539,18 @@ export async function scanArchiveReferences(
               line = search(data.subarray(0, length), committed, line, hits, path, selfState);
               data.copyWithin(0, committed, length);
               carry = length - committed;
-            } else carry = length;
+            } else {
+              carry = length;
+              line = 1;
+            }
             if (stats.bytes >= nextBytes) {
               nextBytes += 64 * 1024 * 1024;
               progress?.({ ...stats });
             }
           }
-          if ((await handle.read(data, data.length - 1, 1, null)).bytesRead || !snapshot.matches(full, await handle.stat({ bigint: true }))) {
-            throw new Error("File changed during scan.");
+          if (size <= chunk) {
+            search(data.subarray(0, size), size, 1, hits, path, selfState);
+            carry = 0;
           }
           const digest = hash.digest("hex");
           contents.set(path, digest);
@@ -549,14 +558,25 @@ export async function scanArchiveReferences(
           if (prior) {
             hits = prior.filter(hit => hit.target.source !== path);
             stats.reused++;
-          } else {
-            if (size <= chunk) search(data.subarray(0, size), size, 1, hits, path, selfState);
+          } else if (size <= chunk) {
             if (!selfState.referenced && !selfState.overflow && cache.size < limits.cache) cache.set(digest, hits);
+          } else if (!selfState.referenced && !selfState.overflow && cache.size < limits.cache) {
+            cache.set(digest, hits);
+          }
+          if ((await handle.read(data, data.length - 1, 1, null)).bytesRead || !snapshot.matches(full, await handle.stat({ bigint: true }))) {
+            throw new Error("File changed during scan.");
           }
         } finally {
           await handle.close();
         }
       } catch (error: unknown) {
+        if (carry > 0) {
+          try {
+            search(data.subarray(0, carry), carry, line, hits, path, selfState);
+          } catch {
+            // The original interruption remains the primary blocker.
+          }
+        }
         publishHits(path, hits);
         throw error;
       }

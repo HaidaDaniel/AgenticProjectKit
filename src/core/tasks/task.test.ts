@@ -23401,7 +23401,7 @@ test("0613-0469 rejects grown task cards, duplicate hard-linked cards and previe
     const preview = await previewArchiveTasks(directory, ".tasks");
     assert.equal(preview.plans.length, 2);
     assert.ok(preview.plans.every((plan) => !plan.canArchive));
-    assert.ok(preview.plans.every((plan) => plan.blockers.some((blocker) => /share task id 0001/.test(blocker))));
+    assert.ok(preview.plans.every((plan) => plan.blockers.some((blocker) => /share 1 task id\(s\): 0001|share task id/.test(blocker))));
     const result = await archiveAllTasks(directory, ".tasks");
     assert.deepEqual(result.archived, []);
     assert.ok(await readFile(first));

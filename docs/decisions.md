@@ -3206,8 +3206,10 @@ aggregate card bytes and 65,536 cards within the shared 120-second
 operation budget, with lstat regular-file/no-follow checks and
 non-blocking opens, refusing oversized cards, FIFOs, exhausted budgets
 and first-card read failures with retry guidance; verified eligibility
-reads enforce the 1 MiB bound and duplicate active task ids are rejected
-before mutation.
+reads enforce the 1 MiB bound, discovered card paths are bound to the
+scanned inventory, and duplicate active task ids produce one bounded
+shared diagnostic before mutation. Preview and apply share one operation
+deadline including post-scan destination checks.
 Parsed candidate eligibility is bound to the same identity- and
 digest-verified source bytes that feed the scan. Preview and final apply
 share the same content scan and each move revalidates that snapshot,
@@ -3217,10 +3219,14 @@ source identity/bytes after the metadata walk and immediately before
 mutation; preflight read/parse errors preserve retry guidance, and the
 completed batch is validated again with fresh ignore and destination
 checks before returning; two final content-verification passes complement
-forward and reverse metadata witnesses so edits to earlier-sorted files
-or moved destinations during the walk are detected. Partial known
-reference locations are published before an interrupted read fails the
-scan. Moves verify both linked paths as the same regular-file identity
+forward and reverse metadata witnesses, with closing destination,
+inventory and ignore checks so edits to earlier-sorted files, late
+cards, removed or replaced destinations during the walk are detected.
+Partial known reference locations, including retained overlap bytes or
+bytes read before the EOF probe, are published before an interrupted
+read fails the scan. Cleanup re-verifies both names before removing a
+created link and falls back only to removing a still-shared link while
+the surviving name exists. Moves verify both linked paths as the same regular-file identity
 and bytes both before linking and before unlinking, accept a destination
 only after its identity and bytes match the source, record the completed
 unlink before fallible post-move verification for rollback recovery, and

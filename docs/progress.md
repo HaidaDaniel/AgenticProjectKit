@@ -24,33 +24,33 @@ terminal tasks measured 3,12 and 102 full content-scan progress events
 KiB on Node 26.15.0). The corrected batch apply keeps four content
 passes (two streamed scan events plus two final content-verification
 passes) for all three batch sizes: 2,2 and 2 scan events, 4,4 and 4
-full content passes, 1.20, 1.90 and 10.46 s, peak RSS 196,032, 199,588
-and 211,652 KiB. Per-move checks revalidate inventory including ignored
+full content passes, 2.69, 2.79 and 11.07 s, peak RSS 200,784, 201,240
+and 214,236 KiB. Per-move checks revalidate inventory including ignored
 cards, metadata, Git index, destination ignore rules and exact source
 bytes after the metadata walk without rereading every repository file,
 verify the moved destination before accepting it, and verify rollback
 conflicts before restoring. These local timings are illustrative; no
 large fixture is checked into Git.
 
-Four independent Codex review rounds found and corrected: unverified
+Five independent Codex review rounds found and corrected: unverified
 moved destinations, final checks preceding long metadata walks,
 rollback conflict deletion, missed ignored cards, self-reference
 counting, relative-root mixing, second-scan diagnostics, link/unlink
 cleanup deleting the last original, post-unlink rollback registration,
 reverse-witness ordering, preflight task-card bounds and FIFO blocking,
 duplicate hard-linked active cards, shared deadlines, partial-reference
-retention on interruption and read-boundary eligibility mutation
-coverage. The final implementation verifies linked pairs before
-unlink, rechecks cleanup source before deleting a link, records
-completed unlinks for verified recovery, uses forward/reverse metadata
-witnesses plus two final content-verification passes and closing ignore
-checks, enforces 1 MiB card, 64 MiB aggregate preflight, 65,536-card
-and shared 120-second budgets, rejects duplicate active ids, wraps
-preview failures with retry guidance, marks failed source verification
-incomplete for all plans, publishes partial hits before interruption,
-retains the earliest 256 locations across needles, and excludes
-self-references before the ceiling without caching self-matching
-content. Named core and CLI regressions cover all legacy thresholds,
+retention on interruption, read-boundary eligibility mutation coverage,
+cleanup source/destination re-verification, closing post-content
+inventory/metadata/destination/index checks, scanned card inventory
+binding, and bounded duplicate diagnostics. The final implementation
+verifies linked pairs and both names before cleanup deletion, preserves
+surviving material on cleanup uncertainty, re-validates destinations
+after source checks and path lstat checks, adds closing validation after
+the final content pass, binds parsed card inventory to scanned paths,
+shares one operation deadline across preview/apply and post-scan checks,
+searches retained bytes including overlap tails before publishing
+partial hits on interruption, and collapses duplicate-ID diagnostics.
+Named core and CLI regressions cover all legacy thresholds,
 cross-chunk binary and separator matches, last-file references,
 unreadable/interrupted reads, changed indexes, modified/untracked/
 duplicate blobs, non-Git fallback, stale previews, concurrent edits,
