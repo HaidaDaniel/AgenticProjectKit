@@ -6,6 +6,15 @@ The [implementation handoff](handoff/v0.6.13.md) covers 0458–0483.
 Keep v0.6.12 as the validated installation until separate qualification
 and promotion. Require consumer scenarios and paired measurements before freeze.
 
+### 0459 · Markdown round trips
+
+Before the fix, one two-line step became two steps and one JSON scope
+entry containing a comma became two entries. Both probes now fail on
+the affected field before publication. All 478 existing contract hashes
+matched the v0.6.12 reader. The `0613-0459` cases cover direct creation,
+legacy verification, ordered structured checks and promotion without
+orphaned backlinks. This guard does not rewrite existing Markdown.
+
 ### 0458 · Task creation arguments
 
 The v0.6.12 CLI accepted six acceptance flags and kept only the first.

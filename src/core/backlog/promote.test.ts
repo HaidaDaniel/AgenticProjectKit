@@ -205,6 +205,27 @@ test("promotion requires explicit operator confirmations and does not treat appl
   });
 });
 
+test("0613-0459 a lossy promotion leaves the original backlog and task inventory intact", async () => {
+  await withTempDirectory(async (directory) => {
+    const card = await deferredCard(directory);
+    const path = join(directory, card.path);
+    const original = await readFile(path);
+    for (const invalid of [{ steps: ["a\n2. b"] }, { scope: ["a,b"] }, { acceptanceCriteria: ["ok", ""] }]) {
+      await assert.rejects(promoteBacklogItem(directory, ".tasks", card.slug, {
+        ...request(card), task: taskInput(invalid),
+      }), /steps|scope|acceptance/i);
+      assert.deepEqual(await readFile(path), original);
+      assert.deepEqual(await listTaskFiles(directory, ".tasks"), []);
+    }
+    const result = await promoteBacklogItem(directory, ".tasks", card.slug, {
+      ...request(card), task: taskInput({ steps: ["Read, then write", "Проверить"] }),
+    });
+    assert.equal(result.task.id, "0001");
+    assert.deepEqual((await loadTaskFile(join(directory, result.task.path))).task.steps, ["Read, then write", "Проверить"]);
+    assert.equal((await readBacklogItem(directory, ".tasks", card.slug)).promotedTask, "0001");
+  });
+});
+
 test("promotion creates one canonical task and records the card backlink", async () => {
   await withTempDirectory(async (directory) => {
     const card = await deferredCard(directory);

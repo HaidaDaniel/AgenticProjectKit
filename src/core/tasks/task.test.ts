@@ -12684,6 +12684,52 @@ test("createTask writes a valid task file with auto-generated id", async () => {
   });
 });
 
+test("0613-0459 creation rejects material Markdown loss before allocating an ID", async () => {
+  await withTempDirectory(async (directory) => {
+    const input = { ...TASK, dependsOn: [], risk: "low" as const };
+    const cases: [string, string[]][] = [
+      ["steps", ["first\n2. second"]], ["steps", ["first\r\nsecond"]], ["steps", [""]],
+      ["scope", ["cli,docs"]], ["scope", ["cli", " docs"]], ["tags", ["none"]],
+      ["dependsOn", ["0001,0002"]], ["contextFiles", [" AGENTS.md"]],
+      ["acceptanceCriteria", ["", "second"]], ["notes", ["`quoted`"]],
+      ["documentationUpdates", ["trailing "]], ["correctnessAssumptions", [" "]],
+      ["invariants", ["quoted "]], ["requiredEvidence", ["`one`"]],
+      ["reviewQuestions", [""]], ["counterexampleSearches", [" first"]],
+    ];
+    for (const [field, values] of cases) {
+      await assert.rejects(createTask(directory, ".tasks", { ...input, [field]: values }), new RegExp(field));
+    }
+    const check = { id: "one", type: "automated" as const, command: "echo ok", required: true,
+      environment: "local" as const, profile: "deterministic" as const, extra: "must survive" };
+    await assert.rejects(createTask(directory, ".tasks", { ...input, verification: [check] }), /field "verification"/);
+    assert.deepEqual(await listTaskFiles(directory, ".tasks"), []);
+    const result = await createTask(directory, ".tasks", input);
+    assert.equal(result.id, "0001");
+    assert.deepEqual((await loadTaskFile(join(directory, result.path))).task, result.task);
+  });
+});
+
+test("0613-0459 ordered prose and structured checks survive and legacy identity is stable", async () => {
+  assert.equal(taskContractHash(parseTaskMarkdown(renderTaskMarkdown(TASK))),
+    "faf5957cbfb5b18dd8b806c3259ebff5f47a790c80fd2d3508f7a360f1076c27");
+  await withTempDirectory(async (directory) => {
+    const check = { command: "echo 'a,b'", type: "automated" as const, required: true,
+      environment: "local" as const, profile: "deterministic" as const };
+    const input = { ...TASK, dependsOn: [], verificationCommands: undefined,
+      contextFiles: ["AGENTS.md", "docs/один,два.md"], allowedFiles: ["src/one,two.ts"],
+      goal: "Привет\r\n世界", steps: ["2. сохранить", "2. сохранить", '"one, two"'],
+      notes: ["same", "same"], acceptanceCriteria: ['"text"\r\n- detail\r\n\r\n第二行'],
+      verification: [{ ...check, id: "b", evidence: "proof" }, { ...check, id: "a", evidenceRef: "ref" }] };
+    const result = await createTask(directory, ".tasks", input);
+    const { task } = await loadTaskFile(join(directory, result.path));
+    assert.equal(task.goal, "Привет\n世界");
+    assert.deepEqual(task.acceptanceCriteria, ['"text"\n- detail\n\n第二行']);
+    for (const key of ["contextFiles", "allowedFiles", "steps", "notes", "verification"] as const) {
+      assert.deepEqual(task[key], input[key]);
+    }
+  });
+});
+
 test("createTask still accepts ready high-risk and ordinary low-risk contracts", async () => {
   await withTempDirectory(async (directory) => {
     await mkdir(join(directory, ".agentic"), { recursive: true });

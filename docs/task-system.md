@@ -281,7 +281,20 @@ pnpm exec apk task create --title "Check docs" --type docs \
   --verification-json '[{"id":"check","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"git diff --check"}]'
 ```
 
-`--lists-json <json>` accepts a JSON object of string arrays for `scope`, `context`, `allowed`, `forbidden`, `steps`, `acceptance`, `docs`, `notes`, `tags`, and `depends`. It carries commas, quotes, Unicode, and multiline text without CSV splitting and is rejected when the same field is also supplied through its CSV flag. Existing CSV flags remain compatible.
+`--lists-json <json>` accepts a JSON object of string arrays for `scope`, `context`, `allowed`, `forbidden`, `steps`, `acceptance`, `docs`, `notes`, `tags`, and `depends`. JSON keeps commas in prose and filenames and preserves quotes and Unicode.
+CSV flags split at commas and trim each entry.
+
+Creation and backlog promotion compare the effective task after defaults and
+package checks with its parsed Markdown before publishing. All fields, including
+ordered checks, notes and repeated list items, must survive. Prose can contain
+continuations and a blank paragraph separator. CRLF in prose becomes LF.
+Use one physical line per step and per file path. Scope, tags and dependencies
+use comma-separated Markdown metadata even with JSON input. Avoid embedded
+commas in those fields and a single literal `none`, which means an empty list.
+Values that lose whitespace, a list item, enclosing backticks or a check property
+are rejected. Correct the named field and retry. A rejection writes no task
+or promotion backlink. These creation checks leave existing cards and their
+contract hashes unchanged.
 
 Task templates reduce repetitive flags for common work:
 

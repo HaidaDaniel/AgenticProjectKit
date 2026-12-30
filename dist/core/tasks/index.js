@@ -7,6 +7,7 @@ import { constants } from "node:fs";
 import { appendFile, chmod, link, lstat, mkdir, open, opendir, readFile, readlink, readdir, realpath, rename, rm, stat, unlink, writeFile } from "node:fs/promises";
 import { constants as osConstants } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { createInterface } from "node:readline";
 import { appendRunLog, listAgents, readAuthoritativeRunLog, requireAgent } from "../agents/index.js";
 import { resolveContainedAgenticPath, resolveContainedRepositoryPath, repositoryRelativeDirectoryIssue } from "../config/paths.js";
@@ -1626,6 +1627,26 @@ export async function withTaskMutationLock(rootDirectory, taskDirectory, command
         }, () => withLifecycleCheckoutAdmission(rootDirectory, run));
     });
 }
+/** Only authoring goes through this check. Existing task readers and hashes stay unchanged. */
+function checkCreatedTaskRoundTrip(task, parsed) {
+    const prose = new Set([
+        "acceptanceCriteria", "correctnessAssumptions", "invariants", "requiredEvidence",
+        "reviewQuestions", "counterexampleSearches", "documentationUpdates", "notes",
+    ]);
+    const keys = new Set([...Object.keys(task), ...Object.keys(parsed)]);
+    for (const key of keys) {
+        const value = task[key];
+        // Only prose admits physical continuation lines. In particular, never
+        // normalize whitespace in structured checks or turn one step into two.
+        const expected = key === "goal" ? task.goal.replace(/\r\n/g, "\n")
+            : prose.has(key) && Array.isArray(value)
+                ? value.map((item) => item.replace(/\r\n/g, "\n"))
+                : value;
+        if (!isDeepStrictEqual(expected, parsed[key])) {
+            throw taskCreateError(`Markdown cannot preserve task field "${key}". Check empty entries, whitespace, list markers and metadata separators before retrying.`);
+        }
+    }
+}
 /** Create a task while the caller already holds the task mutation lock. */
 export async function createTaskUnderTaskLock(rootDirectory, taskDirectory, input, runtime = {}) {
     await assertTaskStorageContained(rootDirectory, taskDirectory);
@@ -1712,8 +1733,9 @@ export async function createTaskUnderTaskLock(rootDirectory, taskDirectory, inpu
         err.name = "TaskCreateError";
         throw err;
     }
+    let rendered;
     try {
-        renderTaskMarkdown(task);
+        rendered = renderTaskMarkdown(task);
     }
     catch (error) {
         const err = new Error(`Failed to render task: ${error instanceof Error ? error.message : String(error)}`);
@@ -1721,7 +1743,8 @@ export async function createTaskUnderTaskLock(rootDirectory, taskDirectory, inpu
         throw err;
     }
     try {
-        const parsed = parseTaskMarkdown(renderTaskMarkdown(task));
+        const parsed = parseTaskMarkdown(rendered);
+        checkCreatedTaskRoundTrip(task, parsed);
         const issue = verificationCommandIssue(parsed);
         if (issue)
             throw taskCreateError(issue);
