@@ -3327,3 +3327,17 @@ mismatched build identity. Check exits nonzero unless fully verified and never
 writes journals, publishes refs or creates a reporting channel; a receipt
 cannot become gate evidence, restore ownership or authenticate its publisher.
 Existing worker and collaboration snapshot readers remain compatible.
+
+
+## ADR-0169 - Freeze one numeric v0.6.13 candidate without publication
+
+Task 0480 freezes package version `0.6.13` with its pre-tag release note while
+keeping the validated-release sentinel on v0.6.12 and the supervised 0392 pin
+unchanged. The freeze reconciles all 0458–0479 implementation, verification,
+consumer-matrix and paired-performance evidence on one clean full-history
+candidate. Qualification uses Node.js 22.24.0 and pnpm 12.31.0 with frozen
+install, standalone local harness against `--prior-ref v0.6.12`, release
+checks, collaboration and consumer matrices, and committed dist parity.
+Receipts remain outside the payload. No tag, hosted mutation, stable
+promotion or supervised pin change is part of this decision; publication,
+tagging and promotion remain separate operator-authorized tasks 0481–0483.

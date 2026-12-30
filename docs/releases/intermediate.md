@@ -186,6 +186,17 @@ publication and object checks. Never copy the tool into the candidate or
 substitute its checkout for the candidate. Keep the installed CLI, lock,
 distribution and hosted checkout checks bound to the original release.
 
+## v0.6.13 candidate freeze
+
+Task 0480 freezes the numeric `0.6.13` candidate and its pre-tag note. The
+validated release sentinel remains `v0.6.12`; no tag, hosted mutation, stable
+promotion or supervised pin change is authorized. Run the standalone harness
+with `--mode local --package-dir . --prior-ref v0.6.12`, the collaboration and
+consumer qualification commands, and `pnpm release:check` at the exact
+candidate commit under Node.js 22.24.0 and pnpm 12.31.0. Keep receipts outside
+the payload and retain v0.6.12 for rollback. Any payload correction requires a
+separately scoped change and repeating the entire freeze.
+
 ## Hosted release-head preflight
 
 Before opening or retrying the same-repository release-candidate PR, run the

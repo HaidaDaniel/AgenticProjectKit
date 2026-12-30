@@ -2,8 +2,11 @@
 
 <!-- APK_VALIDATED_RELEASE: v0.6.12 -->
 
-The current package/candidate version is `0.6.12`.
+The current package/candidate version is `0.6.13`.
 The latest validated tagged release is [v0.6.12](v0.6.12.md).
+The pre-tag v0.6.13 candidate note is [v0.6.13](v0.6.13.md); it remains
+separate from the validated release until separate publication and post-tag
+qualification.
 The annotated tag `317e9847d4edc27305aea6e11590208b6c0efaee` peels to
 `fc1ea77756c12d2c3857f3d57aa4650b2c00a0f8`. The release note preserves
 the candidate description from before publication. See the

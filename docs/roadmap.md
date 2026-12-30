@@ -81,10 +81,11 @@ Tasks 0458–0464 cover contracts, verification, upgrades and evidence recovery.
 Tasks 0465–0470 cover the public task interface, worker budgets, archive
 scaling and verification cost. Tasks 0471–0477 cover conditional admission,
 operational proof, branch comparison, collaboration and hosted checks.
-Require the consumer matrix and paired measurements in 0478–0479 before
-the combined freeze, hosted qualification, approved tag and promotion
-in 0480–0483. Keep the validated release and supervised pin unchanged
-during implementation.
+The consumer matrix and paired measurements in 0478–0479 are recorded. Task
+0480 freezes and locally qualifies the combined numeric candidate; hosted
+publication, approved tag and promotion remain separate decisions in
+0481–0483. Keep the validated v0.6.12 release and supervised pin unchanged
+during this pre-tag freeze.
 
 ## Current state
 
