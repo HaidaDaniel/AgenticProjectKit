@@ -519,3 +519,60 @@ test("external evidence declarations reject multiline entries with an actionable
     /External evidence|continuation|single-line/i,
   );
 });
+
+
+test("0613-0473 lint reports operational acceptance advisory only for ambiguous production contracts", async () => {
+  await withTempDirectory(async (directory) => {
+    await initProject(directory);
+    await writeAllAgentExports(directory, undefined, { force: true });
+    const local = (id: string) => ({ id, type: "automated" as const, required: true, environment: "local" as const, profile: "deterministic" as const, command: "true" });
+    await writeTask(directory, "0010-production-live.md", task("0010", {
+      mode: "production",
+      verification: [local("lint"), local("test"), local("build")],
+      verificationCommands: [],
+      acceptanceCriteria: ["Live acceptance: the deployed service reports healthy after rollout."],
+    }));
+    await writeTask(directory, "0011-offline.md", task("0011", {
+      mode: "production",
+      verification: [local("lint"), local("test"), local("build")],
+      verificationCommands: [],
+      acceptanceCriteria: ["Offline cache fix works; no deployment or live acceptance is required."],
+    }));
+    await writeTask(directory, "0012-deployment-live.md", task("0012", {
+      mode: "production",
+      type: "deployment",
+      tags: ["deployment"],
+      risk: "low",
+      verification: [
+        local("deployment-tests"),
+        { id: "deployment-smoke", type: "manual", required: true, environment: "live", profile: "trusted", instruction: "Observe the deployed service.", evidence: "deployment URL/status" },
+      ],
+      verificationCommands: [],
+      acceptanceCriteria: ["The deployed service is healthy after rollout."],
+    }));
+    await writeTask(directory, "0013-ci-optional-live.md", task("0013", {
+      mode: "production",
+      verification: [
+        local("lint"),
+        { id: "ci-check", type: "automated", required: true, environment: "ci", profile: "report", command: "true" },
+        { id: "live-optional", type: "manual", required: false, environment: "live", profile: "trusted", instruction: "Optional live smoke.", evidence: "live URL" },
+      ],
+      verificationCommands: [],
+      acceptanceCriteria: ["Operational acceptance requires the deployed service to be ready."],
+    }));
+    const paths = ["0010-production-live.md", "0011-offline.md", "0012-deployment-live.md", "0013-ci-optional-live.md"]
+      .map((file) => join(directory, ".tasks", file));
+    const before = await Promise.all(paths.map((path) => readFile(path, "utf8")));
+    const result = await lintRepositoryContracts(directory);
+    assert.equal(result.hasErrors, false, result.findings.map((finding) => finding.message).join("; "));
+    const advisory = result.findings.filter((finding) => finding.code === "operational-acceptance-advisory");
+    assert.deepEqual(advisory.map((finding) => finding.taskId).sort(), ["0010", "0013"]);
+    assert.ok(advisory.every((finding) => finding.level === "warning" && finding.area === "evidence"));
+    assert.ok(advisory.some((finding) => /unclaimed todo task add a required live check/i.test(finding.message)));
+    assert.ok(advisory.some((finding) => /task amendment preview and task epoch/i.test(finding.message)));
+    assert.ok(advisory.some((finding) => /optional live check does not create a required live requirement/i.test(finding.message)));
+    assert.ok(!advisory.some((finding) => finding.taskId === "0012"));
+    assert.ok(!result.findings.some((finding) => finding.taskId === "0011" && finding.level === "error"));
+    assert.deepEqual(await Promise.all(paths.map((path) => readFile(path, "utf8"))), before);
+  });
+});

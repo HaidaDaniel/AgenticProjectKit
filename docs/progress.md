@@ -6,6 +6,29 @@ The [implementation handoff](handoff/v0.6.13.md) covers 0458–0483.
 Keep v0.6.12 as the validated installation until separate qualification
 and promotion. Require consumer scenarios and paired measurements before freeze.
 
+### 0473 · Operational acceptance advisory
+
+Production and deployment-lane contracts with only local/CI required checks
+now receive a warning-only `operational-acceptance-advisory` when acceptance
+criteria or required evidence mention concrete live signals (live/operational
+acceptance, deployed service, rollout, real users, production traffic, and
+similar phrases). The advisory names the signals, explains that local/CI
+checks, CI records, optional live checks, prose and titles never grant a live
+pass, and gives repair paths: add a required live check or deployment/release
+classification for unclaimed todo cards, or use contract-amendment preview and
+an epoch for owned cards while preserving provenance. Offline-only production
+contracts that explicitly exclude deployment/live acceptance produce no
+advisory; the advisory never changes blockers, gate results or files.
+
+Named `0613-0473` regressions in `src/core/audit/lint.test.ts` and
+`src/core/tasks/task.test.ts` cover three local checks with explicit live
+acceptance, offline-only production work, a deployment contract with required
+live proof, CI-only evidence, optional live checks, warning-only behavior,
+unchanged card bytes, pending live gate status after local success, and gate
+success only after a typed live observation. The task-author skill now teaches
+the distinction between deployment, observed behavior, local proof, and
+pending external work.
+
 ### 0472 · Conditional outcome admission
 
 Dependency edges support opt-in `id:qualified|rejected|inconclusive` syntax

@@ -111,10 +111,11 @@ function lintTaskPolicy(task, findings, path) {
         });
     }
     for (const diagnostic of policy.diagnostics) {
+        const operational = diagnostic.startsWith("Operational acceptance advisory:");
         addFinding(findings, {
             level: diagnostic.includes("Conflicting") ? "error" : "warning",
-            code: "policy-diagnostic",
-            area: "policy",
+            code: operational ? "operational-acceptance-advisory" : "policy-diagnostic",
+            area: operational ? "evidence" : "policy",
             message: diagnostic,
             path,
             taskId: task.id,

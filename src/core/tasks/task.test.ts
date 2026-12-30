@@ -24009,3 +24009,158 @@ test("0613-0472 stale and changed parents block work, verification, review, dogf
     assert.ok(admission.blockers.some((blocker) => /outcome|stale|candidate/i.test(blocker)));
   });
 });
+
+
+test("0613-0473 required live evidence stays pending after local success and opens only with a typed live observation", { timeout: 90_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    const git = async (...args: string[]) => { await execFileAsync("git", args, { cwd: directory }); };
+    await git("init", "--quiet");
+    await git("config", "user.email", "codex@example.test");
+    await git("config", "user.name", "Codex");
+    await mkdir(join(directory, ".tasks"), { recursive: true });
+    await mkdir(join(directory, "src"), { recursive: true });
+    await writeTaskFile(join(directory, ".tasks", "0007-deployment.md"), {
+      ...TASK,
+      id: "0007",
+      title: "Deployment proof",
+      state: "todo",
+      owner: "none",
+      mode: "production",
+      lane: "deployment",
+      risk: "low",
+      tags: ["deployment"],
+      dependsOn: [],
+      allowedFiles: ["src/**"],
+      forbiddenFiles: [],
+      verificationCommands: [],
+      verification: [
+        { id: "unit", type: "automated", required: true, environment: "local", profile: "deterministic", command: "true" },
+        { id: "ci-check", type: "automated", required: true, environment: "ci", profile: "report", command: "true" },
+        { id: "live-smoke", type: "manual", required: true, environment: "live", profile: "trusted", instruction: "Observe deployed health.", evidence: "deployment URL/status" },
+      ],
+      acceptanceCriteria: ["The deployed service is healthy after rollout."],
+    });
+    await writeFile(join(directory, ".gitignore"), ".agentic/\n");
+    await git("add", ".");
+    await git("commit", "--quiet", "-m", "initial");
+    await registerAgent(directory, { id: "agent-a", developer: "alice", platform: "opencode", model: "m1" });
+    const options = { rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a" };
+    await claimTask(options);
+    await writeFile(join(directory, "src", "deploy.ts"), "export const ready = true;\n");
+    await git("add", "src/deploy.ts");
+    await git("commit", "--quiet", "-m", "candidate");
+    const local = await verifyTask({ ...options, runCommand: async () => 0 });
+    assert.equal(local.passed, false, "required hosted and live checks remain pending");
+    assert.equal(local.checkResults.find((check) => check.id === "unit")?.status, "pass");
+    assert.equal(local.checkResults.find((check) => check.id === "live-smoke")?.status, "unavailable");
+    const afterLocal = await evaluateTaskCompletionGate(options);
+    assert.equal(afterLocal.passed, false);
+    assert.ok(afterLocal.blockers.some((blocker) => blocker.includes("live-smoke") || blocker.includes("live evidence")));
+    assert.equal(resolveTaskPolicy((await loadTaskFile(join(directory, ".tasks/0007-deployment.md"))).task).diagnostics.some((line) => line.startsWith("Operational acceptance advisory:")), false);
+    await recordManualVerification({
+      ...options, checkId: "ci-check", result: "pass", evidence: "https://ci.example.test/runs/1 status=success sha=abc",
+    });
+    const afterCi = await evaluateTaskCompletionGate(options);
+    assert.equal(afterCi.passed, false, "CI-only evidence cannot satisfy live acceptance");
+    assert.ok(afterCi.blockers.some((blocker) => blocker.includes("live-smoke") || blocker.includes("live evidence")));
+    await recordManualVerification({
+      ...options, checkId: "live-smoke", result: "pass", evidence: "https://deploy.example.test/health status=200 sha=abc",
+    });
+    const afterLive = await evaluateTaskCompletionGate(options);
+    assert.equal(afterLive.passed, true, afterLive.blockers.join("; "));
+    await doneTask(options);
+  });
+
+  await withTempDirectory(async (directory) => {
+    const git = async (...args: string[]) => { await execFileAsync("git", args, { cwd: directory }); };
+    await git("init", "--quiet");
+    await git("config", "user.email", "codex@example.test");
+    await git("config", "user.name", "Codex");
+    await mkdir(join(directory, ".tasks"), { recursive: true });
+    await mkdir(join(directory, "src"), { recursive: true });
+    const task: ProjectTask = {
+      ...TASK,
+      id: "0007",
+      title: "Offline production fix",
+      state: "todo",
+      owner: "none",
+      mode: "production",
+      lane: "implementation",
+      risk: "low",
+      tags: [],
+      dependsOn: [],
+      allowedFiles: ["src/**"],
+      forbiddenFiles: [],
+      verificationCommands: [],
+      verification: [
+        { id: "unit", type: "automated", required: true, environment: "local", profile: "deterministic", command: "true" },
+      ],
+      acceptanceCriteria: ["Offline cache fix works; no deployment or live acceptance is required."],
+    };
+    await writeTaskFile(join(directory, ".tasks", "0007-offline.md"), task);
+    await writeFile(join(directory, ".gitignore"), ".agentic/\n");
+    await git("add", ".");
+    await git("commit", "--quiet", "-m", "initial");
+    await registerAgent(directory, { id: "agent-a", developer: "alice", platform: "opencode", model: "m1" });
+    const options = { rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a" };
+    await claimTask(options);
+    await writeFile(join(directory, "src", "offline.ts"), "export const offline = true;\n");
+    await git("add", "src/offline.ts");
+    await git("commit", "--quiet", "-m", "candidate");
+    const local = await verifyTask({ ...options, runCommand: async () => 0 });
+    assert.equal(local.passed, true, local.diagnostics.join("; "));
+    const policy = resolveTaskPolicy((await loadTaskFile(join(directory, ".tasks/0007-offline.md"))).task);
+    assert.equal(policy.diagnostics.some((line) => line.startsWith("Operational acceptance advisory:")), false);
+    const gate = await evaluateTaskCompletionGate(options);
+    assert.equal(gate.passed, true, gate.blockers.join("; "));
+    await doneTask(options);
+  });
+
+  await withTempDirectory(async (directory) => {
+    const git = async (...args: string[]) => { await execFileAsync("git", args, { cwd: directory }); };
+    await git("init", "--quiet");
+    await git("config", "user.email", "codex@example.test");
+    await git("config", "user.name", "Codex");
+    await mkdir(join(directory, ".tasks"), { recursive: true });
+    await mkdir(join(directory, "src"), { recursive: true });
+    await writeTaskFile(join(directory, ".tasks", "0007-ambiguous.md"), {
+      ...TASK,
+      id: "0007",
+      title: "Ambiguous production contract",
+      state: "todo",
+      owner: "none",
+      mode: "production",
+      lane: "implementation",
+      risk: "low",
+      tags: [],
+      dependsOn: [],
+      allowedFiles: ["src/**"],
+      forbiddenFiles: [],
+      verificationCommands: [],
+      verification: [
+        { id: "unit", type: "automated", required: true, environment: "local", profile: "deterministic", command: "true" },
+      ],
+      acceptanceCriteria: ["Live acceptance: deployed service responds to real users."],
+    });
+    await writeFile(join(directory, ".gitignore"), ".agentic/\n");
+    await git("add", ".");
+    await git("commit", "--quiet", "-m", "initial");
+    await registerAgent(directory, { id: "agent-a", developer: "alice", platform: "opencode", model: "m1" });
+    const options = { rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a" };
+    const taskPath = join(directory, ".tasks/0007-ambiguous.md");
+    const original = await readFile(taskPath, "utf8");
+    const policy = resolveTaskPolicy((await loadTaskFile(taskPath)).task);
+    assert.ok(policy.diagnostics.some((line) => line.startsWith("Operational acceptance advisory:")));
+    assert.deepEqual(policy.blockers, []);
+    assert.equal(await readFile(taskPath, "utf8"), original);
+    await claimTask(options);
+    await writeFile(join(directory, "src", "ambiguous.ts"), "export const ambiguous = true;\n");
+    await git("add", "src/ambiguous.ts");
+    await git("commit", "--quiet", "-m", "candidate");
+    const local = await verifyTask({ ...options, runCommand: async () => 0 });
+    assert.equal(local.passed, true, local.diagnostics.join("; "));
+    const gate = await evaluateTaskCompletionGate(options);
+    assert.equal(gate.passed, true, `advisory prose never changes the gate: ${gate.blockers.join("; ")}`);
+    await doneTask(options);
+  });
+});

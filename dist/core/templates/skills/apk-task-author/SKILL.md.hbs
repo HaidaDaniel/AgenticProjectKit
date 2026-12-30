@@ -134,6 +134,14 @@ must name a verifiable reason such as deployment, multiple developers, release/s
 reproducible clean-checkout problem. Preserve `quality.required` and explicitly approved CI
 contracts, and never turn `quality.recommended` into a requirement.
 
+## Distinguish local proof from operational acceptance
+
+Before proposing checks, separate deployment, observed behavior, local proof, and pending external work:
+
+- Local tests, lint, typecheck, build, and CI checks prove local or hosted readiness; they do not prove that a deployed service, production environment, real user flow, or operational rollout works. A CI record, a task title, prose in the goal, or an optional live check never grants a live pass.
+- When acceptance depends on deployed behavior or an external rollout, declare a required `manual` check with `environment: "live"` and `profile: "trusted"` (with a concrete instruction and evidenceRef), or classify the contract as `deployment`/`release` so the existing policy requires live evidence. Keep optional live checks optional; they do not satisfy a required live category.
+- A production task that only needs offline/local behavior should say so plainly (for example, no deployment or live acceptance) so lint can distinguish it from ambiguous contracts. Lint's operational-acceptance advisory is warning-only: it never changes a gate or rewrites a card. For an unclaimed todo task, repair the preview before creation/claim. For an owned doing/review task, use the supported contract-amendment preview and epoch flow rather than editing history or weakening verification.
+
 ## Explicit approval is required before task creation
 
 Ask for explicit approval of the concrete preview, including its one-task count, paths, dependencies,

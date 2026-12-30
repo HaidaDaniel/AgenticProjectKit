@@ -93,6 +93,20 @@ fail-closed rule: old readers must reject the opt-in card syntax before any
 dispatch, never treat a conditional prerequisite as ordinary unconditional
 work.
 
+## Local proof versus live acceptance
+
+A production contract whose declared checks are all local or CI can still
+describe operational acceptance in prose. Lint reports a warning-only
+operational-acceptance advisory for those ambiguous contracts; it never
+changes a gate or rewrites a card. Explicit deployment/release tags and types
+keep the existing required live evidence semantics, and CI records, local
+tests, optional live checks, prose, and task titles never satisfy a required
+live observation. Before claim, add a required live check or deployment/release
+classification to the todo contract. For an owned task, use contract-amendment
+preview and an epoch so the change is approved and original provenance is
+preserved. Offline-only production fixes remain eligible when they state that
+no deployment or live acceptance is required.
+
 ## Orchestrator changes to review separately
 
 The following map comes from a read-only inspection of revision

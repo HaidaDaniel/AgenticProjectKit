@@ -175,6 +175,60 @@ function declaredEvidenceCategories(task, requiredOnly = false) {
     }
     return [...categories].sort();
 }
+const LIVE_ACCEPTANCE_SIGNAL_PATTERNS = [
+    /\blive\s+(?:acceptance|smoke|verification|proof|check|validation)\b/i,
+    /\boperational\s+acceptance\b/i,
+    /\bproduction\s+(?:acceptance|readiness|smoke|verification|environment|deployment|rollout)\b/i,
+    /\b(?:deployed|live)\s+(?:service|environment|system|instance|build|app|application|endpoint)\b/i,
+    /\bpost[- ]?deploy(?:ment)?\b/i,
+    /\bafter\s+deploy(?:ment)?\b/i,
+    /\bdeployed\s+(?:and|is|works|responds|healthy|ready)\b/i,
+    /\breal\s+users?\b/i,
+    /\bproduction\s+traffic\b/i,
+    /\brollout\b/i,
+];
+/**
+ * Advisory-only prose signal for production contracts that describe live
+ * acceptance but declare no required live observation. It never contributes
+ * a gate blocker, evidence requirement or task rewrite.
+ */
+export function operationalAcceptanceAdvisory(task, requirements = { evidenceCategories: [] }) {
+    if (task.mode !== "production" && task.lane !== "deployment")
+        return undefined;
+    const checks = verificationChecks(task);
+    if (checks.some((check) => check.required && (check.environment === "live"))) {
+        return undefined;
+    }
+    if (requirements.evidenceCategories.includes("live"))
+        return undefined;
+    const items = [...task.acceptanceCriteria, ...(task.requiredEvidence ?? [])];
+    const signals = [];
+    for (const item of items) {
+        if (/\b(?:no|not|without|never|offline[- ]only|skip(?:ping)?)\b[^.]{0,40}\b(?:deploy(?:ment)?|live|production|rollout|acceptance)\b/i.test(item))
+            continue;
+        for (const pattern of LIVE_ACCEPTANCE_SIGNAL_PATTERNS) {
+            const match = pattern.exec(item);
+            if (match) {
+                const signal = match[0].toLowerCase();
+                if (!signals.includes(signal))
+                    signals.push(signal);
+                break;
+            }
+        }
+        if (signals.length >= 3)
+            break;
+    }
+    if (signals.length === 0)
+        return undefined;
+    const optionalLive = checks.some((check) => !check.required && (check.environment === "live"));
+    const ciOnly = checks.some((check) => check.required && check.environment === "ci");
+    const checkSummary = optionalLive
+        ? "an optional live check does not create a required live requirement"
+        : ciOnly
+            ? "CI and local checks prove local readiness, not live acceptance"
+            : "local checks prove local readiness, not live acceptance";
+    return `Operational acceptance advisory: production contract ${task.id} has no required live check but acceptance criteria or required evidence mention ${signals.map((signal) => JSON.stringify(signal)).join(", ")}; ${checkSummary}. For an unclaimed todo task add a required live check (type manual, environment live, profile trusted, instruction/evidenceRef) or a deployment/release tag/type before claim; for an owned doing/review task use task amendment preview and task epoch to record an approved contract amendment and preserve original provenance. CI records, optional live checks, prose and task titles never grant a live pass; this advisory never changes the gate or rewrites task files.`;
+}
 export function resolveTaskPolicy(task, options = {}) {
     const tags = policyTags(task);
     const requirements = {
@@ -278,6 +332,9 @@ export function resolveTaskPolicy(task, options = {}) {
         diagnostics.push("Tag local-only conflicts with a live evidence requirement.");
         blockers.push("Remove local-only or remove the live policy requirement.");
     }
+    const liveAdvisory = operationalAcceptanceAdvisory(task, requirements);
+    if (liveAdvisory)
+        diagnostics.push(liveAdvisory);
     return {
         taskId: task.id,
         risk: task.risk,
