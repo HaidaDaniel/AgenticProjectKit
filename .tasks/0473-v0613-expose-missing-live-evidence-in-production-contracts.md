@@ -1,7 +1,7 @@
 # Task 0473 - v0.6.13 Expose missing live evidence in production contracts
 
-State: todo
-Owner: none
+State: done
+Owner: apk-v0613
 Mode: maintenance
 Lane: maintenance
 Scope: lint,evidence,planning
