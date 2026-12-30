@@ -75,6 +75,19 @@ primary checkout can be on a different branch, such as main when this
 campaign integrates to stage. Removal and branch retirement require separate
 authorization and fresh checks. This inspection gives neither.
 
+With a pending removal, read `pending.state`, its receipt and the sealed
+digest before acting. Keep the named integration checkout available.
+A changed target, unresolved merge, replaced registration or missing
+evidence requires inspection. Keep older intents without a retention
+witness. Before native removal, `--apply --rollback` requires proof that
+the checkout, registration and original lifecycle bytes remain intact.
+Once native removal starts, retain legacy or unverifiable attempts for
+inspection. Never launch another native attempt to clear a fence.
+
+Inventory warns at 28 live worktrees and ordinary capacity is full at 32.
+At 33 through 128, use bounded recovery inspection and separately authorized
+cleanup. Above 128, stop and inspect manually. No count authorizes deletion.
+
 ## Test boundary
 
 The 0429 Linux test induces a native cleanup error in a disposable project

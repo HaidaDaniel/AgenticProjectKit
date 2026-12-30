@@ -29,6 +29,16 @@ export async function readLifecycleRemovalIntent(common) {
         || (value.receipt !== null && (typeof value.receipt !== "string" || !/^[a-f0-9]{64}$/.test(value.receipt)))) {
         throw new Error("Lifecycle removal intent has unknown identity or format.");
     }
+    if (value.retention !== undefined) {
+        const r = value.retention;
+        if (!r || typeof r.ref !== "string" || r.ref.length > 512 || !r.ref || r.ref.startsWith("-")
+            || r.ref.split("/").some(segment => !segment || segment.startsWith(".") || segment.includes("\\"))
+            || typeof r.tip !== "string" || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(r.tip)
+            || !["verified", "canceled", "external-card"].includes(r.mode)
+            || typeof r.digest !== "string" || !/^[a-f0-9]{64}$/.test(r.digest)) {
+            throw new Error("Invalid cleanup retention witness.");
+        }
+    }
     if (value.nativeAttempt !== undefined) {
         const attempt = value.nativeAttempt;
         const identity = attempt?.identity;
@@ -57,7 +67,10 @@ async function syncCommon(common) {
     }
 }
 export async function publishLifecycleRemovalIntent(common, intent) {
-    await publishPrivateFile(common, pendingName, `${JSON.stringify(intent)}\n`);
+    const bytes = `${JSON.stringify(intent)}\n`;
+    if (Buffer.byteLength(bytes) > 4096)
+        throw new Error("Lifecycle removal intent exceeds its byte bound.");
+    await publishPrivateFile(common, pendingName, bytes);
 }
 async function publishPrivateFile(common, name, bytes) {
     const target = await resolveContainedRepositoryPath(common, name, "file");
@@ -137,15 +150,17 @@ export async function classifyLifecycleRemoval(intent) {
                 ? "writers in the target checkout are fenced; no lifecycle bytes were preserved yet"
                 : "lifecycle bytes are preserved; native Git removal has not started",
             next: !intent.registration ? `the original registration witness is missing; ${resume} --rollback is available only if the original checkout, registration and lifecycle bytes remain intact`
-                : intent.phase === "sealed" ? `${resume} (resume) or ${resume} --rollback if the original checkout and registration remain intact`
-                    : `${resume} (resume); rollback requires intact original checkout, registration and lifecycle bytes`,
+                : !intent.retention ? `the retention witness is missing; inspect the checkout and use ${resume} --rollback only if intact`
+                    : intent.phase === "sealed" ? `${resume} (resume) or ${resume} --rollback if the original checkout and registration remain intact`
+                        : `${resume} (resume); rollback requires intact original checkout, registration and lifecycle bytes`,
         };
     }
     const uncertainty = await inspectNativeRemoval(intent);
     if (!uncertainty) {
         return { intent, state: "native-interrupted", detail: "the supervised native removal is no longer running",
-            next: intent.registration ? `${resume} (verifies residue, then completes)`
-                : "retain the intent, receipt and any residue; destructive recovery requires the original registration witness" };
+            next: !intent.retention && intent.registration ? "retain the intent, receipt and residue for inspection. The retention witness is missing"
+                : intent.registration ? `${resume} (verifies residue, then completes)`
+                    : "retain the intent, receipt and any residue; destructive recovery requires the original registration witness" };
     }
     if (/still (running|occupies|carries)/.test(uncertainty)) {
         return { intent, state: "native-running", detail: uncertainty, next: "wait for the running removal to finish, then inspect again" };

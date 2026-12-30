@@ -1,7 +1,7 @@
 # Task 0464 - v0.6.13 Prove evidence survives workspace retirement
 
-State: todo
-Owner: none
+State: doing
+Owner: apk-v0613
 Mode: maintenance
 Lane: maintenance
 Scope: workspaces,cleanup,evidence
@@ -30,6 +30,8 @@ Show exactly which candidate, ownership and review evidence will remain availabl
 
 ## Files allowed to edit
 
+- src/cli/index.ts
+- src/cli/command-registry.ts
 - src/core/workspaces/index.ts
 - src/core/workspaces/capacity.ts
 - src/core/repository/lifecycle-preservation.ts

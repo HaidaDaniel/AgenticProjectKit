@@ -32,7 +32,7 @@ async function main(): Promise<number> {
     const { runCollaborationCommand } = await import("./commands/collaboration.js");
     return runCollaborationCommand(argv.slice(1));
   }
-  if (argv[0] === "workspaces" && argv[1] === "plan") {
+  if (argv[0] === "workspaces" && (argv[1] === "plan" || argv[1] === "cleanup")) {
     const { runWorkspacesCommand } = await import("./commands/workspaces.js");
     return runWorkspacesCommand(argv.slice(1));
   }

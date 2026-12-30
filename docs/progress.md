@@ -6,6 +6,21 @@ The [implementation handoff](handoff/v0.6.13.md) covers 0458–0483.
 Keep v0.6.12 as the validated installation until separate qualification
 and promotion. Require consumer scenarios and paired measurements before freeze.
 
+### 0464 · Workspace retirement
+
+In four earlier dry runs the creation revision was the starting point.
+Only the historical gates identified the verified candidates. A live
+performance session also appended a trace on a refused preview.
+The operator approved the CLI contract correction through task epoch.
+Three focused Linux cases and seven earlier cleanup controls passed,
+including a byte comparison across preview, a completed historical
+gate replay, journal loss, conflicting recoveries, registration replacement,
+merge state, target drift and a stopped native attempt with a simulated
+boot mismatch. Two CLI cases and one earlier CLI control passed, including
+an unchanged active trace and capacity boundaries at 28, 32, 33 and
+128 live entries. Changes to integrated files still need human inspection.
+These disposable fixtures establish no physical power-loss guarantee.
+
 ### 0463 · Interrupted task recovery
 
 Six isolated interruptions reproduced three unsafe reclaims on v0.6.12.

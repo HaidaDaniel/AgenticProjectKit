@@ -7433,3 +7433,48 @@ test("0613-0462 upgrade check bypasses tracing and invokes no inspected alias or
     assert.deepEqual(await files(), before);
   });
 });
+
+test("0613-0464 cleanup exposes external-card limits and rejects a stale proof before sealing", async () => {
+  await withTempDirectory(async directory => {
+    await initGitRepo(directory);
+    await writeTaskFile(directory, "0001", "doing", "owner");
+    const { record } = await createWorkspace({ rootDirectory: directory, taskId: "0001", owner: "owner" });
+    await writeTaskFile(directory, "0001", "done", "owner");
+    assert.equal((await runCli(["perf", "start", "--label", "read-only"], directory)).exitCode, 0);
+    assert.equal((await runCli(["perf", "status"], directory)).exitCode, 0);
+    const trace = join(directory, ".agentic/perf/trace.jsonl");
+    const before = await readFile(trace);
+    const args = ["workspaces", "cleanup", record.id, "--json"];
+    const preview = await runCli(args, directory);
+    assert.equal(preview.exitCode, 0, preview.stderr);
+    const result = JSON.parse(preview.stdout);
+    assert.equal(result.proof.mode, "external-card");
+    assert.equal(result.proof.candidate, undefined);
+    assert.equal(result.proof.lifecycleTip, record.baselineHeadSha);
+    assert.match(result.proof.digest, /^[a-f0-9]{64}$/);
+    const invalid = await runCli([...args, "--apply", "--expect-proof", "0".repeat(64)], directory);
+    assert.equal(invalid.exitCode, 1);
+    assert.match(invalid.stderr, /preview changed/);
+    assert.equal((await runCli(args, directory)).stdout, preview.stdout);
+    await writeTaskFile(directory, "0001", "canceled", "owner");
+    const stale = await runCli([...args, "--apply", "--expect-proof", result.proof.digest], directory);
+    assert.equal(stale.exitCode, 1);
+    assert.match(stale.stderr, /preview changed/);
+    assert.ok(await pathExistsForTest(record.worktreePath));
+    assert.deepEqual(await readFile(trace), before);
+  });
+});
+
+test("0613-0464 cleanup capacity separates warnings, ordinary admission and bounded recovery", () => {
+  for (const [count, state] of [[27, "below-limit"], [28, "near-limit"], [32, "full"], [33, "recovery-only"],
+    [128, "recovery-only"], [129, "over-recovery-limit"]] as const) {
+    const entries = [...Array.from({ length: count }, () => ({})), { bare: true }, { prunable: "gone" }];
+    const report = projectCapacity(entries, 1, 1, null);
+    assert.equal(report.state, state);
+    assert.equal(report.live, count);
+    assert.equal(report.remaining, Math.max(0, 32 - count));
+    assert.equal(report.recoveryLimit, 128);
+    assert.equal(report.operatingLimit, 32);
+    assert.match(projectCapacity(entries, 1, 1, "native-unverifiable").next, /Retain/);
+  }
+});

@@ -14,7 +14,7 @@ const WORKSPACES_HELP_TEXT = [
     "  apk workspaces inventory [--json] [--paths]",
     "  apk workspaces adopt <workspace-id> --task <task-id> --owner <agent-id> --actor <operator-id> [--authorization <sha256>] [--apply] [--json]",
     "  apk workspaces preserve <workspace-id> [--apply] [--json]",
-    "  apk workspaces cleanup <workspace-id> [--apply [--rollback]] [--target <local-branch>] [--json]",
+    "  apk workspaces cleanup <workspace-id> [--apply [--rollback] [--expect-proof <digest>]] [--target <local-branch>] [--json]",
     "",
     "Safe Git worktree lifecycle for parallel top-level workers.",
     "Plan previews task, hotfix, idea, research, planning, sprint, release, contracts, integration or recovery without writing.",
@@ -25,6 +25,7 @@ const WORKSPACES_HELP_TEXT = [
     "--run proves the task/run binding against canonical session state before mutation and automatically captures that session's resource identity.",
     "--resource requires --run and must equal the canonical session resource exactly; omit it to inherit the canonical resource.",
     "Preserve previews or publishes an immutable lifecycle snapshot without authorizing cleanup.",
+    "Use --expect-proof <digest> with cleanup --apply to require the same preview inputs.",
     "Inventory reports live Git slots, capacity limits and pending cleanup. Counts alone never establish eligibility.",
     "Cleanup is dry-run and read-only by default; --apply removes only an exact APK-owned worktree after terminal task proof, retained candidate and integration into a named local target branch (default: the primary checkout's current branch).",
     "APK never deletes a repository root, foreign/user worktree, dirty worktree, unmarked path, branch ref or unrelated Git registration, and never runs a global prune.",
@@ -262,21 +263,23 @@ async function runPreserve(argv) {
     return 0;
 }
 async function runCleanup(argv) {
-    rejectUnknown(argv, ["--apply", "--rollback", "--target", "--json"]);
-    const positional = positionalArgs(argv, ["--target"]);
-    if (positional.length !== 1) {
-        throw new Error("Usage: apk workspaces cleanup <workspace-id> [--apply [--rollback]] [--target <local-branch>] [--json]");
+    rejectUnknown(argv, ["--apply", "--rollback", "--target", "--expect-proof", "--json"]);
+    const positional = positionalArgs(argv, ["--target", "--expect-proof"]);
+    const expectedProof = parseFlag(argv, "--expect-proof");
+    if (expectedProof !== undefined && (!argv.includes("--apply") || !/^[a-f0-9]{64}$/.test(expectedProof))) {
+        throw new Error("--expect-proof requires --apply and the preview's full proof digest.");
     }
-    const targetIndex = argv.indexOf("--target");
-    if (targetIndex !== -1 && (targetIndex === argv.length - 1 || argv[targetIndex + 1].startsWith("-"))) {
-        throw new Error("--target requires a local branch name.");
+    const target = parseFlag(argv, "--target");
+    if (positional.length !== 1) {
+        throw new Error("Usage: apk workspaces cleanup <workspace-id> [--apply [--rollback] [--expect-proof <digest>]] [--target <local-branch>] [--json]");
     }
     const result = await removeWorkspace({
         rootDirectory: resolve(process.cwd()),
         id: positional[0],
         apply: argv.includes("--apply"),
         rollback: argv.includes("--rollback"),
-        ...(targetIndex !== -1 ? { target: argv[targetIndex + 1] } : {}),
+        expectedProof,
+        target,
     });
     console.log(renderRemoveWorkspaceResult(result, argv.includes("--json")));
     return 0;

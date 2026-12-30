@@ -134,6 +134,24 @@ apk task gate "$TASK_ID" --json
 apk workspaces inventory --json
 ```
 
+Open the integration tip in a surviving checkout. For a managed completion
+require `proof.mode` equal to `verified`. Compare `originalClaim` (including
+its owner and SHA), the effective `baselineId`, `candidate`, `lifecycleTip`,
+`target`, selected `evidenceIds`, `reviewId` when applicable,
+`verificationRunIds`, `recoveryIds` and the planned archive `receipt`.
+The creation record's `candidateRevision` can still be the starting revision.
+A missing required journal or ambiguous recovery blocks removal.
+The preview detects dropped or fully reverted candidate paths.
+Review all later edits counted by `integration.subsequentlyEdited` and
+inspect merge resolutions manually. Paths and ancestry alone cannot prove
+semantic equivalence. A canceled card or an unchanged branch with only
+a terminal primary card (`external-card`) has no verified candidate claim.
+
+Save the full `proof.digest` with your inspection. Use `--expect-proof`
+with `--apply` to check the same task, checkout and registration generations,
+integration tip and evidence. Refresh the preview if inputs change.
+The digest detects drift and grants no authority.
+
 Use the primary checkout for the cleanup preview. Keep every pending
 operation, preserved journal and rollback reference available. After
 separate approval, perform only the targeted native cleanup, check the

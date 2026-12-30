@@ -1,7 +1,10 @@
+import { prepareWorkspace, removeWorkspace } from "../workspaces/index.js";
+import { publishLifecycleRemovalIntent, readLifecycleRemovalIntent } from "../repository/lifecycle-removal.js";
+import { recordTaskReview } from "./review.js";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { appendFile, mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { appendFile, chmod, cp, lstat, readdir, mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
@@ -1448,5 +1451,171 @@ test("0613-0463 a manual conflict resolution introducing a terminal card cannot 
     const history = await readBaselineLines(directory);
     await assert.rejects(reclaimReader(directory), new RegExp(sha));
     assert.deepEqual(await readBaselineLines(directory), history);
+  });
+});
+
+async function retirementFixture(root: string) {
+  await setupRepository(root);
+  await appendFile(join(root, ".git/info/exclude"), "\n.agentic/\n.apk-workspaces/\n");
+  await registerAgent(root, { id: "reviewer", developer: "bob", platform: "generic", model: "fixture" });
+  const card = ".tasks/0007-scoped-task.md";
+  await writeTaskFile(join(root, card), {
+    ...fixtureTask("0007", "Scoped Task"), risk: "high",
+    verification: [{ id: "check", type: "automated", required: true, environment: "local",
+      profile: "report", command: "true", evidenceRef: "README.md" }],
+  });
+  await git(root, "add", "--", card);
+  await git(root, "commit", "-qm", "require review");
+  const prepared = await prepareWorkspace({ rootDirectory: root, taskId: "0007", owner: "agent-a", name: "retire" });
+  const workspace = prepared.checkoutPath;
+  const source = "src/core/tasks/example.ts";
+  await mkdir(dirname(join(workspace, source)), { recursive: true });
+  await writeFile(join(workspace, source), "export {};\n");
+  await git(workspace, "add", "--", source, card);
+  await git(workspace, "commit", "-qm", "candidate");
+  const task = { rootDirectory: workspace, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a" };
+  const verification = await verifyTask({ ...task, runCommand: async () => 0 });
+  const review = await recordTaskReview({ ...task, reviewer: "reviewer", outcome: "pass", implementationRunId: verification.runId });
+  await doneTask(task);
+  await git(workspace, "add", "--", card);
+  await git(workspace, "commit", "-qm", "terminal");
+  await git(root, "merge", "--ff-only", prepared.record.branch);
+  return {
+    request: { rootDirectory: root, id: prepared.record.id },
+    gate: () => evaluateTaskCompletionGate({ ...task, rootDirectory: root }),
+    workspace, verification, review, record: prepared.record, card, source,
+  };
+}
+
+test("0613-0464 preview binds the original claim, historical candidate, review and integration through native removal", { timeout: 120000, skip: process.platform !== "linux" }, async () => {
+  await withTempDirectory(async root => {
+    const { request, gate, workspace, verification, review, record } = await retirementFixture(root);
+    const before = await gate();
+    assert.equal(before.passed, true, renderTaskCompletionGate(before));
+    const common = join(root, ".git");
+    const snapshots = async () => {
+      const result = [];
+      for (const file of (await readdir(root, { recursive: true })).sort()) {
+        const path = join(root, file);
+        if ((await lstat(path)).isFile()) result.push([file, createHash("sha256").update(await readFile(path)).digest("hex")]);
+      }
+      return result;
+    };
+    const files = await snapshots();
+    const { proof } = await removeWorkspace(request);
+    assert.deepEqual(await snapshots(), files);
+    assert.equal(proof?.mode, "verified");
+    assert.equal(proof?.originalClaim?.owner, "agent-a");
+    assert.equal(proof?.originalClaim?.headSha, record.baselineHeadSha);
+    assert.equal(proof?.baselineId, verification.subject.baselineId);
+    assert.equal(proof?.candidate?.headSha, verification.subject.headSha);
+    assert.notEqual(proof?.candidate?.headSha, record.candidateRevision);
+    assert.equal(proof?.reviewId, review.evidence.id);
+    assert.deepEqual(proof?.evidenceIds, [...before.evidenceIds].sort());
+    assert.deepEqual(proof?.recoveryIds, []);
+    assert.deepEqual(proof?.verificationRunIds, [verification.runId]);
+    assert.deepEqual(proof?.integration, { paths: 1, subsequentlyEdited: 0 });
+    assert.ok(proof?.receipt && proof.digest);
+    assert.equal(proof.lifecycleTip, await git(workspace, "rev-parse", "HEAD"));
+    assert.equal(proof.target.tip, proof.lifecycleTip);
+    const journal = join(workspace, TASK_EVIDENCE_PATH);
+    const bytes = await readFile(journal);
+    await rm(journal);
+    for (const apply of [false, true]) await assert.rejects(removeWorkspace({ ...request, apply }), /gate|evidence|journal/i);
+    assert.equal(await readLifecycleRemovalIntent(common), undefined);
+    await writeFile(journal, bytes);
+    const merge = join(common, "MERGE_HEAD");
+    await writeFile(merge, proof.lifecycleTip + "\n");
+    await assert.rejects(removeWorkspace(request), /in-flight integration/);
+    await rm(merge);
+    await writeFile(join(root, "advance"), "new target\n");
+    await git(root, "add", "--", "advance");
+    await git(root, "commit", "-qm", "advance target");
+    await assert.rejects(removeWorkspace({ ...request, apply: true, expectedProof: proof.digest }), /preview changed/);
+    assert.equal(await readLifecycleRemovalIntent(common), undefined);
+    assert.deepEqual(await readFile(journal), bytes);
+    const fresh = await removeWorkspace(request);
+    assert.notEqual(fresh.proof?.digest, proof.digest);
+    const applied = await removeWorkspace({ ...request, apply: true, expectedProof: fresh.proof!.digest });
+    assert.equal(applied.removed, true);
+    assert.deepEqual(applied.proof, fresh.proof);
+    await assert.rejects(lstat(workspace), { code: "ENOENT" });
+    const after = await gate();
+    assert.equal(after.passed, true, renderTaskCompletionGate(after));
+    assert.deepEqual(after.subject, before.subject);
+    assert.deepEqual(after.evidenceIds, before.evidenceIds);
+    assert.deepEqual(after.review, before.review);
+    assert.equal(await git(root, "rev-parse", record.branch), proof.lifecycleTip);
+  });
+});
+
+test("0613-0464 interrupted retirement never retries a different boot or accepts a changed integration target", {
+  timeout: 120000, skip: process.platform !== "linux" || process.getuid?.() === 0,
+}, async () => {
+  await withTempDirectory(async root => {
+    const { request, workspace, source } = await retirementFixture(root);
+    const preview = await removeWorkspace(request);
+    assert.ok(preview.proof?.digest);
+    const directory = dirname(join(workspace, source));
+    const apply = () => removeWorkspace({ ...request, apply: true });
+    await chmod(directory, 0o555);
+    try { await assert.rejects(apply(), /native worktree removal returned an error/); }
+    finally { await chmod(directory, 0o755); }
+    const common = join(root, ".git");
+    const original = await readLifecycleRemovalIntent(common);
+    assert.ok(original?.nativeAttempt && original.receipt);
+    assert.equal(original.retention?.digest, preview.proof.digest);
+    const mismatch = structuredClone(original);
+    mismatch.nativeAttempt!.identity.boot = "00000000-0000-0000-0000-000000000000";
+    await publishLifecycleRemovalIntent(common, mismatch);
+    const pending = await removeWorkspace(request);
+    assert.equal(pending.pending?.state, "native-unverifiable");
+    assert.equal(pending.pending?.receipt, original.receipt);
+    await assert.rejects(apply(), /unsettled/);
+    assert.deepEqual(await readLifecycleRemovalIntent(common), mismatch);
+    await publishLifecycleRemovalIntent(common, original);
+    await writeFile(join(root, "advance"), "changed after interruption\n");
+    await git(root, "add", "--", "advance");
+    await git(root, "commit", "-qm", "changed integration tip");
+    await assert.rejects(apply(), /integration target changed/);
+    assert.deepEqual(await readLifecycleRemovalIntent(common), original);
+    assert.equal(await readFile(join(workspace, source), "utf8"), "export {};\n");
+  });
+});
+
+test("0613-0464 holds changed registration, lost runs, ambiguous recoveries and dropped implementation", { timeout: 120000 }, async () => {
+  await withTempDirectory(async root => {
+    const { request, workspace, source } = await retirementFixture(root);
+    const expectedProof = (await removeWorkspace(request)).proof!.digest;
+    const admin = await git(workspace, "rev-parse", "--absolute-git-dir");
+    const saved = join(root, "saved-admin");
+    await rename(admin, saved);
+    await cp(saved, admin, { recursive: true });
+    await assert.rejects(removeWorkspace({ ...request, expectedProof, apply: true }), /preview changed/);
+    assert.equal(await readLifecycleRemovalIntent(join(root, ".git")), undefined);
+    await rm(admin, { recursive: true });
+    await rename(saved, admin);
+    const runs = join(workspace, ".agentic/verification-runs.jsonl");
+    const bytes = await readFile(runs);
+    await rm(runs);
+    await assert.rejects(removeWorkspace(request), /verification run journal/i);
+    await writeFile(runs, bytes);
+    const recoveries = join(root, ".agentic/task-recoveries.jsonl");
+    const row = (status: string) => JSON.stringify({
+      protocol: "apk-task-recovery-v1", id: "test:" + status, transactionId: "test", status, taskId: "0007",
+      actor: "fixture", reason: "fixture", fromOwner: "agent-a", toOwner: null, previousState: "done",
+      nextState: "done", time: new Date().toISOString(),
+    }) + "\n";
+    await writeFile(recoveries, row("intent"));
+    await assert.rejects(removeWorkspace(request), /pending/);
+    await appendFile(recoveries, row("committed"));
+    assert.deepEqual((await removeWorkspace(request)).proof?.recoveryIds, ["test:committed", "test:intent"]);
+    await appendFile(recoveries, row("abandoned"));
+    await assert.rejects(removeWorkspace(request), /conflicting/);
+    await rm(recoveries);
+    await git(root, "rm", "--", source);
+    await git(root, "commit", "-qm", "drop integrated code");
+    await assert.rejects(removeWorkspace(request), /dropped or reverted/);
+    assert.equal(await readFile(join(workspace, source), "utf8"), "export {};\n");
   });
 });

@@ -136,7 +136,7 @@ The command synopsis and option list below are rendered from `src/cli/command-re
 - `apkit workspaces status [--json]` - inspect one or all managed workspace states.
 - `apkit workspaces inventory [--json] [--paths]` - read-only view of native Git common-store worktree registrations and proved APK ownership.
 - `apkit workspaces adopt <workspace-id> --task <task-id> --owner <agent-id> --actor <operator-id> [--authorization <sha256>] [--apply] [--json]` - preview or register exact in-base ownership only with independently verifiable operator proof.
-- `apkit workspaces cleanup <workspace-id> [--apply [--rollback]] [--target <local-branch>] [--json]` - read-only preview by default; apply removes only an integrated, settled APK-owned worktree, or resumes a pending removal; --rollback abandons a pending removal while the original checkout is intact.
+- `apkit workspaces cleanup <workspace-id> [--apply [--rollback] [--expect-proof <digest>]] [--target <local-branch>] [--json]` - read-only preview by default; apply removes only an integrated, settled APK-owned worktree, or resumes a pending removal; --rollback abandons a pending removal while the original checkout is intact.
 <!-- END GENERATED CLI COMMAND REFERENCE -->
 
 `apk sync --write` regenerates the committed `AGENTS.md` from the neutral policy; `CLAUDE.md` and `GEMINI.md` remain thin imports. The generated workspace guidance states the canonical primary `.apk-workspaces/` base, the coordinator checkout cwd, cwd-local `tmp/apk/` scratch, explicit operator approval for sibling copies/independent clones/external paths, and that the policy is cooperative rather than OS-level isolation.
@@ -146,6 +146,14 @@ The command synopsis and option list below are rendered from `src/cli/command-re
 `workspaces prepare` is the coordinator path: it reserves an unclaimed todo task, creates the canonical managed worktree, claims and publishes the baseline in the target checkout, and returns the exact cwd. It refuses a committed mutable task in the pinned snapshot and retries record/claim interruptions idempotently.
 
 `workspaces create`, `adopt`, `cleanup`, `status` and `inventory` all resolve the same canonical primary checkout and record store. Bare and separate-git-dir layouts fail closed; a legacy side-checkout `.apk-workspaces` directory is reported read-only as `legacy-side-checkout` and is not migrated or deleted automatically.
+
+`workspaces cleanup <id> --target <local-branch> --json` previews retention
+without tracing even in a live perf session. Check `proof.mode`, the target
+and the [retention evidence](guides/branch-policy.md#evidence-and-retirement).
+With separate removal approval, add `--apply --expect-proof <digest>` using
+the full `proof.digest` from this preview. A mismatch stops the operation.
+Existing `--apply` still validates current inputs. A pending operation reports
+`pending` and its next action. Stale metadata retirement has no checkout proof.
 
 When `workspaces create` succeeds for a task that already holds a shared reservation, the reservation is atomically handed to the new checkout so that checkout can claim and transition the task. The creator checkout is fenced out. See [task-system.md](task-system.md) and ADR-0115.
 
