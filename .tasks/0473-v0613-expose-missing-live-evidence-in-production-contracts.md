@@ -19,6 +19,8 @@ Distinguish local readiness from an explicit operational acceptance requirement 
 - AGENTS.md
 - docs/task-system.md
 - src/core/tasks/policy.ts
+- src/core/tasks/gate.ts
+- src/core/tasks/index.ts
 - src/core/tasks/evidence.ts
 - src/core/templates/skills/apk-task-author/SKILL.md.hbs
 - src/core/audit/lint.ts
@@ -30,6 +32,8 @@ Distinguish local readiness from an explicit operational acceptance requirement 
 
 - src/core/audit/lint.ts
 - src/core/tasks/policy.ts
+- src/core/tasks/gate.ts
+- src/core/tasks/index.ts
 - src/core/config/compatibility.ts
 - src/core/templates/skills/apk-task-author/SKILL.md.hbs
 - src/core/doctor/upgrade.ts
