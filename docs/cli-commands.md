@@ -51,6 +51,8 @@ The command synopsis and option list below are rendered from `src/cli/command-re
 - `apkit backlog validate [--json]` - validate backlog cards and report duplicate identities or malformed Markdown.
 - `apkit backlog promote <slug> --preview|--apply [task fields] [--lists-json <json>] [--confirm <criterion-id>] [--expect-criteria <fingerprint>] [--reason <text>] [--json]` - preview or explicitly promote one card through the canonical task creator; human-only criteria require operator-asserted confirmations bound to the previewed criteria revision.
 - `apkit collaboration knowledge --ref <full-ref> --expect <commit> [--query <text>|--id <id>] [--json]` - search committed ideas and proposals offline or read one untrusted card by ID.
+- `apkit collaboration snapshot --repository <owner/project> --baseline <commit> --tasks <id[:label[:area]],...> [--pending <ids>] [--json]` - print a manually selected public summary for review without writing or publishing.
+- `apkit collaboration status --ref <full-ref> --expect <commit> --repository <owner/project> --baseline <commit> [--json]` - inspect an advisory snapshot and compare its declared baseline with local history.
 - `apkit block <task-id> --owner <agent-id> [--reason <text>]` - block a task with an optional reason.
 - `apkit cancel <task-id> --owner <agent-id> [--reason <text>]` - cancel a task with an optional reason.
 - `apkit claim <task-id> --owner <agent-id>` - claim a todo task and capture its task baseline; another doing/review task in the same checkout must be released first, or work must use the coordinator `workspaces prepare` path.
@@ -151,6 +153,10 @@ Structured task verification may use `apkOperation` with `lint`, `doctor`, `sync
 See the [offline discovery guide](guides/collaboration.md) for the
 approved ref, exact commit, search and read limits. The JSON output
 is advisory. No task state changes.
+
+The [snapshot commands](guides/collaboration.md#inspect-a-snapshot)
+export a deliberately selected public view and compare a pinned copy
+with local history. They provide no automatic transport or claims.
 
 ### Doctor installation identity
 

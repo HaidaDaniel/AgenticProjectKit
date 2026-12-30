@@ -1,7 +1,7 @@
 # Task 0451 - Export and inspect a manually curated advisory development snapshot
 
-State: todo
-Owner: none
+State: doing
+Owner: apk-collaboration
 Mode: maintenance
 Lane: maintenance
 Scope: collaboration,status,cli

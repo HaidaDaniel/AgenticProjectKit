@@ -1,5 +1,11 @@
 # Progress
 
+## Advisory development status
+
+0451 adds a [manual summary](guides/collaboration.md#publish-a-development-snapshot-manually)
+for v0.6.12 development. Its time and history comparison are advisory.
+Readers must recheck the canonical checkout before accepting work.
+
 ## Shared knowledge development
 
 0450 adds [offline discovery](guides/collaboration.md) for the v0.6.11

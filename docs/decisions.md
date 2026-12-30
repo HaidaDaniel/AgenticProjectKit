@@ -3100,3 +3100,14 @@ regular blobs by object ID and repeat the ref check. Keep all transport
 and publication explicit and external. The CLI validates the entire
 selected collection before search and never grants authority or promotes
 cards. Existing projects retain local operation and their configured paths.
+
+## ADR-0158 - Make status publication manual and advisory
+
+The [two-reader experiment](research/git-collaboration.md#manual-status-experiment)
+showed that a consistent shared view can omit live work. Select an
+explicit repository, published baseline, IDs and optional public labels
+at the canonical checkout. Print a closed, size-limited snapshot to
+stdout. Require a separate reviewed status ref, the expected tip and
+an independent local comparison commit at inspection. Report time and
+ancestry separately. Missing history cannot grant a claim, assign an ID
+or establish that verification passed.

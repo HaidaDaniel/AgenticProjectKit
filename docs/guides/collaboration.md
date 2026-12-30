@@ -93,3 +93,58 @@ Each raw tree, including parent directories, is limited to 256 KiB and
 budget with a three-second limit per call. Keep each ID unique across
 both collections. A link, a nested tree, invalid UTF-8, an unsupported
 card, an ambiguous ID or incomplete object access stops the read.
+
+## Publish a development snapshot manually
+
+Only the authorized maintainer in the canonical checkout selects public
+fields. Use a public repository identifier and the full commit already
+published on the agreed development branch. Confirm the remote revision
+independently. The exporter checks local existence only. Use explicit
+public aliases and short areas approved for disclosure. Do not include
+names, credentials or local paths.
+
+~~~sh
+apkit collaboration snapshot --repository example/project \
+  --baseline "$published_sha" --tasks 0123:team:src/loader,0124 --pending 0123
+~~~
+
+Review stdout before storing it anywhere. The example emits the public
+label and area for 0123 and leaves them null for 0124. It reports a
+pending amendment for 0123. All other amendments are unknown. The exporter
+reads local task contracts to select 1–32 unique doing, review or blocked
+tasks. It includes only dependencies among selected tasks. It omits
+actual owners, titles, work content, checks and journals. Labels and areas
+come directly from the operator and can reveal private information if
+chosen incorrectly. Inspect them and the visible IDs before publishing.
+
+Keep the status ref separate from code and knowledge. After reviewing the
+entire candidate, publish only the original JSON at
+`docs/collaboration/status.json` as the sole file in its directory on an approved ref such as `apk/status`.
+Use the configured documentation directory. Preserve two-space indentation,
+key order and final LF. The maximum size is 32 KiB. Check the previous tip
+and use the same publication safeguards as above. Re-export on conflict.
+No automatic refresh or Git write occurs.
+
+## Inspect a snapshot
+
+~~~sh
+apkit collaboration status --ref refs/remotes/origin/apk/status \
+  --expect "$status_sha" --repository example/project --baseline "$dev_sha"
+~~~
+
+Compare the declared development baseline against an independently
+chosen local development commit. The status commit itself only locates
+the summary. `same` means equal local commit IDs. `ahead` means the
+reported baseline descends from the comparison commit. `behind` means
+the reverse. `diverged` includes disconnected histories. Missing objects,
+incomplete history for distinct commits and failed comparisons give
+`unknown`. A missing status file, a foreign repository or a changed
+status ref fails inspection.
+
+The generation time comes from the publisher. The reader marks future
+timestamps `future` and summaries at least 24 hours old `expired`. Even
+`recent` summaries are advisory. The status format cannot establish
+publisher identity, confirm a remote update or grant any authority.
+A task may be absent because it was omitted or work has moved. Check
+the current claim, amendments and evidence on the canonical checkout
+before deciding where to work. Never infer a free task ID or safe path.

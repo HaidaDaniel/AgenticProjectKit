@@ -475,3 +475,78 @@ test("collaboration knowledge rejects ambiguous raw trees and isolates Git confi
     }
   });
 });
+
+test("collaboration snapshot selects public fields and reports age and actual baseline relation", async () => {
+  await withTempDirectory(async root => {
+    await initializeGitRepository(root);
+    assert.equal((await runCommand(["init"], root)).exitCode, 0);
+    await commitAll(root, "public base");
+    const first = await gitValue(root, "rev-parse", "HEAD");
+    await git(root, "commit", "--allow-empty", "-qm", "public baseline");
+    const base = await gitValue(root, "rev-parse", "HEAD");
+    const owner = "private-owner";
+    assert.equal((await runCommand(["agent", "register", "--id", owner, "--model", "private-model", "--platform", "fixture"], root)).exitCode, 0);
+    assert.equal((await runCommand(["claim", "0001", "--owner", owner], root)).exitCode, 0);
+    const before = await gitValue(root, "status", "--porcelain");
+    const snapshot = (tasks: string, ...more: string[]) => runCommand(["collaboration", "snapshot",
+      "--repository", "demo/repo", "--baseline", base, "--tasks", tasks, ...more], root);
+    for (const invalid of ["0001,0001", "0002", "0001:user:../bad", "0001:alias:.agentic", "1", "0001:me:/home/user"]) {
+      assert.equal((await snapshot(invalid)).exitCode, 1, invalid);
+    }
+    assert.equal((await snapshot("0001", "--pending", "0002")).exitCode, 1);
+    const exported = await snapshot("0001:team:src/ui", "--pending", "0001");
+    assert.equal(exported.exitCode, 0, exported.stderr);
+    assert.doesNotMatch(exported.stdout, /private|\.agentic|owner|command|verification/i);
+    const data = JSON.parse(exported.stdout);
+    assert.deepEqual(data.tasks, [{ id: "0001", state: "doing", label: "team", area: "src/ui",
+      amendment: "reported", dependencies: [] }]);
+    assert.equal(await gitValue(root, "status", "--porcelain"), before);
+    const ref = "refs/heads/status-fixture";
+    const read = (tip: string, comparison = base, repo = "demo/repo") =>
+      runCommand(["collaboration", "status", "--ref", ref, "--expect", tip,
+        "--repository", repo, "--baseline", comparison], root);
+    assert.equal((await read(base)).exitCode, 1);
+    const file = "docs/collaboration/status.json";
+    await mkdir(join(root, "docs/collaboration"));
+    async function publish(text: string) {
+      await writeFile(join(root, file), text);
+      await git(root, "add", "--", file);
+      await git(root, "commit", "-qm", "publish", "--", file);
+      const tip = await gitValue(root, "rev-parse", "HEAD");
+      await git(root, "update-ref", ref, tip);
+      return tip;
+    }
+    const tip = await publish(exported.stdout);
+    const [a, b] = await Promise.all([read(tip), execFileAsync("git", ["show", tip + ":" + file], { cwd: root })]);
+    assert.equal(a.exitCode, 0, a.stderr);
+    const local = JSON.parse(a.stdout);
+    assert.deepEqual(local.snapshot, JSON.parse(b.stdout));
+    assert.equal(local.baselineRelation, "same");
+    assert.equal(local.authority, "none");
+    assert.equal(local.freshness, "recent");
+    assert.equal((await read(tip, base, "foreign/project")).exitCode, 1);
+    assert.equal(JSON.parse((await read(tip, first)).stdout).baselineRelation, "ahead");
+    assert.equal(JSON.parse((await read(tip, tip)).stdout).baselineRelation, "behind");
+    const other = await gitValue(root, "commit-tree", first + "^{tree}", "-p", first, "-m", "parallel");
+    assert.equal(JSON.parse((await read(tip, other)).stdout).baselineRelation, "diverged");
+    assert.equal(JSON.parse((await read(tip, "a".repeat(40))).stdout).baselineRelation, "unknown");
+    await writeFile(join(root, ".git/shallow"), first + "\n");
+    assert.equal(JSON.parse((await read(tip, other)).stdout).baselineRelation, "unknown");
+    await rm(join(root, ".git/shallow"));
+    const render = (fields: object) => JSON.stringify({ ...data, ...fields }, null, 2) + "\n";
+    for (const [year, state] of [["2001", "expired"], ["2999", "future"]]) {
+      const newer = await publish(render({ generatedAt: year + "-01-01T00:00:00.000Z" }));
+      assert.equal(JSON.parse((await read(newer)).stdout).freshness, state);
+      assert.equal((await read(tip)).exitCode, 1);
+    }
+    for (const invalid of [render({ owner }), render({ tasks: [...data.tasks, ...data.tasks] }),
+      render({ tasks: [{...data.tasks[0], session: "private"}] }), render({ generatedAt: "yesterday" }),
+      render({ tasks: [{...data.tasks[0], dependencies: ["0002"]}] }),
+      exported.stdout.replace("{", '{"repository":"demo/repo",'), "x".repeat(32769)]) {
+      const result = await read(await publish(invalid));
+      assert.equal(result.exitCode, 1);
+      assert.equal(result.stdout, "");
+      assert.doesNotMatch(result.stderr, /private/);
+    }
+  });
+});
