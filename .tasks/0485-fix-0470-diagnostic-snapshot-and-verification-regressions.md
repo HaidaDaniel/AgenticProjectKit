@@ -1,7 +1,7 @@
 # Task 0485 - Fix 0470 diagnostic snapshot and verification regressions
 
-State: todo
-Owner: none
+State: done
+Owner: apk-v0613
 Mode: maintenance
 Lane: maintenance
 Scope: tasks,diagnostics,verification
