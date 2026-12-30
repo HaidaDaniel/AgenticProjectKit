@@ -21938,11 +21938,11 @@ test("0613-0465 one inventory matches 328 single projections and context plus a 
       const originalOpen = fsPromises.open;
       const originalDir = fsPromises.opendir;
       fsPromises.open = (async (...args: Parameters<typeof originalOpen>) => {
-        reads.push(String(args[0]));
+        if (String(args[0]).endsWith(".md") || String(args[0]).endsWith(".json")) reads.push(String(args[0]));
         return originalOpen(...args);
       }) as typeof originalOpen;
       fsPromises.opendir = (async (...args: Parameters<typeof originalDir>) => {
-        directories.push(String(args[0]));
+        directories.push(await fsPromises.realpath(String(args[0])));
         return originalDir(...args);
       }) as typeof originalDir;
       syncBuiltinESMExports();
@@ -22124,8 +22124,8 @@ test("0613-0465 refuse temporary checkout substitution at config, card or direct
       if (target === "queue") await rm(join(alternate, "queue", "12-entry.md"));
       fsPromises.open = ((...args: Parameters<typeof file>) =>
         swap(String(args[0]), () => file(...args))) as typeof file;
-      fsPromises.opendir = ((...args: Parameters<typeof directory>) =>
-        swap(String(args[0]), () => directory(...args))) as typeof directory;
+      fsPromises.opendir = (async (...args: Parameters<typeof directory>) =>
+        swap(await fsPromises.realpath(String(args[0])), () => directory(...args))) as typeof directory;
       syncBuiltinESMExports();
       try {
         const result = await inspect();
@@ -22140,5 +22140,50 @@ test("0613-0465 refuse temporary checkout substitution at config, card or direct
       }
       assert.deepEqual(await inspect(), before);
     }
+  });
+});
+
+test("0613-0465 a parent swap at enumeration cannot substitute a shorter listing", async () => {
+  await withTempDirectory(async scratch => {
+    const parent = join(scratch, "parent");
+    const alternate = join(scratch, "alternate");
+    const held = join(scratch, "held");
+    const root = join(parent, "repo");
+    for (const dir of [parent, alternate]) {
+      for (const id of dir === parent ? ["11", "12"] : ["11"]) {
+        await writeTaskFile(join(dir, "repo", ".tasks", id + "-entry.md"), { ...TASK, id, title: basename(dir) + id });
+      }
+    }
+    const inspect = () => inspectTasks(root, { all: true });
+    const before = await inspect();
+    assert.deepEqual(before.tasks.map(row => row.title), ["parent11", "parent12"]);
+    const original = fsPromises.opendir;
+    let swapped = false;
+    fsPromises.opendir = (async (...args: Parameters<typeof original>) => {
+      await rename(parent, held);
+      await rename(alternate, parent);
+      try {
+        const opened = await original(...args);
+        swapped = true;
+        return opened;
+      } finally {
+        await rename(parent, alternate);
+        await rename(held, parent);
+      }
+    }) as typeof original;
+    syncBuiltinESMExports();
+    try {
+      const result = await inspect();
+      assert.ok(swapped);
+      if (process.platform === "linux" || process.platform === "android") assert.deepEqual(result, before);
+      else {
+        assert.equal(result.complete, false);
+        assert.deepEqual(result.tasks, []);
+      }
+    } finally {
+      fsPromises.opendir = original;
+      syncBuiltinESMExports();
+    }
+    assert.deepEqual(await inspect(), before);
   });
 });

@@ -24,6 +24,10 @@ A further review substituted a different checkout only for the open
 call. All five core tests passed after checking root metadata and the
 actual file descriptor. The reviewer fixture refused all four races
 with zero rows and returned both original cards in each stable control.
+A parent swap during directory enumeration exposed an additional race.
+All six core regressions passed on Linux, including the shorter listing
+control. The descriptor-based enumeration retained both original cards.
+The fallback on other platforms still needs testing there.
 These are correctness checks. The paired timing study belongs to 0479.
 A separate registry-wide check found `upgrade check --help` returns
 an error. Track the correction separately before qualification.

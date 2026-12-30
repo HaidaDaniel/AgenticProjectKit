@@ -71,6 +71,24 @@ function selection(options: TaskInspectionOptions) {
   return { ids: ids && new Set(ids), include: new Set<Field>(include), level, open };
 }
 
+// A directory opened through a temporarily replaced ancestor can list
+// different entries while leaving the original root and cards untouched.
+async function* directoryEntries(path: string, witness: TaskInventoryWitness) {
+  if (process.platform === "linux" || process.platform === "android") {
+    const handle = await open(path, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
+    try {
+      if (!witness.matches(path, await handle.stat({ bigint: true }))) throw new Refusal("changed");
+      yield* await opendir(`/proc/self/fd/${handle.fd}`);
+    } finally {
+      await handle.close();
+    }
+  } else {
+    const before = await witness.ancestors();
+    yield* await opendir(path);
+    if (await witness.ancestors() !== before) throw new Refusal("changed");
+  }
+}
+
 async function inventory(root: string, witness: TaskInventoryWitness) {
   let bytes = 0;
   let edges = 0;
@@ -121,7 +139,7 @@ async function inventory(root: string, witness: TaskInventoryWitness) {
     const cards: Card[] = [];
     const names: string[] = [];
     let count = 0;
-    for await (const entry of await opendir(directory)) {
+    for await (const entry of directoryEntries(directory, witness)) {
       if (++count > limits.directoryEntries) throw new Refusal("input-limit");
       if (!entry.name.endsWith(".md")) continue;
       if (seen.size + names.length >= limits.files) throw new Refusal("input-limit");

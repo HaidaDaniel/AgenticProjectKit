@@ -259,7 +259,10 @@ including config, 16 MiB total input, 16,384 edges and 8 MiB JSON.
 Reduce the selection or the requested fields on `output-limit`. An
 `input-limit` requires inventory inspection even for a single requested
 ID. On `changed` retry the entire invocation. The metadata comparison
-detects ordinary concurrent replacement and edits. It cannot lock out
+detects ordinary concurrent replacement and edits. Linux and Android
+enumerate the verified directory via `/proc/self/fd`. Other platforms
+also check ancestor metadata around enumeration and can refuse during
+unrelated directory changes. This inspection cannot lock out
 other writers or certify that a snapshot is still current after return.
 
 ## APK runtime containment

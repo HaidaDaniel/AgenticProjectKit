@@ -634,6 +634,18 @@ export class TaskInventoryWitness {
         this.versions.set(path, version);
         return version !== "ENOENT";
     }
+    // Path-only directory APIs do not expose the opened directory identity.
+    // Validate the enclosing chain only over the short enumeration interval.
+    async ancestors() {
+        const chain = [];
+        for (let dir = dirname(this.root); dirname(dir) !== dir; dir = dirname(dir)) {
+            const version = await this.version(dir);
+            if (version === "ENOENT")
+                throw new Error("Missing inventory ancestor.");
+            chain.push(version);
+        }
+        return chain.join("/");
+    }
     async current() {
         for (const [path, version] of this.versions)
             if (await this.version(path) !== version)
