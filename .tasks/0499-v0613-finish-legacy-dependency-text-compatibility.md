@@ -47,15 +47,15 @@ Close the part of review finding F1 that remains after 0494, so upgrading from v
 
 1. Reproduce two cases where v0.6.12 runs tasks --all and next-task with exit 0 and stage b309ba8 exits 1 with Invalid task file. First, a done, canceled or archived card with `Depends on: jira:ABC-12`. Second, a todo or doing card with `0001 (see notes)`, `ext:9` or `a:b:c`.
 2. On done, canceled and archived cards, keep every token other than a valid outcome annotation as v0.6.12 text with its contract hash. Valid annotations keep their current meaning.
-3. On active cards, read tokens that do not look like an outcome annotation as ordinary dependency text. Lint reports dependency-missing for them, and claim, prepare, work and next-task do not start the card. Other cards stay usable.
-4. Keep refusing a token such as `0001:maybe` on an active card. A word after a colon cannot be told apart from a mistyped outcome, so `jira:ABC-12` stays refused there too. Name this case and its remedy in the migration guide. Task creation stays strict.
+3. On active cards, read tokens that do not look like an outcome annotation as ordinary dependency text. They behave as an ordinary missing dependency does in v0.6.12: lint reports dependency-missing and next-task skips the card. An explicit claim keeps its existing behavior. Other cards stay usable.
+4. Keep refusing a token such as `0001:maybe` on an active card, including any text after a numeric task id and a colon. A word after a colon cannot be told apart from a mistyped outcome, so `jira:ABC-12` stays refused there too. Name this case and its remedy in the migration guide. Task creation stays strict.
 5. Update the existing 0613-0494 assertions that expect the old refusal. Add 0613-0499 tests in both listed test files for every case above, with hashes compared to v0.6.12.
 6. Rebuild dist and commit it. Then rerun the benchmark on Node 22.24.0 and pnpm 12.31.0 and replace the tracked report and its prose numbers, because the dist hash changes.
 
 ## Acceptance criteria
 
 - All reproduction cards leave tasks --all and next-task working, and their contract hashes match v0.6.12.
-- An active card with an unresolved legacy token cannot be claimed or prepared. An unknown outcome requirement on an active card never becomes an ordinary dependency.
+- next-task never selects an active card with an unresolved legacy token. An unknown outcome requirement on an active card never becomes an ordinary dependency.
 - The tracked benchmark hash equals the committed dist and every number in its document matches the JSON report.
 
 ## Verification
@@ -78,4 +78,5 @@ Close the part of review finding F1 that remains after 0494, so upgrading from v
 ## Notes
 
 - Found by the 0492 review of stage b309ba82aecb38b866204a7755615634f043b2ab. Keep the completed 0494 card and its evidence unchanged.
+- Amended on 2026-12-31 before review: the first text required claim and prepare to refuse unresolved legacy tokens. v0.6.12 allows an explicit claim beside an ordinary missing dependency, and changing that for every project is outside this task.
 - Require review by an agent that did not implement the change.
