@@ -24503,3 +24503,190 @@ test("0613-0485 diagnostic snapshots honor GIT_CONFIG_NOSYSTEM and file-only ver
     }
   });
 });
+
+test("0613-0487 branch comparison resolves default custom archived differing and invalid task directories", { timeout: 120_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    const git = async (...args: string[]) => { await execFileAsync("git", args, { cwd: directory }); };
+    const sha = async (ref = "HEAD") => (await execFileAsync("git", ["rev-parse", ref], { cwd: directory })).stdout.trim();
+    await git("init", "--quiet");
+    await git("config", "user.email", "codex@example.test");
+    await git("config", "user.name", "Codex");
+    await mkdir(join(directory, ".agentic"), { recursive: true });
+    await mkdir(join(directory, ".tasks"), { recursive: true });
+    await writeFile(join(directory, ".agentic/config.json"), JSON.stringify({ schemaVersion: 2, projectName: "Directory Compare" }));
+    await writeFile(join(directory, "package.json"), JSON.stringify({ name: "consumer", dependencies: { "agentic-project-kit": "github:HaidaDaniel/AgenticProjectKit#v0.6.12" } }));
+    const defaultTask: ProjectTask = {
+      ...TASK, id: "0001", title: "Default card", state: "todo", owner: "none", risk: "low", tags: [],
+      dependsOn: [], allowedFiles: ["src/**"], forbiddenFiles: [], verificationCommands: ["true"],
+    };
+    await writeTaskFile(join(directory, ".tasks/0001-default.md"), defaultTask);
+    await git("add", ".");
+    await git("commit", "--quiet", "-m", "base");
+    const baseSha = await sha();
+    await git("branch", "default-ref");
+
+    await git("checkout", "--quiet", "-b", "default-done", baseSha);
+    await writeTaskFile(join(directory, ".tasks/0001-default.md"), { ...defaultTask, state: "done", owner: "agent-a" });
+    await git("add", ".tasks/0001-default.md");
+    await git("commit", "--quiet", "-m", "default done");
+    const defaultDoneSha = await sha();
+
+    await git("checkout", "--quiet", "-b", "custom", baseSha);
+    await writeFile(join(directory, ".agentic/config.json"), JSON.stringify({ schemaVersion: 2, projectName: "Directory Compare", taskDirectory: "work/tasks" }));
+    await mkdir(join(directory, "work/tasks/archive/2026"), { recursive: true });
+    await writeTaskFile(join(directory, "work/tasks/0002-custom.md"), { ...defaultTask, id: "0002", title: "Custom active" });
+    await writeTaskFile(join(directory, "work/tasks/archive/2026/0003-archived.md"), { ...defaultTask, id: "0003", title: "Custom archived", state: "done", owner: "agent-a" });
+    await git("add", ".");
+    await git("commit", "--quiet", "-m", "custom tasks");
+    const customSha = await sha();
+    await git("branch", "custom-copy", customSha);
+
+    await git("checkout", "--quiet", "-b", "invalid-config", baseSha);
+    await writeFile(join(directory, ".agentic/config.json"), JSON.stringify({ schemaVersion: 2, taskDirectory: "../escape" }));
+    await git("add", ".agentic/config.json");
+    await git("commit", "--quiet", "-m", "invalid config");
+    const invalidSha = await sha();
+
+    await git("checkout", "--quiet", "-b", "missing-config", baseSha);
+    await git("rm", "--quiet", ".agentic/config.json");
+    await git("commit", "--quiet", "-m", "missing config");
+    const missingSha = await sha();
+    await git("checkout", "--quiet", "default-ref");
+
+    const defaultCompare = compareTaskBranches(directory, [
+      { ref: "refs/heads/default-ref", expect: baseSha },
+      { ref: "refs/heads/default-done", expect: defaultDoneSha },
+    ]);
+    assert.equal(defaultCompare.complete, true);
+    assert.equal(defaultCompare.taskDirectoryMismatch, false);
+    assert.equal(defaultCompare.sources[0]?.project.taskDirectory, ".tasks");
+    assert.equal(defaultCompare.sources[1]?.project.taskDirectory, ".tasks");
+    assert.equal(defaultCompare.sources[1]?.taskCount, 1);
+    assert.equal(defaultCompare.sources[1]?.archivedTaskCount, 0);
+    assert.equal(defaultCompare.tasks.find((task) => task.taskId === "0001")?.classification, "ancestry-lag");
+
+    const customCompare = compareTaskBranches(directory, [
+      { ref: "refs/heads/custom", expect: customSha },
+      { ref: "refs/heads/custom-copy", expect: customSha },
+    ]);
+    assert.equal(customCompare.complete, true);
+    assert.equal(customCompare.taskDirectoryMismatch, false);
+    const customSource = customCompare.sources.find((source) => source.ref === "refs/heads/custom");
+    assert.equal(customSource?.project.taskDirectory, "work/tasks");
+    assert.equal(customSource?.taskCount, 2);
+    assert.equal(customSource?.archivedTaskCount, 1);
+    assert.equal(customSource?.tasks.find((task) => task.taskId === "0002")?.path, "work/tasks/0002-custom.md");
+    const archivedTask = customSource?.tasks.find((task) => task.taskId === "0003");
+    assert.equal(archivedTask?.archived, true);
+    assert.equal(archivedTask?.path, "work/tasks/archive/2026/0003-archived.md");
+
+    const differing = compareTaskBranches(directory, [
+      { ref: "refs/heads/default-ref", expect: baseSha },
+      { ref: "refs/heads/custom", expect: customSha },
+    ]);
+    assert.equal(differing.complete, true);
+    assert.equal(differing.taskDirectoryMismatch, true);
+    assert.equal(differing.hasActionableCollisions, true);
+    assert.ok(differing.warnings.some((warning) => warning.includes("Task directory differs") && warning.includes("work/tasks")));
+    assert.equal(differing.sources.find((source) => source.ref === "refs/heads/custom")?.taskCount, 2);
+    assert.equal(differing.sources.find((source) => source.ref === "refs/heads/default-ref")?.taskCount, 1);
+    assert.match(renderBranchComparison(differing), /Task directory differs/);
+
+    const invalid = compareTaskBranches(directory, [
+      { ref: "refs/heads/default-ref", expect: baseSha },
+      { ref: "refs/heads/invalid-config", expect: invalidSha },
+    ]);
+    assert.equal(invalid.complete, false);
+    assert.equal(invalid.sources.find((source) => source.ref === "refs/heads/invalid-config")?.project.status, "invalid");
+    assert.equal(invalid.sources.find((source) => source.ref === "refs/heads/invalid-config")?.taskCount, 0);
+    assert.ok(invalid.diagnostics.some((diagnostic) => /invalid/i.test(diagnostic) && /unresolved/i.test(diagnostic)));
+
+    const missing = compareTaskBranches(directory, [
+      { ref: "refs/heads/default-ref", expect: baseSha },
+      { ref: "refs/heads/missing-config", expect: missingSha },
+    ]);
+    assert.equal(missing.complete, true);
+    const missingSource = missing.sources.find((source) => source.ref === "refs/heads/missing-config");
+    assert.equal(missingSource?.project.status, "missing");
+    assert.equal(missingSource?.project.taskDirectory, ".tasks");
+    assert.equal(missingSource?.taskCount, 1);
+    assert.ok(missing.diagnostics.some((diagnostic) => /missing/i.test(diagnostic) && /default taskDirectory \.tasks/.test(diagnostic)));
+  });
+});
+
+test("0613-0487 receipt check resolves custom archived missing and invalid configured task directories", { timeout: 120_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    const git = async (...args: string[]) => { await execFileAsync("git", args, { cwd: directory }); };
+    const sha = async (ref = "HEAD") => (await execFileAsync("git", ["rev-parse", ref], { cwd: directory })).stdout.trim();
+    await git("init", "--quiet");
+    await git("config", "user.email", "codex@example.test");
+    await git("config", "user.name", "Codex");
+    await mkdir(join(directory, ".agentic"), { recursive: true });
+    await mkdir(join(directory, "work/tasks"), { recursive: true });
+    await mkdir(join(directory, "src"), { recursive: true });
+    await writeFile(join(directory, ".agentic/config.json"), JSON.stringify({ schemaVersion: 2, projectName: "Custom Receipt", taskDirectory: "work/tasks" }));
+    await writeFile(join(directory, ".gitignore"), ".agentic/\nwork/tasks/.apk.lock\n");
+    const task: ProjectTask = {
+      ...TASK, id: "0007", title: "Custom receipt fixture", state: "todo", owner: "none", risk: "low", tags: [],
+      dependsOn: [], allowedFiles: ["src/**"], forbiddenFiles: [], verificationCommands: [],
+      verification: [{ id: "apk-status", type: "automated", required: true, environment: "local", profile: "deterministic", apkOperation: "status" }],
+    };
+    await writeTaskFile(join(directory, "work/tasks/0007-receipt.md"), task);
+    await git("add", ".gitignore", "work/tasks/0007-receipt.md");
+    await git("add", "-f", ".agentic/config.json");
+    await git("commit", "--quiet", "-m", "initial");
+    await registerAgent(directory, { id: "owner-a", developer: "alice", platform: "opencode", model: "m1" });
+    const options = { rootDirectory: directory, taskDirectory: "work/tasks", taskId: "0007", owner: "owner-a" };
+    await claimTask(options);
+    await startTaskEpoch({ ...options, reason: "custom receipt epoch" });
+    await writeFile(join(directory, "src", "receipt.ts"), "export const receipt = true;\n");
+    await git("add", "src/receipt.ts");
+    await git("commit", "--quiet", "-m", "candidate");
+    const candidateSha = await sha();
+    const verified = await verifyTask({
+      ...options,
+      runApkOperation: async () => ({ exitCode: 0, resolvedApkIdentity: "custom-build@1" }),
+    });
+    assert.equal(verified.passed, true, verified.diagnostics.join("; "));
+    await doneTask(options);
+    await git("add", "work/tasks/0007-receipt.md");
+    await git("commit", "--quiet", "-m", "done lifecycle");
+    const tip = await sha();
+    const receipt = await buildTaskCompletionReceipt(directory, "work/tasks", "0007");
+    assert.equal(receipt.status, "observed");
+    assert.equal(receipt.build.identity, "custom-build@1");
+    assert.equal(receipt.gate.status, "pass");
+    const checked = await checkTaskCompletionReceipt(directory, receipt, { revision: tip, identity: "custom-build@1" });
+    assert.equal(checked.verified, true, checked.issues.join("; "));
+    assert.equal(checked.contract.matches, true);
+    assert.equal(checked.candidate.reviewedSha, candidateSha);
+    assert.deepEqual(checked.warnings, []);
+
+    await mkdir(join(directory, "work/tasks/archive/2026"), { recursive: true });
+    await git("mv", "work/tasks/0007-receipt.md", "work/tasks/archive/2026/0007-receipt.md");
+    await git("commit", "--quiet", "-m", "archive card");
+    const archived = await sha();
+    const checkedArchive = await checkTaskCompletionReceipt(directory, receipt, { revision: archived, identity: "custom-build@1" });
+    assert.equal(checkedArchive.verified, true, checkedArchive.issues.join("; "));
+    assert.equal(checkedArchive.contract.matches, true);
+    assert.equal(checkedArchive.candidate.relation, "ancestor");
+
+    await git("rm", "--quiet", ".agentic/config.json");
+    await git("commit", "--quiet", "-m", "remove config");
+    const missingConfig = await sha();
+    const checkedMissing = await checkTaskCompletionReceipt(directory, receipt, { revision: missingConfig, identity: "custom-build@1" });
+    assert.equal(checkedMissing.verified, false);
+    assert.ok(checkedMissing.warnings.some((warning) => /missing/i.test(warning) && /default taskDirectory \.tasks/.test(warning)));
+    assert.ok(checkedMissing.issues.some((issue) => /task card is missing/i.test(issue)));
+
+    await git("checkout", "--quiet", "-b", "invalid-config", archived);
+    await writeFile(join(directory, ".agentic/config.json"), JSON.stringify({ schemaVersion: 2, taskDirectory: "../escape" }));
+    await git("add", "-f", ".agentic/config.json");
+    await git("commit", "--quiet", "-m", "invalid config");
+    const invalid = await sha();
+    const checkedInvalid = await checkTaskCompletionReceipt(directory, receipt, { revision: invalid, identity: "custom-build@1" });
+    assert.equal(checkedInvalid.verified, false);
+    assert.ok(checkedInvalid.issues.some((issue) => /invalid/i.test(issue) && /unresolved/i.test(issue)));
+    assert.match(renderTaskReceiptCheck(checkedInvalid), /invalid/i);
+  });
+});

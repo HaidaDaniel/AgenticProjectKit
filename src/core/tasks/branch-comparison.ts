@@ -1,4 +1,6 @@
 import { TASK_INSPECTION_LIMITS } from "../config/compatibility.js";
+import { DEFAULT_CONFIG } from "../config/defaults.js";
+import { parseAgenticConfigJson } from "../config/schema.js";
 import { localGit, pinnedRef, CollaborationError } from "../collaboration/git.js";
 import { exactSource } from "../doctor/pnpm.js";
 import { manifestObject } from "../doctor/installation.js";
@@ -32,6 +34,7 @@ export const DEFAULT_BRANCH_COMPARISON_LIMITS: BranchComparisonLimits = {
 export interface BranchProjectIdentity {
   name: string | null;
   status: "present" | "missing" | "invalid" | "unavailable";
+  taskDirectory: string | null;
   path: ".agentic/config.json";
 }
 
@@ -117,6 +120,7 @@ export interface BranchComparisonResult {
   hasActionableCollisions: boolean;
   pinMismatch: boolean;
   projectMismatch: boolean;
+  taskDirectoryMismatch: boolean;
   warnings: string[];
   diagnostics: string[];
 }
@@ -153,9 +157,10 @@ function parseTreeRecords(output: Buffer): TreeRecord[] {
   return records;
 }
 
-function isTaskCardPath(path: string): { accepted: boolean; archived: boolean } {
-  if (!path.startsWith(".tasks/") || !path.endsWith(".md")) return { accepted: false, archived: false };
-  const rest = path.slice(".tasks/".length);
+function isTaskCardPath(path: string, taskDirectory: string): { accepted: boolean; archived: boolean } {
+  const prefix = `${taskDirectory}/`;
+  if (!path.startsWith(prefix) || !path.endsWith(".md")) return { accepted: false, archived: false };
+  const rest = path.slice(prefix.length);
   if (rest.startsWith("archive/")) {
     const nested = rest.slice("archive/".length).split("/");
     if (nested.length > 8 || nested.some((part) => !part || part === "." || part === "..")) {
@@ -188,20 +193,34 @@ function readOptionalBlob(
   }
 }
 
-function readProject(git: ReturnType<typeof localGit>, commit: string): BranchProjectIdentity {
+export function readCommittedProject(
+  git: ReturnType<typeof localGit>,
+  commit: string,
+): BranchProjectIdentity {
   const blob = readOptionalBlob(git, commit, ".agentic/config.json", MAX_METADATA_BYTES);
   if (blob.status !== "present") {
-    return { name: null, status: blob.status === "missing" ? "missing" : "unavailable", path: ".agentic/config.json" };
+    return {
+      name: null,
+      status: blob.status === "missing" ? "missing" : "unavailable",
+      taskDirectory: blob.status === "missing" ? DEFAULT_CONFIG.taskDirectory : null,
+      path: ".agentic/config.json",
+    };
   }
   try {
     const value: unknown = JSON.parse(blob.text);
     if (!value || typeof value !== "object" || Array.isArray(value)) {
-      return { name: null, status: "invalid", path: ".agentic/config.json" };
+      return { name: null, status: "invalid", taskDirectory: null, path: ".agentic/config.json" };
     }
+    const config = parseAgenticConfigJson(blob.text);
     const name = (value as Record<string, unknown>).projectName;
-    return { name: typeof name === "string" && name.trim().length > 0 ? name.trim() : null, status: "present", path: ".agentic/config.json" };
+    return {
+      name: typeof name === "string" && name.trim().length > 0 ? name.trim() : null,
+      status: "present",
+      taskDirectory: config.taskDirectory,
+      path: ".agentic/config.json",
+    };
   } catch {
-    return { name: null, status: "invalid", path: ".agentic/config.json" };
+    return { name: null, status: "invalid", taskDirectory: null, path: ".agentic/config.json" };
   }
 }
 
@@ -234,13 +253,14 @@ function readDeclaredPin(git: ReturnType<typeof localGit>, commit: string): Bran
 function readTasks(
   git: ReturnType<typeof localGit>,
   commit: string,
+  taskDirectory: string,
   projectName: string | null,
   pin: string | null,
   limits: BranchComparisonLimits,
 ): { tasks: BranchTaskSnapshot[]; bytes: number; diagnostics: string[]; complete: boolean } {
   const diagnostics: string[] = [];
   let complete = true;
-  const tree = parseTreeRecords(git(["ls-tree", "-r", "-z", commit, "--", ".tasks"], undefined, MAX_TREE_OUTPUT_BYTES));
+  const tree = parseTreeRecords(git(["ls-tree", "-r", "-z", commit, "--", taskDirectory], undefined, MAX_TREE_OUTPUT_BYTES));
   if (tree.length > limits.maxTreeEntries) {
     return {
       tasks: [], bytes: 0,
@@ -249,7 +269,7 @@ function readTasks(
     };
   }
   const selected = tree
-    .map((record) => ({ record, ...isTaskCardPath(record.path) }))
+    .map((record) => ({ record, ...isTaskCardPath(record.path, taskDirectory) }))
     .filter((entry) => entry.accepted);
   if (selected.length > limits.maxTaskFiles) {
     return {
@@ -386,10 +406,12 @@ export function compareTaskBranches(
   const sources: BranchComparisonSource[] = [];
   for (const [index, input] of inputs.entries()) {
     const item = pinned[index]!;
-    const project = readProject(git, item.source.commit);
-    if (project.status === "invalid" || project.status === "unavailable") {
+    const project = readCommittedProject(git, item.source.commit);
+    if (project.status === "missing") {
+      diagnostics.push(`Project configuration at ${input.ref} is missing; default taskDirectory ${project.taskDirectory ?? DEFAULT_CONFIG.taskDirectory} is used.`);
+    } else if (project.status === "invalid" || project.status === "unavailable") {
       complete = false;
-      diagnostics.push(`Project identity at ${input.ref} is ${project.status}; comparison coverage is uncertain.`);
+      diagnostics.push(`Project configuration at ${input.ref} is ${project.status}; task inventory is unresolved and comparison coverage is uncertain.`);
     }
     const pin = readDeclaredPin(git, item.source.commit);
     if (pin.status === "unknown") {
@@ -397,12 +419,16 @@ export function compareTaskBranches(
       diagnostics.push(`Declared APK pin at ${input.ref} is unreadable or ambiguous.`);
     }
     let taskRead: ReturnType<typeof readTasks>;
-    try {
-      taskRead = readTasks(git, item.source.commit, project.name, pin.value, limits);
-    } catch (error: unknown) {
-      complete = false;
-      diagnostics.push(`Task inventory at ${input.ref} is unavailable or incomplete: ${error instanceof Error ? error.message : String(error)}`);
+    if (project.taskDirectory === null) {
       taskRead = { tasks: [], bytes: 0, diagnostics: [], complete: false };
+    } else {
+      try {
+        taskRead = readTasks(git, item.source.commit, project.taskDirectory, project.name, pin.value, limits);
+      } catch (error: unknown) {
+        complete = false;
+        diagnostics.push(`Task inventory at ${input.ref} is unavailable or incomplete: ${error instanceof Error ? error.message : String(error)}`);
+        taskRead = { tasks: [], bytes: 0, diagnostics: [], complete: false };
+      }
     }
     if (!taskRead.complete) complete = false;
     diagnostics.push(...taskRead.diagnostics);
@@ -444,12 +470,16 @@ export function compareTaskBranches(
   );
   const pinMismatch = new Set(sources.map((source) => source.declaredApkPin.value ?? `<${source.declaredApkPin.status}>`)).size > 1;
   const projectMismatch = new Set(sources.map((source) => source.project.name ?? `<${source.project.status}>`)).size > 1;
+  const taskDirectoryMismatch = new Set(sources.map((source) => source.project.taskDirectory ?? `<${source.project.status}>`)).size > 1;
   const warnings: string[] = [];
   if (pinMismatch) {
     warnings.push(`Declared APK pin differs across sources: ${sources.map((source) => `${source.ref}=${source.declaredApkPin.value ?? source.declaredApkPin.status}`).join(", ")}.`);
   }
   if (projectMismatch) {
     warnings.push(`Project identity differs across sources: ${sources.map((source) => `${source.ref}=${source.project.name ?? source.project.status}`).join(", ")}.`);
+  }
+  if (taskDirectoryMismatch) {
+    warnings.push(`Task directory differs across sources: ${sources.map((source) => `${source.ref}=${source.project.taskDirectory ?? source.project.status}`).join(", ")}.`);
   }
   const allTaskIds = [...new Set(sources.flatMap((source) => source.tasks.map((task) => task.taskId)))].sort();
   const tasks: BranchTaskComparison[] = [];
@@ -520,7 +550,7 @@ export function compareTaskBranches(
     });
   }
   const collisions = tasks.filter((task) => task.actionable);
-  const hasActionableCollisions = collisions.length > 0 || pinMismatch || projectMismatch;
+  const hasActionableCollisions = collisions.length > 0 || pinMismatch || projectMismatch || taskDirectoryMismatch;
   return {
     protocol: BRANCH_COMPARISON_PROTOCOL,
     complete,
@@ -531,6 +561,7 @@ export function compareTaskBranches(
     hasActionableCollisions,
     pinMismatch,
     projectMismatch,
+    taskDirectoryMismatch,
     warnings,
     diagnostics: [...new Set(diagnostics)],
   };
@@ -545,7 +576,7 @@ export function renderBranchComparison(result: BranchComparisonResult): string {
     ...(result.relations.length > 0
       ? result.relations.map((relation) => `  - ${relation.left} <-> ${relation.right}: ${relation.relation} base=${relation.base ?? "none"} leftOnly=${relation.leftOnlyCommits} rightOnly=${relation.rightOnlyCommits} ancestryLag=${relation.ancestryLag}`)
       : ["  - none"]),
-    `Actionable collisions: ${result.collisions.length}${result.pinMismatch ? " (declared APK pin differs)" : ""}${result.projectMismatch ? " (project differs)" : ""}`,
+    `Actionable collisions: ${result.collisions.length}${result.pinMismatch ? " (declared APK pin differs)" : ""}${result.projectMismatch ? " (project differs)" : ""}${result.taskDirectoryMismatch ? " (task directory differs)" : ""}`,
     "Minimal evidence to inspect before assigning work:",
     ...result.tasks.map((task) => {
       const fields = task.fieldsDiffering.length > 0 ? ` fields=${task.fieldsDiffering.join(",")}` : "";

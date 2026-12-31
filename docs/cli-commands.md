@@ -304,10 +304,13 @@ pnpm exec apk task create --title "Check docs" --type docs \
 
 `apkit tasks compare --ref <local-ref> --expect <full-commit> --ref <local-ref> --expect <full-commit> [--json]`
 is a read-only opt-in branch comparison. It accepts full local refs pinned to
-full commits, reports `apk-task-branch-compare-v1` evidence, and exits nonzero
-for stale refs, incomplete/uncertain scans, shallow history or a ref that
-moves during the read. It never fetches, checks out, claims or changes the
-active build.
+full commits, reports `apk-task-branch-compare-v1` evidence, and resolves the
+task directory from each ref's committed configuration while validating the
+configured path. It reports missing configuration explicitly, warns when refs
+use different task directories, and exits nonzero for invalid or unavailable
+configuration, stale refs, incomplete/uncertain scans, shallow history or a
+ref that moves during the read. It never fetches, checks out, claims or changes
+the active build.
 
 `apkit task create` uses the task lock while allocating ids and writing files so concurrent creates cannot leave duplicate task ids. It preflights allowed/forbidden path overlap before writing; the positive allowlist remains the edit boundary, so a broad forbidden parent must be removed or narrowed when a child is allowed. Overlap remains an error and never becomes allowed-wins semantics.
 `apkit task lock status [--kind task|evidence] [--json]` classifies task/evidence locks as absent, live, dead, malformed, or uncertain using the shared local ownership rules. Old age is diagnostic only. `apkit task lock recover --kind <task|evidence>` recovers a confirmed-dead owner; `--force` is required for malformed/uncertain metadata and still refuses a confirmed-live local owner. Normal mutations automatically recover confirmed-dead owners without manual file deletion.

@@ -8202,3 +8202,236 @@ test("0613-0476 CLI knowledge validation reports empty valid incompatible and st
     assert.equal((await git("status", "--porcelain")).stdout, beforeStatus);
   });
 });
+
+test("0613-0487 CLI tasks compare reads default custom archived differing invalid and missing task directories", { timeout: 90_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    const git = async (...args: string[]) => { await execFileAsync("git", args, { cwd: directory }); };
+    const sha = async (ref = "HEAD") => (await execFileAsync("git", ["rev-parse", ref], { cwd: directory })).stdout.trim();
+    const card = (id: string, state: string, owner: string) => [
+      `# Task ${id} - Study`, "", `State: ${state}`, `Owner: ${owner}`, "Mode: maintenance", "Lane: maintenance",
+      "Scope: docs", "Risk: low", "Parallel: false", "Depends on: none", "Tags: none", "", "## Goal", "", "Study.", "",
+      "## Context files", "", "- README.md", "", "## Files allowed to edit", "", "- README.md", "",
+      "## Files forbidden to edit", "", "- package.json", "", "## Steps", "", "1. Study.", "",
+      "## Acceptance criteria", "", "- Honest result.", "", "## Verification commands", "", "- true", "",
+      "## Documentation updates", "", "- docs/progress.md", "", "## Notes", "", "- none", "",
+    ].join("\n");
+    await git("init", "--quiet");
+    await git("config", "user.email", "codex@example.test");
+    await git("config", "user.name", "Codex");
+    await mkdir(join(directory, ".agentic"), { recursive: true });
+    await mkdir(join(directory, "work/tasks/archive/2026"), { recursive: true });
+    await writeFile(join(directory, "README.md"), "compare\n");
+    await writeFile(join(directory, "package.json"), JSON.stringify({ name: "consumer", dependencies: { "agentic-project-kit": "github:HaidaDaniel/AgenticProjectKit#v0.6.12" } }));
+    await writeFile(join(directory, ".agentic/config.json"), JSON.stringify({ schemaVersion: 2, projectName: "CLI Compare Directories" }));
+    await mkdir(join(directory, ".tasks"), { recursive: true });
+    await writeFile(join(directory, ".tasks/0001-study.md"), card("0001", "todo", "none"));
+    await git("add", ".");
+    await git("commit", "--quiet", "-m", "base");
+    const baseSha = await sha();
+    await git("branch", "default-ref");
+
+    await git("checkout", "--quiet", "-b", "default-done", baseSha);
+    await writeFile(join(directory, ".tasks/0001-study.md"), card("0001", "done", "agent-a"));
+    await git("add", ".tasks/0001-study.md");
+    await git("commit", "--quiet", "-m", "default done");
+    const defaultDoneSha = await sha();
+
+    await git("checkout", "--quiet", "-b", "custom", baseSha);
+    await writeFile(join(directory, ".agentic/config.json"), JSON.stringify({ schemaVersion: 2, projectName: "CLI Compare Directories", taskDirectory: "work/tasks" }));
+    await writeFile(join(directory, "work/tasks/0002-custom.md"), card("0002", "todo", "none"));
+    await writeFile(join(directory, "work/tasks/archive/2026/0003-archived.md"), card("0003", "done", "agent-a"));
+    await git("add", ".");
+    await git("commit", "--quiet", "-m", "custom tasks");
+    const customSha = await sha();
+    await git("branch", "custom-copy", customSha);
+
+    await git("checkout", "--quiet", "-b", "invalid-config", baseSha);
+    await writeFile(join(directory, ".agentic/config.json"), JSON.stringify({ schemaVersion: 2, taskDirectory: "../escape" }));
+    await git("add", ".agentic/config.json");
+    await git("commit", "--quiet", "-m", "invalid config");
+    const invalidSha = await sha();
+
+    await git("checkout", "--quiet", "-b", "missing-config", baseSha);
+    await git("rm", "--quiet", ".agentic/config.json");
+    await git("commit", "--quiet", "-m", "missing config");
+    const missingSha = await sha();
+    await git("checkout", "--quiet", "default-ref");
+
+    const defaultCompare = await runCli([
+      "tasks", "compare", "--ref", "refs/heads/default-ref", "--expect", baseSha,
+      "--ref", "refs/heads/default-done", "--expect", defaultDoneSha, "--json",
+    ], directory);
+    assert.equal(defaultCompare.exitCode, 0, defaultCompare.stderr + defaultCompare.stdout);
+    const defaultJson = JSON.parse(defaultCompare.stdout) as {
+      complete: boolean; taskDirectoryMismatch: boolean;
+      sources: Array<{ ref: string; taskCount: number; project: { taskDirectory: string | null } }>;
+      tasks: Array<{ taskId: string; classification: string }>;
+    };
+    assert.equal(defaultJson.complete, true);
+    assert.equal(defaultJson.taskDirectoryMismatch, false);
+    assert.equal(defaultJson.sources[0]?.project.taskDirectory, ".tasks");
+    assert.equal(defaultJson.sources[0]?.taskCount, 1);
+    assert.equal(defaultJson.tasks.find((task) => task.taskId === "0001")?.classification, "ancestry-lag");
+
+    const custom = await runCli([
+      "tasks", "compare", "--ref", "refs/heads/custom", "--expect", customSha,
+      "--ref", "refs/heads/custom-copy", "--expect", customSha, "--json",
+    ], directory);
+    assert.equal(custom.exitCode, 0, custom.stderr + custom.stdout);
+    const customJson = JSON.parse(custom.stdout) as {
+      complete: boolean; taskDirectoryMismatch: boolean;
+      sources: Array<{ ref: string; taskCount: number; archivedTaskCount: number; project: { taskDirectory: string | null }; tasks: Array<{ taskId: string; path: string; archived: boolean }> }>;
+    };
+    assert.equal(customJson.complete, true);
+    assert.equal(customJson.taskDirectoryMismatch, false);
+    const customSource = customJson.sources.find((source) => source.ref === "refs/heads/custom");
+    assert.equal(customSource?.project.taskDirectory, "work/tasks");
+    assert.equal(customSource?.taskCount, 2);
+    assert.equal(customSource?.archivedTaskCount, 1);
+    assert.ok(customSource?.tasks.some((task) => task.taskId === "0003" && task.archived && task.path === "work/tasks/archive/2026/0003-archived.md"));
+
+    const differing = await runCli([
+      "tasks", "compare", "--ref", "refs/heads/default-ref", "--expect", baseSha,
+      "--ref", "refs/heads/custom", "--expect", customSha, "--json",
+    ], directory);
+    assert.equal(differing.exitCode, 0, differing.stderr + differing.stdout);
+    const differingJson = JSON.parse(differing.stdout) as {
+      complete: boolean; taskDirectoryMismatch: boolean; hasActionableCollisions: boolean; warnings: string[];
+      sources: Array<{ ref: string; taskCount: number }>;
+    };
+    assert.equal(differingJson.complete, true);
+    assert.equal(differingJson.taskDirectoryMismatch, true);
+    assert.equal(differingJson.hasActionableCollisions, true);
+    assert.ok(differingJson.warnings.some((warning) => /Task directory differs/.test(warning) && warning.includes("work/tasks")));
+    assert.equal(differingJson.sources.find((source) => source.ref === "refs/heads/custom")?.taskCount, 2);
+
+    const invalid = await runCli([
+      "tasks", "compare", "--ref", "refs/heads/default-ref", "--expect", baseSha,
+      "--ref", "refs/heads/invalid-config", "--expect", invalidSha, "--json",
+    ], directory);
+    assert.equal(invalid.exitCode, 1, invalid.stderr + invalid.stdout);
+    const invalidJson = JSON.parse(invalid.stdout) as { complete: boolean; diagnostics: string[] };
+    assert.equal(invalidJson.complete, false);
+    assert.ok(invalidJson.diagnostics.some((diagnostic) => /invalid/i.test(diagnostic) && /unresolved/i.test(diagnostic)));
+
+    const missing = await runCli([
+      "tasks", "compare", "--ref", "refs/heads/default-ref", "--expect", baseSha,
+      "--ref", "refs/heads/missing-config", "--expect", missingSha, "--json",
+    ], directory);
+    assert.equal(missing.exitCode, 0, missing.stderr + missing.stdout);
+    const missingJson = JSON.parse(missing.stdout) as {
+      complete: boolean; diagnostics: string[];
+      sources: Array<{ ref: string; project: { status: string; taskDirectory: string | null }; taskCount: number }>;
+    };
+    assert.equal(missingJson.complete, true);
+    assert.ok(missingJson.diagnostics.some((diagnostic) => /missing/i.test(diagnostic) && /default taskDirectory \.tasks/.test(diagnostic)));
+    assert.equal(missingJson.sources.find((source) => source.ref === "refs/heads/missing-config")?.project.status, "missing");
+    assert.equal(missingJson.sources.find((source) => source.ref === "refs/heads/missing-config")?.taskCount, 1);
+  });
+});
+
+test("0613-0487 CLI task receipt check reads configured task directories for active archived missing and invalid revisions", { timeout: 120_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    const git = async (...args: string[]) => { await execFileAsync("git", args, { cwd: directory }); };
+    const sha = async (ref = "HEAD") => (await execFileAsync("git", ["rev-parse", ref], { cwd: directory })).stdout.trim();
+    await git("init", "--quiet");
+    await git("config", "user.email", "codex@example.test");
+    await git("config", "user.name", "Codex");
+    await mkdir(join(directory, ".agentic"), { recursive: true });
+    await mkdir(join(directory, "work/tasks"), { recursive: true });
+    await mkdir(join(directory, "src"), { recursive: true });
+    await writeFile(join(directory, ".gitignore"), ".agentic/\nwork/tasks/.apk.lock\n");
+    await writeFile(join(directory, ".agentic/config.json"), JSON.stringify({ schemaVersion: 2, projectName: "CLI Custom Receipt", taskDirectory: "work/tasks" }));
+    const card = [
+      "# Task 0001 - Custom Receipt", "", "State: todo", "Owner: none", "Mode: maintenance", "Lane: maintenance",
+      "Scope: docs", "Risk: low", "Parallel: false", "Depends on: none", "Tags: none", "",
+      "## Goal", "", "Custom directory receipt.", "", "## Context files", "", "- README.md", "",
+      "## Files allowed to edit", "", "- src/**", "", "## Files forbidden to edit", "", "- package.json", "",
+      "## Steps", "", "1. Change source.", "", "## Acceptance criteria", "", "- It works.", "",
+      "## Verification", "", '- {"id":"apk-status","type":"automated","required":true,"environment":"local","profile":"deterministic","apkOperation":"status"}', "",
+      "## Documentation updates", "", "- docs/progress.md", "", "## Notes", "", "- none", "",
+    ].join("\n");
+    await writeFile(join(directory, "README.md"), "receipt\n");
+    await writeFile(join(directory, "work/tasks/0001-receipt.md"), card);
+    await git("add", ".gitignore", "README.md", "work/tasks/0001-receipt.md");
+    await git("add", "-f", ".agentic/config.json");
+    await git("commit", "--quiet", "-m", "initial");
+    for (const args of [
+      ["agent", "register", "--id", "owner-a", "--platform", "opencode", "--model", "fixture"],
+      ["claim", "0001", "--owner", "owner-a"],
+    ]) {
+      const result = await runCli(args, directory);
+      assert.equal(result.exitCode, 0, result.stderr + result.stdout);
+    }
+    await writeFile(join(directory, "src/change.ts"), "export const change = true;\n");
+    await git("add", "src/change.ts");
+    await git("commit", "--quiet", "-m", "candidate");
+    const candidateSha = await sha();
+    const verified = await runCli(["task", "verify", "0001", "--owner", "owner-a"], directory);
+    assert.equal(verified.exitCode, 0, verified.stderr + verified.stdout);
+    const done = await runCli(["done", "0001", "--owner", "owner-a"], directory);
+    assert.equal(done.exitCode, 0, done.stderr + done.stdout);
+    await git("add", "work/tasks/0001-receipt.md");
+    await git("commit", "--quiet", "-m", "done lifecycle");
+    const tip = await sha();
+    const exported = await runCli(["task", "receipt", "0001"], directory);
+    assert.equal(exported.exitCode, 0, exported.stderr + exported.stdout);
+    const receipt = JSON.parse(exported.stdout) as { status: string; build: { identity: string | null }; candidate: { reviewedSha: string } };
+    assert.equal(receipt.status, "observed");
+    assert.equal(receipt.candidate.reviewedSha, candidateSha);
+    assert.ok(receipt.build.identity);
+    const identity = receipt.build.identity!;
+    const receiptPath = join(directory, "tmp-custom-receipt.json");
+    await writeFile(receiptPath, exported.stdout);
+    const checked = await runCli([
+      "task", "receipt", "check", "tmp-custom-receipt.json", "--rev", tip, "--identity", identity, "--json",
+    ], directory);
+    assert.equal(checked.exitCode, 0, checked.stderr + checked.stdout);
+    const checkedJson = JSON.parse(checked.stdout) as {
+      verified: boolean; contract: { matches: boolean }; candidate: { reviewedSha: string; relation: string }; warnings: string[];
+    };
+    assert.equal(checkedJson.verified, true);
+    assert.equal(checkedJson.contract.matches, true);
+    assert.equal(checkedJson.candidate.reviewedSha, candidateSha);
+    assert.equal(checkedJson.candidate.relation, "ancestor");
+    assert.deepEqual(checkedJson.warnings, []);
+
+    await mkdir(join(directory, "work/tasks/archive/2026"), { recursive: true });
+    await git("mv", "work/tasks/0001-receipt.md", "work/tasks/archive/2026/0001-receipt.md");
+    await git("commit", "--quiet", "-m", "archive card");
+    const archived = await sha();
+    const checkedArchive = await runCli([
+      "task", "receipt", "check", "tmp-custom-receipt.json", "--rev", archived, "--identity", identity, "--json",
+    ], directory);
+    assert.equal(checkedArchive.exitCode, 0, checkedArchive.stderr + checkedArchive.stdout);
+    const archivedJson = JSON.parse(checkedArchive.stdout) as { verified: boolean; contract: { matches: boolean } };
+    assert.equal(archivedJson.verified, true);
+    assert.equal(archivedJson.contract.matches, true);
+
+    await git("rm", "--quiet", ".agentic/config.json");
+    await git("commit", "--quiet", "-m", "missing config");
+    const missingConfig = await sha();
+    const checkedMissing = await runCli([
+      "task", "receipt", "check", "tmp-custom-receipt.json", "--rev", missingConfig, "--identity", identity, "--json",
+    ], directory);
+    assert.equal(checkedMissing.exitCode, 1, checkedMissing.stderr + checkedMissing.stdout);
+    const missingJson = JSON.parse(checkedMissing.stdout) as { verified: boolean; warnings: string[]; issues: string[] };
+    assert.equal(missingJson.verified, false);
+    assert.ok(missingJson.warnings.some((warning) => /missing/i.test(warning) && /default taskDirectory \.tasks/.test(warning)));
+    assert.ok(missingJson.issues.some((issue) => /task card is missing/i.test(issue)));
+
+    await git("checkout", "--quiet", "-b", "invalid-config", archived);
+    await writeFile(join(directory, ".agentic/config.json"), JSON.stringify({ schemaVersion: 2, taskDirectory: "../escape" }));
+    await git("add", "-f", ".agentic/config.json");
+    await git("commit", "--quiet", "-m", "invalid config");
+    const invalid = await sha();
+    const checkedInvalid = await runCli([
+      "task", "receipt", "check", "tmp-custom-receipt.json", "--rev", invalid, "--identity", identity, "--json",
+    ], directory);
+    assert.equal(checkedInvalid.exitCode, 1, checkedInvalid.stderr + checkedInvalid.stdout);
+    const invalidJson = JSON.parse(checkedInvalid.stdout) as { verified: boolean; issues: string[] };
+    assert.equal(invalidJson.verified, false);
+    assert.ok(invalidJson.issues.some((issue) => /invalid/i.test(issue) && /unresolved/i.test(issue)));
+    await rm(receiptPath);
+  });
+});

@@ -17,6 +17,8 @@ import {
   type TaskEvidenceRecord,
 } from "./index.js";
 import { compareTaskEvidenceFreshness } from "./evidence.js";
+import { DEFAULT_CONFIG } from "../config/defaults.js";
+import { readCommittedProject } from "./branch-comparison.js";
 
 export const TASK_COMPLETION_RECEIPT_PROTOCOL = "apk-task-completion-receipt-v1" as const;
 export type ReceiptFieldStatus = "observed" | "unverified" | "unavailable";
@@ -241,6 +243,7 @@ export interface ReceiptCheckResult {
   candidate: { reviewedSha: string | null; relation: "current" | "ancestor" | "unrelated" | "unknown" };
   review: { status: string; stale: boolean };
   gate: { status: string; passed: boolean };
+  warnings: string[];
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -310,10 +313,16 @@ function resolveReceiptRevision(git: ReturnType<typeof localGit>, input: string)
   return { sha: null, ambiguous: false };
 }
 
-function taskAtRevision(git: ReturnType<typeof localGit>, commit: string, taskId: string): { task?: ProjectTask; issue?: string } {
+function taskAtRevision(
+  git: ReturnType<typeof localGit>,
+  commit: string,
+  taskId: string,
+  taskDirectory: string,
+): { task?: ProjectTask; issue?: string } {
   let records: Array<{ oid: string; path: string }>;
+  const prefix = `${taskDirectory}/`;
   try {
-    const output = git(["ls-tree", "-r", "-z", commit, "--", ".tasks"], undefined, 4 * 1024 * 1024).toString("binary");
+    const output = git(["ls-tree", "-r", "-z", commit, "--", taskDirectory], undefined, 4 * 1024 * 1024).toString("binary");
     records = [];
     for (const raw of output.split("\0")) {
       if (!raw) continue;
@@ -321,8 +330,10 @@ function taskAtRevision(git: ReturnType<typeof localGit>, commit: string, taskId
       if (tab <= 0) return { issue: "Local task inventory is malformed." };
       const [mode, type, oid] = raw.slice(0, tab).split(" ");
       const path = Buffer.from(raw.slice(tab + 1), "binary").toString("utf8");
-      if (mode && type === "blob" && oid && /^[0-9a-f]{40}$/.test(oid) && path.startsWith(".tasks/") && path.endsWith(".md")
-        && !path.startsWith(".tasks/backlog/")) records.push({ oid, path });
+      if (!path.startsWith(prefix) || !path.endsWith(".md")) continue;
+      const rest = path.slice(prefix.length);
+      if (rest.startsWith("backlog/") || (rest.includes("/") && !rest.startsWith("archive/"))) continue;
+      if (mode && type === "blob" && oid && /^[0-9a-f]{40}$/.test(oid)) records.push({ oid, path });
     }
   } catch {
     return { issue: "Local task inventory is unavailable at the selected revision." };
@@ -365,6 +376,7 @@ export async function checkTaskCompletionReceipt(
       contract: { localHash: null, matches: false },
       candidate: { reviewedSha: null, relation: "unknown" }, review: { status: "unavailable", stale: false },
       gate: { status: "unavailable", passed: false },
+      warnings: [],
     };
   }
   let requested = options.revision;
@@ -377,7 +389,17 @@ export async function checkTaskCompletionReceipt(
   const revision = resolveReceiptRevision(git, requested);
   if (revision.ambiguous) issues.push("Local revision is ambiguous; supply an exact full commit.");
   if (!revision.sha) issues.push("Local revision or source object is missing.");
-  const localTask = revision.sha && receipt ? taskAtRevision(git, revision.sha, receipt.taskId) : {};
+  const warnings: string[] = [];
+  const project = revision.sha ? readCommittedProject(git, revision.sha) : undefined;
+  if (project?.status === "missing") {
+    warnings.push(`Project configuration is missing at the selected revision; default taskDirectory ${project.taskDirectory ?? DEFAULT_CONFIG.taskDirectory} is used.`);
+  }
+  if (project && project.taskDirectory === null) {
+    issues.push(`Project configuration at the selected revision is ${project.status}; task directory is unresolved.`);
+  }
+  const localTask = revision.sha && receipt && project?.taskDirectory
+    ? taskAtRevision(git, revision.sha, receipt.taskId, project.taskDirectory)
+    : {};
   if (localTask.issue) issues.push(localTask.issue);
   const localHash = localTask.task ? taskContractHash(localTask.task) : null;
   const contractMatches = Boolean(receipt && localHash && receipt.contract.hash === localHash && receipt.contract.status === "observed");
@@ -454,6 +476,7 @@ export async function checkTaskCompletionReceipt(
     candidate: { reviewedSha: receipt?.candidate.reviewedSha ?? null, relation: candidateRelation },
     review: { status: receipt?.review.status ?? "invalid", stale: reviewStale },
     gate: { status: receipt?.gate.status ?? "invalid", passed: receipt?.gate.status === "pass" },
+    warnings,
   };
 }
 
@@ -472,6 +495,7 @@ export function renderTaskReceiptCheck(result: ReceiptCheckResult, json = false)
     `Build identity: receipt=${result.identity.receiptStatus} supplied=${result.identity.supplied ? result.identity.status : "none"} matches=${result.identity.matches ?? "unknown"}`,
     `Review: ${result.review.status} stale=${result.review.stale}`,
     `Gate: ${result.gate.status}`,
+    ...(result.warnings.length > 0 ? ["Warnings:", ...result.warnings.map((warning) => `  - ${warning}`)] : []),
     ...(result.issues.length > 0 ? ["Issues:", ...result.issues.map((issue) => `  - ${issue}`)] : []),
     "",
   ].join("\n");

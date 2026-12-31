@@ -6,6 +6,20 @@ The [implementation handoff](handoff/v0.6.13.md) covers 0458–0483.
 Keep v0.6.12 as the validated installation until separate qualification
 and promotion. Require consumer scenarios and paired measurements before freeze.
 
+### 0487 · Configured task directories in branch comparison and receipts
+
+`apk tasks compare` now resolves the task directory from the configuration
+committed at each compared ref and validates it with the normal config schema;
+active and archived cards are read from that configured directory. Ref
+comparison reports missing configuration explicitly, warns on differing task
+directories, and refuses to report a complete comparison when a configuration
+is invalid or unavailable. `apk task receipt check` resolves and validates the
+task directory from the selected revision's committed configuration, reports
+missing configuration without changing default `.tasks` behavior, and rejects a
+receipt when the configuration is invalid or the card cannot be found at that
+revision. Named `0613-0487` core and CLI regressions cover default, custom,
+archived, differing, missing and invalid directory cases.
+
 ### 0486 · Corrective residual release-check test fixes
 
 Operator-authorized scoped corrective task for the four residual full-suite
