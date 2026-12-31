@@ -243,7 +243,7 @@ function resolveReceiptRevision(git, input) {
     }
     if (ABBREVIATED_COMMIT.test(input)) {
         try {
-            const matches = git(["rev-parse", "--disambiguate", input], undefined, 64 * 1024)
+            const matches = git(["rev-parse", `--disambiguate=${input}`], undefined, 64 * 1024)
                 .toString("utf8")
                 .split("\n")
                 .map((line) => line.trim())
@@ -337,7 +337,7 @@ export async function checkTaskCompletionReceipt(rootDirectory, rawReceipt, opti
         if (branch.ambiguous)
             issues.push("Branch selection is ambiguous; supply an exact full commit, HEAD, an unambiguous abbreviated commit, or a local branch, remote, or tag ref.");
         else if (!branch.sha)
-            issues.push("Branch source is missing or unsupported; supply HEAD, an exact full commit, an unambiguous abbreviated commit, or a local branch, remote, or tag ref.");
+            issues.push("Branch source is missing or unsupported; supply HEAD, an exact full commit, an abbreviated commit with a unique prefix, or a local branch, remote, or tag ref.");
         else
             requested = branch.sha;
     }
@@ -345,7 +345,7 @@ export async function checkTaskCompletionReceipt(rootDirectory, rawReceipt, opti
     if (revision.ambiguous)
         issues.push("Local revision is ambiguous; supply an exact full commit, HEAD, an unambiguous abbreviated commit, or a local branch, remote, or tag ref.");
     else if (!revision.sha)
-        issues.push("Local revision or source object is missing or unsupported; supply an exact full commit, HEAD, an unambiguous abbreviated commit, or a local branch, remote, or tag ref.");
+        issues.push("Local revision or source object is missing or unsupported; supply an exact full commit, HEAD, an abbreviated commit with a unique prefix, or a local branch, remote, or tag ref.");
     const warnings = [];
     const project = revision.sha ? readCommittedProject(git, revision.sha) : undefined;
     if (project?.status === "missing") {

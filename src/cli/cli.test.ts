@@ -8535,6 +8535,14 @@ test("0613-0488 CLI shell-only verification reaches verified receipt and resolve
     const unsupportedJson = JSON.parse(unsupported.stdout) as { verified: boolean; issues: string[] };
     assert.equal(unsupportedJson.verified, false);
     assert.ok(unsupportedJson.issues.some((issue) => /accepted|HEAD|abbreviated|local branch/i.test(issue)));
+    const missingPrefix = await runCli([
+      "task", "receipt", "check", "tmp-shell-receipt.json", "--rev", "deadbeef", "--identity", expectedIdentity, "--json",
+    ], directory);
+    assert.equal(missingPrefix.exitCode, 1, missingPrefix.stderr + missingPrefix.stdout);
+    const missingPrefixJson = JSON.parse(missingPrefix.stdout) as { verified: boolean; issues: string[] };
+    assert.equal(missingPrefixJson.verified, false);
+    assert.ok(missingPrefixJson.issues.some((issue) => /missing or unsupported/i.test(issue)));
+    assert.equal(missingPrefixJson.issues.some((issue) => /ambiguous/i.test(issue)), false);
     await rm(receiptPath);
   });
 });

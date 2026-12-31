@@ -24762,6 +24762,39 @@ test("0613-0488 shell-only verification records APK identity for receipts and re
     const unsupported = await checkTaskCompletionReceipt(directory, receipt, { revision: "HEAD~1", identity: expectedIdentity });
     assert.equal(unsupported.verified, false);
     assert.ok(unsupported.issues.some((issue) => /accepted|HEAD|abbreviated|local branch/i.test(issue)));
+    const missingPrefix = await checkTaskCompletionReceipt(directory, receipt, { revision: "deadbeef", identity: expectedIdentity });
+    assert.equal(missingPrefix.verified, false);
+    assert.ok(missingPrefix.issues.some((issue) => /missing or unsupported/i.test(issue)));
+    assert.equal(missingPrefix.issues.some((issue) => /ambiguous/i.test(issue)), false);
+
+    const seenPrefixes = new Map<string, string>();
+    let ambiguousPrefix: string | undefined;
+    let firstContent = "";
+    let secondContent = "";
+    for (let index = 0; index < 5000; index += 1) {
+      const content = `ambiguous-prefix-${index}\n`;
+      const oid = createHash("sha1").update(`blob ${Buffer.byteLength(content)}\0${content}`).digest("hex");
+      const prefix = oid.slice(0, 4);
+      const existing = seenPrefixes.get(prefix);
+      if (existing !== undefined) {
+        ambiguousPrefix = prefix;
+        firstContent = existing;
+        secondContent = content;
+        break;
+      }
+      seenPrefixes.set(prefix, content);
+    }
+    assert.ok(ambiguousPrefix);
+    await writeFile(join(directory, "ambiguous-a.txt"), firstContent, "utf8");
+    await writeFile(join(directory, "ambiguous-b.txt"), secondContent, "utf8");
+    await git("hash-object", "-w", "ambiguous-a.txt");
+    await git("hash-object", "-w", "ambiguous-b.txt");
+    await rm(join(directory, "ambiguous-a.txt"));
+    await rm(join(directory, "ambiguous-b.txt"));
+    const ambiguousPrefixResult = await checkTaskCompletionReceipt(directory, receipt, { revision: ambiguousPrefix!, identity: expectedIdentity });
+    assert.equal(ambiguousPrefixResult.verified, false);
+    assert.ok(ambiguousPrefixResult.issues.some((issue) => /ambiguous/i.test(issue)));
+    assert.ok(ambiguousPrefixResult.issues.some((issue) => /abbreviated|accepted/i.test(issue)));
 
     const evidencePath = join(directory, ".agentic/evidence.jsonl");
     const stripped = (await readFile(evidencePath, "utf8")).split("\n").map((line) => {
