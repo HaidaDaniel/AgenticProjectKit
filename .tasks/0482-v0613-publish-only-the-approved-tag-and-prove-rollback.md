@@ -1,6 +1,6 @@
 # Task 0482 - v0.6.13 Publish only the approved tag and prove rollback
 
-State: doing
+State: done
 Owner: claude-v0613-impl
 Mode: maintenance
 Lane: maintenance
