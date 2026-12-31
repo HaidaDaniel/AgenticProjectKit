@@ -5,19 +5,21 @@ tag (`fc1ea77756c12d2c3857f3d57aa4650b2c00a0f8`, manifest SHA-256
 `91e6c736f89473b4e8255e6094a99b14211b42b13b6ead310883fbae0c3cac97`,
 distribution SHA-256
 `637c7abd07ccc180236c205b2c34204f0a45e26150c481f542100055b7b04c63`)
-with the corrected v0.6.13 distribution (measured at commit
-`dd224f18e6c3ddb1a98009ac70f90fde11a9be5a`, manifest SHA-256
+with the final corrective v0.6.13 distribution (measured at commit
+`7cae9f375efa08feefc3b2d2b59b132ba513b18c`, manifest SHA-256
 `ccd1d8e8946778ad51d1a60830c7661e8da2d0323936b6c4564b667b22e80e63`,
 distribution SHA-256
-`f79a8d373df8e0e566c203ebd79cffa10035289738fcfecf79e25660a1b903aa`).
+`ecb00fe3fea87d7cc2f7e485d6e619d27451518e80214a072447de90c5ee0f1c`).
 The machine-readable report is [v0613-performance.json](v0613-performance.json).
 Timings are illustrative local observations, not a universal speedup claim.
 
 ## Method
 
-- Workload seed `613`, Linux host, Node `v26.15.0`, pnpm `12.31.0`, Git
+- Workload seed `613`, Linux host, Node `v22.24.0`, pnpm `12.31.0`, Git
   `2.43.0`. Both arms use committed CLI artifacts extracted from Git; no
-  source rebuild is inserted into the measurement.
+  source rebuild is inserted into the measurement. This rerun uses the
+  required release toolchain instead of the earlier non-release Node sample
+  and measures the dist after the final corrective source changes.
 - **164-task ordinary graph:** three alternating samples each run one complete
   candidate bulk `tasks inspect --all --include deps,policy,context --level 3
   --json` audit and one complete reference audit of 328 single-task
@@ -25,34 +27,35 @@ Timings are illustrative local observations, not a universal speedup claim.
   `deps` per task), 329 launches per sample. All 328 reference projections
   match the bulk rows in every sample; decisions and selected fields agree.
   Complete reference wall time is elapsed wall time for the whole concurrent
-  audit, not the slowest child. Median bulk audit time is 216.51 ms compared
-  with median complete reference wall time 29,357.67 ms; all raw samples are
+  audit, not the slowest child. Median bulk audit time is 244.19 ms compared
+  with median complete reference wall time 30,367.96 ms; all raw samples are
   retained in the JSON report.
 - **Measured counters:** the existing verification observer records child Git
   children, files read and bytes decoded for both arms. Per complete reference
-  audit the observed median is 71,504 files read, 523,913,416 bytes decoded
+  audit the observed median is 71,504 files read, 524,659,616 bytes decoded
   and 0 direct Git children; for one bulk audit the observed median is 218
-  files, 1,597,297 bytes and 0 direct Git children. The observed peak child
-  process `maxRSS` is 86,164 KiB (88,231,936 bytes). First complete bulk launch
-  took 216.51 ms and later complete bulk launches had median 217.10 ms; these
+  files, 1,599,572 bytes and 0 direct Git children. The observed peak child
+  process `maxRSS` is 81,720 KiB (83,681,280 bytes). First complete bulk launch
+  took 262.33 ms and later complete bulk launches had median 243.76 ms; these
   are first-versus-later observations on one host without flushing OS caches.
 - **Verification stale refusal and valid resume:** both v0.6.12 and the
   candidate ran the same disposable task under the verification observer. A
-  stale plan was refused in both arms (2 observed stale refusals, zero check
+  stale plan was refused in both arms (2 observed stale refusals, no check
   launches before refusal), a fresh plan passed in both arms, and `--resume`
   reused current evidence with action `reuse`, no new check launches and zero
   valid reruns in both arms.
 - **420 active/archived cards:** five alternating-order paired samples
   compare v0.6.12 and candidate `tasks --all --json` decisions and latency.
   Card IDs, states and owners match in every sample. Median/p95 inventory
-  times are baseline 285.56/347.90 ms and candidate 279.18/375.27 ms; the
-  small candidate difference is retained as a caveat rather than hidden.
+  times are baseline 290.62/301.3 ms and candidate 331.3/343.57 ms; the
+  candidate is slower than v0.6.12 in this run and the small paired sample is
+  retained as a caveat rather than hidden.
 - **Large binary-heavy archive:** 17 binary files of 1.1 MB each (18.7 MB)
   plus a done card exercise archive preview beyond the former scanner bounds.
   The v0.6.12 preview exits zero but records 17 skip reasons for files over
   the 1,048,576-byte safety limit, so its support is derived from the decision
   and skip reasons (`skipped`, unsupported). The candidate decides `archive`
-  with no skip reasons and is supported (267.94 ms in this run).
+  with no skip reasons and is supported (314.67 ms in this run).
 - **Mixed Git history:** the 164-task fixture includes a side branch and merge
   commit; inspection completes deterministically.
 
@@ -62,13 +65,39 @@ Timings are illustrative local observations, not a universal speedup claim.
 | --- | --- |
 | Reference launches / bulk launches | 329 / 1 per sample; 3 alternating samples |
 | Reference projections matching | 328 / 328 in every sample |
-| Bulk vs complete reference median wall | 216.51 ms vs 29,357.67 ms |
+| Bulk vs complete reference median wall | 244.19 ms vs 30,367.96 ms |
 | Protected task decisions | identical across projections and samples |
 | 420-card inventory decisions | identical across 5 paired samples |
 | Stale refusals / valid-evidence reruns | 2 observed refusals / 0 reruns in both arms |
 | Binary archive beyond former bounds | candidate `archive`; baseline `skipped` with 17 skip reasons over 1,048,576 bytes |
-| Observed peak child `maxRSS` | 86,164 KiB (88,231,936 bytes) |
+| Observed peak child `maxRSS` | 81,720 KiB (83,681,280 bytes) |
 | Unsupported baseline cases | v0.6.12 lacks bulk `tasks inspect`; per-task reference projections use the candidate CLI |
+
+## Material regressions and previous samples
+
+The release-toolchain rerun is slower in absolute wall time than the previous
+non-release Node sample: the median bulk audit is 244.19 ms and the complete
+reference audit is 30,367.96 ms. Both arms changed toolchain version together,
+so the paired same-run comparison remains the basis for the roughly maintained
+bulk advantage; the absolute increase is disclosed rather than attributed to
+the bulk command alone. The candidate payload also contains the small dist
+changes from 0494 through 0496.
+
+The 420-card inventory median and p95 are both slower for the candidate than
+for v0.6.12 in this run (331.3/343.57 ms versus 290.62/301.3 ms). The candidate
+p95 was already slower than v0.6.12 in the previous samples; the median
+regressed in this release-toolchain run. The five alternating paired samples
+show every candidate observation above its paired baseline observation, so
+the regression is retained as an observed caveat rather than averaged away;
+small sample size, Node version and the small candidate dist change prevent a
+causal claim.
+
+The archive preview remains slower than v0.6.12 (314.67 ms versus 193.06 ms),
+and its absolute time increased against the previous samples. That comparison
+is not like-for-like work: v0.6.12 exits zero only after skipping all 17 files
+over 1,048,576 bytes, while the candidate actually archives them. The
+regression was already present in the previous samples and the candidate
+decision remains `archive` with no skip reasons.
 
 ## Unmeasured gaps
 

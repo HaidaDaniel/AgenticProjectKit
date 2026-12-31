@@ -21,6 +21,24 @@ commits and local refs, and reject ambiguous or unsupported forms with the
 accepted forms named. Named `0613-0488` core and CLI regressions exercise the
 full verify, review, done, receipt and receipt-check path.
 
+### 0498 · Remeasure performance on the final v0.6.13 dist
+
+Reran `scripts/benchmarks/v0613.mjs` on the release toolchain Node `v22.24.0`
+and pnpm `12.31.0` against v0.6.12 and the final post-0494–0497 dist at commit
+`7cae9f375efa08feefc3b2d2b59b132ba513b18c` (manifest SHA-256
+`ccd1d8e8946778ad51d1a60830c7661e8da2d0323936b6c4564b667b22e80e63`,
+distribution SHA-256
+`ecb00fe3fea87d7cc2f7e485d6e619d27451518e80214a072447de90c5ee0f1c`).
+Updated the tracked JSON and prose report: 329 launches per audit sample with
+328 matching projections, median bulk audit 244.19 ms versus 30,367.96 ms
+complete reference, 420-card inventory baseline 290.62/301.3 ms versus
+candidate 331.3/343.57 ms median/p95, stale/resume observations unchanged,
+and binary archive preview baseline skipped over 1,048,576 bytes while the
+candidate archived in 314.67 ms. The prose records the release-toolchain
+absolute slowdowns, the candidate inventory median/p95 regression against
+v0.6.12 (continuing the previously slower p95), and the archive preview
+regression including that the baseline skip is not like-for-like work.
+
 ### 0497 · Report real collision and rollback results in the consumer matrix
 
 Updated `scripts/qualify-consumers.mjs` so scenario 11 uses the real `773b69a`
