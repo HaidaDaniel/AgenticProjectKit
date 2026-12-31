@@ -1,7 +1,7 @@
 # Task 0498 - v0.6.13 Remeasure performance on the final dist
 
-State: todo
-Owner: none
+State: done
+Owner: opencode-v0613-impl
 Mode: maintenance
 Lane: maintenance
 Scope: benchmark,docs
