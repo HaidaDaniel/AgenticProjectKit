@@ -4,12 +4,22 @@ export function parseTaskOutcome(value) {
         return value;
     throw new Error(`Outcome must be one of: ${TASK_OUTCOMES.join(", ")}.`);
 }
-function looksLikeOutcomeAnnotation(token) {
-    const parts = token.split(":");
-    if (parts.length !== 2)
-        return false;
-    const [id, outcome] = parts;
-    return Boolean(id && !/\s/.test(id) && /^[A-Za-z][A-Za-z0-9_-]*$/.test(outcome ?? ""));
+function isOutcome(value) {
+    return TASK_OUTCOMES.includes(value);
+}
+function isLegacyDependencyText(token, mode) {
+    const [id = "", ...suffixes] = token.split(":").map((part) => part.trim());
+    const cleanId = id.length > 0 && !/\s/.test(id);
+    // An ordinary id has one reading in every mode, including duplicate checks.
+    if (suffixes.length === 0)
+        return !cleanId;
+    if (mode === "terminal")
+        return !(cleanId && suffixes.length === 1 && isOutcome(suffixes[0]));
+    // An active requirement must never degrade into an ordinary dependency.
+    const mayBeOutcome = /^\d+$/.test(id)
+        || suffixes.some((suffix) => suffix.length === 0 || TASK_OUTCOMES.some((outcome) => suffix.toLowerCase().includes(outcome)))
+        || (suffixes.length === 1 && /^[A-Za-z][A-Za-z0-9_-]*$/.test(suffixes[0]));
+    return !mayBeOutcome;
 }
 /**
  * Parse existing dependency-edge tokens. Legacy `id` tokens keep done-only
@@ -25,7 +35,7 @@ export function parseDependencySpecs(tokens, options = {}) {
     for (const token of tokens) {
         if (!token)
             continue;
-        if (options.allowLegacyTerminal && !looksLikeOutcomeAnnotation(token)) {
+        if (options.legacyText && isLegacyDependencyText(token, options.legacyText)) {
             dependsOn.push(token);
             continue;
         }
@@ -48,7 +58,7 @@ export function parseDependencySpecs(tokens, options = {}) {
             continue;
         }
         const rawOutcome = parts[1].trim();
-        if (!TASK_OUTCOMES.includes(rawOutcome)) {
+        if (!isOutcome(rawOutcome)) {
             issues.push(`Dependency ${id} has unknown outcome requirement ${JSON.stringify(rawOutcome)}; choose ${TASK_OUTCOMES.join(", ")}.`);
             continue;
         }

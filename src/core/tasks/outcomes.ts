@@ -13,15 +13,29 @@ export interface ParsedDependencySpecs {
 }
 
 export interface ParseDependencySpecOptions {
-  /** Historical done/canceled cards may contain v0.6.12 free-form dependency text. */
-  allowLegacyTerminal?: boolean;
+  /**
+   * How to read free-form dependency text that v0.6.12 accepted on existing cards.
+   * `terminal` keeps everything except a valid outcome annotation. `active` also
+   * refuses text that may be a mistyped outcome. Omit it for new input.
+   */
+  legacyText?: "active" | "terminal";
 }
 
-function looksLikeOutcomeAnnotation(token: string): boolean {
-  const parts = token.split(":");
-  if (parts.length !== 2) return false;
-  const [id, outcome] = parts;
-  return Boolean(id && !/\s/.test(id) && /^[A-Za-z][A-Za-z0-9_-]*$/.test(outcome ?? ""));
+function isOutcome(value: string): value is TaskOutcome {
+  return (TASK_OUTCOMES as readonly string[]).includes(value);
+}
+
+function isLegacyDependencyText(token: string, mode: "active" | "terminal"): boolean {
+  const [id = "", ...suffixes] = token.split(":").map((part) => part.trim());
+  const cleanId = id.length > 0 && !/\s/.test(id);
+  // An ordinary id has one reading in every mode, including duplicate checks.
+  if (suffixes.length === 0) return !cleanId;
+  if (mode === "terminal") return !(cleanId && suffixes.length === 1 && isOutcome(suffixes[0]!));
+  // An active requirement must never degrade into an ordinary dependency.
+  const mayBeOutcome = /^\d+$/.test(id)
+    || suffixes.some((suffix) => suffix.length === 0 || TASK_OUTCOMES.some((outcome) => suffix.toLowerCase().includes(outcome)))
+    || (suffixes.length === 1 && /^[A-Za-z][A-Za-z0-9_-]*$/.test(suffixes[0]!));
+  return !mayBeOutcome;
 }
 
 /**
@@ -40,7 +54,7 @@ export function parseDependencySpecs(
   const annotated = new Map<string, TaskOutcome>();
   for (const token of tokens) {
     if (!token) continue;
-    if (options.allowLegacyTerminal && !looksLikeOutcomeAnnotation(token)) {
+    if (options.legacyText && isLegacyDependencyText(token, options.legacyText)) {
       dependsOn.push(token);
       continue;
     }
@@ -63,7 +77,7 @@ export function parseDependencySpecs(
       continue;
     }
     const rawOutcome = parts[1]!.trim();
-    if (!(TASK_OUTCOMES as readonly string[]).includes(rawOutcome)) {
+    if (!isOutcome(rawOutcome)) {
       issues.push(`Dependency ${id} has unknown outcome requirement ${JSON.stringify(rawOutcome)}; choose ${TASK_OUTCOMES.join(", ")}.`);
       continue;
     }
@@ -71,7 +85,7 @@ export function parseDependencySpecs(
       issues.push(`Dependency ${id} has a duplicate or incompatible outcome requirement; keep one edge per task.`);
       continue;
     }
-    const outcome = rawOutcome as TaskOutcome;
+    const outcome = rawOutcome;
     annotated.set(id, outcome);
     requirements[id] = outcome;
     dependsOn.push(id);

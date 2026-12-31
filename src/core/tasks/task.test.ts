@@ -24873,7 +24873,7 @@ Read legacy dependency text.
   assert.deepEqual(plain.dependsOn, ["0001"]);
   assert.equal(taskContractHash(plain), "3d8817e98d1e9cacde7c7d92eb4e0a7d0f2ee4a4e1dea4df790abce4d2c360b9");
 
-  for (const malformed of ["0001 (see notes)", "ext:9", "0001:maybe", "0001:qualified:extra"]) {
+  for (const malformed of ["0001:maybe", "0001:qualified:extra"]) {
     assert.throws(() => parseTaskMarkdown(card(malformed, "todo")), /Invalid task file|Dependency|outcome/i, malformed);
   }
   await withTempDirectory(async (directory) => {
@@ -24894,6 +24894,88 @@ Read legacy dependency text.
       title: "Strict active create", scope: ["docs"], allowedFiles: ["README.md"],
     }), /Dependency validation failed|unknown outcome/i);
   });
+});
+
+test("0613-0499 legacy dependency text parses with v0.6.12 hashes and mistyped outcomes stay refused on active cards", () => {
+  const card = (depends: string, state = "done") => `# Task 0007 - Legacy dependency text
+
+State: ${state}
+Owner: ${state === "todo" ? "none" : "owner-a"}
+Mode: maintenance
+Lane: maintenance
+Scope: docs
+Risk: low
+Parallel: false
+Depends on: ${depends}
+Tags: none
+
+## Goal
+
+Read legacy dependency text.
+
+## Context files
+
+- README.md
+
+## Files allowed to edit
+
+- docs/progress.md
+
+## Files forbidden to edit
+
+- package.json
+
+## Steps
+
+1. Read.
+
+## Acceptance criteria
+
+- Works.
+
+## Verification commands
+
+- true
+
+## Documentation updates
+
+- docs/progress.md
+
+## Notes
+
+- Legacy.
+`;
+  // Hashes were computed by the v0.6.12 distribution on the same cards.
+  for (const [depends, state, hash] of [
+    ["jira:ABC-12", "done", "debe6816eb519a96ec1ff65395711e878f8e27a3905d291b486cf924f2f82ee5"],
+    ["0001:maybe", "canceled", "40cae654bfe292f16b49904fa1bfb58408ba0ee9614930cb7d198b7b6bd25c83"],
+    ["a:b:c", "done", "40a3124d90b757e953eafb4220b2d1b6938d7dbd5af42655e3ff44cbe1bb9dd1"],
+    ["0001:qualified:extra", "done", "ad0d5254a178b8c0d9f3046269c7c9f126850a6a21183524c703fdbe5a2728d0"],
+    ["0001 (see notes)", "todo", "630da337a61da8a68ec683c7e25e5627e2c68ece31f4d213920fcc57c33c81ce"],
+    ["ext:9", "todo", "3cffc92ed828648673d3f58807016e17cd9d172821a459775484d708dc833572"],
+    ["a:b:c", "todo", "40a3124d90b757e953eafb4220b2d1b6938d7dbd5af42655e3ff44cbe1bb9dd1"],
+  ] as const) {
+    const parsed = parseTaskMarkdown(card(depends, state));
+    assert.deepEqual(parsed.dependsOn, [depends]);
+    assert.equal(parsed.dependencyOutcomes, undefined);
+    assert.equal(taskContractHash(parsed), hash, `${state} ${depends}`);
+    assert.deepEqual(parseTaskMarkdown(renderTaskMarkdown(parsed)), parsed);
+  }
+
+  for (const state of ["done", "todo"]) {
+    const annotated = parseTaskMarkdown(card("0001:qualified,0002", state));
+    assert.deepEqual(annotated.dependsOn, ["0001", "0002"]);
+    assert.deepEqual(annotated.dependencyOutcomes, { "0001": "qualified" });
+    // Repeating an annotated id is ambiguous and must not be rewritten into an unreadable card.
+    assert.throws(() => parseTaskMarkdown(card("0001:qualified,0001", state)), /incompatible outcome/);
+  }
+
+  for (const mistyped of [
+    "jira:ABC-12", "0001:maybe", "0001: maybe", "0001:Qualified", "0001:qualified.", "0001:qualifed!", "0001: see notes", "0001:", ":qualified",
+    "0001:qualified:extra", "0001:qualified (see notes)", "0001 (see notes):qualified",
+  ]) {
+    assert.throws(() => parseTaskMarkdown(card(mistyped, "todo")), /Dependency/, mistyped);
+  }
 });
 
 test("0613-0495 branch comparison reports an absent task directory as incomplete on either side", { timeout: 120_000 }, async () => {

@@ -219,9 +219,23 @@ Repair an unclaimed `todo` contract before claim by adding a required live check
 
 Human and JSON output also include bounded **advisory context-hygiene estimates** using canonical APK units (`ceil(UTF-8 bytes / 4)`): canonical always-loaded instructions, task-contract files, unique required context, and selected relevant/optional context. Initial-load totals count each normalized selected file once and expose overlap, missing, and unavailable sizes without claiming real model/harness token use. Deterministic hygiene findings flag exact repeated command lines, repeated normalized context references, generated legacy full-policy copies, and decidable missing references with paths, and are intentionally conservative and labelled as potentially intentional. These findings are always `info`/warning-only: they never set `hasErrors`, fail `done`, lower assurance, or add evidence requirements, and no universal size limit or threshold config is introduced.
 
-## Legacy dependency text on terminal cards
+## Legacy dependency text
 
-Done and canceled cards may preserve v0.6.12 free-form dependency tokens that are not recognizable outcome annotations, such as `0001 (see notes)` or `ext:9`. They remain ordinary dependency text with their original rendering and contract hash instead of making `apk tasks --all` or `apk next-task` fail. Active cards, new task creation, and recognizable but invalid outcome annotations such as `<id>:maybe` remain strict and never turn an invalid requirement into an ordinary dependency.
+v0.6.12 accepted any text in `Depends on`. Existing cards stay readable with
+their original text and contract hash, so one card cannot stop
+`apk tasks --all` or `apk next-task`.
+
+- Done and canceled cards keep every token that is not a valid outcome
+  annotation, including `jira:ABC-12` and `0001:maybe`.
+- Active cards keep text that cannot be an outcome annotation, such as
+  `0001 (see notes)`, `ext:9` or `a:b:c`. It is an ordinary missing
+  dependency: lint reports `dependency-missing` and `apk next-task` skips the
+  card. An explicit claim behaves as in v0.6.12.
+- Active cards with text that may be a mistyped outcome, such as `0001:maybe`
+  or `jira:ABC-12`, are invalid. So is any text after a numeric task id and a
+  colon. Correct the card before using the project.
+
+New tasks accept only plain ids and valid outcome annotations.
 
 ## Dependency graph rules
 

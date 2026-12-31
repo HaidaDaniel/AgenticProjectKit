@@ -93,6 +93,16 @@ fail-closed rule: old readers must reject the opt-in card syntax before any
 dispatch, never treat a conditional prerequisite as ordinary unconditional
 work.
 
+## Free-form dependency text
+
+v0.6.12 accepted any text in `Depends on`. v0.6.13 reads a word after a colon
+as a required outcome. A todo, doing, review or blocked card with text such as
+`jira:ABC-12` or `0001:maybe` is therefore invalid, and commands that read all
+tasks exit 1 until it is corrected. Before upgrading, move external references
+from `Depends on` to `Notes` and keep only task ids. Done and canceled cards
+need no change. Other free-form text such as `0001 (see notes)` stays readable
+and is reported as a missing dependency, as in v0.6.12.
+
 ## Local proof versus live acceptance
 
 A production contract whose declared checks are all local or CI can still

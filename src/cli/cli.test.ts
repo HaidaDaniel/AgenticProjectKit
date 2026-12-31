@@ -8632,6 +8632,40 @@ Read legacy dependency text.
 });
 
 
+test("0613-0499 CLI keeps other cards usable beside legacy dependency text and never selects the affected card", { timeout: 120_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    await initGitRepo(directory);
+    const git = async (...args: string[]) => { await execFileAsync("git", args, { cwd: directory }); };
+    const card = (id: string, state: string, owner: string, depends: string) =>
+      `# Task ${id} - Legacy ${id}\n\nState: ${state}\nOwner: ${owner}\nMode: maintenance\nLane: maintenance\nScope: docs\nRisk: low\nParallel: false\nDepends on: ${depends}\nTags: none\n\n## Goal\n\nRead legacy text.\n\n## Context files\n\n- README.md\n\n## Files allowed to edit\n\n- docs/${id}.md\n\n## Files forbidden to edit\n\n- package.json\n\n## Steps\n\n1. Read.\n\n## Acceptance criteria\n\n- Works.\n\n## Verification commands\n\n- true\n\n## Documentation updates\n\n- docs/${id}.md\n\n## Notes\n\n- Legacy.\n`;
+    await mkdir(join(directory, ".tasks", "archive"), { recursive: true });
+    await writeFile(join(directory, ".tasks/archive/0001-jira.md"), card("0001", "done", "owner-a", "jira:ABC-12"));
+    await writeFile(join(directory, ".tasks/0002-canceled.md"), card("0002", "canceled", "none", "0001:maybe"));
+    const active = [["0003", "0001 (see notes)"], ["0004", "ext:9"], ["0005", "a:b:c"]] as const;
+    for (const [id, depends] of active) await writeFile(join(directory, `.tasks/${id}-active.md`), card(id, "todo", "none", depends));
+    await writeFile(join(directory, ".tasks/0006-plain.md"), card("0006", "todo", "none", "0001"));
+    await git("add", ".");
+    await git("commit", "--quiet", "-m", "legacy cards");
+
+    const all = await runCli(["tasks", "--all", "--json"], directory);
+    assert.equal(all.exitCode, 0, all.stderr);
+    assert.deepEqual((JSON.parse(all.stdout) as Array<{ id: string }>).map((row) => row.id).sort(), ["0001", "0002", "0003", "0004", "0005", "0006"]);
+    const next = await runCli(["next-task"], directory);
+    assert.equal(next.exitCode, 0, next.stderr);
+    assert.match(next.stdout, /Task: 0006/);
+
+    const lint = JSON.parse((await runCli(["lint", "--json"], directory)).stdout) as { findings: Array<{ code: string; message: string }> };
+    const missing = lint.findings.filter((finding) => finding.code === "dependency-missing").map((finding) => finding.message).join("\n");
+    for (const [id, depends] of active) assert.ok(missing.includes(`Task ${id} depends on ${depends},`), missing);
+    await runCli(["agent", "register", "--id", "owner-a", "--platform", "opencode", "--model", "fixture"], directory);
+    const claimed = await runCli(["claim", "0006", "--owner", "owner-a"], directory);
+    assert.equal(claimed.exitCode, 0, claimed.stderr);
+    // No free card is left except the ones whose dependencies do not exist.
+    const none = await runCli(["next-task"], directory);
+    assert.doesNotMatch(none.stdout, /Task: 000[345]/);
+  });
+});
+
 test("0613-0495 CLI tasks compare reports missing task directories as incomplete on both sides", { timeout: 90_000 }, async () => {
   await withTempDirectory(async (directory) => {
     const git = async (...args: string[]) => { await execFileAsync("git", args, { cwd: directory }); };

@@ -833,7 +833,7 @@ export function parseTaskMarkdown(markdown: string): ProjectTask {
   const dependsOnValue = readRequiredMetadata(lines, "Depends on", issues);
   const state = requireOneOf(stateValue, TASK_STATES, "State", issues);
   const parsedDependencies = parseDependencySpecs(parseCsv(dependsOnValue), {
-    allowLegacyTerminal: state === "done" || state === "canceled",
+    legacyText: state === "done" || state === "canceled" ? "terminal" : "active",
   });
   issues.push(...parsedDependencies.issues);
   const mode = requireOneOf(modeValue, TASK_MODES, "Mode", issues);
