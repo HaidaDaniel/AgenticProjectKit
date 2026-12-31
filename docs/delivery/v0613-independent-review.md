@@ -1,10 +1,11 @@
 # v0.6.13 independent review
 
-Status: **changes requested**. The freeze in 0493 stays on hold until the
-corrective task 0499 is complete and its change is reviewed here.
+Status: **passed** for stage `b4e935a5273d7cf61168d067526623e641ab8854`. No blocking finding is open, so 0493
+may start.
 
 - Reviewer: `claude-v0613-reviewer` (Claude Code, claude-opus-5-6). This agent
-  wrote contracts 0487–0499 and implemented none of the reviewed code.
+  wrote contracts 0487–0500 and implemented none of 0469–0498. It did implement
+  0499 and 0500, so two separate reviewers cover those tasks, see below.
 - Range: `58a6010` to `eae4adda76b7b1e18b0c74a8cd8183c50fa36fe5` on local `stage`.
 - Method: read the production source and script changes for the listed tasks,
   checked them against the contracts, inspected gates and review records, and
@@ -111,7 +112,38 @@ exits 1 with `Invalid task file`.
 
 Task 0499 covers both cases and repeats the benchmark for the changed dist.
 
-## Exit condition
+## Third review: correction 0499 and its replacement 0500
 
-Complete 0499, review its exact commit here, and change the status to passed
-only when no blocking finding remains. Then 0493 may start.
+The operator asked the reviewer above to fix the rest of F1. The same agent
+session therefore registered `claude-v0613-impl` as implementer and does not
+certify this change.
+
+- Range: `5ccee8d090adc2c5c505f4795f40402c8fada0e0` to
+  `18dcb83b6ce923660a2d44d447d2313c9ff4530a`.
+- `claude-v0613-reviewer-0499` reviewed the code at
+  `6ce37dec1d1b725b32cdde4f14f921f4e9422e4e` and passed it.
+- `claude-v0613-reviewer-0500` reviewed the complete range and passed it.
+- Both reviewers ran in fresh contexts without write access to the change, by
+  instruction. They use the same model as the implementer, so this is weaker
+  than a review by a different model.
+
+| Task | Result | Basis |
+| --- | --- | --- |
+| 0499 | canceled | The operator approved a contract amendment that keeps the v0.6.12 claim behavior. The owner then edited files while the task was released, so the gate refused completion. Commit `6857c7a` wrongly says the task was completed; `53ca961` corrects it. |
+| 0500 | pass | F1 is closed. Every reproduction card leaves `tasks --all` and `next-task` working with v0.6.12 contract hashes. Seven checks passed, including the full source suite and the benchmark comparison for dist `75c318a7b54262323fd0bd24d845b7daca4800211aa63242a7e92bcd4841bcfb`. |
+
+Accepted limits, none blocking:
+
+- A punctuated outcome typo on a hand-written non-numeric id, such as
+  `T-1:qualfied.`, is read as an ordinary missing dependency. APK creates only
+  numeric ids, lint reports an error and `next-task` skips the card.
+- A closed card that repeats an annotated id is refused. A closed card with
+  spaces around the colon before a valid outcome gets a new contract hash.
+- `tasks --all` and `next-task` do not name the invalid card. `apk lint` does.
+  The migration guide states this too broadly: `status` and `tasks compare`
+  name it as well.
+
+## Conclusion
+
+Findings F1–F6 are closed by 0494–0498 and 0500. The freeze in 0493 must still
+qualify the exact candidate, because `release:check` has not run on it yet.
