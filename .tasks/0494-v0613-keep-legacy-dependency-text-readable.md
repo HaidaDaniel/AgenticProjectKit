@@ -1,7 +1,7 @@
 # Task 0494 - v0.6.13 Keep legacy dependency text readable
 
-State: todo
-Owner: none
+State: done
+Owner: opencode-v0613-impl
 Mode: maintenance
 Lane: maintenance
 Scope: tasks,compatibility
