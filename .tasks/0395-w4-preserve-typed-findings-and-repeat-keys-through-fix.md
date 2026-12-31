@@ -77,4 +77,4 @@ Define a bounded compatible schema for severity, scope, stable key, claim, locat
 
 ## Notes
 
-- Use task verify --profile all --command-timeout-ms 1800000 for full source tests. OpenCode implements and fixes in the original task. Escalate repeated failures or scope expansion. Can incompatible severity or stale repeat links be treated as a valid pass?
+- Use task verify --profile all --command-timeout-ms 1800000 for full source tests. Implement and fix in the original task. Escalate repeated failures or scope expansion. Can incompatible severity or stale repeat links be treated as a valid pass?

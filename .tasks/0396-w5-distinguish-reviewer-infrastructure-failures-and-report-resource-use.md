@@ -74,4 +74,4 @@ After W4 demonstrates review and fix, separate technical failure from content ve
 
 ## Notes
 
-- Use task verify --profile all --command-timeout-ms 1800000 for full source tests. OpenCode implements and fixes in the original task. Escalate repeated failures or scope expansion. Could a technical failure reset a scarce run limit or consume an unrelated verdict?
+- Use task verify --profile all --command-timeout-ms 1800000 for full source tests. Implement and fix in the original task. Escalate repeated failures or scope expansion. Could a technical failure reset a scarce run limit or consume an unrelated verdict?

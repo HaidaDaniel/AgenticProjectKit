@@ -72,4 +72,4 @@ After external W3 acceptance, extend result parsing and worker instructions with
 
 ## Notes
 
-- Use task verify --profile all --command-timeout-ms 1800000 for full source tests. OpenCode implements and fixes in the original task. Escalate repeated failures or scope expansion. Can the author gain pass credit or bypass a required reviewer?
+- Use task verify --profile all --command-timeout-ms 1800000 for full source tests. Implement and fix in the original task. Escalate repeated failures or scope expansion. Can the author gain pass credit or bypass a required reviewer?

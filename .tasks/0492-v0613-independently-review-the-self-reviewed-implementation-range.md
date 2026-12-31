@@ -41,7 +41,7 @@ Obtain a genuine independent review of tasks 0469 through 0480, 0485 and 0486 pl
 
 ## Steps
 
-1. Do not claim this task until the operator names the reviewer. The operator will decide after 0487 through 0491 are complete. The reviewer must not have implemented this range. Records for 0469 onward come from apk-self-review and carry assuranceLevel independent, while their own findings say not independent review.
+1. Start after 0487 through 0491 are complete. Any agent or person may review if they did not implement this range. Records for 0469 onward come from apk-self-review and carry assuranceLevel independent, while their own findings say not independent review.
 2. Review the complete diff from 58a6010 to the corrected stage tip against each contract. Give priority to archive moves, the Git lookup cache, outcome admission and historical replay.
 3. Record reviewer identity, exact range, findings and counterexamples per task. State that the earlier records were self-reviews and that work labelled codex/gpt-6 was continued in OpenCode. Do not rewrite journals or completed cards.
 4. Open a scoped corrective task for every blocking finding and hold the freeze until it is complete.

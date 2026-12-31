@@ -75,4 +75,4 @@ Use a read-only report on actual candidate diff and project-sensitive paths incl
 
 ## Notes
 
-- Use task verify --profile all --command-timeout-ms 1800000 for full source tests. OpenCode implements and fixes in the original task. Escalate repeated failures or scope expansion. Could selection bias or unavailable evidence be counted as savings or lower the floor?
+- Use task verify --profile all --command-timeout-ms 1800000 for full source tests. Implement and fix in the original task. Escalate repeated failures or scope expansion. Could selection bias or unavailable evidence be counted as savings or lower the floor?
