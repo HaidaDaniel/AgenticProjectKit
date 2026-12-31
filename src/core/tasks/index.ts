@@ -9804,7 +9804,7 @@ async function verifyAdmittedTask(options: TaskVerifyOptions): Promise<TaskVerif
   }
 
   const afterCapture = await withDiagnosticSnapshot(options.rootDirectory, options.taskDirectory, async (snapshot) => {
-    const scope = await captureTaskScope({
+    let scope = await captureTaskScope({
       rootDirectory: options.rootDirectory,
       task,
       taskPath,
@@ -9812,6 +9812,9 @@ async function verifyAdmittedTask(options: TaskVerifyOptions): Promise<TaskVerif
       changedFiles: baseline?.repository === "none" ? options.changedFiles : undefined,
       diagnosticSnapshot: snapshot,
     });
+    if (!scope.comparisonKnown && options.changedFiles !== undefined && baseline === undefined) {
+      scope = beforeSnapshot;
+    }
     let subjectAfter: TaskEvidenceCandidateSubject | undefined;
     let errorMessage: string | undefined;
     try {
@@ -9827,10 +9830,7 @@ async function verifyAdmittedTask(options: TaskVerifyOptions): Promise<TaskVerif
     }
     return { scope, subjectAfter, errorMessage };
   });
-  let afterSnapshot = afterCapture.scope;
-  if (!afterSnapshot.comparisonKnown && options.changedFiles !== undefined && baseline === undefined) {
-    afterSnapshot = beforeSnapshot;
-  }
+  const afterSnapshot = afterCapture.scope;
   diagnostics.push(...afterSnapshot.diagnostics);
 
   let afterSubject: TaskEvidenceCandidateSubject;

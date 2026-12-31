@@ -8414,7 +8414,7 @@ async function verifyAdmittedTask(options) {
         });
     }
     const afterCapture = await withDiagnosticSnapshot(options.rootDirectory, options.taskDirectory, async (snapshot) => {
-        const scope = await captureTaskScope({
+        let scope = await captureTaskScope({
             rootDirectory: options.rootDirectory,
             task,
             taskPath,
@@ -8422,6 +8422,9 @@ async function verifyAdmittedTask(options) {
             changedFiles: baseline?.repository === "none" ? options.changedFiles : undefined,
             diagnosticSnapshot: snapshot,
         });
+        if (!scope.comparisonKnown && options.changedFiles !== undefined && baseline === undefined) {
+            scope = beforeSnapshot;
+        }
         let subjectAfter;
         let errorMessage;
         try {
@@ -8432,10 +8435,7 @@ async function verifyAdmittedTask(options) {
         }
         return { scope, subjectAfter, errorMessage };
     });
-    let afterSnapshot = afterCapture.scope;
-    if (!afterSnapshot.comparisonKnown && options.changedFiles !== undefined && baseline === undefined) {
-        afterSnapshot = beforeSnapshot;
-    }
+    const afterSnapshot = afterCapture.scope;
     diagnostics.push(...afterSnapshot.diagnostics);
     let afterSubject;
     if (afterCapture.errorMessage || !afterCapture.subjectAfter) {

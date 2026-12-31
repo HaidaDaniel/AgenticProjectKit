@@ -441,8 +441,9 @@ export class TaskDiagnosticSnapshot {
         // including absent files. Merely listing existing origins misses ABA writes.
         const variables = (await git(this.rootDirectory, ["var", "-l"]))
             .split("\n").filter((line) => /^GIT_(CONFIG_(SYSTEM|GLOBAL)|ATTR_(SYSTEM|GLOBAL))=/.test(line));
-        if (!variables.some((line) => line.startsWith("GIT_CONFIG_SYSTEM="))
-            || !variables.some((line) => line.startsWith("GIT_CONFIG_GLOBAL="))) {
+        const systemDisabled = /^(?:1|true|yes)$/i.test(process.env.GIT_CONFIG_NOSYSTEM ?? "");
+        if (!variables.some((line) => line.startsWith("GIT_CONFIG_GLOBAL="))
+            || (!systemDisabled && !variables.some((line) => line.startsWith("GIT_CONFIG_SYSTEM=")))) {
             throw new DiagnosticSnapshotError("Git cannot expose configuration input locations");
         }
         for (const line of variables)
