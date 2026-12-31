@@ -6,6 +6,13 @@ The [implementation handoff](handoff/v0.6.13.md) covers 0458–0483.
 Keep v0.6.12 as the validated installation until separate qualification
 and promotion. Require consumer scenarios and paired measurements before freeze.
 
+### 0482 · Publish the v0.6.13 tag
+
+The annotated tag points to the approved 0493 commit. The
+[post-tag record](delivery/workflow-v0.6.13-post-release.md) covers installation
+by tag, controls and the v0.6.12 rollback. The installation guidance still names
+v0.6.12 until 0483.
+
 ### 0481 · Qualify the v0.6.13 remote installation
 
 The [pre-tag record](delivery/v0613-remote-qualification.md) covers the package
