@@ -782,6 +782,9 @@ function probePackage(directory, cli, api) {
 
 export async function runQualification(options = {}) {
   const args = options.argv ?? process.argv.slice(2);
+  if (args.includes("--only-scenario") && options.onlyScenario === undefined) {
+    throw new Error("--only-scenario is not supported through the CLI; it is an internal test seam and cannot produce an accepted partial qualification.");
+  }
   const installedIndex = args.indexOf("--installed");
   const installed = options.installed ?? (installedIndex >= 0 ? args[installedIndex + 1] : undefined);
   const mode = installed ? "installed" : "local";
