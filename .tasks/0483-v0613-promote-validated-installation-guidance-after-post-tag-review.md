@@ -1,7 +1,7 @@
 # Task 0483 - v0.6.13 Promote validated installation guidance after post-tag review
 
-State: todo
-Owner: none
+State: done
+Owner: claude-v0613-impl
 Mode: maintenance
 Lane: maintenance
 Scope: release,documentation,installation
