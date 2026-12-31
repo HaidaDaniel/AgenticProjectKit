@@ -1,7 +1,7 @@
 # Task 0492 - v0.6.13 Independently review the self-reviewed implementation range
 
-State: todo
-Owner: none
+State: done
+Owner: claude-v0613-reviewer
 Mode: maintenance
 Lane: maintenance
 Scope: review,provenance

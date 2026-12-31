@@ -6,6 +6,13 @@ The [implementation handoff](handoff/v0.6.13.md) covers 0458–0483.
 Keep v0.6.12 as the validated installation until separate qualification
 and promotion. Require consumer scenarios and paired measurements before freeze.
 
+### 0492 · Independent review of the v0.6.13 implementation
+
+The [independent review](delivery/v0613-independent-review.md) passes after
+three rounds and an audit. Seven blocking findings were closed by 0494–0498,
+0500 and 0501. The implementer of 0500 and 0501 also led this review, so
+separate reviewers checked those tasks.
+
 ### 0488 · Shell-check verification identity and receipt revision resolution
 
 `apkit task verify` now records the loaded APK package identity on executed
