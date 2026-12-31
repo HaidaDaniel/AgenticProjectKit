@@ -7,12 +7,12 @@ Lane: maintenance
 Scope: release,qualification,ci
 Risk: high
 Parallel: false
-Depends on: 0480
+Depends on: 0493
 Tags: v0613,release,provenance
 
 ## Goal
 
-Require authority for remote candidate publication and a draft PR before claim. Prove the original reviewed 0480 commit with real hosted and installed checks.
+Require authority for remote candidate publication and a draft PR before claim. Prove the original reviewed 0493 commit with real hosted and installed checks.
 
 ## Context files
 
@@ -49,9 +49,9 @@ Require authority for remote candidate publication and a draft PR before claim. 
 
 ## Steps
 
-1. Read the 0480 release note, freeze gate and independent review. Inspect local and remote refs including v0.6.12, available workspace capacity and the new preflight from 0477. Preserve all existing work and stop on an unexpected tag or branch tip. Verify the v0.6.12 tag object 317e9847d4edc27305aea6e11590208b6c0efaee and peeled commit fc1ea77756c12d2c3857f3d57aa4650b2c00a0f8 locally and on origin.
+1. Read the 0493 release note, freeze gate and independent review. Inspect local and remote refs including v0.6.12, available workspace capacity and the new preflight from 0477. Preserve all existing work and stop on an unexpected tag or branch tip. Verify the v0.6.12 tag object 317e9847d4edc27305aea6e11590208b6c0efaee and peeled commit fc1ea77756c12d2c3857f3d57aa4650b2c00a0f8 locally and on origin.
 2. With authority use release/v0.6.13 and the designated same-repository PR. Confirm selector readiness before launch. Require both Quality jobs. Record event, workflow revision, attempt, immutable job links, PR head and actual checked-out SHA. Never substitute a merge-only run or a skipped check.
-3. On the exact 0480 payload run standalone qualification with --mode pre-tag-sha --ref <full-0480-SHA> --package-dir . --prior-ref v0.6.12, cold and frozen installs, fresh offline replays, all aliases, the installed collaboration and consumer matrix, upgrade, rollback and historic replay. Compare both archive integrities independently with retrieved bytes, package, README, LICENSE and all dist files. Repeat the 0476 compatibility smoke against the remote installation.
+3. On the exact 0493 payload run standalone qualification with --mode pre-tag-sha --ref <full-0493-SHA> --package-dir . --prior-ref v0.6.12, cold and frozen installs, fresh offline replays, all aliases, the installed collaboration and consumer matrix, upgrade, rollback and historic replay. Compare both archive integrities independently with retrieved bytes, package, README, LICENSE and all dist files. Repeat the 0476 compatibility smoke against the remote installation.
 4. Validate workspace lists and quoted deprecations, missing integrity, external launcher and a wrong same-banner build. Require independent expert review of the full change, installation and CI. Commit only redacted proof on the task branch.
 
 ## Acceptance criteria

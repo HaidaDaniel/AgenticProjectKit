@@ -12,7 +12,7 @@ Tags: v0613,release,provenance
 
 ## Goal
 
-Codex only. OpenCode stops here. Require completed 0481 and separate explicit operator approval naming v0.6.13 and the full qualified 0480 SHA before claim. Follow the repository publication procedure.
+Codex only. OpenCode stops here. Require completed 0481 and separate explicit operator approval naming v0.6.13 and the full qualified 0493 SHA before claim. Follow the repository publication procedure.
 
 ## Context files
 
@@ -56,7 +56,7 @@ Codex only. OpenCode stops here. Require completed 0481 and separate explicit op
 
 ## Acceptance criteria
 
-- The observed tag object peels to the approved 0480 payload. Independent retrieval and all post-tag outcomes match. Any uncertainty holds promotion and leaves the tag intact.
+- The observed tag object peels to the approved 0493 payload. Independent retrieval and all post-tag outcomes match. Any uncertainty holds promotion and leaves the tag intact.
 - Task planning does not grant tag authority. Keep the old installation guidance and all other repositories unchanged.
 
 ## Verification
