@@ -1,7 +1,7 @@
 # Task 0493 - v0.6.13 Repeat the freeze and qualification after review corrections
 
-State: todo
-Owner: none
+State: doing
+Owner: claude-v0613-impl
 Mode: maintenance
 Lane: maintenance
 Scope: packaging,standalone,qualification
