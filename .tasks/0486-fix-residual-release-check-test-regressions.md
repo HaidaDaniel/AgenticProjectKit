@@ -1,7 +1,7 @@
 # Task 0486 - Fix residual release-check test regressions
 
-State: todo
-Owner: none
+State: doing
+Owner: apk-v0613
 Mode: maintenance
 Lane: maintenance
 Type: test
