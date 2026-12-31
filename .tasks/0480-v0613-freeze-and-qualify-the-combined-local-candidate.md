@@ -1,7 +1,7 @@
 # Task 0480 - v0.6.13 Freeze and qualify the combined local candidate
 
-State: todo
-Owner: none
+State: doing
+Owner: apk-v0613
 Mode: maintenance
 Lane: maintenance
 Scope: packaging,standalone,qualification
