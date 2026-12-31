@@ -12,7 +12,7 @@ import test from "node:test";
 
 import { inspectLock } from "./pnpm.js";
 import { runDoctor } from "./index.js";
-import { APK_OPERATIONAL_IGNORE_ENTRIES, inspectApkGitignore } from "../init/index.js";
+import { APK_OPERATIONAL_IGNORE_ENTRIES, inspectApkGitignore, renderTrackedApkOperationalReport } from "../init/index.js";
 import { inspectInstallationIdentity } from "./identity.js";
 import { inspectApkInstallation } from "./installation.js";
 import { detectCompatibility } from "../config/compatibility.js";
@@ -582,7 +582,13 @@ test("doctor reports shared indexed operational categories as advisory warnings"
     assert.match(check.message, /runs: count=1/);
     assert.match(check.message, /generated-docs: count=1/);
     assert.match(check.message, /back up needed local evidence/);
-    assert.equal(check.message, (await inspectApkGitignore(root)).diagnostics.join("\n  "));
+    const snapshot = await inspectApkGitignore(root);
+    const reportLines = renderTrackedApkOperationalReport(snapshot.trackedOperational);
+    assert.equal(check.message, reportLines.join("\n  "));
+    assert.equal(
+      doctor.checks.find((item) => item.label === "verification-paths")?.message,
+      snapshot.diagnostics.slice(reportLines.length).join(" "),
+    );
     assert.equal(git("ls-files", "--stage", "-z"), index);
     assert.equal(await readFile(join(root, ".agentic/runs/sample.jsonl"), "utf8"), "abc");
   });

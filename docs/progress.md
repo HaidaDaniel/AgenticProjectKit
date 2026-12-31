@@ -6,6 +6,20 @@ The [implementation handoff](handoff/v0.6.13.md) covers 0458–0483.
 Keep v0.6.12 as the validated installation until separate qualification
 and promotion. Require consumer scenarios and paired measurements before freeze.
 
+### 0486 · Corrective residual release-check test fixes
+
+Operator-authorized scoped corrective task for the four residual full-suite
+failures found during 0480 qualification. Fixed stale test expectations to
+compare the doctor's separate `tracked-operational-artifacts` and
+`verification-paths` checks with the shared ignore snapshot and to check only
+the warning segment before `Proven:` in the oracle agreement test. The epoch
+anchor mode-change fixture now applies the executable mode to the working tree
+as well as the index so the terminal commit is clean and verification rejects
+the mode change as intended. The report-profile SIGKILL window test now uses a
+selected report check that remains running until the injected kill, removing
+the schedule race while still leaving zero evidence for resume. No production
+behavior was weakened; all focused tests and `quality:static` pass.
+
 ### 0485 · Corrective 0470 diagnostic snapshot and verification fixes
 
 Operator-authorized scoped corrective task after 0480 qualification exposed

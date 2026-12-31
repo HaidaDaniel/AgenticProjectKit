@@ -125,9 +125,10 @@ test("oracle-based ignore verdicts agree with doctor and reject family inference
     assert.ok(doctor);
     assert.equal(doctor.level, "warn");
     assert.match(doctor.message, /\.agentic\/perf\/\*/);
+    const warning = doctor.message.split(" Proven:")[0];
     for (const item of oracle.filter((entry) => entry.proven)) {
       const asserted = `${item.entry}: ${item.assertion}`;
-      assert.ok(!doctor.message.includes(asserted), `proven entry must not be warned: ${item.entry}`);
+      assert.ok(!warning.includes(asserted), `proven entry must not be warned: ${item.entry}`);
     }
   });
 });
