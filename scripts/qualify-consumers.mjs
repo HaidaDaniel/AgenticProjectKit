@@ -892,9 +892,9 @@ export async function runQualification(options = {}) {
   const onlyScenario = options.onlyScenario;
   const mutateFixture = options.mutateFixture;
   const mutateReaderFixture = options.mutateReaderFixture;
-  const scratchBase = join(root, "tmp/apk");
+  const scratchBase = join(root, "tmp/apk/qualify-consumers");
   mkdirSync(scratchBase, { recursive: true });
-  const scratch = mkdtempSync(join(scratchBase, "qualify-consumers-"));
+  const scratch = mkdtempSync(join(scratchBase, "run-"));
   try {
     const packageDirectory = installed ? resolve(installed) : root;
     if (installed && !existsSync(join(packageDirectory, "package.json"))) {
