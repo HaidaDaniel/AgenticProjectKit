@@ -1,7 +1,7 @@
 # Task 0500 - v0.6.13 Certify legacy dependency text compatibility
 
-State: todo
-Owner: none
+State: done
+Owner: claude-v0613-impl
 Mode: maintenance
 Lane: maintenance
 Scope: tasks,compatibility
