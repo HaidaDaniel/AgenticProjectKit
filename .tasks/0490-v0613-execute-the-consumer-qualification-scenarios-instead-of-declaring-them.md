@@ -1,7 +1,7 @@
 # Task 0490 - v0.6.13 Execute the consumer qualification scenarios instead of declaring them
 
-State: todo
-Owner: none
+State: done
+Owner: opencode-v0613-impl
 Mode: maintenance
 Lane: maintenance
 Scope: qualification,compatibility
