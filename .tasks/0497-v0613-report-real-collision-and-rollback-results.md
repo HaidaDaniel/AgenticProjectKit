@@ -1,7 +1,7 @@
 # Task 0497 - v0.6.13 Report real collision and rollback results in the consumer matrix
 
-State: todo
-Owner: none
+State: done
+Owner: opencode-v0613-impl
 Mode: maintenance
 Lane: maintenance
 Scope: qualification,compatibility
