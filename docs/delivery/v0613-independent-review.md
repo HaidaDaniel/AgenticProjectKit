@@ -1,10 +1,10 @@
 # v0.6.13 independent review
 
 Status: **changes requested**. The freeze in 0493 stays on hold until the
-corrective tasks below are complete and their changes are reviewed here.
+corrective task 0499 is complete and its change is reviewed here.
 
 - Reviewer: `claude-v0613-reviewer` (Claude Code, claude-opus-5-6). This agent
-  wrote contracts 0487–0493 and implemented none of the reviewed code.
+  wrote contracts 0487–0499 and implemented none of the reviewed code.
 - Range: `58a6010` to `eae4adda76b7b1e18b0c74a8cd8183c50fa36fe5` on local `stage`.
 - Method: read the production source and script changes for the listed tasks,
   checked them against the contracts, inspected gates and review records, and
@@ -80,7 +80,38 @@ and then passed. That earlier failure had a different, still unknown cause.
 | 0490 | changes requested | F4 and F5. The other scenarios report values taken from executed commands. The older readers accept the ordinary fixture and refuse the conditional one. |
 | 0491 | pass | Counters come from the observer, and the tracked hash equals the current dist. |
 
+## Second review: corrections 0494–0498
+
+- Range: `fd6ab46` to `b309ba82aecb38b866204a7755615634f043b2ab` on local `stage`.
+- Implementer: `opencode-v0613-impl`. This reviewer implemented none of it.
+- Method: read all source and script changes and the 0497 tests, then repeated
+  the first-round counterexamples and added new ones.
+
+| Task | Finding | Result | Basis |
+| --- | --- | --- | --- |
+| 0494 | F1 | changes requested | The two original archived cards work. Two cases remain, see below. |
+| 0495 | F2 | pass | An absent directory on either side, a missing configuration, a file and a symbolic link all give an incomplete result, a diagnostic and exit 1. |
+| 0496 | F3, F6 | pass | A one-line dist change gives another identity and its receipt check is refused. The digest was reproduced separately with shell tools. Version-only evidence stays unverified. Annotated and nested tags resolve; a tag on a blob is refused. v0.6.12 reads the new records. |
+| 0497 | F4, F5 | pass | The local matrix exits 0. Scenario 11 reports `local-checks-passed` separately from the refusal by the expected-hash check. v0.6.12 reads the card written by the target in 12 of 13 scenarios; scenario 13 records its refusal as a gap. Tests remove the defining condition of each scenario. |
+| 0498 | benchmark | pass, repeat in 0499 | The repeat comparison matches the tracked report and dist `ecb00fe3fea87d7cc2f7e485d6e619d27451518e80214a072447de90c5ee0f1c`. The slower 420-card inventory was reproduced: median 326 ms against 287 ms for v0.6.12. |
+
+`pnpm release:check` on `b309ba8` with Node 22.24.0 and pnpm 12.31.0 exited 0.
+The tree stayed clean.
+
+### F1 remains open
+
+v0.6.12 runs `tasks --all` and `next-task` with exit 0 in both cases. `b309ba8`
+exits 1 with `Invalid task file`.
+
+1. A done, canceled or archived card with `Depends on: jira:ABC-12`. The parser
+   treats any word after a colon as an outcome, although a terminal card has no
+   requirement left to enforce. The 0494 review recorded this as advisory.
+2. A todo or doing card with `0001 (see notes)`, `ext:9` or `a:b:c`. Step 2 of
+   0494 requires the ordinary missing-dependency finding here.
+
+Task 0499 covers both cases and repeats the benchmark for the changed dist.
+
 ## Exit condition
 
-Complete 0494–0498, review their exact commits here, and change the status to
-passed only when no blocking finding remains. Then 0493 may start.
+Complete 0499, review its exact commit here, and change the status to passed
+only when no blocking finding remains. Then 0493 may start.

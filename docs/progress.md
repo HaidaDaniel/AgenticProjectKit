@@ -10,7 +10,9 @@ and promotion. Require consumer scenarios and paired measurements before freeze.
 
 The [independent review](delivery/v0613-independent-review.md) of stage
 `eae4add` requests changes. Six blocking findings are assigned to 0494–0497,
-and 0498 repeats the performance measurement. The freeze in 0493 stays on hold.
+and 0498 repeats the performance measurement. The freeze in 0493 stays on hold. The
+second review of stage `b309ba8` accepts 0495–0498 and finds 0494 incomplete;
+0499 covers the rest.
 
 ### 0488 · Shell-check verification identity and receipt revision resolution
 
