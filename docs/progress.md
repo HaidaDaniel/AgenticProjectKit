@@ -6,6 +6,12 @@ The [implementation handoff](handoff/v0.6.13.md) covers 0458–0483.
 Keep v0.6.12 as the validated installation until separate qualification
 and promotion. Require consumer scenarios and paired measurements before freeze.
 
+### 0481 · Qualify the v0.6.13 remote installation
+
+The [pre-tag record](delivery/v0613-remote-qualification.md) covers the package
+installed from GitHub by its full commit. The operator waived the pull request
+and hosted CI, so no hosted run qualified the candidate.
+
 ### 0493 · Freeze the corrected v0.6.13 candidate
 
 The new freeze replaces the 0480 candidate and contains every correction from
