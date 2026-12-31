@@ -1,7 +1,7 @@
 # Task 0487 - v0.6.13 Honor the configured task directory in branch comparison and receipts
 
-State: todo
-Owner: none
+State: done
+Owner: opencode-v0613-impl
 Mode: maintenance
 Lane: maintenance
 Scope: tasks,cli
