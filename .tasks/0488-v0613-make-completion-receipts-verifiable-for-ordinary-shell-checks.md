@@ -1,7 +1,7 @@
 # Task 0488 - v0.6.13 Make completion receipts verifiable for ordinary shell checks
 
-State: todo
-Owner: none
+State: done
+Owner: opencode-v0613-impl
 Mode: maintenance
 Lane: maintenance
 Scope: tasks,evidence,cli
