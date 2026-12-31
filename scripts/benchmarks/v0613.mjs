@@ -162,38 +162,62 @@ function buildArchiveFixture(directory) {
 }
 
 function normalizeMetrics(raw) {
-  return {
-    git: Number.isFinite(raw?.git) ? raw.git : 0,
-    filesRead: Number.isFinite(raw?.filesRead) ? raw.filesRead : 0,
-    bytesDecoded: Number.isFinite(raw?.bytesDecoded) ? raw.bytesDecoded : 0,
-    fsPromises: Number.isFinite(raw?.fsPromises) ? raw.fsPromises : 0,
-    parses: Number.isFinite(raw?.parses) ? raw.parses : 0,
-    hashCalls: Number.isFinite(raw?.hashCalls) ? raw.hashCalls : 0,
-    maxRssKb: Number.isFinite(raw?.maxRssKb) ? raw.maxRssKb : 0,
-  };
+  const keys = ["git", "filesRead", "bytesDecoded", "fsPromises", "parses", "hashCalls", "maxRssKb"];
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("Observer metrics were not a JSON object.");
+  const normalized = {};
+  for (const key of keys) {
+    const value = raw[key];
+    if (!Number.isInteger(value) || value < 0) throw new Error(`Observer metric ${key} is missing or invalid.`);
+    normalized[key] = value;
+  }
+  return normalized;
 }
 
-function parseObserverStderr(stderr) {
+export function parseObserverStderr(stderr) {
   let metrics = null;
   const kept = [];
+  let seen = 0;
   for (const line of String(stderr ?? "").split("\n")) {
     if (line.startsWith("APK_COUNTS ")) {
-      try { metrics = normalizeMetrics(JSON.parse(line.slice("APK_COUNTS ".length))); } catch { metrics = null; }
+      seen += 1;
+      try {
+        metrics = normalizeMetrics(JSON.parse(line.slice("APK_COUNTS ".length)));
+      } catch (error) {
+        throw new Error(`Malformed observer metrics: ${error instanceof Error ? error.message : String(error)}`);
+      }
     } else {
       kept.push(line);
     }
   }
+  if (seen === 0) throw new Error("Missing observer metrics line.");
+  if (seen > 1) throw new Error("Duplicate observer metrics line.");
   return { metrics, stderr: kept.join("\n") };
 }
 
 function sumMetrics(metricsList) {
+  if (!metricsList.length) throw new Error("No observed metrics were provided.");
   const result = { git: 0, filesRead: 0, bytesDecoded: 0, fsPromises: 0, parses: 0, hashCalls: 0, maxRssKb: 0 };
   for (const metrics of metricsList) {
-    if (!metrics) continue;
+    if (!metrics) throw new Error("Missing metrics for an observed command.");
     for (const key of ["git", "filesRead", "bytesDecoded", "fsPromises", "parses", "hashCalls"]) result[key] += metrics[key];
     result.maxRssKb = Math.max(result.maxRssKb, metrics.maxRssKb);
   }
   return result;
+}
+
+export function buildCounters(auditSamples, verificationArms) {
+  const aggregateMetric = (values, key) => medianInteger(values.map((value) => value[key]));
+  const bulkMetrics = auditSamples.map((sample) => sample.metrics.bulk);
+  const referenceMetrics = auditSamples.map((sample) => sample.metrics.reference);
+  const staleRefusals = Object.values(verificationArms).filter((arm) => arm.staleRefused).length;
+  const zeroValidReruns = Object.values(verificationArms).every((arm) => arm.resumeVerified && arm.resumeLaunches === 0 && arm.resumeAction === "reuse");
+  return {
+    filesRead: { reference: aggregateMetric(referenceMetrics, "filesRead"), bulk: aggregateMetric(bulkMetrics, "filesRead") },
+    bytesDecoded: { reference: aggregateMetric(referenceMetrics, "bytesDecoded"), bulk: aggregateMetric(bulkMetrics, "bytesDecoded") },
+    directGitChildren: { reference: aggregateMetric(referenceMetrics, "git"), bulk: aggregateMetric(bulkMetrics, "git") },
+    zeroValidReruns,
+    staleRefusals,
+  };
 }
 
 function runCli(entry, cwd, argv, timeout = 60000, observed = false) {
@@ -202,6 +226,7 @@ function runCli(entry, cwd, argv, timeout = 60000, observed = false) {
     cwd, encoding: "utf8", timeout, maxBuffer: 16 * 1024 * 1024,
   });
   const parsed = observed ? parseObserverStderr(result.stderr) : { metrics: null, stderr: result.stderr };
+  if (observed && !parsed.metrics) throw new Error("Observed command returned no metrics.");
   return { status: result.status, stdout: result.stdout, stderr: parsed.stderr, metrics: parsed.metrics, ms: round(performance.now() - started) };
 }
 
@@ -215,8 +240,13 @@ function runCliAsync(entry, cwd, argv, observed = false) {
     child.stderr.on("data", (chunk) => err.push(chunk));
     child.once("error", reject);
     child.once("close", (code) => {
-      const parsed = observed ? parseObserverStderr(Buffer.concat(err).toString("utf8")) : { metrics: null, stderr: Buffer.concat(err).toString("utf8") };
-      resolvePromise({ status: code, stdout: Buffer.concat(out).toString("utf8"), stderr: parsed.stderr, metrics: parsed.metrics, ms: round(performance.now() - started) });
+      try {
+        const parsed = observed ? parseObserverStderr(Buffer.concat(err).toString("utf8")) : { metrics: null, stderr: Buffer.concat(err).toString("utf8") };
+        if (observed && !parsed.metrics) throw new Error("Observed command returned no metrics.");
+        resolvePromise({ status: code, stdout: Buffer.concat(out).toString("utf8"), stderr: parsed.stderr, metrics: parsed.metrics, ms: round(performance.now() - started) });
+      } catch (error) {
+        reject(error);
+      }
     });
   });
 }
@@ -284,35 +314,48 @@ process.exitCode = data.length ? 0 : 1;
   git("commit", "-qm", "candidate");
   const plan = runSync(["task", "verify", "0001", "--owner", "owner-a", "--plan", "--profile", "deterministic", "--json"]);
   commands.push(plan);
-  const planId = plan.status === 0 ? JSON.parse(plan.stdout).planId : undefined;
+  assert.equal(plan.status, 0, plan.stderr);
+  const planJson = JSON.parse(plan.stdout);
+  assert.match(planJson.planId ?? "", /^plan:[a-f0-9]{64}$/);
   writeFileSync(join(directory, "rows.json"), "[]\n");
-  const stale = runSync(["task", "verify", "0001", "--owner", "owner-a", "--expect-plan", String(planId), "--profile", "deterministic"]);
+  const stale = runSync(["task", "verify", "0001", "--owner", "owner-a", "--expect-plan", planJson.planId, "--profile", "deterministic"]);
   commands.push(stale);
+  assert.notEqual(stale.status, 0, "stale verification plan must be refused");
+  assert.match(`${stale.stderr}${stale.stdout}`, /plan changed|plan blocked|stale|expect-plan/i);
   const markerAfterStale = existsSync(join(directory, ".measurement/checks"))
     ? readFileSync(join(directory, ".measurement/checks"), "utf8").trim().split("\n").filter(Boolean).length : 0;
+  assert.equal(markerAfterStale, 0, "stale refusal must not launch checks");
   writeFileSync(join(directory, "rows.json"), JSON.stringify([{ id: 1, value: 2 }]) + "\n");
   git("update-index", "--refresh");
   const replan = runSync(["task", "verify", "0001", "--owner", "owner-a", "--plan", "--profile", "deterministic", "--json"]);
   commands.push(replan);
-  const replanId = replan.status === 0 ? JSON.parse(replan.stdout).planId : undefined;
-  const verify = runSync(["task", "verify", "0001", "--owner", "owner-a", "--expect-plan", String(replanId), "--profile", "deterministic"]);
+  assert.equal(replan.status, 0, replan.stderr);
+  const replanJson = JSON.parse(replan.stdout);
+  assert.match(replanJson.planId ?? "", /^plan:[a-f0-9]{64}$/);
+  const verify = runSync(["task", "verify", "0001", "--owner", "owner-a", "--expect-plan", replanJson.planId, "--profile", "deterministic"]);
   commands.push(verify);
+  assert.equal(verify.status, 0, verify.stderr);
   const markerAfterVerify = existsSync(join(directory, ".measurement/checks"))
     ? readFileSync(join(directory, ".measurement/checks"), "utf8").trim().split("\n").filter(Boolean).length : 0;
+  assert.equal(markerAfterVerify, 1, "fresh verification must launch the shell check once");
   const resumePlan = runSync(["task", "verify", "0001", "--owner", "owner-a", "--plan", "--resume", "--profile", "deterministic", "--json"]);
   commands.push(resumePlan);
-  const resumePlanJson = resumePlan.status === 0 ? JSON.parse(resumePlan.stdout) : undefined;
-  const resumeId = resumePlanJson?.planId;
-  const resume = runSync(["task", "verify", "0001", "--owner", "owner-a", "--expect-plan", String(resumeId), "--resume", "--profile", "deterministic"]);
+  assert.equal(resumePlan.status, 0, resumePlan.stderr);
+  const resumePlanJson = JSON.parse(resumePlan.stdout);
+  assert.match(resumePlanJson.planId ?? "", /^plan:[a-f0-9]{64}$/);
+  const resume = runSync(["task", "verify", "0001", "--owner", "owner-a", "--expect-plan", resumePlanJson.planId, "--resume", "--profile", "deterministic"]);
   commands.push(resume);
+  assert.equal(resume.status, 0, resume.stderr);
   const markerAfterResume = existsSync(join(directory, ".measurement/checks"))
     ? readFileSync(join(directory, ".measurement/checks"), "utf8").trim().split("\n").filter(Boolean).length : 0;
+  assert.equal(markerAfterResume, markerAfterVerify, "valid resume must not relaunch checks");
+  assert.match(resume.stdout, /Commands: none/);
   const counts = sumMetrics(commands.map((command) => command.metrics));
   return {
     staleRefused: stale.status !== 0 && markerAfterStale === 0,
     staleExitCode: stale.status,
     validVerified: verify.status === 0 && markerAfterVerify === 1,
-    resumeAction: resumePlanJson?.checks?.[0]?.action ?? null,
+    resumeAction: resumePlanJson.checks?.[0]?.action ?? null,
     resumeVerified: resume.status === 0 && /Commands: none/.test(resume.stdout),
     resumeLaunches: Math.max(0, markerAfterResume - markerAfterVerify),
     counts,
@@ -451,22 +494,13 @@ export async function measure(priorRef = "v0.6.12") {
     const candidateArchive = { ...parseArchivePreview(candidateArchiveResult), wallMs: candidateArchiveResult.ms };
 
     const decisionsEqual = allProjectionsMatch && cardsEqual && verificationDecisionsEqual;
+    const counters = buildCounters(auditSamples, verificationArms);
     const decisions = {
       cards: cardsEqual,
       cardsCount: 420,
       taskProjections: matchingProjections,
-      staleRefusals: staleRefusalCount === 2,
-      zeroValidReruns,
-    };
-    const aggregateMetric = (values, key) => medianInteger(values.map((value) => value[key]));
-    const bulkMetrics = auditSamples.map((sample) => sample.metrics.bulk);
-    const referenceMetrics = auditSamples.map((sample) => sample.metrics.reference);
-    const counters = {
-      filesRead: { reference: aggregateMetric(referenceMetrics, "filesRead"), bulk: aggregateMetric(bulkMetrics, "filesRead") },
-      bytesDecoded: { reference: aggregateMetric(referenceMetrics, "bytesDecoded"), bulk: aggregateMetric(bulkMetrics, "bytesDecoded") },
-      directGitChildren: { reference: aggregateMetric(referenceMetrics, "git"), bulk: aggregateMetric(bulkMetrics, "git") },
-      zeroValidReruns,
-      staleRefusals: staleRefusalCount,
+      staleRefusals: counters.staleRefusals === 2,
+      zeroValidReruns: counters.zeroValidReruns,
     };
     const maxRssKb = Math.max(
       0,

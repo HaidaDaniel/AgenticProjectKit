@@ -24,6 +24,31 @@ fs.readFileSync = (...args) => {
   counts.bytesDecoded += byteLength(value);
   return value;
 };
+const openAsync = fsp.open;
+fsp.open = async (...args) => {
+  const handle = await openAsync(...args);
+  let counted = false;
+  const read = handle.read.bind(handle);
+  handle.read = async (...readArgs) => {
+    const result = await read(...readArgs);
+    const bytesRead = result && typeof result === "object" ? Number(result.bytesRead) : 0;
+    if (Number.isFinite(bytesRead) && bytesRead > 0) {
+      if (!counted) { counts.filesRead += 1; counted = true; }
+      counts.bytesDecoded += bytesRead;
+    }
+    return result;
+  };
+  if (typeof handle.readFile === "function") {
+    const readFileHandle = handle.readFile.bind(handle);
+    handle.readFile = async (...readArgs) => {
+      const value = await readFileHandle(...readArgs);
+      if (!counted) { counts.filesRead += 1; counted = true; }
+      counts.bytesDecoded += byteLength(value);
+      return value;
+    };
+  }
+  return handle;
+};
 syncBuiltinESMExports();
 const tasks = new URL("../core/tasks/index.js", pathToFileURL(process.argv[1])).href;
 const session = new Session();

@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import { BENCHMARK_PROTOCOL, compareProjection, distribution, parseArchivePreview, verifyTrackedComparison } from "./v0613.mjs";
+import { BENCHMARK_PROTOCOL, buildCounters, compareProjection, distribution, parseArchivePreview, parseObserverStderr, verifyTrackedComparison } from "./v0613.mjs";
 import { hashDirectory } from "../standalone-qualification.mjs";
 
 const tracked = JSON.parse(readFileSync(new URL("../../docs/research/v0613-performance.json", import.meta.url), "utf8"));
@@ -126,4 +126,24 @@ test("0613-0491 changed observations and archive decisions change tracked compar
   assert.equal(candidateArchive.decision, "archive");
   assert.equal(candidateArchive.supported, true);
   assert.deepEqual(candidateArchive.skipReasons, []);
+});
+
+
+test("0613-0491 observer counters are parsed strictly and changed observations change report counters", () => {
+  const raw = JSON.stringify({ git: 2, filesRead: 3, bytesDecoded: 400, fsPromises: 5, parses: 6, hashCalls: 7, maxRssKb: 8, intervals: [] });
+  const parsed = parseObserverStderr(`APK_COUNTS ${raw}\n`);
+  assert.deepEqual(parsed.metrics, { git: 2, filesRead: 3, bytesDecoded: 400, fsPromises: 5, parses: 6, hashCalls: 7, maxRssKb: 8 });
+  assert.throws(() => parseObserverStderr("no observer output\n"), /Missing observer metrics/);
+  assert.throws(() => parseObserverStderr('APK_COUNTS {"git":2}\n'), /Malformed observer metrics/);
+  const sample = (filesRead, bytesDecoded) => [
+    { metrics: { bulk: { git: 0, filesRead, bytesDecoded, fsPromises: 1, parses: 1, hashCalls: 1, maxRssKb: 10 }, reference: { git: 1, filesRead: filesRead * 2, bytesDecoded: bytesDecoded * 2, fsPromises: 2, parses: 2, hashCalls: 2, maxRssKb: 12 } } },
+  ];
+  const arm = { staleRefused: true, resumeVerified: true, resumeLaunches: 0, resumeAction: "reuse" };
+  const before = buildCounters(sample(10, 100), { baseline: arm, candidate: arm });
+  const after = buildCounters(sample(11, 110), { baseline: arm, candidate: arm });
+  assert.equal(before.filesRead.bulk, 10);
+  assert.equal(after.filesRead.bulk, 11);
+  assert.equal(before.bytesDecoded.bulk, 100);
+  assert.equal(after.bytesDecoded.bulk, 110);
+  assert.notDeepEqual(after, before);
 });
