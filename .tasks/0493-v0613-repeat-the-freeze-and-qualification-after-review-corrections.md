@@ -7,7 +7,7 @@ Lane: maintenance
 Scope: packaging,standalone,qualification
 Risk: high
 Parallel: false
-Depends on: 0492,0494,0495,0496,0497,0498,0499
+Depends on: 0492,0494,0495,0496,0497,0498,0500
 Tags: v0613,corrective
 
 ## Goal
@@ -49,7 +49,7 @@ Freeze and qualify a new exact v0.6.13 candidate that replaces 360140a9465b2e504
 
 ## Steps
 
-1. Start only after the 0492 review of the corrected code passes with no open blocking finding. Confirm that 0487 through 0492 and 0494 through 0499 are integrated and their gates pass. Update the candidate note for the corrections.
+1. Start only after the 0492 review of the corrected code passes with no open blocking finding. Confirm that 0487 through 0492 and 0494 through 0498 and 0500 are integrated and their gates pass. 0499 was canceled and replaced by 0500. Update the candidate note for the corrections.
 2. Use Node 22.24.0 and pnpm 12.31.0 on a clean checkout. Run every check below on the committed candidate.
 3. Keep receipts outside the payload and report the new full candidate SHA after the commit, outside the frozen payload.
 4. The operator approved moving 0481 through 0483 to this freeze on 2026-12-31. Update the roadmap, handoff and intermediate release text that still names 0480 as the candidate freeze.

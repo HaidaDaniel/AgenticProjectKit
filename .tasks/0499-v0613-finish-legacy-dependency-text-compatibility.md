@@ -1,7 +1,7 @@
 # Task 0499 - v0.6.13 Finish legacy dependency text compatibility
 
-State: review
-Owner: claude-v0613-impl
+State: canceled
+Owner: none
 Mode: maintenance
 Lane: maintenance
 Scope: tasks,compatibility
@@ -80,3 +80,4 @@ Close the part of review finding F1 that remains after 0494, so upgrading from v
 - Found by the 0492 review of stage b309ba82aecb38b866204a7755615634f043b2ab. Keep the completed 0494 card and its evidence unchanged.
 - Amended on 2026-12-31 before review: the first text required claim and prepare to refuse unresolved legacy tokens. v0.6.12 allows an explicit claim beside an ordinary missing dependency, and changing that for every project is outside this task.
 - Require review by an agent that did not implement the change.
+- cancel: Files were edited while the task was released for a contract amendment, so completion ownership cannot be proven. Task 0500 replaces it.
