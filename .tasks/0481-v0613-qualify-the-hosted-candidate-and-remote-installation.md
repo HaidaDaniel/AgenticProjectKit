@@ -1,7 +1,7 @@
 # Task 0481 - v0.6.13 Qualify the hosted candidate and remote installation
 
-State: todo
-Owner: none
+State: done
+Owner: claude-v0613-impl
 Mode: maintenance
 Lane: maintenance
 Scope: release,qualification,ci
