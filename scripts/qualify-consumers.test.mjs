@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
+import { runQualification, scenarioSpecs } from "./qualify-consumers.mjs";
 
 const script = fileURLToPath(new URL("./qualify-consumers.mjs", import.meta.url));
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -112,6 +113,7 @@ test("0613-0490 local matrix executes fixtures and rejects one deliberately brok
   const scenario = report.scenarios.find((entry) => entry.id === "scenario-01");
   assert.equal(scenario.status, "failed");
   assert.equal(scenario.required, true);
+  assert.equal(scenario.failureControl.result, "not-observed");
   assert.equal(scenario.checks.bulkClientJson.complete, false);
   assert.equal(report.scenarios.filter((entry) => entry.id !== "scenario-01").every((entry) => entry.status !== "failed"), true);
   assert.equal(report.control.checks.missingIntegrityCases, 2);
@@ -119,6 +121,48 @@ test("0613-0490 local matrix executes fixtures and rejects one deliberately brok
   assert.equal(report.control.checks.customizedVariants, 2);
   assert.equal(report.control.checks.customInstructionsOverwritten, false);
   assert.equal(report.control.checks.rollback, "observed");
+  assert.equal(report.control.checks.upgradeCheck.status, "observed");
+  assert.equal(typeof report.control.checks.upgradeCheck.exitCode, "number");
   const readers = report.historicalReaders.readers;
   assert.ok(readers.every((reader) => reader.ordinaryLintAccepted === true && reader.conditionalEvidence === "0001:qualified"));
+});
+
+
+test("consumer qualification fixtures preserve defining failure observations for each scenario", async () => {
+  for (const spec of scenarioSpecs()) {
+    const valid = await runQualification({ argv: ["--local"], onlyScenario: spec.id });
+    const broken = await runQualification({ argv: ["--local"], onlyScenario: spec.id, breakFixture: spec.id });
+    const normal = valid.scenarios[0];
+    const damaged = broken.scenarios[0];
+    assert.notEqual(normal.status, "failed", `${spec.id} valid fixture`);
+    assert.equal(damaged.status, "failed", `${spec.id} broken fixture`);
+    assert.notEqual(damaged.failureControl.result, normal.failureControl.result, `${spec.id} failure observation changes`);
+    assert.equal(valid.accepted, true, `${spec.id} valid acceptance`);
+    assert.equal(broken.accepted, false, `${spec.id} broken acceptance`);
+  }
+});
+
+test("installed mode keeps scenario-13 checks required when breaking the fixture", () => {
+  const work = mkdtempSync(join(tmpdir(), "apk-installed-break-"));
+  try {
+    const good = join(work, "good");
+    cpSync(join(root, "dist"), join(good, "dist"), { recursive: true });
+    cpSync(join(root, "package.json"), join(good, "package.json"));
+    symlinkSync(join(root, "node_modules"), join(good, "node_modules"));
+    const valid = run(["--installed", good, "--only-scenario", "scenario-13"]);
+    assert.equal(valid.status, 0, valid.stderr + valid.stdout);
+    const validReport = JSON.parse(valid.stdout);
+    assert.equal(validReport.accepted, true);
+    assert.equal(validReport.scenarios[0].required, true);
+    assert.equal(validReport.scenarios[0].failureControl.result, "not-run");
+    const broken = run(["--installed", good, "--only-scenario", "scenario-13", "--break-fixture", "scenario-13"]);
+    assert.equal(broken.status, 1, broken.stderr + broken.stdout);
+    const brokenReport = JSON.parse(broken.stdout);
+    assert.equal(brokenReport.accepted, false);
+    assert.equal(brokenReport.scenarios[0].required, true);
+    assert.equal(brokenReport.scenarios[0].status, "failed");
+    assert.equal(brokenReport.scenarios[0].failureControl.result, "not-observed");
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
 });

@@ -62,7 +62,8 @@ customized variants whose bytes are compared before and after export commands
 (eleven instruction-export artifacts total, two customized variants preserved).
 Two disposable v0.6.12 fixtures with missing integrity are checked by the
 target upgrade check and counted only when the missing-integrity finding is
-observed. Its historical replay reads an archived card and its rollback
+observed; the target upgrade check is also executed on the control fixture and
+its observed readiness and findings are recorded. Its historical replay reads an archived card and its rollback
 restores removed legacy exports byte-for-byte. It remains the validated
 installation and rollback baseline.
 

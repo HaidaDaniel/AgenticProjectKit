@@ -147,7 +147,7 @@ function createClosedHistoryEvidence(fixture) {
   writeFileSync(join(fixture, ".agentic", "evidence.jsonl"), `${JSON.stringify(record)}\n`);
 }
 
-function scenarioSpecs() {
+export function scenarioSpecs() {
   const tag = (index, label, source, pnpm, integrity) => ({
     id: `scenario-${String(index).padStart(2, "0")}`, type: "tag-pinned-0.6.6", label, source, pnpm, integrity,
   });
@@ -391,7 +391,16 @@ function createControl(options) {
     if (codes.includes("missing-integrity")) missingObserved += 1;
   }
   control.checks.missingIntegrityCases = missingObserved;
-  control.checks.upgradeCheck = sync.status === 0 && activeFiles.length > 0 ? "preview-only" : "unavailable";
+  const controlUpgrade = cliRun(cliPath, base, ["upgrade", "check", "--json"]);
+  const controlUpgradeCodes = Array.isArray(controlUpgrade.json?.findings)
+    ? controlUpgrade.json.findings.map((finding) => finding.code)
+    : [];
+  control.checks.upgradeCheck = {
+    status: controlUpgrade.status === 0 || controlUpgrade.json?.protocol === "apk-upgrade-check-v1" ? "observed" : "unavailable",
+    exitCode: controlUpgrade.status,
+    readiness: controlUpgrade.json?.readiness ?? "unknown",
+    findings: controlUpgradeCodes.slice(0, 12),
+  };
   const replay = cliRun(controlCli, base, ["tasks", "--all", "--json"]);
   const replayRows = Array.isArray(replay.json) ? replay.json : [];
   control.checks.historicalReplay = replay.status === 0 && replayRows.some((row) => row.id === "0002") ? "observed" : "unavailable";
@@ -411,7 +420,7 @@ function createControl(options) {
   const restored = snapshotFixture(base);
   control.checks.rollback = restore.status === 0 && JSON.stringify(beforeRollback) === JSON.stringify(restored) && JSON.stringify(afterCleanup) !== JSON.stringify(beforeRollback) ? "observed" : "unavailable";
   control.status = control.checks.frozenInstallIdentity === "observed"
-    && control.checks.upgradeCheck === "preview-only"
+    && control.checks.upgradeCheck.status === "observed"
     && control.checks.missingIntegrityCases === 2
     && control.checks.generatedInstructionExports === 11
     && control.checks.customizedVariants === 2
@@ -513,11 +522,20 @@ function observeScenario(fixtureRecord, options) {
     "legacy-reader": "refuse-unsupported-outcome-or-conditional-before-dispatch",
     "custom-exports": "preserve-customized-exports-byte-for-byte",
   };
-  const failureResult = spec.failureMode === "legacy-reader" && !historicalReader
-    ? "not-run"
-    : failureObserved
-      ? spec.failureMode === "legacy-reader" ? "observed-refusal" : "refused-as-expected"
-      : "unexpected";
+  const failureResults = {
+    "missing-ignores": failureObserved ? "incomplete-ignore-or-lock-observed" : "not-observed",
+    "missing-integrity": failureObserved ? "unknown-until-integrity-verified" : "integrity-present",
+    "lock-shape": failureObserved ? "refused-unknown-lock-shape" : "lock-shape-accepted",
+    "locked-hook": failureObserved ? "hook-refusal-observed" : "hook-not-observed",
+    "owner-amendment": failureObserved ? "owner-amendment-required" : "owner-amendment-not-observed",
+    "closed-task-history": failureObserved ? "closed-history-refused" : "closed-history-not-observed",
+    "cross-branch-drift": failureObserved ? "identity-collision-observed" : "no-collision-observed",
+    "same-banner-version-collision": failureObserved ? "version-collision-refused" : "collision-not-observed",
+    "workspace-metadata-quotes": failureObserved ? "quoted-warning-accepted" : "warning-not-accepted",
+    "legacy-reader": !historicalReader ? "not-run" : failureObserved ? "observed-refusal" : "refusal-not-observed",
+    "custom-exports": failureObserved ? "customized-bytes-observed" : "customization-not-observed",
+  };
+  let failureResult = failureResults[spec.failureMode] ?? "not-observed";
 
   const checks = {
     upgradeCheck: {
@@ -570,10 +588,25 @@ function observeScenario(fixtureRecord, options) {
     && checks.historicalReplay.archivedCardsRead === true
     && checks.rollback.priorOperationPreserved === true;
   let status;
-  if (!requiredOk || failureResult === "unexpected") status = "failed";
-  else if (spec.failureMode === "same-banner-version-collision" && failureResult === "refused-as-expected") status = "refused";
-  else if (spec.failureMode === "legacy-reader") status = "refused-or-unavailable";
+  const expectedFailureResults = {
+    "missing-ignores": "incomplete-ignore-or-lock-observed",
+    "missing-integrity": "unknown-until-integrity-verified",
+    "lock-shape": "refused-unknown-lock-shape",
+    "locked-hook": "hook-refusal-observed",
+    "owner-amendment": "owner-amendment-required",
+    "closed-task-history": "closed-history-refused",
+    "cross-branch-drift": "identity-collision-observed",
+    "same-banner-version-collision": "version-collision-refused",
+    "workspace-metadata-quotes": "quoted-warning-accepted",
+    "legacy-reader": historicalReader ? "observed-refusal" : "not-run",
+    "custom-exports": "customized-bytes-observed",
+  };
+  if (!requiredOk) failureResult = "not-observed";
+  const failureMatches = failureResult === expectedFailureResults[spec.failureMode];
+  if (!requiredOk || !failureMatches) status = "failed";
+  else if (spec.failureMode === "same-banner-version-collision") status = "refused";
   else if (checks.frozenIdentity.integrity === "missing" || checks.frozenIdentity.integrity === "unknown") status = "unknown";
+  else if (spec.failureMode === "legacy-reader") status = "refused-or-unavailable";
   else status = "pass";
 
   return {
@@ -601,7 +634,7 @@ function observeScenario(fixtureRecord, options) {
         : "Preserve pinned profile, resolve locks/integrity/exports/hooks/owner amendments explicitly, and retest on a disposable copy.",
     retest: "Repeat upgrade check, frozen install identity, bulk JSON/API parity, preview parity, historical replay and rollback on a fresh disposable copy.",
     rollback: "Keep the original reviewed profile and evidence; restore only after proving the old reader can consume current records and preserving one writer version per Git common directory.",
-    required: !(options.mode === "installed" && spec.failureMode === "legacy-reader"),
+    required: true,
     status,
   };
 }
@@ -717,6 +750,7 @@ export async function runQualification(options = {}) {
   const mode = installed ? "installed" : "local";
   const flagValue = (name) => { const index = args.indexOf(name); return index >= 0 ? args[index + 1] : undefined; };
   const breakFixture = options.breakFixture ?? flagValue("--break-fixture") ?? process.env.APK_QUALIFY_BREAK_FIXTURE;
+  const onlyScenario = options.onlyScenario ?? flagValue("--only-scenario");
   const scratchBase = join(root, "tmp/apk");
   mkdirSync(scratchBase, { recursive: true });
   const scratch = mkdtempSync(join(scratchBase, "qualify-consumers-"));
@@ -743,22 +777,30 @@ export async function runQualification(options = {}) {
     const cliPath = join(packageDirectory, "dist", "cli", "index.js");
     const apiPath = join(packageDirectory, "dist", "api", "v1.js");
     const probe = probePackage(packageDirectory, cliPath, apiPath);
+    const allSpecs = scenarioSpecs();
+    const specs = onlyScenario ? allSpecs.filter((spec) => spec.id === onlyScenario) : allSpecs;
+    if (onlyScenario && specs.length === 0) throw new Error(`Unknown scenario: ${onlyScenario}`);
+    const needsLocalReaders = mode !== "installed" && specs.some((spec) => spec.failureMode === "legacy-reader");
+    const localReaders = needsLocalReaders ? [
+      readerCheck("773b69aee32ba1882299dcc8db797da3dbfa6eaa", root),
+      readerCheck("1fff11c9cc3984ecb2aa3dd58ceed97a2ddc31fa", root),
+      readerCheck(run("git", ["rev-parse", "-q", "--verify", "v0.5.0^{commit}"], { cwd: root }).status === 0
+        ? run("git", ["rev-parse", "v0.5.0^{commit}"], { cwd: root }).stdout.trim()
+        : "missing-v0.5.0-tag", root),
+    ] : [];
     const historicalReaders = mode === "installed" ? {
       status: "not-run",
       reason: "Full-history older-reader qualification is exercised in --local mode; installed mode verifies the supplied package and exercises the same consumer matrix.",
       readers: [],
+    } : needsLocalReaders ? {
+      status: localReaders.every((reader) => reader.status === "observed-refusal") ? "observed" : "incomplete",
+      readers: localReaders,
     } : {
-      status: "observed",
-      readers: [
-        readerCheck("773b69aee32ba1882299dcc8db797da3dbfa6eaa", root),
-        readerCheck("1fff11c9cc3984ecb2aa3dd58ceed97a2ddc31fa", root),
-        readerCheck(run("git", ["rev-parse", "-q", "--verify", "v0.5.0^{commit}"], { cwd: root }).status === 0
-          ? run("git", ["rev-parse", "v0.5.0^{commit}"], { cwd: root }).stdout.trim()
-          : "missing-v0.5.0-tag", root),
-      ],
+      status: "not-run",
+      reason: "No legacy-reader scenario selected.",
+      readers: [],
     };
     const legacyReader = historicalReaders.readers.find((reader) => reader.ref === "5a9e1a150a0715900942e60f47ae215b6fec07f8") ?? historicalReaders.readers[historicalReaders.readers.length - 1];
-    const specs = scenarioSpecs();
     const scenarios = [];
     for (const [index, spec] of specs.entries()) {
       const fixture = setupScenarioFixture({ scratch, spec, index: index + 1, packageDirectory, targetVersion: identity.version, cliPath });
@@ -770,14 +812,20 @@ export async function runQualification(options = {}) {
         historicalReader: spec.failureMode === "legacy-reader" ? legacyReader : undefined,
       }));
     }
-    const control = createControl({ scratch, packageDirectory, cliPath });
-    const scenariosAccepted = scenarios.length === 13 && scenarios.every((scenario) => !scenario.required || (
-      scenario.status !== "failed" && scenario.failureControl.result !== "unexpected" && scenario.failureControl.result !== "not-run"
-    ));
+    const control = onlyScenario ? null : createControl({ scratch, packageDirectory, cliPath });
+    const scenarioExpected = (scenario) => scenario.status !== "failed"
+      && scenario.failureControl.result !== "unexpected"
+      && scenario.failureControl.result !== "not-observed"
+      && (scenario.failureControl.result !== "not-run" || (mode === "installed" && scenario.consumerType === "legacy-0.5.0-reader"));
+    const scenariosAccepted = (onlyScenario ? scenarios.length === 1 : scenarios.length === allSpecs.length)
+      && scenarios.every(scenarioExpected);
+    const readersAccepted = mode === "installed"
+      ? historicalReaders.status === "not-run"
+      : needsLocalReaders ? historicalReaders.status === "observed" : true;
     const accepted = probe.launcherObserved && probe.bulkClientJson && probe.apiSubstitution && probe.previewParity && probe.historicalReplay
       && scenariosAccepted
-      && (mode === "installed" || historicalReaders.readers.every((reader) => reader.status !== "unexpected" && reader.status !== "unavailable"))
-      && control.status === "pass";
+      && readersAccepted
+      && (control === null || control.status === "pass");
     const report = {
       protocol, mode, accepted, authority: "none", localFixture: !installed, installedPackage: Boolean(installed),
       repacked: false, package: identity, expected: { manifestSha256: expectedManifest, distSha256: expectedDist },
@@ -807,7 +855,7 @@ async function main() {
   try {
     const report = await runQualification();
     console.log(JSON.stringify(report, null, 2));
-    process.exitCode = report.accepted && report.scenarios.length === 13 ? 0 : 1;
+    process.exitCode = report.accepted ? 0 : 1;
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
     process.exitCode = 1;
