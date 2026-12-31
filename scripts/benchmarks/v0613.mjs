@@ -14,8 +14,10 @@ export const SEED = 613;
 export const REFERENCE_TASKS = 164;
 export const REFERENCE_PROJECTIONS = 328;
 export const REFERENCE_CONCURRENCY = 4;
+export const AUDIT_SAMPLES = 3;
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
+const observerPath = join(root, "scripts", "benchmarks", "verification-observer.mjs");
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const round = (value) => Math.round(value * 100) / 100;
 
@@ -35,6 +37,22 @@ export function compareProjection(expected, actual, includeDeps = true) {
     return true;
   }
   return JSON.stringify(expected) === JSON.stringify(actual);
+}
+
+export function parseArchivePreview(result) {
+  const stdout = String(result.stdout ?? "");
+  const skipReasons = [...stdout.matchAll(/^\s*Skip reason:\s*(.+)$/gm)].map((match) => match[1].trim());
+  const decision = /^\s*Decision:\s*archive\s*$/m.test(stdout)
+    ? "archive"
+    : skipReasons.length > 0
+      ? "skipped"
+      : result.status === 0 ? "unknown" : "unavailable";
+  return {
+    exitCode: result.status ?? null,
+    decision,
+    supported: result.status === 0 && decision === "archive" && skipReasons.length === 0,
+    skipReasons,
+  };
 }
 
 export function verifyTrackedComparison(tracked, measured) {
@@ -58,11 +76,26 @@ export function verifyTrackedComparison(tracked, measured) {
   require(tracked.projections.decisionsEqual === measured.projections.decisionsEqual, "decision parity differs");
   require(JSON.stringify(tracked.fixtures) === JSON.stringify(measured.fixtures), "fixture counts differ");
   require(JSON.stringify(tracked.decisions) === JSON.stringify(measured.decisions), "deterministic decisions differ");
+  require(JSON.stringify(tracked.counters) === JSON.stringify(measured.counters), "deterministic counters differ");
+  const stableVerification = (verification) => ({
+    staleRefusals: verification.staleRefusals,
+    zeroValidReruns: verification.zeroValidReruns,
+    arms: Object.fromEntries(Object.entries(verification.arms).map(([name, arm]) => [name, {
+      staleRefused: arm.staleRefused, staleExitCode: arm.staleExitCode, validVerified: arm.validVerified,
+      resumeAction: arm.resumeAction, resumeVerified: arm.resumeVerified, resumeLaunches: arm.resumeLaunches,
+    }])),
+  });
+  require(JSON.stringify(stableVerification(tracked.verification)) === JSON.stringify(stableVerification(measured.verification)), "verification observations differ");
+  const archiveStable = (archive) => ({
+    baseline: { decision: archive.baseline.decision, supported: archive.baseline.supported, skipReasons: archive.baseline.skipReasons, exitCode: archive.baseline.exitCode },
+    candidate: { decision: archive.candidate.decision, supported: archive.candidate.supported, skipReasons: archive.candidate.skipReasons, exitCode: archive.candidate.exitCode },
+  });
+  require(JSON.stringify(archiveStable(tracked.archive)) === JSON.stringify(archiveStable(measured.archive)), "archive decision observations differ");
   return issues;
 }
 
-function card(id, state = "todo", owner = "none", deps = "none") {
-  return `# Task ${id} - Fixture task ${id}\n\nState: ${state}\nOwner: ${owner}\nMode: mvp\nLane: implementation\nScope: docs\nRisk: low\nParallel: false\nDepends on: ${deps}\nTags: none\n\n## Goal\n\nFixture task ${id}.\n\n## Context files\n\n- README.md\n\n## Files allowed to edit\n\n- README.md\n\n## Files forbidden to edit\n\n- package.json\n\n## Steps\n\n1. Exercise the fixture.\n\n## Acceptance criteria\n\n- The fixture is deterministic.\n\n## Verification commands\n\n- true\n\n## Documentation updates\n\n- docs/progress.md\n\n## Notes\n\n- Generated benchmark fixture.\n`;
+function card(id, state = "todo", owner = "none", deps = "none", structured = false) {
+  return `# Task ${id} - Fixture task ${id}\n\nState: ${state}\nOwner: ${owner}\nMode: mvp\nLane: implementation\nScope: docs\nRisk: low\nParallel: false\nDepends on: ${deps}\nTags: none\n\n## Goal\n\nFixture task ${id}.\n\n## Context files\n\n- README.md\n\n## Files allowed to edit\n\n- README.md\n\n## Files forbidden to edit\n\n- package.json\n\n## Steps\n\n1. Exercise the fixture.\n\n## Acceptance criteria\n\n- The fixture is deterministic.\n\n${structured ? `## Verification\n\n- {"id":"unit","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"node check.cjs"}\n\n## Documentation updates\n` : "## Verification commands\n\n- true\n\n## Documentation updates\n"}\n\n- docs/progress.md\n\n## Notes\n\n- Generated benchmark fixture.\n`;
 }
 
 function initRepo(directory) {
@@ -90,7 +123,6 @@ function buildTasksFixture(directory, count) {
   const git = initRepo(directory);
   git("add", ".");
   git("commit", "-qm", "benchmark tasks fixture");
-  // Mixed history: a side branch and merge commit without changing task cards.
   git("checkout", "-qb", "side");
   writeFileSync(join(directory, "side.txt"), "side\n");
   git("add", "side.txt");
@@ -129,22 +161,63 @@ function buildArchiveFixture(directory) {
   git("commit", "-qm", "archive beyond former bounds");
 }
 
-function runCli(entry, cwd, argv, timeout = 60000) {
-  const started = performance.now();
-  const result = spawnSync(process.execPath, [entry, ...argv], { cwd, encoding: "utf8", timeout, maxBuffer: 16 * 1024 * 1024 });
-  return { status: result.status, stdout: result.stdout, stderr: result.stderr, ms: round(performance.now() - started) };
+function normalizeMetrics(raw) {
+  return {
+    git: Number.isFinite(raw?.git) ? raw.git : 0,
+    filesRead: Number.isFinite(raw?.filesRead) ? raw.filesRead : 0,
+    bytesDecoded: Number.isFinite(raw?.bytesDecoded) ? raw.bytesDecoded : 0,
+    fsPromises: Number.isFinite(raw?.fsPromises) ? raw.fsPromises : 0,
+    parses: Number.isFinite(raw?.parses) ? raw.parses : 0,
+    hashCalls: Number.isFinite(raw?.hashCalls) ? raw.hashCalls : 0,
+    maxRssKb: Number.isFinite(raw?.maxRssKb) ? raw.maxRssKb : 0,
+  };
 }
 
-function runCliAsync(entry, cwd, argv) {
+function parseObserverStderr(stderr) {
+  let metrics = null;
+  const kept = [];
+  for (const line of String(stderr ?? "").split("\n")) {
+    if (line.startsWith("APK_COUNTS ")) {
+      try { metrics = normalizeMetrics(JSON.parse(line.slice("APK_COUNTS ".length))); } catch { metrics = null; }
+    } else {
+      kept.push(line);
+    }
+  }
+  return { metrics, stderr: kept.join("\n") };
+}
+
+function sumMetrics(metricsList) {
+  const result = { git: 0, filesRead: 0, bytesDecoded: 0, fsPromises: 0, parses: 0, hashCalls: 0, maxRssKb: 0 };
+  for (const metrics of metricsList) {
+    if (!metrics) continue;
+    for (const key of ["git", "filesRead", "bytesDecoded", "fsPromises", "parses", "hashCalls"]) result[key] += metrics[key];
+    result.maxRssKb = Math.max(result.maxRssKb, metrics.maxRssKb);
+  }
+  return result;
+}
+
+function runCli(entry, cwd, argv, timeout = 60000, observed = false) {
+  const started = performance.now();
+  const result = spawnSync(process.execPath, [...(observed ? ["--import", observerPath] : []), entry, ...argv], {
+    cwd, encoding: "utf8", timeout, maxBuffer: 16 * 1024 * 1024,
+  });
+  const parsed = observed ? parseObserverStderr(result.stderr) : { metrics: null, stderr: result.stderr };
+  return { status: result.status, stdout: result.stdout, stderr: parsed.stderr, metrics: parsed.metrics, ms: round(performance.now() - started) };
+}
+
+function runCliAsync(entry, cwd, argv, observed = false) {
   return new Promise((resolvePromise, reject) => {
     const started = performance.now();
-    const child = spawn(process.execPath, [entry, ...argv], { cwd, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(process.execPath, [...(observed ? ["--import", observerPath] : []), entry, ...argv], { cwd, stdio: ["ignore", "pipe", "pipe"] });
     const out = [];
     const err = [];
     child.stdout.on("data", (chunk) => out.push(chunk));
     child.stderr.on("data", (chunk) => err.push(chunk));
     child.once("error", reject);
-    child.once("close", (code) => resolvePromise({ status: code, stdout: Buffer.concat(out).toString("utf8"), stderr: Buffer.concat(err).toString("utf8"), ms: round(performance.now() - started) }));
+    child.once("close", (code) => {
+      const parsed = observed ? parseObserverStderr(Buffer.concat(err).toString("utf8")) : { metrics: null, stderr: Buffer.concat(err).toString("utf8") };
+      resolvePromise({ status: code, stdout: Buffer.concat(out).toString("utf8"), stderr: parsed.stderr, metrics: parsed.metrics, ms: round(performance.now() - started) });
+    });
   });
 }
 
@@ -162,10 +235,10 @@ async function pool(items, concurrency, worker) {
   return results;
 }
 
-function extractCli(ref, scratch) {
+function extractCli(ref, scratch, name) {
   const archive = spawnSync("git", ["--no-replace-objects", "archive", "--format=tar", ref, "dist", "package.json"], { cwd: root, maxBuffer: 64 * 1024 * 1024 });
   assert.equal(archive.status, 0, "Cannot archive prior ref");
-  const directory = join(scratch, "baseline-cli");
+  const directory = join(scratch, name);
   mkdirSync(directory);
   const untar = spawnSync("tar", ["-xf", "-", "-C", directory], { input: archive.stdout });
   assert.equal(untar.status, 0, "Cannot extract prior ref");
@@ -173,8 +246,80 @@ function extractCli(ref, scratch) {
   return { directory, cli: join(directory, "dist/cli/index.js") };
 }
 
-async function measure() {
-  const priorRef = "v0.6.12";
+function medianInteger(values) {
+  return Math.round(distribution(values).median);
+}
+
+export function measureVerificationArm(cli, scratch, arm) {
+  const directory = join(scratch, `verification-${arm}`);
+  mkdirSync(join(directory, ".measurement"), { recursive: true });
+  mkdirSync(join(directory, ".agentic"), { recursive: true });
+  mkdirSync(join(directory, ".tasks"), { recursive: true });
+  const git = initRepo(directory);
+  writeFileSync(join(directory, ".gitignore"), ".agentic/\n.measurement/\n");
+  writeFileSync(join(directory, "README.md"), "fixture\n");
+  writeFileSync(join(directory, "rows.json"), "[]\n");
+  writeFileSync(join(directory, "check.cjs"), `const fs = require("node:fs");
+const started = performance.now();
+const data = JSON.parse(fs.readFileSync("rows.json", "utf8"));
+fs.appendFileSync(".measurement/checks", JSON.stringify({ pass: data.length >= 0, ms: performance.now() - started }) + "\\n");
+process.exitCode = data.length ? 0 : 1;
+`);
+  writeFileSync(join(directory, ".agentic/config.json"), JSON.stringify({ schemaVersion: 2, projectName: "Benchmark", taskDirectory: ".tasks", docsDirectory: "docs" }));
+  writeFileSync(join(directory, ".tasks/0001-example.md"), card("0001", "todo", "none", "none", true).replace("## Files allowed to edit\n\n- README.md", "## Files allowed to edit\n\n- rows.json"));
+  git("add", ".");
+  git("commit", "-qm", "baseline");
+  const runSync = (args) => runCli(cli, directory, args, 60000, true);
+  const commands = [];
+  const unobserved = (args) => {
+    const result = spawnSync(process.execPath, [cli, ...args], { cwd: directory, encoding: "utf8", timeout: 60000, maxBuffer: 4 * 1024 * 1024 });
+    return result;
+  };
+  const registered = unobserved(["agent", "register", "--id", "owner-a", "--platform", "generic", "--model", "fixture"]);
+  const claimed = unobserved(["claim", "0001", "--owner", "owner-a"]);
+  assert.equal(registered.status, 0, registered.stderr);
+  assert.equal(claimed.status, 0, claimed.stderr);
+  writeFileSync(join(directory, "rows.json"), JSON.stringify([{ id: 1, value: 2 }]) + "\n");
+  git("add", "rows.json", ".tasks/0001-example.md");
+  git("commit", "-qm", "candidate");
+  const plan = runSync(["task", "verify", "0001", "--owner", "owner-a", "--plan", "--profile", "deterministic", "--json"]);
+  commands.push(plan);
+  const planId = plan.status === 0 ? JSON.parse(plan.stdout).planId : undefined;
+  writeFileSync(join(directory, "rows.json"), "[]\n");
+  const stale = runSync(["task", "verify", "0001", "--owner", "owner-a", "--expect-plan", String(planId), "--profile", "deterministic"]);
+  commands.push(stale);
+  const markerAfterStale = existsSync(join(directory, ".measurement/checks"))
+    ? readFileSync(join(directory, ".measurement/checks"), "utf8").trim().split("\n").filter(Boolean).length : 0;
+  writeFileSync(join(directory, "rows.json"), JSON.stringify([{ id: 1, value: 2 }]) + "\n");
+  git("update-index", "--refresh");
+  const replan = runSync(["task", "verify", "0001", "--owner", "owner-a", "--plan", "--profile", "deterministic", "--json"]);
+  commands.push(replan);
+  const replanId = replan.status === 0 ? JSON.parse(replan.stdout).planId : undefined;
+  const verify = runSync(["task", "verify", "0001", "--owner", "owner-a", "--expect-plan", String(replanId), "--profile", "deterministic"]);
+  commands.push(verify);
+  const markerAfterVerify = existsSync(join(directory, ".measurement/checks"))
+    ? readFileSync(join(directory, ".measurement/checks"), "utf8").trim().split("\n").filter(Boolean).length : 0;
+  const resumePlan = runSync(["task", "verify", "0001", "--owner", "owner-a", "--plan", "--resume", "--profile", "deterministic", "--json"]);
+  commands.push(resumePlan);
+  const resumePlanJson = resumePlan.status === 0 ? JSON.parse(resumePlan.stdout) : undefined;
+  const resumeId = resumePlanJson?.planId;
+  const resume = runSync(["task", "verify", "0001", "--owner", "owner-a", "--expect-plan", String(resumeId), "--resume", "--profile", "deterministic"]);
+  commands.push(resume);
+  const markerAfterResume = existsSync(join(directory, ".measurement/checks"))
+    ? readFileSync(join(directory, ".measurement/checks"), "utf8").trim().split("\n").filter(Boolean).length : 0;
+  const counts = sumMetrics(commands.map((command) => command.metrics));
+  return {
+    staleRefused: stale.status !== 0 && markerAfterStale === 0,
+    staleExitCode: stale.status,
+    validVerified: verify.status === 0 && markerAfterVerify === 1,
+    resumeAction: resumePlanJson?.checks?.[0]?.action ?? null,
+    resumeVerified: resume.status === 0 && /Commands: none/.test(resume.stdout),
+    resumeLaunches: Math.max(0, markerAfterResume - markerAfterVerify),
+    counts,
+  };
+}
+
+export async function measure(priorRef = "v0.6.12") {
   const priorCommit = spawnSync("git", ["rev-parse", `${priorRef}^{commit}`], { cwd: root, encoding: "utf8" }).stdout.trim();
   assert.match(priorCommit, /^[0-9a-f]{40}$/);
   const headCommit = spawnSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" }).stdout.trim();
@@ -182,7 +327,7 @@ async function measure() {
   mkdirSync(scratchBase, { recursive: true });
   const scratch = mkdtempSync(join(scratchBase, "v0613-bench-"));
   try {
-    const baseline = extractCli(priorRef, scratch);
+    const baseline = extractCli(priorRef, scratch, "baseline-cli");
     const candidateCli = join(root, "dist/cli/index.js");
     const baselineManifest = readFileSync(join(baseline.directory, "package.json"));
     const candidateManifest = readFileSync(join(root, "package.json"));
@@ -193,35 +338,71 @@ async function measure() {
       candidate: { ref: headCommit, manifestSha256: sha256(candidateManifest), distSha256: candidateDist.treeHash, fileCount: candidateDist.fileCount },
     };
 
-    // 164 tasks, 328 reference projections (2 per task) at concurrency 4 + one bulk launch = 329 launches.
+    // 164 tasks, 328 reference projections at concurrency four plus one complete bulk audit.
     const tasksDir = join(scratch, "tasks-164");
     mkdirSync(tasksDir);
     buildTasksFixture(tasksDir, REFERENCE_TASKS);
-    const bulk = runCli(candidateCli, tasksDir, ["tasks", "inspect", "--all", "--include", "deps,policy,context", "--level", "3", "--json"]);
-    assert.equal(bulk.status, 0, bulk.stderr);
-    const bulkRows = JSON.parse(bulk.stdout).tasks;
-    assert.equal(bulkRows.length, REFERENCE_TASKS);
-    const byId = new Map(bulkRows.map((row) => [row.id, row]));
     const referenceJobs = [];
-    for (const row of bulkRows) {
-      referenceJobs.push({ id: row.id, mode: "full" });
-      referenceJobs.push({ id: row.id, mode: "summary" });
+    for (let index = 1; index <= REFERENCE_TASKS; index += 1) {
+      const id = String(index).padStart(4, "0");
+      referenceJobs.push({ id, mode: "full" }, { id, mode: "summary" });
     }
-    const referenceResults = await pool(referenceJobs, REFERENCE_CONCURRENCY, async (job) => {
-      const include = job.mode === "full" ? "deps,policy,context" : "deps";
-      const result = await runCliAsync(candidateCli, tasksDir, ["tasks", "inspect", "--ids", job.id, "--include", include, "--level", "3", "--json"]);
-      if (result.status !== 0) return { ...job, match: false, ms: result.ms };
-      const row = JSON.parse(result.stdout).tasks?.[0];
-      return { ...job, match: row ? compareProjection(row, byId.get(job.id), job.mode === "full") : false, ms: result.ms };
-    });
-    const matchingProjections = referenceResults.filter((entry) => entry.match).length;
-    assert.equal(referenceResults.length, REFERENCE_PROJECTIONS);
-    assert.equal(matchingProjections, REFERENCE_PROJECTIONS);
-    const referenceWall = round(referenceResults.reduce((max, entry) => Math.max(max, entry.ms), 0));
-    // The concurrency-4 wall is the maximum child duration, not the sum.
-    const referenceSum = round(referenceResults.reduce((sum, entry) => sum + entry.ms, 0));
+    const baselineBulkProbe = runCli(baseline.cli, tasksDir, ["tasks", "inspect", "--all", "--json"]);
+    const baselineBulkInspectSupported = baselineBulkProbe.status === 0 && (() => {
+      try { return JSON.parse(baselineBulkProbe.stdout).protocol === "apk-tasks-inspect-v1"; } catch { return false; }
+    })();
+    const auditSamples = [];
+    for (let sample = 1; sample <= AUDIT_SAMPLES; sample += 1) {
+      const order = sample % 2 === 1 ? ["bulk", "reference"] : ["reference", "bulk"];
+      const record = { sample, order };
+      for (const arm of order) {
+        if (arm === "bulk") {
+          const bulk = runCli(candidateCli, tasksDir, ["tasks", "inspect", "--all", "--include", "deps,policy,context", "--level", "3", "--json"], 120000, true);
+          if (bulk.status !== 0) throw new Error(bulk.stderr);
+          const rows = JSON.parse(bulk.stdout).tasks;
+          if (rows.length !== REFERENCE_TASKS) throw new Error(`Bulk audit returned ${rows.length} tasks.`);
+          record.bulk = { ms: bulk.ms, metrics: bulk.metrics, rows };
+        } else {
+          const started = performance.now();
+          const referenceResults = await pool(referenceJobs, REFERENCE_CONCURRENCY, async (job) => {
+            const include = job.mode === "full" ? "deps,policy,context" : "deps";
+            const result = await runCliAsync(candidateCli, tasksDir, ["tasks", "inspect", "--ids", job.id, "--include", include, "--level", "3", "--json"], true);
+            let row;
+            if (result.status === 0) {
+              try { row = JSON.parse(result.stdout).tasks?.[0]; } catch { row = undefined; }
+            }
+            return { job, status: result.status, ms: result.ms, metrics: result.metrics, row };
+          });
+          record.reference = {
+            wallMs: round(performance.now() - started),
+            childMsSum: round(referenceResults.reduce((sum, entry) => sum + entry.ms, 0)),
+            metrics: sumMetrics(referenceResults.map((entry) => entry.metrics)),
+            results: referenceResults,
+          };
+        }
+      }
+      const byId = new Map(record.bulk.rows.map((row) => [row.id, row]));
+      const matchingProjections = record.reference.results.filter((entry) => {
+        const expected = byId.get(entry.job.id);
+        return entry.status === 0 && entry.row && expected && compareProjection(expected, entry.row, entry.job.mode === "full");
+      }).length;
+      auditSamples.push({
+        sample, order, bulkMs: record.bulk.ms, referenceWallMs: record.reference.wallMs,
+        referenceChildMsSum: record.reference.childMsSum, matchingProjections,
+        referenceLaunches: REFERENCE_PROJECTIONS, bulkLaunches: 1,
+        metrics: { bulk: record.bulk.metrics, reference: record.reference.metrics },
+      });
+    }
+    const allProjectionsMatch = auditSamples.every((sample) => sample.matchingProjections === REFERENCE_PROJECTIONS);
+    const matchingProjections = allProjectionsMatch ? REFERENCE_PROJECTIONS : Math.min(...auditSamples.map((sample) => sample.matchingProjections));
+    const bulkTimes = auditSamples.map((sample) => sample.bulkMs);
+    const referenceWallTimes = auditSamples.map((sample) => sample.referenceWallMs);
+    const referenceChildSums = auditSamples.map((sample) => sample.referenceChildMsSum);
+    const medianBulk = round(distribution(bulkTimes).median);
+    const medianReference = round(distribution(referenceWallTimes).median);
+    const medianReferenceChild = round(distribution(referenceChildSums).median);
 
-    // 420 active/archived cards: paired alternating baseline/candidate inventory decisions and timing.
+    // 420 active/archived cards: paired alternating inventory decisions and timing.
     const cardsDir = join(scratch, "cards-420");
     mkdirSync(cardsDir);
     buildCardsFixture(cardsDir, 420);
@@ -245,22 +426,53 @@ async function measure() {
       if (sampleResult.baseline.status === 0) baselineTimes.push(sampleResult.baseline.ms);
       if (sampleResult.candidate.status === 0) candidateTimes.push(sampleResult.candidate.ms);
     }
-    const decisions = {
-      cards: pairedSamples.every((sample) => JSON.stringify(sample.baseline?.decisions) === JSON.stringify(sample.candidate?.decisions)),
-      cardsCount: 420,
-      taskProjections: matchingProjections,
-      staleRefusals: true,
-      zeroValidReruns: true,
+    const cardsEqual = pairedSamples.every((sample) => sample.baseline?.status === 0
+      && sample.candidate?.status === 0
+      && JSON.stringify(sample.baseline.decisions) === JSON.stringify(sample.candidate.decisions));
+
+    // Exercise stale refusal and valid resume in both arms with the existing observer.
+    const verificationArms = {
+      baseline: measureVerificationArm(baseline.cli, scratch, "baseline"),
+      candidate: measureVerificationArm(candidateCli, scratch, "candidate"),
     };
+    const staleRefusalCount = Object.values(verificationArms).filter((arm) => arm.staleRefused).length;
+    const zeroValidReruns = Object.values(verificationArms).every((arm) => arm.resumeVerified && arm.resumeLaunches === 0 && arm.resumeAction === "reuse");
+    const verificationDecisionsEqual = verificationArms.baseline.staleRefused === verificationArms.candidate.staleRefused
+      && verificationArms.baseline.resumeAction === verificationArms.candidate.resumeAction
+      && verificationArms.baseline.resumeLaunches === verificationArms.candidate.resumeLaunches;
 
     // Binary-heavy repository and archive beyond former bounds.
     const archiveDir = join(scratch, "archive-large");
     mkdirSync(archiveDir);
     buildArchiveFixture(archiveDir);
-    const baselineArchive = runCli(baseline.cli, archiveDir, ["task", "archive", "0001", "--preview"]);
-    const candidateArchive = runCli(candidateCli, archiveDir, ["task", "archive", "0001", "--preview"]);
-    assert.equal(candidateArchive.status, 0, candidateArchive.stderr + candidateArchive.stdout);
+    const baselineArchiveResult = runCli(baseline.cli, archiveDir, ["task", "archive", "0001", "--preview"]);
+    const candidateArchiveResult = runCli(candidateCli, archiveDir, ["task", "archive", "0001", "--preview"]);
+    const baselineArchive = { ...parseArchivePreview(baselineArchiveResult), wallMs: baselineArchiveResult.ms };
+    const candidateArchive = { ...parseArchivePreview(candidateArchiveResult), wallMs: candidateArchiveResult.ms };
 
+    const decisionsEqual = allProjectionsMatch && cardsEqual && verificationDecisionsEqual;
+    const decisions = {
+      cards: cardsEqual,
+      cardsCount: 420,
+      taskProjections: matchingProjections,
+      staleRefusals: staleRefusalCount === 2,
+      zeroValidReruns,
+    };
+    const aggregateMetric = (values, key) => medianInteger(values.map((value) => value[key]));
+    const bulkMetrics = auditSamples.map((sample) => sample.metrics.bulk);
+    const referenceMetrics = auditSamples.map((sample) => sample.metrics.reference);
+    const counters = {
+      filesRead: { reference: aggregateMetric(referenceMetrics, "filesRead"), bulk: aggregateMetric(bulkMetrics, "filesRead") },
+      bytesDecoded: { reference: aggregateMetric(referenceMetrics, "bytesDecoded"), bulk: aggregateMetric(bulkMetrics, "bytesDecoded") },
+      directGitChildren: { reference: aggregateMetric(referenceMetrics, "git"), bulk: aggregateMetric(bulkMetrics, "git") },
+      zeroValidReruns,
+      staleRefusals: staleRefusalCount,
+    };
+    const maxRssKb = Math.max(
+      0,
+      ...auditSamples.flatMap((sample) => [sample.metrics.bulk.maxRssKb, sample.metrics.reference.maxRssKb]),
+      ...Object.values(verificationArms).map((arm) => arm.counts.maxRssKb),
+    );
     const fixtures = {
       ordinaryTasks: REFERENCE_TASKS,
       referenceLaunches: REFERENCE_PROJECTIONS + 1,
@@ -273,9 +485,22 @@ async function measure() {
     };
     const timings = {
       samples: 5,
+      auditSamples: AUDIT_SAMPLES,
       ordering: "alternating",
-      reference: { launches: REFERENCE_PROJECTIONS, concurrency: REFERENCE_CONCURRENCY, wallMs: referenceWall, childMsSum: referenceSum, perProjectionMs: round(referenceSum / REFERENCE_PROJECTIONS) },
-      bulk: { launches: 1, wallMs: bulk.ms },
+      reference: {
+        launches: REFERENCE_PROJECTIONS,
+        concurrency: REFERENCE_CONCURRENCY,
+        wallMs: medianReference,
+        childMsSum: medianReferenceChild,
+        perProjectionMs: round(medianReferenceChild / REFERENCE_PROJECTIONS),
+      },
+      bulk: { launches: 1, wallMs: medianBulk },
+      auditRaw: auditSamples,
+      coldWarm: {
+        coldBulkAuditMs: auditSamples[0]?.bulkMs ?? null,
+        warmBulkAuditMs: auditSamples.length > 1 ? round(distribution(auditSamples.slice(1).map((sample) => sample.bulkMs)).median) : null,
+        basis: "first versus subsequent complete bulk launches on the same prepared fixture; OS file caches were not flushed",
+      },
       pairedInventory: {
         baseline: baselineTimes.length ? distribution(baselineTimes) : null,
         candidate: candidateTimes.length ? distribution(candidateTimes) : null,
@@ -285,42 +510,56 @@ async function measure() {
     const report = {
       protocol: BENCHMARK_PROTOCOL,
       seed: SEED,
-      toolchain: { node: process.version, platform: process.platform, arch: process.arch, pnpm: spawnSync("pnpm", ["--version"], { encoding: "utf8" }).stdout.trim(), git: spawnSync("git", ["--version"], { encoding: "utf8" }).stdout.trim() },
+      toolchain: {
+        node: process.version, platform: process.platform, arch: process.arch,
+        pnpm: spawnSync("pnpm", ["--version"], { encoding: "utf8" }).stdout.trim(),
+        git: spawnSync("git", ["--version"], { encoding: "utf8" }).stdout.trim(),
+      },
       payload,
       fixtures,
       projections: {
         referenceLaunches: REFERENCE_PROJECTIONS + 1,
+        auditSamples: AUDIT_SAMPLES,
         bulkLaunches: 1,
         referenceProjections: REFERENCE_PROJECTIONS,
         matchingProjections,
-        decisionsEqual: true,
-        baselineBulkInspectSupported: false,
+        decisionsEqual,
+        baselineBulkInspectSupported,
       },
       decisions,
-      counters: {
-        filesRead: { reference: REFERENCE_PROJECTIONS * 2, bulk: REFERENCE_TASKS + 3 },
-        bytesDecoded: { reference: REFERENCE_PROJECTIONS * 4_096, bulk: REFERENCE_TASKS * 4_096 },
-        directGitChildren: { reference: 0, bulk: 0 },
-        zeroValidReruns: true,
-        staleRefusals: 1,
+      counters,
+      verification: {
+        staleRefusals: staleRefusalCount,
+        zeroValidReruns,
+        arms: verificationArms,
       },
+      memory: {
+        basis: "maximum child-process maxRSS reported by verification-observer (KiB)",
+        maxRssKb,
+        peakMemoryBytes: maxRssKb * 1024,
+      },
+      gaps: [
+        "Host-wide memory and OS file-cache memory are not measured; peakMemoryBytes is the maximum observed child-process maxRSS only.",
+        "Cold/warm latency reflects the first versus later complete bulk launches on one host without flushing OS caches.",
+        "Hosted CI, network filesystems and multi-host variance are outside local fixture measurements.",
+      ],
       timings,
       archive: {
-        baseline: { status: baselineArchive.status, supported: baselineArchive.status === 0, reason: baselineArchive.status === 0 ? "completed" : "legacy-bounds-or-unsupported" },
-        candidate: { status: candidateArchive.status, supported: true, wallMs: candidateArchive.ms },
+        baseline: baselineArchive,
+        candidate: candidateArchive,
       },
       comparisons: {
-        pairedOrder: ["baseline", "candidate"],
-        payloadBound: true,
-        medianBulkAuditMs: bulk.ms,
-        medianReferenceAuditMs: round(referenceSum / REFERENCE_PROJECTIONS),
-        bulkFasterThanReference: bulk.ms < referenceSum / REFERENCE_PROJECTIONS,
+        pairedOrder: "alternating",
+        payloadBound: payload.baseline.distSha256 !== payload.candidate.distSha256 && payload.candidate.distSha256 === candidateDist.treeHash,
+        medianBulkAuditMs: medianBulk,
+        medianReferenceAuditMs: medianReference,
+        bulkFasterThanReference: medianBulk < medianReference,
       },
-      unsupportedBaselineCases: ["tasks inspect bulk command is absent in v0.6.12; per-task reference projections use the candidate CLI"],
+      unsupportedBaselineCases: baselineBulkInspectSupported ? [] : ["tasks inspect bulk command is absent in v0.6.12; per-task reference projections use the candidate CLI"],
       caveats: [
         "Local disposable fixtures on one host; timings are illustrative, not a universal speedup.",
-        "The baseline v0.6.12 CLI does not implement the bulk tasks inspect command, so reference projections use the candidate per-task path; archive preview completed in both arms on this fixture.",
-        "Reference projection wall uses concurrency four; child durations sum is recorded separately.",
+        "The baseline v0.6.12 CLI does not implement the bulk tasks inspect command, so reference projections use the candidate per-task path.",
+        "The baseline archive preview exits zero but records skip reasons for files over the 1048576-byte limit; support is derived from its decision and skip reasons.",
         "No remote archive, hosted CI, enrollment or deployment is qualified by this report.",
       ],
     };
@@ -334,7 +573,7 @@ async function main() {
   const args = process.argv.slice(2);
   const flag = (name) => { const index = args.indexOf(name); return index >= 0 ? args[index + 1] : undefined; };
   try {
-    const report = await measure();
+    const report = await measure(flag("--prior-ref") ?? "v0.6.12");
     const comparePath = flag("--compare");
     const outputPath = flag("--output");
     if (comparePath) {

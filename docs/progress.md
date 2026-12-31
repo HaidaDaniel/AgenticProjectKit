@@ -21,6 +21,22 @@ commits and local refs, and reject ambiguous or unsupported forms with the
 accepted forms named. Named `0613-0488` core and CLI regressions exercise the
 full verify, review, done, receipt and receipt-check path.
 
+### 0491 · Measured v0.6.13 performance counters and archive decisions
+
+Replaced declared benchmark counters in `scripts/benchmarks/v0613.mjs` with
+observations derived from the existing verification observer and executed
+fixtures. Three alternating complete bulk-versus-reference audit samples
+record elapsed wall time, matching projections, files read, bytes decoded and
+direct Git children; both v0.6.12 and candidate verification arms measure
+stale refusal and valid resume (2 stale refusals, zero valid reruns). The
+v0.6.12 archive preview is classified as `skipped` with 17 over-limit skip
+reasons even though it exits zero; the candidate decides `archive`. Child
+peak memory and first-versus-later bulk latency are measured, remaining
+host-wide and hosted gaps are named explicitly, and the tracked JSON payload
+now binds the corrected dist hash and manifest identity. Named `0613-0491`
+tests prove changed observations and archive decisions change tracked
+comparison outcomes.
+
 ### 0490 · Executed consumer qualification scenarios and control
 
 `scripts/qualify-consumers.mjs` now builds a separate disposable Git fixture

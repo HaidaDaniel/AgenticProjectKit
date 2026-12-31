@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import test from "node:test";
-import { BENCHMARK_PROTOCOL, compareProjection, distribution, verifyTrackedComparison } from "./v0613.mjs";
+import { BENCHMARK_PROTOCOL, compareProjection, distribution, parseArchivePreview, verifyTrackedComparison } from "./v0613.mjs";
+import { hashDirectory } from "../standalone-qualification.mjs";
 
 const tracked = JSON.parse(readFileSync(new URL("../../docs/research/v0613-performance.json", import.meta.url), "utf8"));
 
@@ -51,4 +55,75 @@ test("0613-0479 median/p95 and tracked comparison allow timing variance but reje
   const changedDecision = structuredClone(tracked);
   changedDecision.decisions.cards = false;
   assert.ok(verifyTrackedComparison(tracked, changedDecision).some((issue) => issue.includes("deterministic decisions")));
+});
+
+
+test("0613-0491 every reported counter, archive decision and payload identity is observed and tracked", async () => {
+  const raw = readFileSync(new URL("../../docs/research/v0613-performance.json", import.meta.url), "utf8");
+  assert.doesNotMatch(raw, /\/home\/|\/tmp\/|[A-Za-z]:\\\\|@|example\.invalid|\.agentic\//);
+  const report = JSON.parse(raw);
+  assert.equal(report.projections.matchingProjections, 328);
+  assert.equal(report.projections.auditSamples, 3);
+  assert.equal(report.decisions.cards, true);
+  assert.equal(report.decisions.staleRefusals, true);
+  assert.equal(report.decisions.zeroValidReruns, true);
+  assert.ok(report.counters.filesRead.reference > 0 && report.counters.filesRead.bulk > 0);
+  assert.ok(report.counters.bytesDecoded.reference > 0 && report.counters.bytesDecoded.bulk > 0);
+  assert.ok(Number.isInteger(report.counters.directGitChildren.reference) && report.counters.directGitChildren.reference >= 0);
+  assert.ok(Number.isInteger(report.counters.directGitChildren.bulk) && report.counters.directGitChildren.bulk >= 0);
+  assert.equal(report.counters.staleRefusals, 2);
+  assert.equal(report.counters.zeroValidReruns, true);
+  for (const arm of ["baseline", "candidate"]) {
+    const observed = report.verification.arms[arm];
+    assert.equal(observed.staleRefused, true, arm);
+    assert.equal(observed.validVerified, true, arm);
+    assert.equal(observed.resumeAction, "reuse", arm);
+    assert.equal(observed.resumeVerified, true, arm);
+    assert.equal(observed.resumeLaunches, 0, arm);
+  }
+  assert.equal(report.archive.baseline.exitCode, 0);
+  assert.equal(report.archive.baseline.decision, "skipped");
+  assert.equal(report.archive.baseline.supported, false);
+  assert.ok(report.archive.baseline.skipReasons.length > 0);
+  assert.ok(report.archive.baseline.skipReasons.some((reason) => reason.includes("1048576")));
+  assert.equal(report.archive.candidate.decision, "archive");
+  assert.equal(report.archive.candidate.supported, true);
+  assert.deepEqual(report.archive.candidate.skipReasons, []);
+  assert.ok(report.memory.maxRssKb > 0 && report.memory.peakMemoryBytes === report.memory.maxRssKb * 1024);
+  assert.ok(Number.isFinite(report.timings.coldWarm.coldBulkAuditMs) && Number.isFinite(report.timings.coldWarm.warmBulkAuditMs));
+  assert.ok(Array.isArray(report.gaps) && report.gaps.length >= 2);
+  assert.equal(report.timings.auditRaw.length, 3);
+  assert.ok(report.timings.reference.wallMs > 0 && report.timings.bulk.wallMs > 0);
+  const projectRoot = fileURLToPath(new URL("../../", import.meta.url));
+  const dist = await hashDirectory(join(projectRoot, "dist"));
+  assert.equal(report.payload.candidate.distSha256, dist.treeHash);
+  assert.equal(report.payload.candidate.fileCount, dist.fileCount);
+  const manifest = readFileSync(join(projectRoot, "package.json"));
+  assert.equal(report.payload.candidate.manifestSha256, createHash("sha256").update(manifest).digest("hex"));
+});
+
+test("0613-0491 changed observations and archive decisions change tracked comparison outcomes", () => {
+  const tracked = JSON.parse(readFileSync(new URL("../../docs/research/v0613-performance.json", import.meta.url), "utf8"));
+  const measured = structuredClone(tracked);
+  assert.deepEqual(verifyTrackedComparison(tracked, measured), []);
+  const counterChanged = structuredClone(tracked);
+  counterChanged.counters.filesRead.bulk += 1;
+  assert.ok(verifyTrackedComparison(tracked, counterChanged).some((issue) => issue.includes("counter")));
+  const verificationChanged = structuredClone(tracked);
+  verificationChanged.verification.arms.candidate.staleRefused = false;
+  assert.ok(verifyTrackedComparison(tracked, verificationChanged).some((issue) => issue.includes("verification")));
+  const decisionsChanged = structuredClone(tracked);
+  decisionsChanged.decisions.zeroValidReruns = false;
+  assert.ok(verifyTrackedComparison(tracked, decisionsChanged).some((issue) => issue.includes("decisions")));
+  const archiveChanged = structuredClone(tracked);
+  archiveChanged.archive.baseline = { ...archiveChanged.archive.baseline, decision: "archive", supported: true, skipReasons: [] };
+  assert.ok(verifyTrackedComparison(tracked, archiveChanged).some((issue) => issue.includes("archive")));
+  const baselineSkip = parseArchivePreview({ status: 0, stdout: "Archive preview\n  Skip reason: Archive reference scan cannot inspect bin/blob.bin; file exceeds the 1048576-byte safety limit.\n" });
+  assert.equal(baselineSkip.decision, "skipped");
+  assert.equal(baselineSkip.supported, false);
+  assert.equal(baselineSkip.skipReasons.length, 1);
+  const candidateArchive = parseArchivePreview({ status: 0, stdout: "Archive preview\n  Decision: archive\n" });
+  assert.equal(candidateArchive.decision, "archive");
+  assert.equal(candidateArchive.supported, true);
+  assert.deepEqual(candidateArchive.skipReasons, []);
 });

@@ -1,11 +1,30 @@
 // Local preload for a single measured APK process. No inspector listener or trace files.
 import { createHook } from "node:async_hooks";
+import fs from "node:fs";
+import fsp from "node:fs/promises";
 import { subscribe } from "node:diagnostics_channel";
 import { Session } from "node:inspector/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { basename } from "node:path";
 import { pathToFileURL } from "node:url";
 
-const counts = { git: 0, fsPromises: 0, parses: null, hashCalls: null, intervals: [] };
+const counts = { git: 0, fsPromises: 0, filesRead: 0, bytesDecoded: 0, maxRssKb: 0, parses: null, hashCalls: null, intervals: [] };
+const byteLength = (value) => typeof value === "string" ? Buffer.byteLength(value) : Buffer.isBuffer(value) ? value.length : ArrayBuffer.isView(value) ? value.byteLength : 0;
+const readFileAsync = fsp.readFile;
+fsp.readFile = async (...args) => {
+  const value = await readFileAsync(...args);
+  counts.filesRead += 1;
+  counts.bytesDecoded += byteLength(value);
+  return value;
+};
+const readFileSync = fs.readFileSync;
+fs.readFileSync = (...args) => {
+  const value = readFileSync(...args);
+  counts.filesRead += 1;
+  counts.bytesDecoded += byteLength(value);
+  return value;
+};
+syncBuiltinESMExports();
 const tasks = new URL("../core/tasks/index.js", pathToFileURL(process.argv[1])).href;
 const session = new Session();
 session.connect();
@@ -31,6 +50,7 @@ const hook = createHook({ init(_id, type) { if (type === "FSREQPROMISE") counts.
 hook.enable();
 
 process.once("beforeExit", async () => {
+  counts.maxRssKb = process.resourceUsage().maxRSS;
   hook.disable();
   const { result } = await session.post("Profiler.takePreciseCoverage");
   session.disconnect();
