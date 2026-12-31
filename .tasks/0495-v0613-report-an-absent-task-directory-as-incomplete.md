@@ -1,7 +1,7 @@
 # Task 0495 - v0.6.13 Report an absent task directory as an incomplete comparison
 
-State: todo
-Owner: none
+State: done
+Owner: opencode-v0613-impl
 Mode: maintenance
 Lane: maintenance
 Scope: tasks,cli
