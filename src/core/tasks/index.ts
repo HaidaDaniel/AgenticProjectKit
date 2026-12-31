@@ -831,9 +831,11 @@ export function parseTaskMarkdown(markdown: string): ProjectTask {
   const modeValue = readRequiredMetadata(lines, "Mode", issues);
   const riskValue = readRequiredMetadata(lines, "Risk", issues);
   const dependsOnValue = readRequiredMetadata(lines, "Depends on", issues);
-  const parsedDependencies = parseDependencySpecs(parseCsv(dependsOnValue));
-  issues.push(...parsedDependencies.issues);
   const state = requireOneOf(stateValue, TASK_STATES, "State", issues);
+  const parsedDependencies = parseDependencySpecs(parseCsv(dependsOnValue), {
+    allowLegacyTerminal: state === "done" || state === "canceled",
+  });
+  issues.push(...parsedDependencies.issues);
   const mode = requireOneOf(modeValue, TASK_MODES, "Mode", issues);
   const sections = parseSections(lines, issues);
   const scope = lines.some((line) => line.startsWith("Scope:"))

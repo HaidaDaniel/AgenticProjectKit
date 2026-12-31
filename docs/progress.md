@@ -21,6 +21,10 @@ commits and local refs, and reject ambiguous or unsupported forms with the
 accepted forms named. Named `0613-0488` core and CLI regressions exercise the
 full verify, review, done, receipt and receipt-check path.
 
+### 0494 · Keep legacy dependency text readable on terminal cards
+
+Historical done and canceled cards whose `Depends on` metadata contains v0.6.12 free-form text such as `0001 (see notes)` or `ext:9` now remain readable instead of failing every task command with an invalid task file. Their tokens, rendering and contract hashes match v0.6.12. Active cards, task creation and recognizable malformed outcome annotations remain strict, and active annotations such as `<id>:maybe` still fail parsing and cannot be claimed. Named `0613-0494` core and CLI tests cover both reproduction cards, the matching v0.6.12 hashes, a plain card, and strict active-card refusal.
+
 ### 0491 · Measured v0.6.13 performance counters and archive decisions
 
 Replaced declared benchmark counters in `scripts/benchmarks/v0613.mjs` with

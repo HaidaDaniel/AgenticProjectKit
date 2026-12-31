@@ -12,19 +12,38 @@ export interface ParsedDependencySpecs {
   issues: string[];
 }
 
+export interface ParseDependencySpecOptions {
+  /** Historical done/canceled cards may contain v0.6.12 free-form dependency text. */
+  allowLegacyTerminal?: boolean;
+}
+
+function looksLikeOutcomeAnnotation(token: string): boolean {
+  const parts = token.split(":");
+  if (parts.length !== 2) return false;
+  const [id, outcome] = parts;
+  return Boolean(id && !/\s/.test(id) && /^[A-Za-z][A-Za-z0-9_-]*$/.test(outcome ?? ""));
+}
+
 /**
  * Parse existing dependency-edge tokens. Legacy `id` tokens keep done-only
  * semantics; `id:qualified|rejected|inconclusive` adds an explicit outcome
  * requirement. Annotated duplicate edges are rejected rather than silently
  * overwritten or treated as two different requirements.
  */
-export function parseDependencySpecs(tokens: readonly string[]): ParsedDependencySpecs {
+export function parseDependencySpecs(
+  tokens: readonly string[],
+  options: ParseDependencySpecOptions = {},
+): ParsedDependencySpecs {
   const dependsOn: string[] = [];
   const requirements: Record<string, TaskOutcome> = {};
   const issues: string[] = [];
   const annotated = new Map<string, TaskOutcome>();
   for (const token of tokens) {
     if (!token) continue;
+    if (options.allowLegacyTerminal && !looksLikeOutcomeAnnotation(token)) {
+      dependsOn.push(token);
+      continue;
+    }
     const parts = token.split(":");
     if (parts.length > 2) {
       issues.push(`Dependency edge ${JSON.stringify(token)} is malformed; use <task-id> or <task-id>:<qualified|rejected|inconclusive>.`);

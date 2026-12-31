@@ -28,7 +28,7 @@ import {
   type WorkspaceRecord,
 } from "../core/workspaces/index.js";
 import { acquireTaskReservation, forceReleaseTaskReservation, releaseTaskReservation } from "../core/workspaces/reservations.js";
-import { appendTaskEvidence, captureTaskEvidenceSubject, parseTaskContractSnapshot, parseTaskMarkdown, projectTaskGateJson, taskContractSnapshot, type TaskCompletionGateResult, type TaskEvidenceCandidateSubject } from "../core/tasks/index.js";
+import { appendTaskEvidence, captureTaskEvidenceSubject, parseTaskContractSnapshot, parseTaskMarkdown, projectTaskGateJson, taskContractHash, taskContractSnapshot, type TaskCompletionGateResult, type TaskEvidenceCandidateSubject } from "../core/tasks/index.js";
 import {
   PUBLIC_COMMANDS,
   renderCliHelp,
@@ -8544,5 +8544,89 @@ test("0613-0488 CLI shell-only verification reaches verified receipt and resolve
     assert.ok(missingPrefixJson.issues.some((issue) => /missing or unsupported/i.test(issue)));
     assert.equal(missingPrefixJson.issues.some((issue) => /ambiguous/i.test(issue)), false);
     await rm(receiptPath);
+  });
+});
+
+
+test("0613-0494 CLI keeps legacy dependency text readable on archived terminal cards and refuses active annotations", { timeout: 90_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    await initGitRepo(directory);
+    const git = async (...args: string[]) => { await execFileAsync("git", args, { cwd: directory }); };
+    const task = (id: string, state: string, owner: string, depends: string) => `# Task ${id} - Legacy ${id}
+
+State: ${state}
+Owner: ${owner}
+Mode: maintenance
+Lane: maintenance
+Scope: docs
+Risk: low
+Parallel: false
+Depends on: ${depends}
+Tags: none
+
+## Goal
+
+Read legacy dependency text.
+
+## Context files
+
+- README.md
+
+## Files allowed to edit
+
+- docs/progress.md
+
+## Files forbidden to edit
+
+- package.json
+
+## Steps
+
+1. Read.
+
+## Acceptance criteria
+
+- Works.
+
+## Verification commands
+
+- true
+
+## Documentation updates
+
+- docs/progress.md
+
+## Notes
+
+- Legacy.
+`;
+    await mkdir(join(directory, ".tasks", "archive"), { recursive: true });
+    const legacyCard = task("0001", "done", "owner-a", "0001 (see notes)");
+    const extCard = task("0002", "done", "owner-a", "ext:9");
+    const activeCard = task("0003", "todo", "none", "none");
+    await writeFile(join(directory, ".tasks", "archive", "0001-legacy.md"), legacyCard);
+    await writeFile(join(directory, ".tasks", "archive", "0002-ext.md"), extCard);
+    await writeFile(join(directory, ".tasks", "0003-active.md"), activeCard);
+    await git("add", ".");
+    await git("commit", "--quiet", "-m", "legacy dependency cards");
+    assert.equal(taskContractHash(parseTaskMarkdown(legacyCard)), "778a48f1dcec92930a66ca122995082a38f236141b4a7806dfcba98879f62824");
+    assert.equal(taskContractHash(parseTaskMarkdown(extCard)), "10bc4a9c6e67abbad36d9f1f7e4b93a17863b3ef0a9ba3e6067f65b43d950568");
+    assert.equal(taskContractHash(parseTaskMarkdown(activeCard)), "0e0f5b93d6c9f53957d08e7c2418c3d7300a4068ca143453aa819504caab20cf");
+    const all = await runCli(["tasks", "--all", "--json"], directory);
+    assert.equal(all.exitCode, 0, all.stderr + all.stdout);
+    const rows = JSON.parse(all.stdout) as Array<{ id: string }>;
+    assert.deepEqual(rows.map((row) => row.id).sort(), ["0001", "0002", "0003"]);
+    const next = await runCli(["next-task"], directory);
+    assert.equal(next.exitCode, 0, next.stderr + next.stdout);
+    assert.match(next.stdout, /Task: 0003/);
+    const registered = await runCli(["agent", "register", "--id", "owner-a", "--platform", "opencode", "--model", "fixture"], directory);
+    assert.equal(registered.exitCode, 0, registered.stderr + registered.stdout);
+    await writeFile(join(directory, ".tasks", "0003-active.md"), task("0003", "todo", "none", "0001:maybe"));
+    const brokenAll = await runCli(["tasks", "--all"], directory);
+    assert.equal(brokenAll.exitCode, 1);
+    assert.match(brokenAll.stderr + brokenAll.stdout, /Invalid task file|outcome/i);
+    const claimed = await runCli(["claim", "0003", "--owner", "owner-a"], directory);
+    assert.equal(claimed.exitCode, 1);
+    assert.match(claimed.stderr + claimed.stdout, /Invalid task file|outcome/i);
   });
 });

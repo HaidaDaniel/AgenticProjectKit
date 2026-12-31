@@ -24814,3 +24814,86 @@ test("0613-0488 shell-only verification records APK identity for receipts and re
     assert.equal(tip.length, 40);
   });
 });
+
+test("0613-0494 legacy free-form dependency text keeps v0.6.12 contract hashes on terminal cards", async () => {
+  const card = (depends: string, state = "done") => `# Task 0007 - Legacy dependency text
+
+State: ${state}
+Owner: ${state === "todo" ? "none" : "owner-a"}
+Mode: maintenance
+Lane: maintenance
+Scope: docs
+Risk: low
+Parallel: false
+Depends on: ${depends}
+Tags: none
+
+## Goal
+
+Read legacy dependency text.
+
+## Context files
+
+- README.md
+
+## Files allowed to edit
+
+- docs/progress.md
+
+## Files forbidden to edit
+
+- package.json
+
+## Steps
+
+1. Read.
+
+## Acceptance criteria
+
+- Works.
+
+## Verification commands
+
+- true
+
+## Documentation updates
+
+- docs/progress.md
+
+## Notes
+
+- Legacy.
+`;
+  const annotated = parseTaskMarkdown(card("0001 (see notes),ext:9"));
+  assert.deepEqual(annotated.dependsOn, ["0001 (see notes)", "ext:9"]);
+  assert.equal(taskContractHash(annotated), "a806a92ad2c62bc6fcf8c18a4965f2cd3c71d7c82740fc07daf3ba69a65b7ec5");
+  assert.match(renderTaskMarkdown(annotated), /^Depends on: 0001 \(see notes\),ext:9$/m);
+  const ext = parseTaskMarkdown(card("ext:9", "canceled"));
+  assert.deepEqual(ext.dependsOn, ["ext:9"]);
+  assert.equal(taskContractHash(ext), "3cffc92ed828648673d3f58807016e17cd9d172821a459775484d708dc833572");
+  const plain = parseTaskMarkdown(card("0001"));
+  assert.deepEqual(plain.dependsOn, ["0001"]);
+  assert.equal(taskContractHash(plain), "3d8817e98d1e9cacde7c7d92eb4e0a7d0f2ee4a4e1dea4df790abce4d2c360b9");
+
+  for (const malformed of ["0001 (see notes)", "ext:9", "0001:maybe", "0001:qualified:extra"]) {
+    assert.throws(() => parseTaskMarkdown(card(malformed, "todo")), /Invalid task file|Dependency|outcome/i, malformed);
+  }
+  await withTempDirectory(async (directory) => {
+    const git = async (...args: string[]) => { await execFileAsync("git", args, { cwd: directory }); };
+    await git("init", "--quiet");
+    await git("config", "user.email", "codex@example.test");
+    await git("config", "user.name", "Codex");
+    await mkdir(join(directory, ".tasks"), { recursive: true });
+    const active = card("0001:maybe", "todo").replace("# Task 0007", "# Task 0007");
+    await writeTaskFile(join(directory, ".tasks", "0007-active.md"), parseTaskMarkdown(card("0001:qualified", "todo")));
+    await writeFile(join(directory, ".tasks", "0007-active.md"), active);
+    await git("add", ".");
+    await git("commit", "--quiet", "-m", "active malformed outcome");
+    await registerAgent(directory, { id: "owner-a", developer: "alice", platform: "opencode", model: "m1" });
+    await assert.rejects(() => claimTask({ rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" }), /Invalid task file|outcome|dependency/i);
+    await assert.rejects(() => createTask(directory, ".tasks", {
+      ...TASK, dependsOn: ["0001:maybe"], contextFiles: ["README.md"], forbiddenFiles: [], verificationCommands: [],
+      title: "Strict active create", scope: ["docs"], allowedFiles: ["README.md"],
+    }), /Dependency validation failed|unknown outcome/i);
+  });
+});
