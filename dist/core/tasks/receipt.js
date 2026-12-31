@@ -201,8 +201,10 @@ function validateReceiptShape(raw) {
     }
     return { receipt: raw, issues, digest: "ok" };
 }
+const FULL_COMMIT = /^[0-9a-f]{40}$/;
+const ABBREVIATED_COMMIT = /^[0-9a-f]{4,39}$/;
 function resolveReceiptRevision(git, input) {
-    if (/^[0-9a-f]{40}$/.test(input)) {
+    if (FULL_COMMIT.test(input)) {
         try {
             const type = git(["cat-file", "-t", input]).toString("utf8").trim();
             return { sha: type === "commit" ? input : null, ambiguous: false };
@@ -218,7 +220,7 @@ function resolveReceiptRevision(git, input) {
     for (const ref of refs) {
         try {
             const fields = git(["for-each-ref", "--format=%(objectname)%00%(objecttype)", ref]).toString("utf8").trim().split("\0");
-            if (fields.length === 2 && /^[0-9a-f]{40}$/.test(fields[0]) && fields[1] === "commit")
+            if (fields.length === 2 && FULL_COMMIT.test(fields[0]) && fields[1] === "commit")
                 candidates.set(ref, fields[0]);
         }
         catch {
@@ -230,6 +232,34 @@ function resolveReceiptRevision(git, input) {
         return { sha: null, ambiguous: true };
     if (unique.size === 1)
         return { sha: [...unique][0], ambiguous: false };
+    if (input === "HEAD") {
+        try {
+            const resolved = git(["rev-parse", "--verify", "--end-of-options", "HEAD^{commit}"]).toString("utf8").trim();
+            return FULL_COMMIT.test(resolved) ? { sha: resolved, ambiguous: false } : { sha: null, ambiguous: false };
+        }
+        catch {
+            return { sha: null, ambiguous: false };
+        }
+    }
+    if (ABBREVIATED_COMMIT.test(input)) {
+        try {
+            const matches = git(["rev-parse", "--disambiguate", input], undefined, 64 * 1024)
+                .toString("utf8")
+                .split("\n")
+                .map((line) => line.trim())
+                .filter((line) => FULL_COMMIT.test(line));
+            if (matches.length > 1)
+                return { sha: null, ambiguous: true };
+            if (matches.length === 0)
+                return { sha: null, ambiguous: false };
+            const oid = matches[0];
+            const type = git(["cat-file", "-t", oid]).toString("utf8").trim();
+            return { sha: type === "commit" ? oid : null, ambiguous: false };
+        }
+        catch {
+            return { sha: null, ambiguous: true };
+        }
+    }
     return { sha: null, ambiguous: false };
 }
 function taskAtRevision(git, commit, taskId, taskDirectory) {
@@ -305,17 +335,17 @@ export async function checkTaskCompletionReceipt(rootDirectory, rawReceipt, opti
     if (options.branch) {
         const branch = resolveReceiptRevision(git, options.branch);
         if (branch.ambiguous)
-            issues.push("Branch selection is ambiguous; supply an exact full commit.");
+            issues.push("Branch selection is ambiguous; supply an exact full commit, HEAD, an unambiguous abbreviated commit, or a local branch, remote, or tag ref.");
         else if (!branch.sha)
-            issues.push("Branch source is missing.");
+            issues.push("Branch source is missing or unsupported; supply HEAD, an exact full commit, an unambiguous abbreviated commit, or a local branch, remote, or tag ref.");
         else
             requested = branch.sha;
     }
     const revision = resolveReceiptRevision(git, requested);
     if (revision.ambiguous)
-        issues.push("Local revision is ambiguous; supply an exact full commit.");
-    if (!revision.sha)
-        issues.push("Local revision or source object is missing.");
+        issues.push("Local revision is ambiguous; supply an exact full commit, HEAD, an unambiguous abbreviated commit, or a local branch, remote, or tag ref.");
+    else if (!revision.sha)
+        issues.push("Local revision or source object is missing or unsupported; supply an exact full commit, HEAD, an unambiguous abbreviated commit, or a local branch, remote, or tag ref.");
     const warnings = [];
     const project = revision.sha ? readCommittedProject(git, revision.sha) : undefined;
     if (project?.status === "missing") {

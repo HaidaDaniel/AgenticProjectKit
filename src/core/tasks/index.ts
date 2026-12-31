@@ -33,6 +33,7 @@ import {
 } from "./evidence.js";
 import {
   TASK_APK_OPERATIONS,
+  currentApkIdentity,
   runTaskApkOperation,
   type TaskApkOperation,
   type TaskApkOperationRunner,
@@ -9666,6 +9667,7 @@ async function verifyAdmittedTask(options: TaskVerifyOptions): Promise<TaskVerif
   if (!Number.isInteger(maxOutputBytes) || maxOutputBytes < MIN_TASK_OUTPUT_CAPTURE_BYTES || maxOutputBytes > MAX_TASK_OUTPUT_CAPTURE_BYTES) {
     throw new Error(`maxOutputBytes must be an integer between ${MIN_TASK_OUTPUT_CAPTURE_BYTES} and ${MAX_TASK_OUTPUT_CAPTURE_BYTES}; set --max-output-bytes.`);
   }
+  let shellApkIdentity: string | undefined;
   for (const check of checks) {
     // Revalidate immediately before each command: a prior check can replace the
     // .agentic/verify directory or the log with a symlink or hardlink alias.
@@ -9716,8 +9718,12 @@ async function verifyAdmittedTask(options: TaskVerifyOptions): Promise<TaskVerif
           exitCode = operationResult.exitCode;
           resolvedApkIdentity = operationResult.resolvedApkIdentity;
         } else if (options.runCommand) {
+          shellApkIdentity ??= await currentApkIdentity();
+          resolvedApkIdentity = shellApkIdentity;
           exitCode = await options.runCommand(check.command!);
         } else {
+          shellApkIdentity ??= await currentApkIdentity();
+          resolvedApkIdentity = shellApkIdentity;
           usedDefaultRunner = true;
           const execution = await runTaskCommand(options.rootDirectory, check.command!, {
             runId,

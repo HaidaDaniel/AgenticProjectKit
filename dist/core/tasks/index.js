@@ -16,7 +16,7 @@ import { appendRunLog, listAgents, readAuthoritativeRunLog, requireAgent } from 
 import { resolveContainedAgenticPath, resolveContainedRepositoryPath, repositoryRelativeDirectoryIssue } from "../config/paths.js";
 import { readAgenticConfigFile } from "../config/index.js";
 import { appendTaskEvidence, validCompletionExclusions, compareTaskEvidenceFreshness, readTaskEvidence, readTaskEvidenceWithSources, TASK_EVIDENCE_COMMAND_MAX_LENGTH, TASK_EVIDENCE_REFERENCE_MAX_LENGTH, TASK_EVIDENCE_SUMMARY_MAX_LENGTH, } from "./evidence.js";
-import { TASK_APK_OPERATIONS, runTaskApkOperation, } from "./apk-verification.js";
+import { TASK_APK_OPERATIONS, currentApkIdentity, runTaskApkOperation, } from "./apk-verification.js";
 import { captureTaskCompletionCandidate, evaluateTaskCompletionGate, validForeignCompletionEvidence } from "./gate.js";
 import { taskEvidenceCategoryBlockers, taskEvidenceCategoryRemediation } from "./policy.js";
 import { LifecycleInputChanged, assertLifecycleCheckoutRoot, assertLifecycleSourceInventory, lifecycleGitArgs, lifecycleGitEnvironment, listLifecycleSources, readLifecycleTextFiles, rejectGitAuthorityOverrides, requireCompleteGitHistory, requireLifecycleCheckoutRoot, } from "../repository/lifecycle-sources.js";
@@ -8270,6 +8270,7 @@ async function verifyAdmittedTask(options) {
     if (!Number.isInteger(maxOutputBytes) || maxOutputBytes < MIN_TASK_OUTPUT_CAPTURE_BYTES || maxOutputBytes > MAX_TASK_OUTPUT_CAPTURE_BYTES) {
         throw new Error(`maxOutputBytes must be an integer between ${MIN_TASK_OUTPUT_CAPTURE_BYTES} and ${MAX_TASK_OUTPUT_CAPTURE_BYTES}; set --max-output-bytes.`);
     }
+    let shellApkIdentity;
     for (const check of checks) {
         // Revalidate immediately before each command: a prior check can replace the
         // .agentic/verify directory or the log with a symlink or hardlink alias.
@@ -8325,9 +8326,13 @@ async function verifyAdmittedTask(options) {
                     resolvedApkIdentity = operationResult.resolvedApkIdentity;
                 }
                 else if (options.runCommand) {
+                    shellApkIdentity ??= await currentApkIdentity();
+                    resolvedApkIdentity = shellApkIdentity;
                     exitCode = await options.runCommand(check.command);
                 }
                 else {
+                    shellApkIdentity ??= await currentApkIdentity();
+                    resolvedApkIdentity = shellApkIdentity;
                     usedDefaultRunner = true;
                     const execution = await runTaskCommand(options.rootDirectory, check.command, {
                         runId,

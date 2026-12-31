@@ -3342,3 +3342,24 @@ checks, collaboration and consumer matrices, and committed dist parity.
 Receipts remain outside the payload. No tag, hosted mutation, stable
 promotion or supervised pin change is part of this decision; publication,
 tagging and promotion remain separate operator-authorized tasks 0481–0483.
+
+
+## ADR-0170 - Record APK process identity for shell verification evidence and resolve explicit receipt revisions
+
+Verification evidence now records the running APK package identity
+(`<name>@<version>:current-process`) on executed shell checks as well as
+builtin APK operations. The value is resolved from the loaded package
+manifest by the APK process that runs verification; it is not read from a PATH
+launcher, environment shim or a later invocation. Completion receipts derive
+build identity only from recorded verification evidence, so a task with only
+shell checks can reach a verified receipt with the matching identity and is
+refused with a different one. Existing records without a recorded identity
+remain unavailable and are never backfilled from the current launcher. The
+optional `resolvedApkIdentity` field is accepted by v0.6.12 evidence readers
+on any record independent of `apkOperation`, so newer shell evidence remains
+readable by that older reader; older writers simply do not emit the field.
+
+Receipt revision checks accept an exact full commit, `HEAD`, an unambiguous
+abbreviated commit, or an existing local branch, remote or tag ref. Ambiguous
+abbreviated commits and unsupported expressions such as revision ranges are
+rejected with an actionable message naming the accepted forms.

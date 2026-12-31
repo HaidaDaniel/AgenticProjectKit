@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 export const TASK_APK_OPERATIONS = ["lint", "doctor", "sync-check", "status"];
-async function currentApkIdentity() {
+export async function currentApkIdentity() {
     const packagePath = resolve(dirname(fileURLToPath(import.meta.url)), "../../..", "package.json");
     let packageValue;
     try {

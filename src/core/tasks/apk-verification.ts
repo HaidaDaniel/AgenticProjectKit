@@ -15,7 +15,7 @@ export type TaskApkOperationRunner = (
   operation: TaskApkOperation,
 ) => Promise<TaskApkOperationResult>;
 
-async function currentApkIdentity(): Promise<string> {
+export async function currentApkIdentity(): Promise<string> {
   const packagePath = resolve(dirname(fileURLToPath(import.meta.url)), "../../..", "package.json");
   let packageValue: unknown;
   try {

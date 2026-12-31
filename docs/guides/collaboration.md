@@ -144,15 +144,22 @@ apk task receipt check receipt.json --rev <full-local-revision> \
 Export reads the selected task and candidate evidence only. Check verifies the
 canonical digest, allowlisted schema, exact local revision, task contract
 match, reviewed-SHA ancestry, current review, required check proof, gate and
-the independently supplied build identity. It reports missing sources or
-cards, changed digests, ambiguous branch/revision resolution, stale reviews
-and unavailable historical build identity; a later HEAD with unchanged task
-content can validate contract identity while the reviewed SHA remains
-historical. The current launcher alone is never treated as proof of the
-historical build identity. `remoteFreshness` is never claimed. Check exits
-nonzero unless the receipt is fully verified; it never mutates the repository
-or creates an automatic reporting channel. Old worker and snapshot readers
-remain unchanged.
+the independently supplied build identity. The revision selector accepts an
+exact full commit, `HEAD`, an unambiguous abbreviated commit, or an existing
+local branch, remote or tag ref; ambiguous prefixes and unsupported
+expressions are rejected with a message naming the accepted forms. Shell
+verification checks execute under the APK process and record that loaded
+package identity alongside builtin APK operation evidence, so a shell-only
+completed task can produce a verified receipt. Evidence recorded without an
+identity stays unavailable and is never inferred from a current launcher. It
+reports missing sources or cards, changed digests, ambiguous branch/revision
+resolution, stale reviews and unavailable historical build identity; a later
+HEAD with unchanged task content can validate contract identity while the
+reviewed SHA remains historical. The current launcher alone is never treated
+as proof of the historical build identity. `remoteFreshness` is never
+claimed. Check exits nonzero unless the receipt is fully verified; it never
+mutates the repository or creates an automatic reporting channel. Old worker
+and snapshot readers remain unchanged.
 
 ## Publish a development snapshot manually
 

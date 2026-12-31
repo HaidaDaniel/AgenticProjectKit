@@ -8079,6 +8079,14 @@ test("0613-0475 CLI exports redacted receipt to stdout and checks digest, revisi
     const candidateSha = (await git("rev-parse", "HEAD")).stdout.trim();
     const verified = await runCli(["task", "verify", "0001", "--owner", "secret-owner"], directory);
     assert.equal(verified.exitCode, 0, verified.stderr + verified.stdout);
+    const historicalEvidencePath = join(directory, ".agentic/evidence.jsonl");
+    const historicalEvidence = (await readFile(historicalEvidencePath, "utf8")).split("\n").map((line) => {
+      if (!line.trim()) return line;
+      const record = JSON.parse(line) as Record<string, unknown>;
+      delete record.resolvedApkIdentity;
+      return JSON.stringify(record);
+    }).join("\n");
+    await writeFile(historicalEvidencePath, historicalEvidence, "utf8");
     const done = await runCli(["done", "0001", "--owner", "secret-owner"], directory);
     assert.equal(done.exitCode, 0, done.stderr + done.stdout);
     await git("add", "--", ".tasks/0001-receipt.md");
@@ -8432,6 +8440,101 @@ test("0613-0487 CLI task receipt check reads configured task directories for act
     const invalidJson = JSON.parse(checkedInvalid.stdout) as { verified: boolean; issues: string[] };
     assert.equal(invalidJson.verified, false);
     assert.ok(invalidJson.issues.some((issue) => /invalid/i.test(issue) && /unresolved/i.test(issue)));
+    await rm(receiptPath);
+  });
+});
+
+test("0613-0488 CLI shell-only verification reaches verified receipt and resolves HEAD and abbreviated revisions", { timeout: 180_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    const git = async (...args: string[]) => { await execFileAsync("git", args, { cwd: directory }); };
+    const sha = async (ref = "HEAD") => (await execFileAsync("git", ["rev-parse", ref], { cwd: directory })).stdout.trim();
+    await git("init", "--quiet");
+    await git("config", "user.email", "codex@example.test");
+    await git("config", "user.name", "Codex");
+    await mkdir(join(directory, ".agentic"), { recursive: true });
+    await mkdir(join(directory, ".tasks"), { recursive: true });
+    await mkdir(join(directory, "src"), { recursive: true });
+    await writeFile(join(directory, ".gitignore"), ".agentic/\n.tasks/.apk.lock\n");
+    await writeFile(join(directory, ".agentic/config.json"), JSON.stringify({ schemaVersion: 2, projectName: "CLI Shell Receipt", taskDirectory: ".tasks" }));
+    await writeFile(join(directory, "README.md"), "receipt\n");
+    const card = [
+      "# Task 0001 - Shell Receipt", "", "State: todo", "Owner: none", "Mode: maintenance", "Lane: maintenance",
+      "Scope: docs", "Risk: high", "Parallel: false", "Depends on: none", "Tags: none", "",
+      "## Goal", "", "Shell-only receipt.", "", "## Context files", "", "- README.md", "",
+      "## Files allowed to edit", "", "- src/**", "", "## Files forbidden to edit", "", "- package.json", "",
+      "## Steps", "", "1. Change source.", "", "## Acceptance criteria", "", "- It works.", "",
+      "## Verification", "", '- {"id":"shell-check","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"true","evidenceRef":"docs/progress.md"}', "",
+      "## Documentation updates", "", "- docs/progress.md", "", "## Notes", "", "- none", "",
+    ].join("\n");
+    await writeFile(join(directory, ".tasks/0001-shell.md"), card);
+    await git("add", ".gitignore", "README.md", ".tasks/0001-shell.md");
+    await git("add", "-f", ".agentic/config.json");
+    await git("commit", "--quiet", "-m", "initial");
+    for (const args of [
+      ["agent", "register", "--id", "owner-a", "--platform", "opencode", "--model", "fixture"],
+      ["agent", "register", "--id", "reviewer-a", "--platform", "opencode", "--model", "fixture"],
+      ["claim", "0001", "--owner", "owner-a"],
+    ]) {
+      const result = await runCli(args, directory);
+      assert.equal(result.exitCode, 0, result.stderr + result.stdout);
+    }
+    await writeFile(join(directory, "src/shell.ts"), "export const shell = true;\n");
+    await git("add", "src/shell.ts");
+    await git("commit", "--quiet", "-m", "candidate");
+    const candidateSha = await sha();
+    const pkg = JSON.parse(await readFile(join(process.cwd(), "package.json"), "utf8")) as { name: string; version: string };
+    const expectedIdentity = `${pkg.name}@${pkg.version}:current-process`;
+    const verified = await runCli(["task", "verify", "0001", "--owner", "owner-a", "--profile", "all"], directory);
+    assert.equal(verified.exitCode, 0, verified.stderr + verified.stdout);
+    const evidenceLines = (await readFile(join(directory, ".agentic/evidence.jsonl"), "utf8")).trim().split("\n").map((line) => JSON.parse(line) as { taskId: string; checkId?: string; resolvedApkIdentity?: string });
+    const checkEvidence = evidenceLines.find((record) => record.taskId === "0001" && record.checkId === "shell-check");
+    assert.equal(checkEvidence?.resolvedApkIdentity, expectedIdentity);
+    const reviewPrompt = await runCli(["review", "0001", "--reviewer", "reviewer-a", "--prompt"], directory);
+    assert.equal(reviewPrompt.exitCode, 0, reviewPrompt.stderr + reviewPrompt.stdout);
+    const reviewRunId = /Review run: (review-\S+)/.exec(reviewPrompt.stdout)?.[1];
+    assert.ok(reviewRunId, reviewPrompt.stdout);
+    const review = await runCli(["review", "0001", "--reviewer", "reviewer-a", "--review-run", reviewRunId!, "--result", "pass"], directory);
+    assert.equal(review.exitCode, 0, review.stderr + review.stdout);
+    const done = await runCli(["done", "0001", "--owner", "owner-a"], directory);
+    assert.equal(done.exitCode, 0, done.stderr + done.stdout);
+    await git("add", ".tasks/0001-shell.md");
+    await git("commit", "--quiet", "-m", "done lifecycle");
+    const tip = await sha();
+    const exported = await runCli(["task", "receipt", "0001"], directory);
+    assert.equal(exported.exitCode, 0, exported.stderr + exported.stdout);
+    const receipt = JSON.parse(exported.stdout) as {
+      status: string; candidate: { reviewedSha: string }; build: { status: string; identity: string | null };
+    };
+    assert.equal(receipt.status, "observed");
+    assert.equal(receipt.candidate.reviewedSha, candidateSha);
+    assert.equal(receipt.build.status, "observed");
+    assert.equal(receipt.build.identity, expectedIdentity);
+    const receiptPath = join(directory, "tmp-shell-receipt.json");
+    await writeFile(receiptPath, exported.stdout);
+    for (const rev of [tip, "HEAD", tip.slice(0, 7)]) {
+      const checked = await runCli([
+        "task", "receipt", "check", "tmp-shell-receipt.json", "--rev", rev, "--identity", expectedIdentity, "--json",
+      ], directory);
+      assert.equal(checked.exitCode, 0, `${rev}: ${checked.stderr}${checked.stdout}`);
+      const checkedJson = JSON.parse(checked.stdout) as { verified: boolean; identity: { matches: boolean }; contract: { matches: boolean } };
+      assert.equal(checkedJson.verified, true, rev);
+      assert.equal(checkedJson.identity.matches, true, rev);
+      assert.equal(checkedJson.contract.matches, true, rev);
+    }
+    const wrong = await runCli([
+      "task", "receipt", "check", "tmp-shell-receipt.json", "--rev", "HEAD", "--identity", "other-build@9", "--json",
+    ], directory);
+    assert.equal(wrong.exitCode, 1, wrong.stderr + wrong.stdout);
+    const wrongJson = JSON.parse(wrong.stdout) as { verified: boolean; identity: { matches: boolean } };
+    assert.equal(wrongJson.verified, false);
+    assert.equal(wrongJson.identity.matches, false);
+    const unsupported = await runCli([
+      "task", "receipt", "check", "tmp-shell-receipt.json", "--rev", "HEAD~1", "--identity", expectedIdentity, "--json",
+    ], directory);
+    assert.equal(unsupported.exitCode, 1, unsupported.stderr + unsupported.stdout);
+    const unsupportedJson = JSON.parse(unsupported.stdout) as { verified: boolean; issues: string[] };
+    assert.equal(unsupportedJson.verified, false);
+    assert.ok(unsupportedJson.issues.some((issue) => /accepted|HEAD|abbreviated|local branch/i.test(issue)));
     await rm(receiptPath);
   });
 });

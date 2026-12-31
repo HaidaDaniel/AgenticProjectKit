@@ -6,6 +6,21 @@ The [implementation handoff](handoff/v0.6.13.md) covers 0458–0483.
 Keep v0.6.12 as the validated installation until separate qualification
 and promotion. Require consumer scenarios and paired measurements before freeze.
 
+### 0488 · Shell-check verification identity and receipt revision resolution
+
+`apkit task verify` now records the loaded APK package identity on executed
+shell verification evidence as well as builtin APK operations, resolved by the
+APK process that runs the checks rather than from a launcher or later
+invocation. Receipt build identity therefore becomes observed for a completed
+task with only shell checks; the same identity reaches verified and a
+different identity is refused, while evidence without a recorded identity
+stays unavailable. v0.6.12 evidence readers accept the optional field on any
+record independent of `apkOperation`, as confirmed from its parser. Receipt
+checks resolve `HEAD` and unambiguous abbreviated commits in addition to full
+commits and local refs, and reject ambiguous or unsupported forms with the
+accepted forms named. Named `0613-0488` core and CLI regressions exercise the
+full verify, review, done, receipt and receipt-check path.
+
 ### 0489 · Explicit expectations in hosted release proof checks
 
 `scripts/check-release-head.mjs` no longer derives the expected SHA or

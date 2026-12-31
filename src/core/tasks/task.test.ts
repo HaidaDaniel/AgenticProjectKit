@@ -6921,10 +6921,11 @@ test("verifyTask records failed check and continues eligible checks", async () =
     });
 
     assert.equal(result.passed, false);
+    const expectedIdentity = await expectedApkIdentity();
     assert.deepEqual(result.commandsRun, [
-      { command: "pass", exitCode: 0 },
-      { command: "fail", exitCode: 7 },
-      { command: "skip", exitCode: 0 },
+      { command: "pass", exitCode: 0, resolvedApkIdentity: expectedIdentity },
+      { command: "fail", exitCode: 7, resolvedApkIdentity: expectedIdentity },
+      { command: "skip", exitCode: 0, resolvedApkIdentity: expectedIdentity },
     ]);
     assert.deepEqual(result.checkResults.map((check) => check.status), ["pass", "fail", "pass"]);
     assert.equal(result.evidenceWritten, 3);
@@ -7087,7 +7088,7 @@ test("verifyTask preserves numeric callback results and reports observed default
       runCommand: async () => 0,
     });
     assert.equal(numericSuccess.passed, true);
-    assert.deepEqual(numericSuccess.commandsRun[0], { command: "numeric", exitCode: 0 });
+    assert.deepEqual(numericSuccess.commandsRun[0], { command: "numeric", exitCode: 0, resolvedApkIdentity: await expectedApkIdentity() });
 
     await writeTaskFile(join(directory, ".tasks", "0007-numeric-result.md"), {
       ...TASK,
@@ -24436,6 +24437,14 @@ test("0613-0475 reviewed SHA comes from review evidence and historical build ide
     const reviewedSha = (await execFileAsync("git", ["rev-parse", "HEAD"], { cwd: directory })).stdout.trim();
     const verified = await verifyTask({ ...options, runCommand: async () => 0 });
     assert.equal(verified.passed, true, verified.diagnostics.join("; "));
+    const evidencePath = join(directory, ".agentic/evidence.jsonl");
+    const historicalEvidence = (await readFile(evidencePath, "utf8")).split("\n").map((line) => {
+      if (!line.trim()) return line;
+      const record = JSON.parse(line) as Record<string, unknown>;
+      delete record.resolvedApkIdentity;
+      return JSON.stringify(record);
+    }).join("\n");
+    await writeFile(evidencePath, historicalEvidence, "utf8");
     const prepared = await prepareTaskReview({ ...options, reviewer: "reviewer-a" });
     await recordTaskReview({ ...options, reviewer: "reviewer-a", reviewRunId: prepared.reviewRunId, outcome: "pass" });
     await doneTask(options);
@@ -24688,5 +24697,87 @@ test("0613-0487 receipt check resolves custom archived missing and invalid confi
     assert.equal(checkedInvalid.verified, false);
     assert.ok(checkedInvalid.issues.some((issue) => /invalid/i.test(issue) && /unresolved/i.test(issue)));
     assert.match(renderTaskReceiptCheck(checkedInvalid), /invalid/i);
+  });
+});
+
+test("0613-0488 shell-only verification records APK identity for receipts and resolves HEAD and abbreviated revisions", { timeout: 120_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    const git = async (...args: string[]) => { await execFileAsync("git", args, { cwd: directory }); };
+    const sha = async (ref = "HEAD") => (await execFileAsync("git", ["rev-parse", ref], { cwd: directory })).stdout.trim();
+    await git("init", "--quiet");
+    await git("config", "user.email", "codex@example.test");
+    await git("config", "user.name", "Codex");
+    await mkdir(join(directory, ".agentic"), { recursive: true });
+    await mkdir(join(directory, ".tasks"), { recursive: true });
+    await mkdir(join(directory, "src"), { recursive: true });
+    await writeFile(join(directory, ".agentic/config.json"), JSON.stringify({ schemaVersion: 2, projectName: "Shell Receipt", taskDirectory: ".tasks" }));
+    await writeFile(join(directory, ".gitignore"), ".agentic/\n.tasks/.apk.lock\n");
+    const task: ProjectTask = {
+      ...TASK, id: "0007", title: "Shell-only receipt fixture", state: "todo", owner: "none", risk: "high",
+      tags: [], dependsOn: [], allowedFiles: ["src/**"], forbiddenFiles: [], verificationCommands: [],
+      verification: [{ id: "shell-check", type: "automated", required: true, environment: "local", profile: "deterministic", command: "true", evidenceRef: "docs/progress.md" }],
+    };
+    await writeTaskFile(join(directory, ".tasks/0007-shell.md"), task);
+    await git("add", ".gitignore", ".tasks/0007-shell.md");
+    await git("add", "-f", ".agentic/config.json");
+    await git("commit", "--quiet", "-m", "initial");
+    await registerAgent(directory, { id: "owner-a", developer: "alice", platform: "opencode", model: "m1" });
+    await registerAgent(directory, { id: "reviewer-a", developer: "bob", platform: "opencode", model: "m1" });
+    const options = { rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" };
+    await claimTask(options);
+    await startTaskEpoch({ ...options, reason: "shell identity epoch" });
+    await writeFile(join(directory, "src", "shell.ts"), "export const shell = true;\n");
+    await git("add", "src/shell.ts");
+    await git("commit", "--quiet", "-m", "candidate");
+    const candidateSha = await sha();
+    const expectedIdentity = await expectedApkIdentity();
+    const verified = await verifyTask(options);
+    assert.equal(verified.passed, true, verified.diagnostics.join("; "));
+    assert.equal(verified.checkResults[0]?.resolvedApkIdentity, expectedIdentity);
+    assert.equal(verified.commandsRun[0]?.resolvedApkIdentity, expectedIdentity);
+    const checkEvidence = (await readTaskEvidence(directory, "0007")).find((record) => record.checkId === "shell-check");
+    assert.equal(checkEvidence?.resolvedApkIdentity, expectedIdentity);
+    const prepared = await prepareTaskReview({ ...options, reviewer: "reviewer-a" });
+    await recordTaskReview({ ...options, reviewer: "reviewer-a", reviewRunId: prepared.reviewRunId, outcome: "pass" });
+    await doneTask(options);
+    await git("add", ".tasks/0007-shell.md");
+    await git("commit", "--quiet", "-m", "done lifecycle");
+    const tip = await sha();
+    const receipt = await buildTaskCompletionReceipt(directory, ".tasks", "0007");
+    assert.equal(receipt.status, "observed");
+    assert.equal(receipt.build.status, "observed");
+    assert.equal(receipt.build.identity, expectedIdentity);
+    assert.equal(receipt.candidate.reviewedSha, candidateSha);
+    assert.equal(receipt.review.status, "pass");
+    const checked = await checkTaskCompletionReceipt(directory, receipt, { revision: tip, identity: expectedIdentity });
+    assert.equal(checked.verified, true, checked.issues.join("; "));
+    assert.equal(checked.identity.matches, true);
+    const checkedHead = await checkTaskCompletionReceipt(directory, receipt, { revision: "HEAD", identity: expectedIdentity });
+    assert.equal(checkedHead.verified, true, checkedHead.issues.join("; "));
+    const checkedShort = await checkTaskCompletionReceipt(directory, receipt, { revision: tip.slice(0, 7), identity: expectedIdentity });
+    assert.equal(checkedShort.verified, true, checkedShort.issues.join("; "));
+    const wrongIdentity = await checkTaskCompletionReceipt(directory, receipt, { revision: "HEAD", identity: "other-build@9" });
+    assert.equal(wrongIdentity.verified, false);
+    assert.equal(wrongIdentity.identity.matches, false);
+    const unsupported = await checkTaskCompletionReceipt(directory, receipt, { revision: "HEAD~1", identity: expectedIdentity });
+    assert.equal(unsupported.verified, false);
+    assert.ok(unsupported.issues.some((issue) => /accepted|HEAD|abbreviated|local branch/i.test(issue)));
+
+    const evidencePath = join(directory, ".agentic/evidence.jsonl");
+    const stripped = (await readFile(evidencePath, "utf8")).split("\n").map((line) => {
+      if (!line.trim()) return line;
+      const parsed = JSON.parse(line) as Record<string, unknown>;
+      delete parsed.resolvedApkIdentity;
+      return JSON.stringify(parsed);
+    }).join("\n");
+    await writeFile(evidencePath, stripped, "utf8");
+    const historical = await buildTaskCompletionReceipt(directory, ".tasks", "0007");
+    assert.equal(historical.status, "observed");
+    assert.equal(historical.build.status, "unavailable");
+    assert.equal(historical.build.identity, null);
+    const checkedHistorical = await checkTaskCompletionReceipt(directory, historical, { revision: tip, identity: expectedIdentity });
+    assert.equal(checkedHistorical.verified, false);
+    assert.ok(checkedHistorical.issues.some((issue) => /build identity/i.test(issue)));
+    assert.equal(tip.length, 40);
   });
 });
