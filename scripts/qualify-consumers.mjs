@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync,
-  symlinkSync, unlinkSync, writeFileSync,
+  symlinkSync, writeFileSync,
 } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
@@ -155,7 +155,7 @@ export function scenarioSpecs() {
     id: `scenario-${String(index).padStart(2, "0")}`, type: "tag-pinned-0.6.6", label, source, pnpm, integrity,
   });
   return [
-    { ...tag(1, "Tag-pinned 0.6.6 installation 1", "github:HaidaDaniel/AgenticProjectKit#v0.6.6", "10", "present"), failureMode: "missing-ignores", missingIgnores: true, lockedTasks: true },
+    { ...tag(1, "Tag-pinned 0.6.6 installation 1", "github:HaidaDaniel/AgenticProjectKit#v0.6.6", "10", "present"), failureMode: "missing-ignores", missingIgnores: true },
     { ...tag(2, "Tag-pinned 0.6.6 installation 2", "github:HaidaDaniel/AgenticProjectKit#51019449393cf337a1e673926853df79176ae186", "10", "missing"), failureMode: "missing-integrity", lockedTasks: true },
     { ...tag(3, "Tag-pinned 0.6.6 installation 3", "v0.6.6 tag via pnpm 12 shape", "12", "present"), failureMode: "custom-exports", customExports: true },
     { ...tag(4, "Tag-pinned 0.6.6 installation 4", "v0.6.6 tag via pnpm 12 shape", "12", "missing"), failureMode: "lock-shape", lockedTasks: true },
@@ -175,17 +175,10 @@ function rootGitignore() {
   try { return readFileSync(join(root, ".gitignore"), "utf8"); } catch { return ".agentic/*\n!.agentic/config.json\n.tasks/.apk.lock\n"; }
 }
 
-function copyTargetPackage(packageDirectory, destination, { drift = false, version } = {}) {
+function copyPackagePayload(sourceDirectory, destination) {
   mkdirSync(destination, { recursive: true });
-  const manifest = JSON.parse(readFileSync(join(packageDirectory, "package.json"), "utf8"));
-  if (version) manifest.version = version;
-  writeFileSync(join(destination, "package.json"), `${JSON.stringify(manifest, null, 2)}\n`);
-  cpSync(join(packageDirectory, "dist"), join(destination, "dist"), { recursive: true });
-  if (drift) {
-    const changed = join(destination, "dist", "core", "tasks", "outcomes.js");
-    if (existsSync(changed)) writeFileSync(changed, `${readFileSync(changed, "utf8")}\n// same-banner variant\n`);
-    else writeFileSync(join(destination, "dist", "drifted.txt"), "same-banner variant\n");
-  }
+  cpSync(join(sourceDirectory, "package.json"), join(destination, "package.json"));
+  cpSync(join(sourceDirectory, "dist"), join(destination, "dist"), { recursive: true });
 }
 
 function setupScenarioFixture({ scratch, spec, index, packageDirectory, targetVersion, cliPath }) {
@@ -214,8 +207,13 @@ function setupScenarioFixture({ scratch, spec, index, packageDirectory, targetVe
   }
   if (spec.failureMode === "closed-task-history") createClosedHistoryEvidence(fixture);
   if (spec.failureMode === "same-banner-version-collision") {
-    copyTargetPackage(packageDirectory, join(fixture, "node_modules", "agentic-project-kit"), { version: pin.version });
-    copyTargetPackage(packageDirectory, join(fixture, "catalog", "intermediate"), { drift: true, version: pin.version });
+    const expectedPackage = extractPackageDirectory(TARGETS["0392"].commit, scratch);
+    const intermediatePackage = extractPackageDirectory(TARGETS.intermediate.commit, scratch);
+    if (expectedPackage && intermediatePackage) {
+      copyPackagePayload(expectedPackage, join(fixture, "catalog", "0392"));
+      copyPackagePayload(intermediatePackage, join(fixture, "catalog", "intermediate"));
+      copyPackagePayload(intermediatePackage, join(fixture, "node_modules", "agentic-project-kit"));
+    }
   }
   // Generate the agent instruction exports with the tested package.
   const sync = cliRun(cliPath, fixture, ["sync", "--write"]);
@@ -320,15 +318,24 @@ function writeControlProject(directory, { pin, missingIntegrity = false, archive
   git(directory, "commit", "-qm", "control baseline");
 }
 
-function extractRefPackage(ref, scratch) {
-  const archive = run("git", ["--no-replace-objects", "archive", "--format=tar", ref, "dist", "package.json"], { cwd: root });
-  if (archive.status !== 0) return undefined;
+function extractPackageDirectory(ref, scratch) {
   const directory = join(scratch, `package-${ref.replace(/[^A-Za-z0-9.-]/g, "_")}`);
-  mkdirSync(directory, { recursive: true });
-  const untar = spawnSync("tar", ["-x", "-C", directory], { input: archive.stdout, timeout: 30000 });
-  if (untar.status !== 0) return undefined;
-  if (existsSync(join(root, "node_modules"))) symlinkSync(join(root, "node_modules"), join(directory, "node_modules"));
-  return join(directory, "dist", "cli", "index.js");
+  if (!(existsSync(join(directory, "package.json")) && existsSync(join(directory, "dist", "cli", "index.js")))) {
+    const archive = run("git", ["--no-replace-objects", "archive", "--format=tar", ref, "dist", "package.json"], { cwd: root });
+    if (archive.status !== 0) return undefined;
+    mkdirSync(directory, { recursive: true });
+    const untar = spawnSync("tar", ["-x", "-C", directory], { input: archive.stdout, timeout: 30000 });
+    if (untar.status !== 0) return undefined;
+  }
+  if (existsSync(join(root, "node_modules")) && !existsSync(join(directory, "node_modules"))) {
+    symlinkSync(join(root, "node_modules"), join(directory, "node_modules"));
+  }
+  return directory;
+}
+
+function extractRefPackage(ref, scratch) {
+  const directory = extractPackageDirectory(ref, scratch);
+  return directory ? join(directory, "dist", "cli", "index.js") : undefined;
 }
 
 function createControl(options) {
@@ -438,7 +445,7 @@ function createControl(options) {
 
 async function observeScenario(fixtureRecord, options) {
   const { dir: directory, spec, pin, mainSha, driftSha } = fixtureRecord;
-  const { cliPath, apiPath, packageDirectory, targetVersion, historicalReader } = options;
+  const { mode, cliPath, apiPath, packageDirectory, targetVersion, historicalReader, priorCliPath } = options;
   const upgrade = cliRun(cliPath, directory, ["upgrade", "check", "--json"]);
   const upgradeJson = upgrade.json;
   const findings = Array.isArray(upgradeJson?.findings) ? upgradeJson.findings : [];
@@ -486,7 +493,6 @@ async function observeScenario(fixtureRecord, options) {
     && customizedExportFiles.every((file) => readFileSync(join(directory, file), "utf8").includes("CUSTOM_LOCAL_RULE"));
   const customExports = customizedExportFiles.length > 0 ? "customized" : "generated";
 
-  const before = snapshotFixture(directory);
   const taskFilesBefore = existsSync(join(directory, ".tasks")) ? readdirSync(join(directory, ".tasks")) : [];
   const create = cliRun(cliPath, directory, [
     "task", "create", "--title", "Rollback Probe", "--mode", "maintenance", "--lane", "maintenance",
@@ -494,13 +500,60 @@ async function observeScenario(fixtureRecord, options) {
   ]);
   const taskFilesAfter = existsSync(join(directory, ".tasks")) ? readdirSync(join(directory, ".tasks")) : [];
   const added = taskFilesAfter.filter((name) => !taskFilesBefore.includes(name) && name.endsWith(".md"));
-  for (const name of added) {
-    try { unlinkSync(join(directory, ".tasks", name)); } catch { /* fixture cleanup */ }
+  const targetWriteObserved = create.status === 0 && added.length > 0;
+  const createdTaskIds = added.map((name) => /^(\d+)-/.exec(name)?.[1]).filter(Boolean);
+  let rollback;
+  if (mode === "installed") {
+    rollback = {
+      status: "not-run",
+      targetWrite: targetWriteObserved ? "observed" : "failed",
+      writerVersion: targetWriteObserved ? `single-writer:${targetVersion}` : "conflict",
+      gap: "Installed mode cannot run the pinned prior package from local Git history.",
+      priorReader: {
+        status: "not-run",
+        ref: "v0.6.12",
+        commit: TARGETS["0.6.12"].commit,
+        reason: "Installed mode cannot run the pinned prior package from local Git history.",
+      },
+    };
+  } else {
+    let priorReader = {
+      status: "unavailable",
+      ref: "v0.6.12",
+      commit: TARGETS["0.6.12"].commit,
+      exitCode: null,
+      readableTaskIds: [],
+      readableTaskCount: 0,
+      targetTaskReadable: false,
+      diagnostic: "Target write or pinned prior package was unavailable.",
+    };
+    if (targetWriteObserved && priorCliPath) {
+      const prior = cliRun(priorCliPath, directory, ["tasks", "--all", "--json"]);
+      const rows = Array.isArray(prior.json) ? prior.json : [];
+      const readableTaskIds = rows.map((row) => row && typeof row.id === "string" ? row.id : null).filter(Boolean);
+      const targetTaskReadable = createdTaskIds.some((id) => readableTaskIds.includes(id));
+      const diagnostic = prior.status === 0
+        ? targetTaskReadable ? null : "Prior reader completed but did not list the task written by the target."
+        : (prior.stderr || prior.stdout).trim().split(/\r?\n/).slice(-3).join(" ").slice(0, 400) || "Prior reader failed.";
+      priorReader = {
+        status: "observed",
+        ref: "v0.6.12",
+        commit: TARGETS["0.6.12"].commit,
+        exitCode: prior.status,
+        readableTaskIds,
+        readableTaskCount: rows.length,
+        targetTaskReadable,
+        diagnostic,
+      };
+    }
+    rollback = {
+      status: targetWriteObserved && priorCliPath && priorReader.status === "observed" ? "observed" : "unavailable",
+      targetWrite: targetWriteObserved ? "observed" : "failed",
+      writerVersion: targetWriteObserved ? `single-writer:${targetVersion}` : "conflict",
+      gap: priorReader.status === "observed" && !priorReader.targetTaskReadable ? priorReader.diagnostic : null,
+      priorReader,
+    };
   }
-  const after = snapshotFixture(directory);
-  const restored = JSON.stringify(before) === JSON.stringify(after);
-  const postRollback = cliRun(cliPath, directory, ["tasks", "--all", "--json"]);
-  const priorOperationPreserved = create.status === 0 && added.length > 0 && restored && postRollback.status === 0;
 
   let crossBranchCollision = false;
   if (spec.failureMode === "cross-branch-drift" && driftSha) {
@@ -509,38 +562,76 @@ async function observeScenario(fixtureRecord, options) {
     ]);
     crossBranchCollision = compared.status === 0 && compared.json?.hasActionableCollisions === true;
   }
-  let sameBannerCollision = false;
+  let versionCollision = null;
   if (spec.failureMode === "same-banner-version-collision") {
-    const installedDir = join(directory, "node_modules", "agentic-project-kit");
-    const intermediateDir = join(directory, "catalog", "intermediate");
-    if (existsSync(join(installedDir, "package.json")) && existsSync(join(intermediateDir, "package.json"))) {
-      const installedManifest = JSON.parse(readFileSync(join(installedDir, "package.json"), "utf8"));
-      const intermediateManifest = JSON.parse(readFileSync(join(intermediateDir, "package.json"), "utf8"));
-      const installedDist = await hashDirectory(join(installedDir, "dist"));
-      const intermediateDist = await hashDirectory(join(intermediateDir, "dist"));
-      sameBannerCollision = installedManifest.name === intermediateManifest.name
-        && installedManifest.version === intermediateManifest.version
-        && installedDist.treeHash !== intermediateDist.treeHash;
+    const expectedDir = join(directory, "catalog", "0392");
+    const candidateDir = join(directory, "catalog", "intermediate");
+    const packagesAvailable = ["package.json", "dist"].every((name) => existsSync(join(expectedDir, name)) && existsSync(join(candidateDir, name)));
+    if (!packagesAvailable) {
+      versionCollision = {
+        status: "unavailable", check: "installed-package expected manifest and dist comparison",
+        expectedRef: TARGETS["0392"].commit, candidateRef: TARGETS.intermediate.commit,
+        expected: null, candidate: null, sameVersion: false, manifestEqual: false, differentDist: false,
+        exitCode: null, accepted: null, refused: false, reasons: [],
+        gap: "Real 773b69a and e6cac35 package snapshots are unavailable from local Git history.",
+      };
+    } else {
+      const expectedIdentity = await identityFor(expectedDir);
+      const candidateIdentity = await identityFor(candidateDir);
+      const collision = run(process.execPath, [
+        fileURLToPath(import.meta.url), "--installed", candidateDir,
+        "--expect-manifest", expectedIdentity.manifestSha256, "--expect-dist", expectedIdentity.distSha256,
+      ], { cwd: root, timeout: 120000 });
+      const collisionJson = parseJson(collision.stdout ?? "");
+      const parsed = collisionJson?.protocol === "apk-consumer-matrix-v1" && typeof collisionJson?.accepted === "boolean";
+      const expectationRefusal = collision.status !== 0
+        && collisionJson?.accepted === false
+        && Array.isArray(collisionJson?.reasons)
+        && collisionJson.reasons.some((reason) => /differs from the expected build|matching banner is insufficient/.test(String(reason)))
+        && collisionJson?.package?.manifestSha256 === candidateIdentity.manifestSha256
+        && collisionJson?.package?.distSha256 === candidateIdentity.distSha256
+        && collisionJson?.expected?.manifestSha256 === expectedIdentity.manifestSha256
+        && collisionJson?.expected?.distSha256 === expectedIdentity.distSha256;
+      const sameVersion = expectedIdentity.version === candidateIdentity.version;
+      const differentDist = expectedIdentity.distSha256 !== candidateIdentity.distSha256;
+      versionCollision = {
+        status: parsed ? "observed" : "unavailable",
+        check: "installed-package expected manifest and dist comparison",
+        expectedRef: TARGETS["0392"].commit,
+        candidateRef: TARGETS.intermediate.commit,
+        expected: { version: expectedIdentity.version, manifestSha256: expectedIdentity.manifestSha256, distSha256: expectedIdentity.distSha256 },
+        candidate: { version: candidateIdentity.version, manifestSha256: candidateIdentity.manifestSha256, distSha256: candidateIdentity.distSha256 },
+        sameVersion,
+        manifestEqual: expectedIdentity.manifestSha256 === candidateIdentity.manifestSha256,
+        differentDist,
+        exitCode: collision.status,
+        accepted: typeof collisionJson?.accepted === "boolean" ? collisionJson.accepted : null,
+        refused: parsed && expectationRefusal,
+        reasons: Array.isArray(collisionJson?.reasons) ? collisionJson.reasons.slice(0, 4).map(String) : [],
+        gap: parsed && expectationRefusal ? null : "Executed expected manifest and dist comparison did not refuse the different build.",
+      };
     }
   }
+  const sameVersionCollision = versionCollision?.status === "observed"
+    && versionCollision.sameVersion && versionCollision.differentDist && versionCollision.refused;
   const conditionalEdgeRefused = spec.failureMode === "legacy-reader"
     ? historicalReader?.conditionalRefused === true && historicalReader?.ordinaryLintAccepted === true
     : false;
   const failureObserved = {
-    "missing-ignores": codes.includes("ignore-incompatible") || codes.includes("writer-lock"),
+    "missing-ignores": codes.includes("ignore-incompatible"),
     "missing-integrity": codes.includes("missing-integrity"),
     "lock-shape": codes.some((code) => code.startsWith("lock-")) && !lockAccepted,
     "locked-hook": codes.includes("lint-hook") || codes.includes("hook-present"),
     "owner-amendment": codes.includes("active-owner"),
     "closed-task-history": codes.includes("prior-reader-unsupported"),
     "cross-branch-drift": crossBranchCollision,
-    "same-banner-version-collision": sameBannerCollision,
-    "workspace-metadata-quotes": lockAccepted,
+    "same-banner-version-collision": sameVersionCollision,
+    "workspace-metadata-quotes": workspaceMetadata === "quoted-deprecated-warning" && lockAccepted,
     "legacy-reader": conditionalEdgeRefused,
     "custom-exports": customizedExportFiles.length > 0 && exportBytesPreserved,
   }[spec.failureMode] ?? false;
   const failureNames = {
-    "missing-ignores": "refuse-incomplete-ignore-or-locked-task",
+    "missing-ignores": "refuse-incomplete-ignore-rules",
     "missing-integrity": "unknown-until-integrity-verified",
     "lock-shape": "refuse-unknown-lock-shape",
     "locked-hook": "refuse-commit-hook-bypass",
@@ -553,14 +644,20 @@ async function observeScenario(fixtureRecord, options) {
     "custom-exports": "preserve-customized-exports-byte-for-byte",
   };
   const failureResults = {
-    "missing-ignores": failureObserved ? "incomplete-ignore-or-lock-observed" : "not-observed",
+    "missing-ignores": failureObserved ? "incomplete-ignore-observed" : "not-observed",
     "missing-integrity": failureObserved ? "unknown-until-integrity-verified" : "integrity-present",
     "lock-shape": failureObserved ? "refused-unknown-lock-shape" : "lock-shape-accepted",
     "locked-hook": failureObserved ? "hook-refusal-observed" : "hook-not-observed",
     "owner-amendment": failureObserved ? "owner-amendment-required" : "owner-amendment-not-observed",
     "closed-task-history": failureObserved ? "closed-history-refused" : "closed-history-not-observed",
     "cross-branch-drift": failureObserved ? "identity-collision-observed" : "no-collision-observed",
-    "same-banner-version-collision": failureObserved ? "version-collision-refused" : "collision-not-observed",
+    "same-banner-version-collision": versionCollision?.status !== "observed"
+      ? "collision-check-unavailable"
+      : sameVersionCollision
+        ? "version-collision-refused"
+        : versionCollision.refused
+          ? "collision-refusal-without-same-version"
+          : "collision-not-observed",
     "workspace-metadata-quotes": failureObserved ? "workspace-metadata-lock-accepted" : "workspace-lock-not-accepted",
     "legacy-reader": !historicalReader ? "not-run" : failureObserved ? "observed-refusal" : "refusal-not-observed",
     "custom-exports": failureObserved ? "customized-bytes-observed" : "customization-not-observed",
@@ -573,7 +670,7 @@ async function observeScenario(fixtureRecord, options) {
       exitCode: upgrade.status,
       readiness: upgradeJson?.readiness ?? "unknown",
       findings: codes.slice(0, 12),
-      result: sameBannerCollision ? "refused-version-collision" : upgradeJson?.readiness ?? "unknown",
+      result: upgradeJson?.readiness ?? "unknown",
     },
     frozenIdentity: {
       status: lockPresent && lockAccepted ? "observed" : "unknown",
@@ -611,22 +708,22 @@ async function observeScenario(fixtureRecord, options) {
       archivedCardsRead: archivedRead,
       exitCode: selectCli.status,
     },
-    rollback: {
-      status: priorOperationPreserved ? "observed" : "unavailable",
-      priorOperationPreserved,
-      writerVersion: restored ? `single-writer:${targetVersion}` : "conflict",
-    },
+    rollback,
+    ...(versionCollision ? { versionCollision } : {}),
   };
+  const rollbackOk = mode === "installed"
+    ? checks.rollback.status === "not-run" && checks.rollback.targetWrite === "observed"
+    : checks.rollback.status === "observed" && checks.rollback.targetWrite === "observed";
   const requiredOk = checks.upgradeCheck.status === "observed"
     && checks.bulkClientJson.complete === true
     && checks.apiSubstitution.status === "observed"
     && checks.previewParity.sameProjection === true
     && checks.exports.bytesPreserved === true
     && checks.historicalReplay.archivedCardsRead === true
-    && checks.rollback.priorOperationPreserved === true;
+    && rollbackOk;
   let status;
   const expectedFailureResults = {
-    "missing-ignores": "incomplete-ignore-or-lock-observed",
+    "missing-ignores": "incomplete-ignore-observed",
     "missing-integrity": "unknown-until-integrity-verified",
     "lock-shape": "refused-unknown-lock-shape",
     "locked-hook": "hook-refusal-observed",
@@ -665,7 +762,7 @@ async function observeScenario(fixtureRecord, options) {
     checks,
     failureControl: { name: failureNames[spec.failureMode] ?? "unknown-control", result: failureResult },
     requiredAction: spec.failureMode === "same-banner-version-collision"
-      ? "Keep 0392 and intermediate as separate immutable catalog entries; refuse unknown same-banner build."
+      ? "Keep 0392 and intermediate as separate immutable catalog entries; use the expected manifest and dist comparison to refuse unknown same-banner builds."
       : spec.failureMode === "legacy-reader"
         ? "Keep old operations pinned; do not dispatch outcome/conditional work to an old or missing reader."
         : "Preserve pinned profile, resolve locks/integrity/exports/hooks/owner amendments explicitly, and retest on a disposable copy.",
@@ -676,7 +773,7 @@ async function observeScenario(fixtureRecord, options) {
   };
 }
 
-function readerCheck(sha, repoRoot) {
+function readerCheck(sha, repoRoot, mutateReaderFixture) {
   const exists = run("git", ["cat-file", "-e", `${sha}^{commit}`], { cwd: repoRoot });
   if (exists.status !== 0) {
     return { ref: sha, status: "missing-reader", ordinaryAccepted: false, ordinaryLintAccepted: false, outcomeRefused: false, conditionalRefused: false, observedRefusal: false };
@@ -702,9 +799,11 @@ function readerCheck(sha, repoRoot) {
     const ordinaryLint = cliRun(cli, fixture, ["lint", "--json"]);
     const ordinaryLintAccepted = ordinaryLint.status === 0 && ordinaryLint.json?.hasErrors === false;
     writeFileSync(join(fixture, ".tasks/0001-ordinary.md"), card("0001", "todo", "none", "none", true));
+    mutateReaderFixture?.("outcome", { directory: fixture, cli });
     const outcome = cliRun(cli, fixture, ["tasks", "--all"]);
     writeFileSync(join(fixture, ".tasks/0001-ordinary.md"), card("0001", "todo", "none"));
     writeFileSync(join(fixture, ".tasks/0002-conditional.md"), card("0002", "todo", "none", "0001:qualified"));
+    mutateReaderFixture?.("conditional", { directory: fixture, cli });
     const conditional = cliRun(cli, fixture, ["lint", "--json"]);
     const conditionalNext = cliRun(cli, fixture, ["next-task"]);
     const conditionalFindings = JSON.stringify(conditional.json?.findings ?? []);
@@ -791,6 +890,8 @@ export async function runQualification(options = {}) {
   const flagValue = (name) => { const index = args.indexOf(name); return index >= 0 ? args[index + 1] : undefined; };
   const breakFixture = options.breakFixture ?? flagValue("--break-fixture") ?? process.env.APK_QUALIFY_BREAK_FIXTURE;
   const onlyScenario = options.onlyScenario;
+  const mutateFixture = options.mutateFixture;
+  const mutateReaderFixture = options.mutateReaderFixture;
   const scratchBase = join(root, "tmp/apk");
   mkdirSync(scratchBase, { recursive: true });
   const scratch = mkdtempSync(join(scratchBase, "qualify-consumers-"));
@@ -822,11 +923,11 @@ export async function runQualification(options = {}) {
     if (onlyScenario && specs.length === 0) throw new Error(`Unknown scenario: ${onlyScenario}`);
     const needsLocalReaders = mode !== "installed" && specs.some((spec) => spec.failureMode === "legacy-reader");
     const localReaders = needsLocalReaders ? [
-      readerCheck("773b69aee32ba1882299dcc8db797da3dbfa6eaa", root),
-      readerCheck("1fff11c9cc3984ecb2aa3dd58ceed97a2ddc31fa", root),
+      readerCheck("773b69aee32ba1882299dcc8db797da3dbfa6eaa", root, mutateReaderFixture),
+      readerCheck("1fff11c9cc3984ecb2aa3dd58ceed97a2ddc31fa", root, mutateReaderFixture),
       readerCheck(run("git", ["rev-parse", "-q", "--verify", "v0.5.0^{commit}"], { cwd: root }).status === 0
         ? run("git", ["rev-parse", "v0.5.0^{commit}"], { cwd: root }).stdout.trim()
-        : "missing-v0.5.0-tag", root),
+        : "missing-v0.5.0-tag", root, mutateReaderFixture),
     ] : [];
     const historicalReaders = mode === "installed" ? {
       status: "not-run",
@@ -841,14 +942,16 @@ export async function runQualification(options = {}) {
       readers: [],
     };
     const legacyReader = historicalReaders.readers.find((reader) => reader.ref === "5a9e1a150a0715900942e60f47ae215b6fec07f8") ?? historicalReaders.readers[historicalReaders.readers.length - 1];
+    const priorCliPath = mode === "installed" ? undefined : extractRefPackage("v0.6.12", scratch);
     const scenarios = [];
     for (const [index, spec] of specs.entries()) {
       const fixture = setupScenarioFixture({ scratch, spec, index: index + 1, packageDirectory, targetVersion: identity.version, cliPath });
+      if (mutateFixture) await mutateFixture(fixture, spec);
       if (breakFixture === spec.id) {
         writeFileSync(join(fixture.dir, ".agentic", "config.json"), "{ broken fixture");
       }
       scenarios.push(await observeScenario(fixture, {
-        mode, cliPath, apiPath, packageDirectory, targetVersion: identity.version,
+        mode, cliPath, apiPath, packageDirectory, targetVersion: identity.version, priorCliPath,
         historicalReader: spec.failureMode === "legacy-reader" ? legacyReader : undefined,
       }));
     }
@@ -883,6 +986,7 @@ export async function runQualification(options = {}) {
         "Sanitized local fixtures do not establish live enrollment, remote archive identity or deployment readiness.",
         "Missing historical readers are reported as missing-reader rather than inferred refusals.",
         "A matching banner cannot establish build identity; manifest and distribution hashes must match the expected build.",
+        "Installed mode records the pinned prior-package rollback read as not-run because it does not extract old packages from local Git history.",
       ],
     };
     return report;

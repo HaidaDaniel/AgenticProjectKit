@@ -183,12 +183,21 @@ local `dist`, and refuses a different build with the same banner. Both modes
 build an individual disposable fixture per scenario and derive every reported
 observation from command exit codes, parsed output and file hashes, including
 the executed v0.6.12 control (missing-integrity fixtures, instruction exports
-and customized-variant byte preservation). The local mode also exercises
-pinned older readers: an observed refusal requires the ordinary lint control
-to pass and the refusal to be attributable to the outcome section or
+and customized-variant byte preservation). Scenario 01 depends on missing
+ignore rules alone. Scenario 11 extracts the real 773b69a and e6cac35 packages
+from Git, reports the target upgrade check's actual verdict unchanged, and
+records a version-collision refusal only when the executed expected manifest
+and dist comparison returns that refusal. Each scenario lets the target create
+a rollback-probe task; local mode then runs pinned v0.6.12 from Git on the same
+fixture and records what it can read, while installed mode records prior-reader
+rollback as `not-run`. The matrix document names the observed gaps, including
+v0.6.12 refusing scenario 13's intentional Outcome fixture. The local mode also
+exercises pinned older readers: an observed refusal requires the ordinary lint
+control to pass and the refusal to be attributable to the outcome section or
 conditional edge; a missing commit/tag is reported as `missing-reader`, not as
-an observed refusal. The negative regression test breaks a fixture and
-requires the matrix report to fail.
+an observed refusal. Negative regression tests break a fixture and remove each
+scenario's defining condition; both require the affected scenario and matrix
+report to fail.
 
 Adoption order: keep 0392 pinned for active operations; settle old operations
 on their original build; resolve lock/integrity, hooks, journals, owner

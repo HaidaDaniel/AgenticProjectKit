@@ -21,6 +21,23 @@ commits and local refs, and reject ambiguous or unsupported forms with the
 accepted forms named. Named `0613-0488` core and CLI regressions exercise the
 full verify, review, done, receipt and receipt-check path.
 
+### 0497 · Report real collision and rollback results in the consumer matrix
+
+Updated `scripts/qualify-consumers.mjs` so scenario 11 uses the real `773b69a`
+and `e6cac35` packages from Git, reports the target upgrade check's actual
+`local-checks-passed` verdict unchanged, and records a version-collision refusal
+only when the separately executed installed-package expected manifest and dist
+comparison exits nonzero with the expected hashes and refusal reason. Scenario
+01 now depends on missing ignore rules alone without a writer-lock fallback.
+Rollback lets the target create a rollback-probe task, then in local mode runs
+pinned v0.6.12 from Git on the same fixture and records readable task IDs and
+whether it read the target-written task; installed mode records prior-reader
+rollback as `not-run`, and scenario 13 records v0.6.12's refusal of its
+intentional Outcome fixture as a named gap. Named `0613-0497` tests cover the
+real package refusal, rollback observations and removal of every scenario's
+defining condition; the consumer matrix document and migration guide describe
+the executed checks and gaps.
+
 ### 0496 · Bind receipt identity to actual package content and resolve annotated tags
 
 APK verification identities now include a content digest of the loaded
