@@ -179,10 +179,16 @@ node scripts/qualify-consumers.mjs --installed <package-directory>
 `--installed` verifies the supplied package manifest and distribution hashes
 against the expected build (or `--expect-manifest`/`--expect-dist`), exercises
 its launcher and `dist/api/v1.js` API without repacking or falling back to
-local `dist`, and refuses a different build with the same banner. The local
-mode also exercises pinned older readers: an observed refusal requires the
-reader to run and refuse ordinary/conditional/outcome contracts; a missing
-commit/tag is reported as `missing-reader`, not as an observed refusal.
+local `dist`, and refuses a different build with the same banner. Both modes
+build an individual disposable fixture per scenario and derive every reported
+observation from command exit codes, parsed output and file hashes, including
+the executed v0.6.12 control (missing-integrity fixtures, instruction exports
+and customized-variant byte preservation). The local mode also exercises
+pinned older readers: an observed refusal requires the ordinary lint control
+to pass and the refusal to be attributable to the outcome section or
+conditional edge; a missing commit/tag is reported as `missing-reader`, not as
+an observed refusal. The negative regression test breaks a fixture and
+requires the matrix report to fail.
 
 Adoption order: keep 0392 pinned for active operations; settle old operations
 on their original build; resolve lock/integrity, hooks, journals, owner

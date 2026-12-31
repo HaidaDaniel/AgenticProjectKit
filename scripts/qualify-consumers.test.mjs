@@ -101,3 +101,24 @@ test("0613-0478 installed mode verifies the supplied package without repacking o
     rmSync(work, { recursive: true, force: true });
   }
 });
+
+test("0613-0490 local matrix executes fixtures and rejects one deliberately broken scenario fixture", () => {
+  const broken = run(["--local", "--break-fixture", "scenario-01"]);
+  assert.equal(broken.status, 1, broken.stderr + broken.stdout);
+  const report = JSON.parse(broken.stdout);
+  assert.equal(report.protocol, "apk-consumer-matrix-v1");
+  assert.equal(report.accepted, false);
+  assert.equal(report.scenarioCount, 13);
+  const scenario = report.scenarios.find((entry) => entry.id === "scenario-01");
+  assert.equal(scenario.status, "failed");
+  assert.equal(scenario.required, true);
+  assert.equal(scenario.checks.bulkClientJson.complete, false);
+  assert.equal(report.scenarios.filter((entry) => entry.id !== "scenario-01").every((entry) => entry.status !== "failed"), true);
+  assert.equal(report.control.checks.missingIntegrityCases, 2);
+  assert.equal(report.control.checks.generatedInstructionExports, 11);
+  assert.equal(report.control.checks.customizedVariants, 2);
+  assert.equal(report.control.checks.customInstructionsOverwritten, false);
+  assert.equal(report.control.checks.rollback, "observed");
+  const readers = report.historicalReaders.readers;
+  assert.ok(readers.every((reader) => reader.ordinaryLintAccepted === true && reader.conditionalEvidence === "0001:qualified"));
+});

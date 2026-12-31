@@ -21,6 +21,21 @@ commits and local refs, and reject ambiguous or unsupported forms with the
 accepted forms named. Named `0613-0488` core and CLI regressions exercise the
 full verify, review, done, receipt and receipt-check path.
 
+### 0490 · Executed consumer qualification scenarios and control
+
+`scripts/qualify-consumers.mjs` now builds a separate disposable Git fixture
+for each of the thirteen consumer scenarios with its own lock shape, integrity
+record, ignore rules, hooks, task history, exports and archived card. Each
+fixture executes the supplied package's upgrade check, identity inspection,
+bulk CLI JSON, exported API and preview parity, archived replay and create ->
+restore rollback; all reported statuses, pass/refusal values, counts and byte
+comparisons derive from exit codes, parsed output or file hashes. The v0.6.12
+control executes its active and legacy instruction exports, custom-variant
+byte preservation, two missing-integrity fixtures, historical replay and
+rollback restore. The older-reader check now requires a passing ordinary lint
+control and a refusal attributable to the outcome or conditional edge, and the
+negative `0613-0490` test breaks one fixture and requires the report to fail.
+
 ### 0489 · Explicit expectations in hosted release proof checks
 
 `scripts/check-release-head.mjs` no longer derives the expected SHA or
