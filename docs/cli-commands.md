@@ -424,8 +424,8 @@ Choose either a complete worker result JSON or individual result fields. Avoid d
 
 Run `scripts/standalone-qualification.mjs` alongside `pnpm release:check`.
 It exercises installed aliases in isolated disposable Git fixtures.
-For a new candidate after v0.6.12, explicitly pass `--prior-ref v0.6.12`.
-The default remains v0.6.6. To replay the [published v0.6.12](delivery/workflow-v0.6.12-post-release.md)
+For a new candidate after v0.6.13, explicitly pass `--prior-ref v0.6.13`.
+The default remains v0.6.6. To replay the [published v0.6.13](delivery/workflow-v0.6.13-post-release.md)
 checks, use a clean full-history checkout with both annotated tags
 available. Use Node.js 22.24.0 and pnpm 12.31.0. Set `reports` to the
 absolute path of a new directory outside the checkout.
@@ -433,20 +433,20 @@ absolute path of a new directory outside the checkout.
 ```sh
 set -eu
 export GIT_NO_REPLACE_OBJECTS=1
-candidate=fc1ea77756c12d2c3857f3d57aa4650b2c00a0f8
+candidate=81cfe5205fde6d68d4e5b8653c78448680c66c81
 test "$(git rev-parse HEAD)" = "$candidate"
+test "$(git rev-parse refs/tags/v0.6.13)" = d78812979087d27f06fb86d4ec8a056fc74aa3ee
+test "$(git rev-parse 'refs/tags/v0.6.13^{commit}')" = "$candidate"
 test "$(git rev-parse refs/tags/v0.6.12)" = 317e9847d4edc27305aea6e11590208b6c0efaee
-test "$(git rev-parse 'refs/tags/v0.6.12^{commit}')" = "$candidate"
-test "$(git rev-parse refs/tags/v0.6.9)" = 7e21115352a6c6300d96af5a92d64963bcf86f76
-test "$(git rev-parse 'refs/tags/v0.6.9^{commit}')" = d269bd06b674861f04fa33e8ba886b03fee93159
+test "$(git rev-parse 'refs/tags/v0.6.12^{commit}')" = fc1ea77756c12d2c3857f3d57aa4650b2c00a0f8
 pnpm install --frozen-lockfile
-node scripts/standalone-qualification.mjs --mode local --package-dir . --prior-ref v0.6.9 --output "${reports:?}/local.json"
-node scripts/standalone-qualification.mjs --mode pre-tag-sha --ref "$candidate" --package-dir . --prior-ref v0.6.9 --output "${reports:?}/pre-tag.json"
-node scripts/standalone-qualification.mjs --mode post-tag-ref --ref v0.6.12 --package-dir . --prior-ref v0.6.9 --output "${reports:?}/post-tag.json"
+node scripts/standalone-qualification.mjs --mode local --package-dir . --prior-ref v0.6.12 --output "${reports:?}/local.json"
+node scripts/standalone-qualification.mjs --mode pre-tag-sha --ref "$candidate" --package-dir . --prior-ref v0.6.12 --output "${reports:?}/pre-tag.json"
+node scripts/standalone-qualification.mjs --mode post-tag-ref --ref v0.6.13 --package-dir . --prior-ref v0.6.12 --output "${reports:?}/post-tag.json"
 ```
 
-For v0.6.12, also follow the [installed collaboration checks](releases/intermediate.md#standalone-qualification-harness).
-Use `--prior-ref v0.6.9` for all three replays shown above.
+For v0.6.12 and later, also follow the [installed collaboration checks](releases/intermediate.md#standalone-qualification-harness).
+Use `--prior-ref v0.6.12` for all three replays shown above.
 
 The harness records redacted `apk-standalone-qualification-v1` JSON evidence, rejects missing evidence and failed commands, detects stale `dist`, and documents mode, matrix coverage and actual toolchain limits in [the standalone qualification policy](releases/intermediate.md#standalone-qualification-harness).
 

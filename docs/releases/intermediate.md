@@ -14,7 +14,7 @@ The [consolidation plan](../delivery/consolidation-v068.md) delivered numeric v0
 | `v0.6.6d` | `0.6.6+d` | W6 report-only risk |
 
 The numeric plan includes the v0.6.7 milestone. 0435 moved the stable marker and default installation to v0.6.8. After [post-tag validation](../delivery/workflow-v0.6.9-post-release.md), 0443 moved them to v0.6.9.
-0457 promotes v0.6.12 after [published tag checks](../delivery/workflow-v0.6.12-post-release.md). Track intermediate candidates and validated builds in the [index](index.md#intermediate-git-builds). Use explicit pairs and exact Git refs. Build metadata has equal SemVer precedence. Never use ranges, sorting, package version alone or patch/minor/major bump helpers to choose these builds. Keep published tags immutable. A replacement needs a new agreed identity and approval.
+0457 promoted v0.6.12 after [published tag checks](../delivery/workflow-v0.6.12-post-release.md). 0483 promotes v0.6.13 after [its own](../delivery/workflow-v0.6.13-post-release.md). Track intermediate candidates and validated builds in the [index](index.md#intermediate-git-builds). Use explicit pairs and exact Git refs. Build metadata has equal SemVer precedence. Never use ranges, sorting, package version alone or patch/minor/major bump helpers to choose these builds. Keep published tags immutable. A replacement needs a new agreed identity and approval.
 
 ## Candidate and validation records
 
@@ -82,19 +82,19 @@ Use [W2 qualification](orchestration-pin.md) and [prior publication evidence](..
 | `pre-tag-sha` | `github:...#<sha>` using the full 40-character candidate SHA | Candidate qualification before tag creation, run from the clean checkout at that exact SHA with matching committed `dist/`. |
 | `post-tag-ref` | `github:...#<tag>` using an explicit release tag | Post-publication qualification against the actual annotated tag; the local tag object and peeled commit must agree with the installed lock resolution. |
 
-For the next candidate after v0.6.12, explicitly set `--prior-ref v0.6.12`.
+For the next candidate after v0.6.13, explicitly set `--prior-ref v0.6.13`.
 The harness default remains v0.6.6.
 
-To [repeat the v0.6.12 checks](../cli-commands.md#standalone-qualification-harness),
-use pnpm `12.31.0` and the 0454 checkout at
-`fc1ea77756c12d2c3857f3d57aa4650b2c00a0f8`. The [pre-tag report](../delivery/v0612-remote-qualification.md)
-and [published object](../delivery/workflow-v0.6.12-post-release.md#publication)
-identify the two remote sources. Pass `--prior-ref v0.6.9` explicitly
+To [repeat the v0.6.13 checks](../cli-commands.md#standalone-qualification-harness),
+use pnpm `12.31.0` and the 0493 checkout at
+`81cfe5205fde6d68d4e5b8653c78448680c66c81`. The [pre-tag report](../delivery/v0613-remote-qualification.md)
+and [published object](../delivery/workflow-v0.6.13-post-release.md#publication)
+identify the two remote sources. Pass `--prior-ref v0.6.12` explicitly
 in all three modes. Use the full frozen SHA for `pre-tag-sha`. Run
 `post-tag-ref` only after approval and publication of that exact commit.
 Keep reports outside the frozen tree.
 
-For v0.6.12 also run `node scripts/qualify-collaboration.mjs` from
+For v0.6.12 and later also run `node scripts/qualify-collaboration.mjs` from
 the kit checkout. It packs the local build with locked production
 dependencies and installs it offline in a disposable consumer.
 For each remote mode pass `--installed <package-directory>` pointing to
@@ -188,10 +188,10 @@ distribution and hosted checkout checks bound to the original release.
 
 ## v0.6.13 candidate freeze
 
-Task 0493 freezes the numeric `0.6.13` candidate and its pre-tag note. It
-replaces the 0480 candidate, which had blocking defects. The
-validated release sentinel remains `v0.6.12`; no tag, hosted mutation, stable
-promotion or supervised pin change is authorized. Run the standalone harness
+Task 0493 froze the numeric `0.6.13` candidate and its pre-tag note. It
+replaced the 0480 candidate, which had blocking defects. The freeze itself
+authorized no tag, promotion or supervised pin change. 0481–0483 record the
+later publication. To repeat the freeze checks, run the standalone harness
 with `--mode local --package-dir . --prior-ref v0.6.12`, the collaboration and
 consumer qualification commands, and `pnpm release:check` at the exact
 candidate commit under Node.js 22.24.0 and pnpm 12.31.0. Keep receipts outside

@@ -6,11 +6,11 @@ This page separates released capabilities from work on `main` and future plans. 
 
 ### Latest validated installable release
 
-[v0.6.12](releases/v0.6.12.md) is the latest validated installable release.
-The [remote qualification](delivery/v0612-remote-qualification.md) identifies the
-exact hosted checkout. The [post-tag record](delivery/workflow-v0.6.12-post-release.md)
-covers the installed collaboration commands, workspace diagnostics,
-offline replay and rollback to v0.6.9.
+[v0.6.13](releases/v0.6.13.md) is the latest validated installable release.
+The [remote qualification](delivery/v0613-remote-qualification.md) identifies the
+installed package and records that the operator waived hosted CI. The
+[post-tag record](delivery/workflow-v0.6.13-post-release.md) covers installation
+by tag, workspace diagnostics, offline replay and rollback to v0.6.12.
 
 ### Gated workflow foundation
 
@@ -74,7 +74,7 @@ Keep the 0415 manual delegation pilot separate for evaluation in v0.7.0.
 Reconsider automatic status publication in v0.7.1 after the manual trial.
 Neither experiment changes the supervised pin or authorizes a rollout.
 
-## Planned v0.6.13
+## v0.6.13 audit fixes
 
 The [audit plan](handoff/v0.6.13.md) assigns all 0458–0483 to v0.6.13.
 Tasks 0458–0464 cover contracts, verification, upgrades and evidence recovery.
@@ -83,10 +83,9 @@ scaling and verification cost. Tasks 0471–0477 cover conditional admission,
 operational proof, branch comparison, collaboration and hosted checks.
 The consumer matrix and paired measurements in 0478–0479 are recorded. The
 0480 candidate had blocking defects. After the corrections and the independent
-review 0492, task 0493 freezes and locally qualifies its replacement; hosted
-publication, approved tag and promotion remain separate decisions in
-0481–0483. Keep the validated v0.6.12 release and supervised pin unchanged
-during this pre-tag freeze.
+review 0492, task 0493 froze and locally qualified its replacement. 0481 checked
+the remote installation, 0482 published the approved tag and 0483 updates the
+stable guidance. The supervised pin is unchanged.
 
 ## Current state
 

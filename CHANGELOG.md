@@ -6,9 +6,20 @@ source, and separate validation record without copying their details here.
 
 ## Current validated release
 
-[v0.6.12](docs/releases/v0.6.12.md) is the latest validated installable release.
+[v0.6.13](docs/releases/v0.6.13.md) is the latest validated installable release.
 The [release index](docs/releases/index.md) tracks the validated tag separately
 from the package version during preparation of the next candidate.
+
+## v0.6.13
+
+Upgrade from v0.6.12. The [release note](docs/releases/v0.6.13.md) covers
+safer task creation, an offline upgrade check, a read-only task API, branch
+comparison, conditional dependencies and completion receipts. Before upgrading,
+read about [free-form dependency text](docs/guides/consumer-migration.md#free-form-dependency-text)
+and the [limits of a rollback](docs/guides/consumer-migration.md#outcome-and-conditional-work-downgrade-boundary).
+The [post-tag checks](docs/delivery/workflow-v0.6.13-post-release.md) cover
+installation, offline replay and rollback to v0.6.12. No hosted CI run checked
+the tagged commit.
 
 ## v0.6.12
 

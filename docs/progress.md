@@ -3,15 +3,22 @@
 ## Audit fixes for v0.6.13
 
 The [implementation handoff](handoff/v0.6.13.md) covers 0458–0483.
-Keep v0.6.12 as the validated installation until separate qualification
-and promotion. Require consumer scenarios and paired measurements before freeze.
+v0.6.13 is published and is the validated installation. Keep v0.6.12 for
+rollback.
+
+### 0483 · Promote the v0.6.13 installation guidance
+
+The install commands, release index, support policy and rollback guidance name
+v0.6.13. They state the limits found by the reviews: `sync --write` after a
+version change, no v0.6.12 reader for projects with an `Outcome`, and no hosted
+CI run of the tagged commit. The archive SHA-512 in the records applies to the
+download by full commit.
 
 ### 0482 · Publish the v0.6.13 tag
 
 The annotated tag points to the approved 0493 commit. The
 [post-tag record](delivery/workflow-v0.6.13-post-release.md) covers installation
-by tag, controls and the v0.6.12 rollback. The installation guidance still names
-v0.6.12 until 0483.
+by tag, controls and the v0.6.12 rollback.
 
 ### 0481 · Qualify the v0.6.13 remote installation
 
@@ -732,13 +739,12 @@ step and a comma in a scope name. Task 0459 covers that separate boundary.
 
 ## Stable installation guidance
 
-The latest validated, installable release is [v0.6.12](releases/v0.6.12.md).
-With separate operator approval, 0457 updates the [release index](releases/index.md)
+The latest validated, installable release is [v0.6.13](releases/v0.6.13.md).
+With separate operator approval, 0483 updates the [release index](releases/index.md)
 and [installation guide](getting-started.md) after independent review
-and gate for 0456. The tag and original release note remain unchanged.
-Keep v0.6.9 available for rollback. Integration into main, consumer
-upgrades and changes to the [supervised pin](releases/orchestration-pin.md)
-remain separate decisions.
+and gate for 0482. The tag and original release note remain unchanged.
+Keep v0.6.12 available for rollback. Consumer upgrades and changes to the
+[supervised pin](releases/orchestration-pin.md) remain separate decisions.
 
 ## Published v0.6.12 tag
 

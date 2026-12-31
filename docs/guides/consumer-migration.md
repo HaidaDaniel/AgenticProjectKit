@@ -105,8 +105,9 @@ when a dependency has one of these forms:
 - An empty part after a colon, such as `ext:`.
 - An outcome name anywhere after a colon, such as `ext:not qualified`.
 
-Commands that read all tasks then exit 1 without naming the card. Run
-`apk lint`: its `task-malformed` finding gives the path. Before upgrading, move
+`apk tasks` and `apk next-task` then exit 1 without naming the card. Run
+`apk lint`: its `task-malformed` finding gives the path. `apk status` names the
+card too. Before upgrading, move
 external references from `Depends on` to `Notes` and keep only task ids.
 
 Done and canceled cards keep such text and need no change. Other text on an
