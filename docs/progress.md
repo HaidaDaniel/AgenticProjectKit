@@ -6,6 +6,18 @@ The [implementation handoff](handoff/v0.6.13.md) covers 0458–0483.
 Keep v0.6.12 as the validated installation until separate qualification
 and promotion. Require consumer scenarios and paired measurements before freeze.
 
+### 0489 · Explicit expectations in hosted release proof checks
+
+`scripts/check-release-head.mjs` no longer derives the expected SHA or
+repository from observed proof fields. Missing expected SHA, branch and
+repository each produce an explicit rejection reason, and observed selector,
+head ref, repository and checkout fields are compared only with supplied
+expectations. A selector or head ref for another branch is rejected, while the
+valid same-payload retry remains accepted. The release preflight and
+`--proof` examples now name the `release/v0.6.13` candidate branch. Named
+`0613-0489` regressions cover omitted expectations, wrong branch inputs and
+the CLI exit codes without changing the existing PR 17 cases.
+
 ### 0487 · Configured task directories in branch comparison and receipts
 
 `apk tasks compare` now resolves the task directory from the configuration

@@ -161,3 +161,98 @@ test("0613-0477 CLI is read-only, prints JSON and never grants hosted proof from
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+test("0613-0489 proof check refuses missing expected SHA branch and repository instead of deriving them from observations", () => {
+  const observedOnly = baseProof();
+  delete observedOnly.expected;
+  observedOnly.headSha = SHA;
+  observedOnly.repository = REPO;
+  observedOnly.headRef = "evil";
+  observedOnly.selector = { value: "other", accessible: true };
+  const missing = checkHostedReleaseProof(observedOnly);
+  assert.equal(missing.protocol, PROOF_PROTOCOL);
+  assert.equal(missing.accepted, false);
+  assert.equal(missing.state, "rejected");
+  assert.equal(missing.hostedProof, false);
+  assert.equal(missing.authority, "none");
+  for (const code of ["expected-sha-missing", "expected-branch-missing", "expected-repository-missing"]) {
+    assert.ok(missing.reasons.some((reason) => reason.code === code), `${code}: ${JSON.stringify(missing.reasons)}`);
+  }
+
+  const missingSha = baseProof();
+  delete missingSha.expected.sha;
+  missingSha.headSha = SHA;
+  const missingShaResult = checkHostedReleaseProof(missingSha);
+  assert.equal(missingShaResult.accepted, false);
+  assert.ok(missingShaResult.reasons.some((reason) => reason.code === "expected-sha-missing"));
+
+  const missingBranch = baseProof();
+  delete missingBranch.expected.branch;
+  const missingBranchResult = checkHostedReleaseProof(missingBranch);
+  assert.equal(missingBranchResult.accepted, false);
+  assert.ok(missingBranchResult.reasons.some((reason) => reason.code === "expected-branch-missing"));
+
+  const missingRepository = baseProof();
+  delete missingRepository.expected.repository;
+  missingRepository.repository = REPO;
+  const missingRepositoryResult = checkHostedReleaseProof(missingRepository);
+  assert.equal(missingRepositoryResult.accepted, false);
+  assert.ok(missingRepositoryResult.reasons.some((reason) => reason.code === "expected-repository-missing"));
+
+  const invalidSha = baseProof();
+  invalidSha.expected.sha = "not-a-sha";
+  const invalidShaResult = checkHostedReleaseProof(invalidSha);
+  assert.equal(invalidShaResult.accepted, false);
+  assert.ok(invalidShaResult.reasons.some((reason) => reason.code === "expected-sha-invalid"));
+  assert.equal(invalidShaResult.reasons.some((reason) => reason.code === "expected-sha-missing"), false);
+
+  for (const [mutate, code] of [
+    [(proof) => { proof.selector.value = "other"; }, "selector-mismatch"],
+    [(proof) => { proof.run.headRef = "evil"; }, "head-ref-mismatch"],
+    [(proof) => { proof.jobs[1].headRef = "evil"; }, "exact-head-ref-mismatch"],
+    [(proof) => { proof.run.repository = "someone/other"; }, "repository-mismatch"],
+  ]) {
+    const proof = baseProof();
+    mutate(proof);
+    const result = checkHostedReleaseProof(proof);
+    assert.equal(result.accepted, false, code);
+    assert.equal(result.hostedProof, false, code);
+    assert.ok(result.reasons.some((reason) => reason.code === code), `${code}: ${JSON.stringify(result.reasons)}`);
+  }
+
+  const retry = checkHostedReleaseProof(baseProof());
+  assert.equal(retry.accepted, true, JSON.stringify(retry.reasons));
+  assert.equal(retry.hostedProof, true);
+});
+
+test("0613-0489 CLI proof check rejects missing expectations with nonzero exit and keeps the valid retry passing", () => {
+  const directory = mkdtempSync(join(tmpdir(), "apk-release-head-0489-"));
+  try {
+    const proofPath = join(directory, "proof.json");
+    const observedOnly = baseProof();
+    delete observedOnly.expected;
+    observedOnly.headSha = SHA;
+    observedOnly.repository = REPO;
+    observedOnly.headRef = "evil";
+    observedOnly.selector = { value: "other", accessible: true };
+    writeFileSync(proofPath, JSON.stringify(observedOnly));
+    const missing = spawnSync(process.execPath, [script, "--proof", proofPath], { encoding: "utf8" });
+    assert.equal(missing.status, 1, missing.stderr);
+    const missingJson = JSON.parse(missing.stdout);
+    assert.equal(missingJson.accepted, false);
+    assert.equal(missingJson.hostedProof, false);
+    assert.equal(missingJson.authority, "none");
+    assert.ok(missingJson.reasons.some((reason) => reason.code === "expected-sha-missing"));
+    assert.ok(missingJson.reasons.some((reason) => reason.code === "expected-branch-missing"));
+    assert.ok(missingJson.reasons.some((reason) => reason.code === "expected-repository-missing"));
+
+    writeFileSync(proofPath, JSON.stringify(baseProof()));
+    const accepted = spawnSync(process.execPath, [script, "--proof", proofPath], { encoding: "utf8" });
+    assert.equal(accepted.status, 0, accepted.stderr);
+    const acceptedJson = JSON.parse(accepted.stdout);
+    assert.equal(acceptedJson.accepted, true);
+    assert.equal(acceptedJson.hostedProof, true);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});

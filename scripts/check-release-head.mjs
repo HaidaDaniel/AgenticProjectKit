@@ -102,9 +102,9 @@ function jobConclusionReason(job, role) {
 
 export function checkHostedReleaseProof(input = {}) {
   const expected = {
-    sha: text(input.expected?.sha ?? input.expectedSha ?? input.headSha),
+    sha: text(input.expected?.sha ?? input.expectedSha),
     branch: branch(input.expected?.branch ?? input.expectedBranch ?? input.expectedRef),
-    repository: text(input.expected?.repository ?? input.expectedRepository ?? input.repository),
+    repository: text(input.expected?.repository ?? input.expectedRepository),
     mergeSha: text(input.expected?.mergeSha ?? input.mergeSha),
   };
   const selectorRaw = input.selector ?? input.variable?.value ?? input.APK_RELEASE_CANDIDATE_BRANCH;
@@ -124,16 +124,19 @@ export function checkHostedReleaseProof(input = {}) {
   const jobs = Array.isArray(input.jobs) ? input.jobs : [];
   const reasons = [];
   const add = (code, detail) => reasons.push({ code, detail });
+  if (!expected.sha) add("expected-sha-missing", "Supply the expected reviewed SHA explicitly; observed head SHA cannot substitute for it.");
+  else if (!SHA.test(expected.sha)) add("expected-sha-invalid", "Expected reviewed SHA must be a full 40-character commit.");
+  if (!expected.branch) add("expected-branch-missing", "Supply the expected release branch explicitly; observed selector or head ref cannot substitute for it.");
+  if (!expected.repository) add("expected-repository-missing", "Supply the expected repository explicitly; observed repository cannot substitute for it.");
   if (!selectorAccessible) add("selector-inaccessible", "APK_RELEASE_CANDIDATE_BRANCH was not readable when the run started.");
   if (!selector) add("selector-unset", "APK_RELEASE_CANDIDATE_BRANCH was empty or unavailable.");
   else if (expected.branch && selector !== expected.branch) add("selector-mismatch", `Selector ${JSON.stringify(selector)} does not match expected branch ${JSON.stringify(expected.branch)}.`);
   if (event !== "pull_request") add(event ? "event-not-pull-request" : "event-missing", "Only pull_request runs can qualify the exact release candidate.");
-  if (!expected.repository || repository !== expected.repository) add("repository-mismatch", "Run repository does not match the expected repository.");
+  if (expected.repository && repository !== expected.repository) add("repository-mismatch", "Run repository does not match the expected repository.");
   if (!headRepository) add("head-repository-missing", "The pull request head repository was not observed.");
-  else if (headRepository !== expected.repository) add("forked-head", "Same-repository PR head is required; forks cannot satisfy the exact job.");
+  else if (expected.repository && headRepository !== expected.repository) add("forked-head", "Same-repository PR head is required; forks cannot satisfy the exact job.");
   if (!headRef) add("head-ref-missing", "The pull request head ref was not observed.");
   else if (expected.branch && headRef !== expected.branch) add("head-ref-mismatch", "The PR head ref does not match the expected release branch.");
-  if (!expected.sha || !SHA.test(expected.sha)) add("expected-sha-invalid", "Expected reviewed SHA must be a full 40-character commit.");
   if (!headSha || !SHA.test(headSha)) add("head-sha-invalid", "Observed PR head SHA must be a full 40-character commit.");
   else if (expected.sha && headSha !== expected.sha) add("stale-head-sha", "The PR head SHA differs from the expected reviewed commit.");
   if (!Number.isInteger(runId) && !text(runId)) add("run-id-missing", "Observe the workflow run id explicitly.");

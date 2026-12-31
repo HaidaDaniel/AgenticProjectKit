@@ -209,11 +209,11 @@ hosted proof.
 
 ```sh
 node scripts/check-release-head.mjs \
-  --expected-ref release/v0.6.12 --expected-sha <full-reviewed-sha> \
+  --expected-ref release/v0.6.13 --expected-sha <full-reviewed-sha> \
   --repository HaidaDaniel/AgenticProjectKit \
   --selector "${APK_RELEASE_CANDIDATE_BRANCH:-}" \
   --head-repository HaidaDaniel/AgenticProjectKit \
-  --head-ref release/v0.6.12 --head-sha <observed-pr-head-sha>
+  --head-ref release/v0.6.13 --head-sha <observed-pr-head-sha>
 ```
 
 The JSON result `apk-release-head-preflight-v1` always has
@@ -223,8 +223,10 @@ construct a sanitized local proof fixture containing the expected SHA/branch/
 repository/merge payload, observed selector accessibility, run id/attempt/
 event/repository/head-repository/head-ref/head-sha/merge-sha and both job
 records (`Clean-checkout quality` and `Exact release candidate Quality`) with
-job id, run id, attempt, status, conclusion, event and checkout SHA. Check it
-with:
+job id, run id, attempt, status, conclusion, event and checkout SHA. The
+expected SHA, branch and repository must be supplied explicitly in the proof
+fixture; missing expectations are rejected with explicit reasons and observed
+run fields never substitute for them. Check it with:
 
 ```sh
 node scripts/check-release-head.mjs --proof <fixture.json>
