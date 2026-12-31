@@ -21,14 +21,15 @@ commits and local refs, and reject ambiguous or unsupported forms with the
 accepted forms named. Named `0613-0488` core and CLI regressions exercise the
 full verify, review, done, receipt and receipt-check path.
 
-### 0499 · Finish legacy dependency text compatibility
+### 0500 · Certify legacy dependency text compatibility
 
 Done and canceled cards keep any v0.6.12 dependency text that is not a valid
 outcome annotation. Active cards keep text that cannot be an outcome; it acts
 as an ordinary missing dependency. Text that may be a mistyped outcome still
 makes an active card invalid. A closed card that repeats an annotated id is no
 longer rewritten into an unreadable card. The benchmark was repeated for the
-changed dist.
+changed dist. The code was committed under 0499. That task was canceled because its
+owner edited files while it was released; 0500 certifies the same change.
 
 ### 0498 · Remeasure performance on the final v0.6.13 dist
 

@@ -95,13 +95,23 @@ work.
 
 ## Free-form dependency text
 
-v0.6.12 accepted any text in `Depends on`. v0.6.13 reads a word after a colon
-as a required outcome. A todo, doing, review or blocked card with text such as
-`jira:ABC-12` or `0001:maybe` is therefore invalid, and commands that read all
-tasks exit 1 until it is corrected. Before upgrading, move external references
-from `Depends on` to `Notes` and keep only task ids. Done and canceled cards
-need no change. Other free-form text such as `0001 (see notes)` stays readable
-and is reported as a missing dependency, as in v0.6.12.
+v0.6.12 accepted any text in `Depends on`. v0.6.13 reads text after a colon as
+a possible required outcome. A todo, doing, review or blocked card is invalid
+when a dependency has one of these forms:
+
+- A single word after a colon, such as `jira:ABC-12` or `0001:maybe`.
+- Any text after a numeric task id and a colon, such as `0001: see notes`,
+  unless it is `qualified`, `rejected` or `inconclusive`.
+- An empty part after a colon, such as `ext:`.
+- An outcome name anywhere after a colon, such as `ext:not qualified`.
+
+Commands that read all tasks then exit 1 without naming the card. Run
+`apk lint`: its `task-malformed` finding gives the path. Before upgrading, move
+external references from `Depends on` to `Notes` and keep only task ids.
+
+Done and canceled cards keep such text and need no change. Other text on an
+active card, such as `0001 (see notes)` or `ext:9`, stays readable and is
+reported as a missing dependency, as in v0.6.12.
 
 ## Local proof versus live acceptance
 
