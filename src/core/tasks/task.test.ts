@@ -184,7 +184,7 @@ import {
 } from "./workflow.js";
 import { getTaskTemplate, resolveTaskTemplateType } from "../templates/task-templates.js";
 import { syncAgentExports } from "../sync/index.js";
-import { runTaskApkOperation, type TaskApkOperation } from "./apk-verification.js";
+import { currentApkIdentity, runTaskApkOperation, type TaskApkOperation } from "./apk-verification.js";
 import { inspectArchiveGitSafety } from "./archive-git-safety.js";
 
 const execFileAsync = promisify(execFile);
@@ -1242,12 +1242,10 @@ test("builtin APK verification runs without shell commands and records resolved 
 });
 
 async function expectedApkIdentity(): Promise<string> {
-  // The compiled test runner copies the package manifest beside dist/.
-  const manifest = new URL("../../../package.json", import.meta.url);
-  const { name, version } = JSON.parse(await readFile(manifest, "utf8")) as { name: string; version: string };
-  assert.equal(name, "agentic-project-kit");
-  assert.match(version, /^\d+\.\d+\.\d+(?:\+[a-d])?$/);
-  return `${name}@${version}:current-process`;
+  const identity = await currentApkIdentity();
+  assert.match(identity, /^agentic-project-kit@\d+\.\d+\.\d+(?:\+[a-d])?:content-[a-f0-9]{16,64}$/);
+  assert.ok(identity.length <= 120);
+  return identity;
 }
 
 test("default APK operation resolver is path-independent and read-only", async () => {
@@ -24996,5 +24994,115 @@ test("0613-0495 branch comparison reports an absent task directory as incomplete
     assert.equal(defaultCompare.complete, true);
     assert.equal(defaultCompare.sources[0]?.taskCount, 1);
     assert.equal(defaultCompare.sources[0]?.tasks[0]?.path, ".tasks/0001-card.md");
+  });
+});
+
+test("0613-0496 APK identities bind package content and receipts reject legacy or mismatched builds", { timeout: 120_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    const sourceModule = await readFile(new URL("../../../dist/core/tasks/apk-verification.js", import.meta.url), "utf8");
+    const identities: string[] = [];
+    for (const [name, marker] of [["build-a", "alpha"], ["build-b", "beta"]] as const) {
+      const packageRoot = join(directory, name);
+      await mkdir(join(packageRoot, "dist", "core", "tasks"), { recursive: true });
+      await writeFile(join(packageRoot, "package.json"), JSON.stringify({ name: "agentic-project-kit", version: "0.6.13" }));
+      await writeFile(join(packageRoot, "dist", "core", "tasks", "apk-verification.js"), sourceModule);
+      await writeFile(join(packageRoot, "dist", "build-marker.txt"), `${marker}\n`);
+      const loaded = await import(pathToFileURL(join(packageRoot, "dist", "core", "tasks", "apk-verification.js")).href) as {
+        currentApkIdentity: () => Promise<string>;
+      };
+      identities.push(await loaded.currentApkIdentity());
+    }
+    assert.equal(identities[0]!.split(":")[0], identities[1]!.split(":")[0]);
+    assert.notEqual(identities[0], identities[1]);
+    for (const identity of identities) {
+      assert.match(identity, /^agentic-project-kit@0\.6\.13:content-[a-f0-9]{32}$/);
+      assert.ok(identity.length <= 120);
+    }
+  });
+
+  await withTempDirectory(async (directory) => {
+    const git = async (...args: string[]) => { await execFileAsync("git", args, { cwd: directory }); };
+    const sha = async (ref = "HEAD") => (await execFileAsync("git", ["rev-parse", ref], { cwd: directory })).stdout.trim();
+    await git("init", "--quiet");
+    await git("config", "user.email", "codex@example.test");
+    await git("config", "user.name", "Codex");
+    await mkdir(join(directory, ".agentic"), { recursive: true });
+    await mkdir(join(directory, ".tasks"), { recursive: true });
+    await mkdir(join(directory, "src"), { recursive: true });
+    await writeFile(join(directory, ".agentic/config.json"), JSON.stringify({ schemaVersion: 2, projectName: "Identity Receipt", taskDirectory: ".tasks" }));
+    await writeFile(join(directory, ".gitignore"), ".agentic/\n.tasks/.apk.lock\n");
+    const task: ProjectTask = {
+      ...TASK, id: "0007", title: "Identity receipt fixture", state: "todo", owner: "none", risk: "low", tags: [],
+      dependsOn: [], allowedFiles: ["src/**"], forbiddenFiles: [], verificationCommands: [],
+      verification: [{ id: "shell-check", type: "automated", required: true, environment: "local", profile: "deterministic", command: "true" }],
+    };
+    await writeTaskFile(join(directory, ".tasks/0007-identity.md"), task);
+    await git("add", ".gitignore", ".tasks/0007-identity.md");
+    await git("add", "-f", ".agentic/config.json");
+    await git("commit", "--quiet", "-m", "initial");
+    await registerAgent(directory, { id: "owner-a", developer: "alice", platform: "opencode", model: "m1" });
+    const options = { rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" };
+    await claimTask(options);
+    await startTaskEpoch({ ...options, reason: "identity receipt epoch" });
+    await writeFile(join(directory, "src", "identity.ts"), "export const identity = true;\n");
+    await git("add", "src/identity.ts");
+    await git("commit", "--quiet", "-m", "candidate");
+    const verified = await verifyTask(options);
+    assert.equal(verified.passed, true, verified.diagnostics.join("; "));
+    const identity = await currentApkIdentity();
+    assert.match(identity, /^agentic-project-kit@0\.6\.13:content-[a-f0-9]{32}$/);
+    assert.ok(identity.length <= 120);
+    const evidence = await readTaskEvidence(directory, "0007");
+    assert.equal(evidence.find((record) => record.checkId === "shell-check")?.resolvedApkIdentity, identity);
+    await doneTask(options);
+    await git("add", ".tasks/0007-identity.md");
+    await git("commit", "--quiet", "-m", "done lifecycle");
+    const tip = await sha();
+    const receipt = await buildTaskCompletionReceipt(directory, ".tasks", "0007");
+    assert.equal(receipt.status, "observed");
+    assert.equal(receipt.build.status, "observed");
+    assert.equal(receipt.build.identity, identity);
+    const checked = await checkTaskCompletionReceipt(directory, receipt, { revision: tip, identity });
+    assert.equal(checked.verified, true, checked.issues.join("; "));
+
+    const otherSameVersion = identity.replace(/content-[a-f0-9]+$/, `content-${"0".repeat(32)}`);
+    assert.notEqual(otherSameVersion, identity);
+    const mismatched = await checkTaskCompletionReceipt(directory, receipt, { revision: tip, identity: otherSameVersion });
+    assert.equal(mismatched.verified, false);
+    assert.equal(mismatched.identity.matches, false);
+
+    await git("tag", "-a", "v-annotated", "-m", "annotated release", tip);
+    const tagged = await checkTaskCompletionReceipt(directory, receipt, { revision: "v-annotated", identity });
+    assert.equal(tagged.verified, true, tagged.issues.join("; "));
+    assert.equal(tagged.revision.resolvedSha, tip);
+    const branchTag = await checkTaskCompletionReceipt(directory, receipt, { revision: tip, identity, branch: "v-annotated" });
+    assert.equal(branchTag.verified, true, branchTag.issues.join("; "));
+    assert.equal(branchTag.revision.resolvedSha, tip);
+
+    await writeFile(join(directory, "blob.txt"), "not a commit\n");
+    const blobSha = (await execFileAsync("git", ["hash-object", "-w", "blob.txt"], { cwd: directory })).stdout.trim();
+    await git("tag", "-a", "v-blob", "-m", "blob tag", blobSha);
+    const nonCommit = await checkTaskCompletionReceipt(directory, receipt, { revision: "v-blob", identity });
+    assert.equal(nonCommit.verified, false);
+    assert.equal(nonCommit.revision.resolvedSha, null);
+    assert.ok(nonCommit.issues.some((issue) => /missing or unsupported/i.test(issue)));
+
+    const legacyIdentity = `${identity.slice(0, identity.indexOf(":content-"))}:current-process`;
+    const evidencePath = join(directory, ".agentic/evidence.jsonl");
+    const legacyEvidence = (await readFile(evidencePath, "utf8")).split("\n").map((line) => {
+      if (!line.trim()) return line;
+      const record = JSON.parse(line) as Record<string, unknown>;
+      if (record.taskId === "0007" && typeof record.resolvedApkIdentity === "string") record.resolvedApkIdentity = legacyIdentity;
+      return JSON.stringify(record);
+    }).join("\n");
+    await writeFile(evidencePath, legacyEvidence, "utf8");
+    const legacyReceipt = await buildTaskCompletionReceipt(directory, ".tasks", "0007");
+    assert.equal(legacyReceipt.build.status, "unverified");
+    assert.equal(legacyReceipt.build.identity, null);
+    const checkedLegacy = await checkTaskCompletionReceipt(directory, legacyReceipt, { revision: tip, identity: legacyIdentity });
+    assert.equal(checkedLegacy.verified, false);
+    assert.ok(checkedLegacy.issues.some((issue) => /version-only|unavailable|unverified/i.test(issue)));
+    const checkedCurrent = await checkTaskCompletionReceipt(directory, legacyReceipt, { revision: tip, identity });
+    assert.equal(checkedCurrent.verified, false);
   });
 });

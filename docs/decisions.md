@@ -3363,3 +3363,25 @@ Receipt revision checks accept an exact full commit, `HEAD`, an unambiguous
 abbreviated commit, or an existing local branch, remote or tag ref. Ambiguous
 abbreviated commits and unsupported expressions such as revision ranges are
 rejected with an actionable message naming the accepted forms.
+
+
+## ADR-0171 - Bind APK verification identity to package content and resolve annotated tags
+
+A version-only identity (`<name>@<version>:current-process`) cannot distinguish two
+builds that carry the same package version. `currentApkIdentity` now computes
+SHA-256 over the sorted `package.json` and `dist/**` file list, hashing each
+`path\0sha256(bytes)\n` entry, and returns
+`<name>@<version>:content-<first 32 hex>` within the 120-character field limit
+accepted by v0.6.12 evidence readers. Verification computes this identity once
+per run and records it on shell and builtin-operation evidence alike. A checker
+obtains the expected identity independently from the installed/trusted package
+bytes using the same documented recipe; it never asks the running launcher to
+upgrade historical evidence. Receipts leave evidence with the old version-only
+identity unverified and refuse a receipt whose content identity differs from a
+different build with the same version.
+
+Receipt revision resolution also peels annotated tags to their commit for
+`--rev` and `--branch`, while a tag that does not peel to a commit remains
+missing/unsupported. Shell check lines printed by `task verify` retain their
+pre-0488 formatting while the identity remains recorded in evidence and check
+results.

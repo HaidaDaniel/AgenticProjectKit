@@ -1,7 +1,7 @@
 import { execFile, spawn } from "node:child_process";
 import { chmod, cp, lstat, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { hostname, tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import assert from "node:assert/strict";
@@ -10,6 +10,7 @@ import test, { before, after } from "node:test";
 import ts from "typescript";
 
 import { readCliVersion } from "./version.js";
+import { apkIdentityForPackage } from "../core/tasks/apk-verification.js";
 import { DEFAULT_AGENT_POLICY, renderLegacyAgentExportFile } from "../core/exporters/index.js";
 import { resolveWorkerRoleFromGate, startWork } from "../core/work/index.js";
 import { createWorkerPackage, parseWorkerPackage, parseWorkerResult, serializeWorkerPackage, WORKER_AUTHORITY_CHARACTERS, WORKER_ROLES } from "../core/work/contract.js";
@@ -8482,8 +8483,7 @@ test("0613-0488 CLI shell-only verification reaches verified receipt and resolve
     await git("add", "src/shell.ts");
     await git("commit", "--quiet", "-m", "candidate");
     const candidateSha = await sha();
-    const pkg = JSON.parse(await readFile(join(process.cwd(), "package.json"), "utf8")) as { name: string; version: string };
-    const expectedIdentity = `${pkg.name}@${pkg.version}:current-process`;
+    const expectedIdentity = await apkIdentityForPackage(resolve(dirname(freshCliPath), "../.."));
     const verified = await runCli(["task", "verify", "0001", "--owner", "owner-a", "--profile", "all"], directory);
     assert.equal(verified.exitCode, 0, verified.stderr + verified.stdout);
     const evidenceLines = (await readFile(join(directory, ".agentic/evidence.jsonl"), "utf8")).trim().split("\n").map((line) => JSON.parse(line) as { taskId: string; checkId?: string; resolvedApkIdentity?: string });
@@ -8758,5 +8758,122 @@ Fixture.
     const defaultJson = JSON.parse(defaultCompare.stdout) as { complete: boolean; sources: Array<{ taskCount: number }> };
     assert.equal(defaultJson.complete, true);
     assert.equal(defaultJson.sources[0]?.taskCount, 1);
+  });
+});
+
+test("0613-0496 CLI binds receipt identity to build content and resolves annotated tags", { timeout: 120_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    const git = async (...args: string[]) => { await execFileAsync("git", args, { cwd: directory }); };
+    const sha = async (ref = "HEAD") => (await execFileAsync("git", ["rev-parse", ref], { cwd: directory })).stdout.trim();
+    const sourceModule = await readFile(join(process.cwd(), "dist/core/tasks/apk-verification.js"), "utf8");
+    const identities: string[] = [];
+    for (const [name, marker] of [["build-a", "alpha"], ["build-b", "beta"]] as const) {
+      const packageRoot = join(directory, name);
+      await mkdir(join(packageRoot, "dist/core/tasks"), { recursive: true });
+      await writeFile(join(packageRoot, "package.json"), JSON.stringify({ name: "agentic-project-kit", version: "0.6.13" }));
+      await writeFile(join(packageRoot, "dist/core/tasks/apk-verification.js"), sourceModule);
+      await writeFile(join(packageRoot, "dist/build-marker.txt"), `${marker}\n`);
+      identities.push(await apkIdentityForPackage(packageRoot));
+    }
+    assert.notEqual(identities[0], identities[1]);
+
+    await git("init", "--quiet");
+    await git("config", "user.email", "codex@example.test");
+    await git("config", "user.name", "Codex");
+    await mkdir(join(directory, ".agentic"), { recursive: true });
+    await mkdir(join(directory, ".tasks"), { recursive: true });
+    await mkdir(join(directory, "src"), { recursive: true });
+    await writeFile(join(directory, ".gitignore"), ".agentic/\n.tasks/.apk.lock\n");
+    await writeFile(join(directory, ".agentic/config.json"), JSON.stringify({ schemaVersion: 2, projectName: "CLI Identity Receipt", taskDirectory: ".tasks" }));
+    const card = [
+      "# Task 0001 - Identity Receipt", "", "State: todo", "Owner: none", "Mode: maintenance", "Lane: maintenance",
+      "Scope: docs", "Risk: low", "Parallel: false", "Depends on: none", "Tags: none", "",
+      "## Goal", "", "Identity receipt.", "", "## Context files", "", "- README.md", "",
+      "## Files allowed to edit", "", "- src/**", "", "## Files forbidden to edit", "", "- package.json", "",
+      "## Steps", "", "1. Change source.", "", "## Acceptance criteria", "", "- It works.", "",
+      "## Verification", "", '- {"id":"shell-check","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"true"}', "",
+      "## Documentation updates", "", "- docs/progress.md", "", "## Notes", "", "- none", "",
+    ].join("\n");
+    await writeFile(join(directory, "README.md"), "receipt\n");
+    await writeFile(join(directory, ".tasks/0001-identity.md"), card);
+    await git("add", ".gitignore", "README.md", ".tasks/0001-identity.md");
+    await git("add", "-f", ".agentic/config.json");
+    await git("commit", "--quiet", "-m", "initial");
+    for (const args of [
+      ["agent", "register", "--id", "owner-a", "--platform", "opencode", "--model", "fixture"],
+      ["claim", "0001", "--owner", "owner-a"],
+    ]) {
+      const result = await runCli(args, directory);
+      assert.equal(result.exitCode, 0, result.stderr + result.stdout);
+    }
+    await writeFile(join(directory, "src/identity.ts"), "export const identity = true;\n");
+    await git("add", "src/identity.ts");
+    await git("commit", "--quiet", "-m", "candidate");
+    const verified = await runCli(["task", "verify", "0001", "--owner", "owner-a", "--profile", "all"], directory);
+    assert.equal(verified.exitCode, 0, verified.stderr + verified.stdout);
+    const done = await runCli(["done", "0001", "--owner", "owner-a"], directory);
+    assert.equal(done.exitCode, 0, done.stderr + done.stdout);
+    await git("add", ".tasks/0001-identity.md");
+    await git("commit", "--quiet", "-m", "done lifecycle");
+    const tip = await sha();
+    const exported = await runCli(["task", "receipt", "0001"], directory);
+    assert.equal(exported.exitCode, 0, exported.stderr + exported.stdout);
+    const receipt = JSON.parse(exported.stdout) as { status: string; build: { status: string; identity: string | null } };
+    assert.equal(receipt.status, "observed");
+    assert.equal(receipt.build.status, "observed");
+    assert.match(receipt.build.identity ?? "", /^agentic-project-kit@0\.6\.13:content-[a-f0-9]{32}$/);
+    assert.ok((receipt.build.identity ?? "").length <= 120);
+    const identity = receipt.build.identity!;
+    const receiptPath = join(directory, "tmp-identity-receipt.json");
+    await writeFile(receiptPath, exported.stdout);
+    const checked = await runCli(["task", "receipt", "check", "tmp-identity-receipt.json", "--rev", tip, "--identity", identity, "--json"], directory);
+    assert.equal(checked.exitCode, 0, checked.stderr + checked.stdout);
+    const wrongIdentity = identity.replace(/content-[a-f0-9]+$/, `content-${"0".repeat(32)}`);
+    const wrong = await runCli(["task", "receipt", "check", "tmp-identity-receipt.json", "--rev", tip, "--identity", wrongIdentity, "--json"], directory);
+    assert.equal(wrong.exitCode, 1, wrong.stderr + wrong.stdout);
+
+    await git("tag", "-a", "v-annotated", "-m", "annotated release", tip);
+    const tagged = await runCli(["task", "receipt", "check", "tmp-identity-receipt.json", "--rev", "v-annotated", "--identity", identity, "--json"], directory);
+    assert.equal(tagged.exitCode, 0, tagged.stderr + tagged.stdout);
+    const taggedJson = JSON.parse(tagged.stdout) as { verified: boolean; revision: { resolvedSha: string } };
+    assert.equal(taggedJson.verified, true);
+    assert.equal(taggedJson.revision.resolvedSha, tip);
+    const branchTag = await runCli(["task", "receipt", "check", "tmp-identity-receipt.json", "--rev", tip, "--branch", "v-annotated", "--identity", identity, "--json"], directory);
+    assert.equal(branchTag.exitCode, 0, branchTag.stderr + branchTag.stdout);
+    const branchJson = JSON.parse(branchTag.stdout) as { verified: boolean; revision: { resolvedSha: string } };
+    assert.equal(branchJson.verified, true);
+    assert.equal(branchJson.revision.resolvedSha, tip);
+
+    await writeFile(join(directory, "blob.txt"), "blob\n");
+    const blobSha = (await execFileAsync("git", ["hash-object", "-w", "blob.txt"], { cwd: directory })).stdout.trim();
+    await git("tag", "-a", "v-blob", "-m", "blob tag", blobSha);
+    const nonCommit = await runCli(["task", "receipt", "check", "tmp-identity-receipt.json", "--rev", "v-blob", "--identity", identity, "--json"], directory);
+    assert.equal(nonCommit.exitCode, 1, nonCommit.stderr + nonCommit.stdout);
+    const nonCommitJson = JSON.parse(nonCommit.stdout) as { verified: boolean; revision: { resolvedSha: string | null }; issues: string[] };
+    assert.equal(nonCommitJson.verified, false);
+    assert.equal(nonCommitJson.revision.resolvedSha, null);
+    assert.ok(nonCommitJson.issues.some((issue) => /missing or unsupported/i.test(issue)));
+
+    const legacyIdentity = `${identity.slice(0, identity.indexOf(":content-"))}:current-process`;
+    const evidencePath = join(directory, ".agentic/evidence.jsonl");
+    const legacyEvidence = (await readFile(evidencePath, "utf8")).split("\n").map((line) => {
+      if (!line.trim()) return line;
+      const record = JSON.parse(line) as Record<string, unknown>;
+      if (record.taskId === "0001" && typeof record.resolvedApkIdentity === "string") record.resolvedApkIdentity = legacyIdentity;
+      return JSON.stringify(record);
+    }).join("\n");
+    await writeFile(evidencePath, legacyEvidence, "utf8");
+    const legacyExported = await runCli(["task", "receipt", "0001"], directory);
+    assert.equal(legacyExported.exitCode, 0, legacyExported.stderr + legacyExported.stdout);
+    const legacyReceipt = JSON.parse(legacyExported.stdout) as { build: { status: string; identity: string | null } };
+    assert.equal(legacyReceipt.build.status, "unverified");
+    assert.equal(legacyReceipt.build.identity, null);
+    await writeFile(receiptPath, legacyExported.stdout);
+    const legacyChecked = await runCli(["task", "receipt", "check", "tmp-identity-receipt.json", "--rev", tip, "--identity", legacyIdentity, "--json"], directory);
+    assert.equal(legacyChecked.exitCode, 1, legacyChecked.stderr + legacyChecked.stdout);
+    const legacyJson = JSON.parse(legacyChecked.stdout) as { verified: boolean; issues: string[] };
+    assert.equal(legacyJson.verified, false);
+    assert.ok(legacyJson.issues.some((issue) => /version-only|unavailable|unverified/i.test(issue)));
+    await rm(receiptPath);
   });
 });

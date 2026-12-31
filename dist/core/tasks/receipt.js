@@ -6,6 +6,9 @@ import { compareTaskEvidenceFreshness } from "./evidence.js";
 import { DEFAULT_CONFIG } from "../config/defaults.js";
 import { readCommittedProject } from "./branch-comparison.js";
 export const TASK_COMPLETION_RECEIPT_PROTOCOL = "apk-task-completion-receipt-v1";
+export function isLegacyVersionOnlyApkIdentity(value) {
+    return /:current-process$/.test(value);
+}
 const OMISSIONS = [
     "owners", "reviewers", "prompts", "commands", "arguments", "tokens",
     "logs", "summaries", "paths", "publisher-identity", "remote-freshness",
@@ -80,11 +83,13 @@ export async function buildTaskCompletionReceipt(rootDirectory, taskDirectory, t
     const identityValues = [...new Set(records
             .filter((record) => evidenceSet.has(record.id) && record.resolvedApkIdentity)
             .map((record) => record.resolvedApkIdentity))];
-    const build = identityValues.length === 1
-        ? { identity: identityValues[0], status: "observed", basis: "verification-evidence" }
-        : identityValues.length > 1
-            ? { identity: null, status: "unverified", basis: "verification-evidence" }
-            : { identity: null, status: "unavailable", basis: "unavailable" };
+    const build = identityValues.some(isLegacyVersionOnlyApkIdentity)
+        ? { identity: null, status: "unverified", basis: "verification-evidence" }
+        : identityValues.length === 1
+            ? { identity: identityValues[0], status: "observed", basis: "verification-evidence" }
+            : identityValues.length > 1
+                ? { identity: null, status: "unverified", basis: "verification-evidence" }
+                : { identity: null, status: "unavailable", basis: "unavailable" };
     const requiredChecks = getTaskVerification(task).filter((check) => check.required);
     const checks = requiredChecks.map((check) => {
         const row = gate.verification.find((entry) => entry.checkId === check.id);
@@ -220,8 +225,21 @@ function resolveReceiptRevision(git, input) {
     for (const ref of refs) {
         try {
             const fields = git(["for-each-ref", "--format=%(objectname)%00%(objecttype)", ref]).toString("utf8").trim().split("\0");
-            if (fields.length === 2 && FULL_COMMIT.test(fields[0]) && fields[1] === "commit")
+            if (fields.length !== 2 || !FULL_COMMIT.test(fields[0]))
+                continue;
+            if (fields[1] === "commit") {
                 candidates.set(ref, fields[0]);
+            }
+            else if (fields[1] === "tag") {
+                try {
+                    const resolved = git(["rev-parse", "--verify", "--end-of-options", `${ref}^{commit}`]).toString("utf8").trim();
+                    if (FULL_COMMIT.test(resolved))
+                        candidates.set(ref, resolved);
+                }
+                catch {
+                    // An annotated tag that does not peel to a commit is not a usable revision.
+                }
+            }
         }
         catch {
             // Missing local ref is not an error for this candidate.
@@ -406,15 +424,18 @@ export async function checkTaskCompletionReceipt(rootDirectory, rawReceipt, opti
     }
     const identitySupplied = options.identity !== undefined;
     const buildObserved = receipt?.build.status === "observed" && typeof receipt.build.identity === "string";
+    const versionOnlyIdentity = buildObserved && isLegacyVersionOnlyApkIdentity(receipt.build.identity);
+    if (versionOnlyIdentity)
+        issues.push("Historical build identity is version-only and cannot verify the current package content.");
     let identityMatches = null;
     let identityStatus = "unavailable";
     if (buildObserved && identitySupplied) {
-        identityMatches = receipt.build.identity === options.identity;
+        identityMatches = !versionOnlyIdentity && receipt.build.identity === options.identity;
         identityStatus = identityMatches ? "observed" : "unverified";
-        if (!identityMatches)
+        if (!identityMatches && !versionOnlyIdentity)
             issues.push("Build identity does not match the independently supplied identity.");
     }
-    else if (buildObserved) {
+    else if (buildObserved && !versionOnlyIdentity) {
         identityStatus = "observed";
     }
     else if (receipt) {

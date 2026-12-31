@@ -21,6 +21,20 @@ commits and local refs, and reject ambiguous or unsupported forms with the
 accepted forms named. Named `0613-0488` core and CLI regressions exercise the
 full verify, review, done, receipt and receipt-check path.
 
+### 0496 · Bind receipt identity to actual package content and resolve annotated tags
+
+APK verification identities now include a content digest of the loaded
+`package.json` and `dist/**` bytes (`<name>@<version>:content-<32 hex>`), fitted
+within the 120-character v0.6.12 reader limit and computed once per
+verification run. Receipts refuse a receipt from a different build with the
+same version and leave old version-only `:current-process` evidence unverified
+without inferring an identity from the current launcher. Receipt revision
+checks peel annotated tags to their commit for `--rev` and `--branch` while
+rejecting tags that do not point to a commit. Shell check lines keep their
+pre-0488 printed format, and the unchanged manual artifact CLI test plus named
+`0613-0496` core and CLI regressions cover both content-bound builds, legacy
+evidence, annotated and non-commit tags.
+
 ### 0495 · Report absent task directories as incomplete comparisons
 
 `apk tasks compare` now checks that the resolved task directory exists as a tree in each compared commit. A missing or non-tree directory at either side produces `complete=false`, a diagnostic naming the ref and directory, and a nonzero exit; an existing directory containing only non-card files remains a complete empty inventory, and a default `.tasks` directory works without a configuration file when it exists. Named `0613-0495` core and CLI regressions use a readable APK pin and cover custom, default, missing, mismatched and non-card-only directories on both sides.

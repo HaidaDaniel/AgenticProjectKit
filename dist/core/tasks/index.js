@@ -8272,7 +8272,8 @@ async function verifyAdmittedTask(options) {
     if (!Number.isInteger(maxOutputBytes) || maxOutputBytes < MIN_TASK_OUTPUT_CAPTURE_BYTES || maxOutputBytes > MAX_TASK_OUTPUT_CAPTURE_BYTES) {
         throw new Error(`maxOutputBytes must be an integer between ${MIN_TASK_OUTPUT_CAPTURE_BYTES} and ${MAX_TASK_OUTPUT_CAPTURE_BYTES}; set --max-output-bytes.`);
     }
-    let shellApkIdentity;
+    let runApkIdentity;
+    const resolveRunApkIdentity = () => (runApkIdentity ??= currentApkIdentity());
     for (const check of checks) {
         // Revalidate immediately before each command: a prior check can replace the
         // .agentic/verify directory or the log with a symlink or hardlink alias.
@@ -8323,18 +8324,18 @@ async function verifyAdmittedTask(options) {
         else {
             try {
                 if (check.apkOperation) {
-                    const operationResult = await (options.runApkOperation ?? runTaskApkOperation)(options.rootDirectory, check.apkOperation);
+                    const operationResult = options.runApkOperation
+                        ? await options.runApkOperation(options.rootDirectory, check.apkOperation)
+                        : await runTaskApkOperation(options.rootDirectory, check.apkOperation, await resolveRunApkIdentity());
                     exitCode = operationResult.exitCode;
                     resolvedApkIdentity = operationResult.resolvedApkIdentity;
                 }
                 else if (options.runCommand) {
-                    shellApkIdentity ??= await currentApkIdentity();
-                    resolvedApkIdentity = shellApkIdentity;
+                    resolvedApkIdentity = await resolveRunApkIdentity();
                     exitCode = await options.runCommand(check.command);
                 }
                 else {
-                    shellApkIdentity ??= await currentApkIdentity();
-                    resolvedApkIdentity = shellApkIdentity;
+                    resolvedApkIdentity = await resolveRunApkIdentity();
                     usedDefaultRunner = true;
                     const execution = await runTaskCommand(options.rootDirectory, check.command, {
                         runId,
@@ -8607,12 +8608,12 @@ export function renderTaskVerifyResult(result) {
                 : "";
             const timing = command.durationMs !== undefined ? ` duration=${command.durationMs}ms` : "";
             const output = command.outputTruncated ? " output=truncated" : "";
-            lines.push(`  - ${command.exitCode === 0 ? "pass" : "fail"} ${command.command}${outcome}${projected}${timing}${output}${command.resolvedApkIdentity ? ` (${command.resolvedApkIdentity})` : ""}`);
+            lines.push(`  - ${command.exitCode === 0 ? "pass" : "fail"} ${command.command}${outcome}${projected}${timing}${output}${command.apkOperation && command.resolvedApkIdentity ? ` (${command.resolvedApkIdentity})` : ""}`);
         }
     }
     lines.push("Checks:");
     for (const check of result.checkResults) {
-        lines.push(`  - ${check.status} ${check.id}${check.required ? " (required)" : " (optional)"}${check.evidenceType ? ` evidence=${check.evidenceType}` : ""}${check.apkOperation ? ` apkOperation=${check.apkOperation}` : ""}${check.resolvedApkIdentity ? ` resolved=${check.resolvedApkIdentity}` : ""}${check.artifact ? ` artifact=${check.artifact}` : ""}${check.reason ? `: ${check.reason}` : ""}`);
+        lines.push(`  - ${check.status} ${check.id}${check.required ? " (required)" : " (optional)"}${check.evidenceType ? ` evidence=${check.evidenceType}` : ""}${check.apkOperation ? ` apkOperation=${check.apkOperation}` : ""}${check.apkOperation && check.resolvedApkIdentity ? ` resolved=${check.resolvedApkIdentity}` : ""}${check.artifact ? ` artifact=${check.artifact}` : ""}${check.reason ? `: ${check.reason}` : ""}`);
     }
     lines.push(`Evidence: ${result.evidenceWritten} record(s)`);
     lines.push(`Result: ${result.passed ? "pass" : "fail"}`);
