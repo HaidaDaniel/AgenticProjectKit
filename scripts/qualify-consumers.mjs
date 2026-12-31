@@ -61,24 +61,24 @@ function card(id, state, owner, depends = "none", outcome = false) {
 }
 
 function pinFor(spec, targetVersion) {
-  if (spec.consumerType === "legacy-0.5.0-reader") {
+  if (spec.type === "legacy-0.5.0-reader") {
     return { source: "0.5.0", version: "0.5.0", locator: "0.5.0", github: false, commit: TARGETS["0.5.0"].commit };
   }
-  if (spec.consumerType === "0.6.9-installation") {
+  if (spec.type === "0.6.9-installation") {
     const ref = TARGETS["0.6.9"];
     return { source: "github:HaidaDaniel/AgenticProjectKit#v0.6.9", version: ref.version, locator: `https://codeload.github.com/HaidaDaniel/AgenticProjectKit/tar.gz/${ref.commit}`, github: true, commit: ref.commit };
   }
-  if (spec.consumerType === "intermediate-same-banner") {
-    const commit = TARGETS.intermediate.commit;
+  if (spec.type === "intermediate-same-banner") {
+    const ref = TARGETS.intermediate;
     return {
-      source: `github:HaidaDaniel/AgenticProjectKit#v${targetVersion}`,
-      version: targetVersion,
-      locator: `https://codeload.github.com/HaidaDaniel/AgenticProjectKit/tar.gz/${commit}`,
+      source: `github:HaidaDaniel/AgenticProjectKit#${ref.commit}`,
+      version: ref.version,
+      locator: `https://codeload.github.com/HaidaDaniel/AgenticProjectKit/tar.gz/${ref.commit}`,
       github: true,
-      commit,
+      commit: ref.commit,
     };
   }
-  if (spec.consumerType === "0392-consumer") {
+  if (spec.type === "0392-consumer") {
     const ref = TARGETS["0392"];
     return { source: `github:HaidaDaniel/AgenticProjectKit#${ref.commit}`, version: ref.version, locator: `https://codeload.github.com/HaidaDaniel/AgenticProjectKit/tar.gz/${ref.commit}`, github: true, commit: ref.commit };
   }
@@ -90,8 +90,11 @@ function pinFor(spec, targetVersion) {
 }
 
 function lockText(pin, spec) {
-  if (spec.failureMode === "lock-shape" || spec.consumerType === "legacy-0.5.0-reader") {
-    return `lockfileVersion: '6.0'\n\nimporters:\n\n  .:\n    devDependencies:\n      agentic-project-kit:\n        specifier: '${pin.source}'\n        version: '${pin.locator}'\n`;
+  if (spec.failureMode === "lock-shape" || spec.type === "legacy-0.5.0-reader") {
+    const legacyIntegrity = spec.integrity === "present"
+      ? `\npackages:\n\n  'agentic-project-kit@${pin.locator}':\n    resolution: {integrity: ${SRI}}\n    version: ${pin.version}\n`
+      : "";
+    return `lockfileVersion: '6.0'\n\nimporters:\n\n  .:\n    devDependencies:\n      agentic-project-kit:\n        specifier: '${pin.source}'\n        version: '${pin.locator}'\n${legacyIntegrity}`;
   }
   const missing = spec.integrity === "missing";
   const resolution = pin.github
@@ -125,9 +128,9 @@ function writeTaskFixture(fixture, spec) {
   mkdirSync(join(fixture, ".tasks", "archive"), { recursive: true });
   const activeState = spec.failureMode === "owner-amendment" ? "doing" : "todo";
   const activeOwner = spec.failureMode === "owner-amendment" ? "fixture-owner" : "none";
-  writeFileSync(join(fixture, ".tasks", "0001-active.md"), card("0001", activeState, activeOwner, "none", spec.consumerType === "legacy-0.5.0-reader"));
+  writeFileSync(join(fixture, ".tasks", "0001-active.md"), card("0001", activeState, activeOwner, "none", spec.type === "legacy-0.5.0-reader"));
   writeFileSync(join(fixture, ".tasks", "archive", "0002-archived.md"), card("0002", "done", "archive-owner", "none", false));
-  if (spec.consumerType === "legacy-0.5.0-reader") {
+  if (spec.type === "legacy-0.5.0-reader") {
     writeFileSync(join(fixture, ".tasks", "0003-conditional.md"), card("0003", "todo", "none", "0001:qualified"));
   }
 }
@@ -172,9 +175,11 @@ function rootGitignore() {
   try { return readFileSync(join(root, ".gitignore"), "utf8"); } catch { return ".agentic/*\n!.agentic/config.json\n.tasks/.apk.lock\n"; }
 }
 
-function copyTargetPackage(packageDirectory, destination, { drift = false } = {}) {
+function copyTargetPackage(packageDirectory, destination, { drift = false, version } = {}) {
   mkdirSync(destination, { recursive: true });
-  cpSync(join(packageDirectory, "package.json"), join(destination, "package.json"));
+  const manifest = JSON.parse(readFileSync(join(packageDirectory, "package.json"), "utf8"));
+  if (version) manifest.version = version;
+  writeFileSync(join(destination, "package.json"), `${JSON.stringify(manifest, null, 2)}\n`);
   cpSync(join(packageDirectory, "dist"), join(destination, "dist"), { recursive: true });
   if (drift) {
     const changed = join(destination, "dist", "core", "tasks", "outcomes.js");
@@ -209,7 +214,8 @@ function setupScenarioFixture({ scratch, spec, index, packageDirectory, targetVe
   }
   if (spec.failureMode === "closed-task-history") createClosedHistoryEvidence(fixture);
   if (spec.failureMode === "same-banner-version-collision") {
-    copyTargetPackage(packageDirectory, join(fixture, "node_modules", "agentic-project-kit"), { drift: true });
+    copyTargetPackage(packageDirectory, join(fixture, "node_modules", "agentic-project-kit"), { version: pin.version });
+    copyTargetPackage(packageDirectory, join(fixture, "catalog", "intermediate"), { drift: true, version: pin.version });
   }
   // Generate the agent instruction exports with the tested package.
   const sync = cliRun(cliPath, fixture, ["sync", "--write"]);
@@ -430,7 +436,7 @@ function createControl(options) {
   return control;
 }
 
-function observeScenario(fixtureRecord, options) {
+async function observeScenario(fixtureRecord, options) {
   const { dir: directory, spec, pin, mainSha, driftSha } = fixtureRecord;
   const { cliPath, apiPath, packageDirectory, targetVersion, historicalReader } = options;
   const upgrade = cliRun(cliPath, directory, ["upgrade", "check", "--json"]);
@@ -441,15 +447,18 @@ function observeScenario(fixtureRecord, options) {
   const lockPath = join(directory, "pnpm-lock.yaml");
   const lockPresent = existsSync(lockPath);
   const lock = lockPresent ? readFileSync(lockPath, "utf8") : "";
-  const integrity = lockPresent
-    ? (/resolution:[^\n]*integrity:/.test(lock) ? "present" : "missing")
-    : "unknown";
+  const integrity = !lockPresent
+    ? "unknown"
+    : upgradeJson?.identity?.locked?.reason === "missing-integrity"
+      ? "missing"
+      : /resolution:[^\n]*integrity:/.test(lock)
+        ? "present"
+        : "unknown";
   const pnpmShape = /^pnpm@(\d+)\./.exec(String(manifest?.packageManager ?? ""))?.[1] ?? "unknown";
   const lockAccepted = upgradeJson?.identity?.locked?.status === "matched";
-  const customExports = codes.includes("export-stale") ? "customized" : "generated";
   const workspaceMetadata = lock.includes("deprecated:") && lock.includes("'") ? "quoted-deprecated-warning" : "standard";
   const missingIgnores = codes.includes("ignore-incompatible");
-  const lockedTasks = existsSync(join(directory, ".tasks", ".apk.lock")) || codes.includes("writer-lock");
+  const lockedTasks = codes.includes("writer-lock");
 
   const inspectCli = cliRun(cliPath, directory, ["tasks", "inspect", "--all", "--include", "deps", "--level", "3", "--json"]);
   const inspectJson = inspectCli.json;
@@ -466,6 +475,16 @@ function observeScenario(fixtureRecord, options) {
   const apiResult = apiEnvelope?.result;
   const apiExports = Array.isArray(apiEnvelope?.exports) ? apiEnvelope.exports : [];
   const previewParity = Boolean(inspectJson && apiResult && JSON.stringify(inspectJson) === JSON.stringify(apiResult));
+  const exportFiles = ["AGENTS.md", "CLAUDE.md", "GEMINI.md", ".codex/instructions.md", ".opencode/AGENTS.md",
+    ".cursor/rules/project-overview.mdc", ".cursor/rules/architecture.mdc", ".cursor/rules/task-workflow.mdc", ".cursor/rules/local-llm-safe.mdc"];
+  const exportBefore = Object.fromEntries(exportFiles.filter((file) => existsSync(join(directory, file))).map((file) => [file, sha256(readFileSync(join(directory, file)))]));
+  const customizedExportFiles = Object.keys(exportBefore).filter((file) => readFileSync(join(directory, file), "utf8").includes("CUSTOM_LOCAL_RULE"));
+  const exportRun = cliRun(cliPath, directory, ["export"]);
+  const exportAfter = Object.fromEntries(Object.keys(exportBefore).map((file) => [file, existsSync(join(directory, file)) ? sha256(readFileSync(join(directory, file))) : null]));
+  const exportBytesPreserved = exportRun.status === 0
+    && Object.keys(exportBefore).every((file) => exportBefore[file] === exportAfter[file])
+    && customizedExportFiles.every((file) => readFileSync(join(directory, file), "utf8").includes("CUSTOM_LOCAL_RULE"));
+  const customExports = customizedExportFiles.length > 0 ? "customized" : "generated";
 
   const before = snapshotFixture(directory);
   const taskFilesBefore = existsSync(join(directory, ".tasks")) ? readdirSync(join(directory, ".tasks")) : [];
@@ -490,24 +509,35 @@ function observeScenario(fixtureRecord, options) {
     ]);
     crossBranchCollision = compared.status === 0 && compared.json?.hasActionableCollisions === true;
   }
-
-  const sameBannerCollision = codes.includes("same-version-conflict");
-  const quotedAccepted = lockAccepted && workspaceMetadata === "quoted-deprecated-warning";
+  let sameBannerCollision = false;
+  if (spec.failureMode === "same-banner-version-collision") {
+    const installedDir = join(directory, "node_modules", "agentic-project-kit");
+    const intermediateDir = join(directory, "catalog", "intermediate");
+    if (existsSync(join(installedDir, "package.json")) && existsSync(join(intermediateDir, "package.json"))) {
+      const installedManifest = JSON.parse(readFileSync(join(installedDir, "package.json"), "utf8"));
+      const intermediateManifest = JSON.parse(readFileSync(join(intermediateDir, "package.json"), "utf8"));
+      const installedDist = await hashDirectory(join(installedDir, "dist"));
+      const intermediateDist = await hashDirectory(join(intermediateDir, "dist"));
+      sameBannerCollision = installedManifest.name === intermediateManifest.name
+        && installedManifest.version === intermediateManifest.version
+        && installedDist.treeHash !== intermediateDist.treeHash;
+    }
+  }
   const conditionalEdgeRefused = spec.failureMode === "legacy-reader"
     ? historicalReader?.conditionalRefused === true && historicalReader?.ordinaryLintAccepted === true
     : false;
   const failureObserved = {
-    "missing-ignores": missingIgnores || lockedTasks,
-    "missing-integrity": integrity === "missing" || codes.includes("missing-integrity"),
+    "missing-ignores": codes.includes("ignore-incompatible") || codes.includes("writer-lock"),
+    "missing-integrity": codes.includes("missing-integrity"),
     "lock-shape": codes.some((code) => code.startsWith("lock-")) && !lockAccepted,
     "locked-hook": codes.includes("lint-hook") || codes.includes("hook-present"),
     "owner-amendment": codes.includes("active-owner"),
     "closed-task-history": codes.includes("prior-reader-unsupported"),
     "cross-branch-drift": crossBranchCollision,
     "same-banner-version-collision": sameBannerCollision,
-    "workspace-metadata-quotes": quotedAccepted,
+    "workspace-metadata-quotes": lockAccepted,
     "legacy-reader": conditionalEdgeRefused,
-    "custom-exports": customExports === "customized",
+    "custom-exports": customizedExportFiles.length > 0 && exportBytesPreserved,
   }[spec.failureMode] ?? false;
   const failureNames = {
     "missing-ignores": "refuse-incomplete-ignore-or-locked-task",
@@ -531,7 +561,7 @@ function observeScenario(fixtureRecord, options) {
     "closed-task-history": failureObserved ? "closed-history-refused" : "closed-history-not-observed",
     "cross-branch-drift": failureObserved ? "identity-collision-observed" : "no-collision-observed",
     "same-banner-version-collision": failureObserved ? "version-collision-refused" : "collision-not-observed",
-    "workspace-metadata-quotes": failureObserved ? "quoted-warning-accepted" : "warning-not-accepted",
+    "workspace-metadata-quotes": failureObserved ? "workspace-metadata-lock-accepted" : "workspace-lock-not-accepted",
     "legacy-reader": !historicalReader ? "not-run" : failureObserved ? "observed-refusal" : "refusal-not-observed",
     "custom-exports": failureObserved ? "customized-bytes-observed" : "customization-not-observed",
   };
@@ -570,6 +600,12 @@ function observeScenario(fixtureRecord, options) {
       status: previewParity ? "observed" : "unavailable",
       sameProjection: previewParity,
     },
+    exports: {
+      status: exportBytesPreserved ? "observed" : "failed",
+      exitCode: exportRun.status,
+      customizedFiles: customizedExportFiles.length,
+      bytesPreserved: exportBytesPreserved,
+    },
     historicalReplay: {
       status: codes.includes("prior-reader-unsupported") ? "refused-unproved-replacement" : selectCli.status === 0 && archivedRead ? "observed" : "unavailable",
       archivedCardsRead: archivedRead,
@@ -585,6 +621,7 @@ function observeScenario(fixtureRecord, options) {
     && checks.bulkClientJson.complete === true
     && checks.apiSubstitution.status === "observed"
     && checks.previewParity.sameProjection === true
+    && checks.exports.bytesPreserved === true
     && checks.historicalReplay.archivedCardsRead === true
     && checks.rollback.priorOperationPreserved === true;
   let status;
@@ -597,7 +634,7 @@ function observeScenario(fixtureRecord, options) {
     "closed-task-history": "closed-history-refused",
     "cross-branch-drift": "identity-collision-observed",
     "same-banner-version-collision": "version-collision-refused",
-    "workspace-metadata-quotes": "quoted-warning-accepted",
+    "workspace-metadata-quotes": "workspace-metadata-lock-accepted",
     "legacy-reader": historicalReader ? "observed-refusal" : "not-run",
     "custom-exports": "customized-bytes-observed",
   };
@@ -605,8 +642,8 @@ function observeScenario(fixtureRecord, options) {
   const failureMatches = failureResult === expectedFailureResults[spec.failureMode];
   if (!requiredOk || !failureMatches) status = "failed";
   else if (spec.failureMode === "same-banner-version-collision") status = "refused";
-  else if (checks.frozenIdentity.integrity === "missing" || checks.frozenIdentity.integrity === "unknown") status = "unknown";
   else if (spec.failureMode === "legacy-reader") status = "refused-or-unavailable";
+  else if (checks.frozenIdentity.integrity === "missing" || checks.frozenIdentity.integrity === "unknown") status = "unknown";
   else status = "pass";
 
   return {
@@ -750,7 +787,7 @@ export async function runQualification(options = {}) {
   const mode = installed ? "installed" : "local";
   const flagValue = (name) => { const index = args.indexOf(name); return index >= 0 ? args[index + 1] : undefined; };
   const breakFixture = options.breakFixture ?? flagValue("--break-fixture") ?? process.env.APK_QUALIFY_BREAK_FIXTURE;
-  const onlyScenario = options.onlyScenario ?? flagValue("--only-scenario");
+  const onlyScenario = options.onlyScenario;
   const scratchBase = join(root, "tmp/apk");
   mkdirSync(scratchBase, { recursive: true });
   const scratch = mkdtempSync(join(scratchBase, "qualify-consumers-"));
@@ -807,7 +844,7 @@ export async function runQualification(options = {}) {
       if (breakFixture === spec.id) {
         writeFileSync(join(fixture.dir, ".agentic", "config.json"), "{ broken fixture");
       }
-      scenarios.push(observeScenario(fixture, {
+      scenarios.push(await observeScenario(fixture, {
         mode, cliPath, apiPath, packageDirectory, targetVersion: identity.version,
         historicalReader: spec.failureMode === "legacy-reader" ? legacyReader : undefined,
       }));

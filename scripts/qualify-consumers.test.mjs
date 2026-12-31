@@ -142,26 +142,24 @@ test("consumer qualification fixtures preserve defining failure observations for
   }
 });
 
-test("installed mode keeps scenario-13 checks required when breaking the fixture", () => {
+test("installed mode keeps scenario-13 checks required when breaking the fixture", async () => {
   const work = mkdtempSync(join(tmpdir(), "apk-installed-break-"));
   try {
     const good = join(work, "good");
     cpSync(join(root, "dist"), join(good, "dist"), { recursive: true });
     cpSync(join(root, "package.json"), join(good, "package.json"));
     symlinkSync(join(root, "node_modules"), join(good, "node_modules"));
-    const valid = run(["--installed", good, "--only-scenario", "scenario-13"]);
-    assert.equal(valid.status, 0, valid.stderr + valid.stdout);
-    const validReport = JSON.parse(valid.stdout);
+    const validReport = await runQualification({ argv: ["--installed", good], installed: good, onlyScenario: "scenario-13" });
     assert.equal(validReport.accepted, true);
     assert.equal(validReport.scenarios[0].required, true);
     assert.equal(validReport.scenarios[0].failureControl.result, "not-run");
-    const broken = run(["--installed", good, "--only-scenario", "scenario-13", "--break-fixture", "scenario-13"]);
-    assert.equal(broken.status, 1, broken.stderr + broken.stdout);
-    const brokenReport = JSON.parse(broken.stdout);
+    const brokenReport = await runQualification({ argv: ["--installed", good], installed: good, onlyScenario: "scenario-13", breakFixture: "scenario-13" });
     assert.equal(brokenReport.accepted, false);
     assert.equal(brokenReport.scenarios[0].required, true);
     assert.equal(brokenReport.scenarios[0].status, "failed");
     assert.equal(brokenReport.scenarios[0].failureControl.result, "not-observed");
+    const cliPartial = run(["--installed", good, "--only-scenario", "scenario-13"]);
+    assert.notEqual(cliPartial.status, 0, "partial selection must not be accepted through the CLI");
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
