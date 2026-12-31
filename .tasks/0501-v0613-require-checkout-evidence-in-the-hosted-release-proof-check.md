@@ -1,7 +1,7 @@
 # Task 0501 - v0.6.13 Require checkout evidence in the hosted release proof check
 
-State: todo
-Owner: none
+State: done
+Owner: claude-v0613-impl
 Mode: maintenance
 Lane: maintenance
 Scope: release,qualification
