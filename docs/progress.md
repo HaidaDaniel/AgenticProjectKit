@@ -21,6 +21,10 @@ commits and local refs, and reject ambiguous or unsupported forms with the
 accepted forms named. Named `0613-0488` core and CLI regressions exercise the
 full verify, review, done, receipt and receipt-check path.
 
+### 0495 · Report absent task directories as incomplete comparisons
+
+`apk tasks compare` now checks that the resolved task directory exists as a tree in each compared commit. A missing or non-tree directory at either side produces `complete=false`, a diagnostic naming the ref and directory, and a nonzero exit; an existing directory containing only non-card files remains a complete empty inventory, and a default `.tasks` directory works without a configuration file when it exists. Named `0613-0495` core and CLI regressions use a readable APK pin and cover custom, default, missing, mismatched and non-card-only directories on both sides.
+
 ### 0494 · Keep legacy dependency text readable on terminal cards
 
 Historical done and canceled cards whose `Depends on` metadata contains v0.6.12 free-form text such as `0001 (see notes)` or `ext:9` now remain readable instead of failing every task command with an invalid task file. Their tokens, rendering and contract hashes match v0.6.12. Active cards, task creation and recognizable malformed outcome annotations remain strict, and active annotations such as `<id>:maybe` still fail parsing and cannot be claimed. Named `0613-0494` core and CLI tests cover both reproduction cards, the matching v0.6.12 hashes, a plain card, and strict active-card refusal.

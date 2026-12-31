@@ -24897,3 +24897,104 @@ Read legacy dependency text.
     }), /Dependency validation failed|unknown outcome/i);
   });
 });
+
+test("0613-0495 branch comparison reports an absent task directory as incomplete on either side", { timeout: 120_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    const git = async (...args: string[]) => { await execFileAsync("git", args, { cwd: directory }); };
+    const sha = async (ref = "HEAD") => (await execFileAsync("git", ["rev-parse", ref], { cwd: directory })).stdout.trim();
+    const card = `# Task 0001 - Directory card\n\nState: todo\nOwner: none\nMode: maintenance\nLane: maintenance\nScope: docs\nRisk: low\nParallel: false\nDepends on: none\nTags: none\n\n## Goal\n\nFixture.\n\n## Context files\n\n- README.md\n\n## Files allowed to edit\n\n- docs/progress.md\n\n## Files forbidden to edit\n\n- package.json\n\n## Steps\n\n1. Fixture.\n\n## Acceptance criteria\n\n- Fixture.\n\n## Verification commands\n\n- true\n\n## Documentation updates\n\n- docs/progress.md\n\n## Notes\n\n- Fixture.\n`;
+    await git("init", "--quiet");
+    await git("config", "user.email", "codex@example.test");
+    await git("config", "user.name", "Codex");
+    await mkdir(join(directory, ".agentic"), { recursive: true });
+    await writeFile(join(directory, "README.md"), "fixture\n");
+    await writeFile(join(directory, "package.json"), JSON.stringify({ name: "consumer", dependencies: { "agentic-project-kit": "github:HaidaDaniel/AgenticProjectKit#v0.6.12" } }));
+    await writeFile(join(directory, ".agentic/config.json"), JSON.stringify({ schemaVersion: 2, taskDirectory: "work/tasks" }));
+    await git("add", ".");
+    await git("commit", "--quiet", "-m", "base");
+    const baseSha = await sha();
+
+    await git("checkout", "--quiet", "-b", "empty-dir", baseSha);
+    await mkdir(join(directory, "work/tasks"), { recursive: true });
+    await writeFile(join(directory, "work/tasks/notes.txt"), "not a card\n");
+    await git("add", ".");
+    await git("commit", "--quiet", "-m", "empty custom dir");
+    const emptySha = await sha();
+    await git("branch", "empty-copy", emptySha);
+
+    await git("checkout", "--quiet", "-b", "missing-dir", baseSha);
+    await writeFile(join(directory, "README.md"), "missing custom dir\n");
+    await git("add", "README.md");
+    await git("commit", "--quiet", "-m", "missing custom dir");
+    const missingSha = await sha();
+
+    await git("checkout", "--quiet", "-b", "custom-card", baseSha);
+    await mkdir(join(directory, "work/tasks"), { recursive: true });
+    await writeFile(join(directory, "work/tasks/0001-card.md"), card);
+    await git("add", ".");
+    await git("commit", "--quiet", "-m", "custom card");
+    const customSha = await sha();
+    await git("branch", "custom-copy", customSha);
+
+    await git("checkout", "--quiet", "-b", "mismatch-card", baseSha);
+    await writeFile(join(directory, ".agentic/config.json"), JSON.stringify({ schemaVersion: 2, taskDirectory: "nonexist" }));
+    await mkdir(join(directory, "work/tasks"), { recursive: true });
+    await writeFile(join(directory, "work/tasks/0001-card.md"), card);
+    await git("add", ".");
+    await git("commit", "--quiet", "-m", "config points to nonexist");
+    const mismatchSha = await sha();
+
+    await git("checkout", "--quiet", "-b", "default-missing", baseSha);
+    await git("rm", "--quiet", ".agentic/config.json");
+    await git("commit", "--quiet", "-m", "no config and no default dir");
+    const defaultMissingSha = await sha();
+
+    await git("checkout", "--quiet", "-b", "default-exists", baseSha);
+    await git("rm", "--quiet", ".agentic/config.json");
+    await mkdir(join(directory, ".tasks"), { recursive: true });
+    await writeFile(join(directory, ".tasks/0001-card.md"), card);
+    await git("add", ".");
+    await git("commit", "--quiet", "-m", "default dir exists");
+    const defaultExistsSha = await sha();
+    await git("branch", "default-copy", defaultExistsSha);
+    await git("checkout", "--quiet", "empty-dir");
+
+    const empty = compareTaskBranches(directory, [
+      { ref: "refs/heads/empty-dir", expect: emptySha },
+      { ref: "refs/heads/empty-copy", expect: emptySha },
+    ]);
+    assert.equal(empty.complete, true, JSON.stringify(empty.diagnostics));
+    assert.equal(empty.sources[0]?.taskCount, 0);
+    assert.equal(empty.diagnostics.some((line) => line.includes("missing") || line.includes("unable")), false);
+
+    for (const [left, leftSha, right, rightSha, missingRef] of [
+      ["refs/heads/missing-dir", missingSha, "refs/heads/custom-card", customSha, "refs/heads/missing-dir"],
+      ["refs/heads/custom-card", customSha, "refs/heads/missing-dir", missingSha, "refs/heads/missing-dir"],
+      ["refs/heads/mismatch-card", mismatchSha, "refs/heads/custom-card", customSha, "refs/heads/mismatch-card"],
+      ["refs/heads/default-missing", defaultMissingSha, "refs/heads/default-exists", defaultExistsSha, "refs/heads/default-missing"],
+    ] as const) {
+      const result = compareTaskBranches(directory, [
+        { ref: left, expect: leftSha },
+        { ref: right, expect: rightSha },
+      ]);
+      assert.equal(result.complete, false, `${left} vs ${right}`);
+      const expectedDirectory = missingRef === "refs/heads/default-missing" ? ".tasks" : missingRef === "refs/heads/mismatch-card" ? "nonexist" : "work/tasks";
+      assert.ok(result.diagnostics.some((line) => line.includes(missingRef) && line.includes(expectedDirectory) && /missing|not a directory/.test(line)), `${left} vs ${right}: ${result.diagnostics.join("; ")}`);
+    }
+
+    const custom = compareTaskBranches(directory, [
+      { ref: "refs/heads/custom-card", expect: customSha },
+      { ref: "refs/heads/custom-copy", expect: customSha },
+    ]);
+    assert.equal(custom.complete, true);
+    assert.equal(custom.sources[0]?.taskCount, 1);
+    assert.equal(custom.sources[0]?.tasks[0]?.path, "work/tasks/0001-card.md");
+    const defaultCompare = compareTaskBranches(directory, [
+      { ref: "refs/heads/default-exists", expect: defaultExistsSha },
+      { ref: "refs/heads/default-copy", expect: defaultExistsSha },
+    ]);
+    assert.equal(defaultCompare.complete, true);
+    assert.equal(defaultCompare.sources[0]?.taskCount, 1);
+    assert.equal(defaultCompare.sources[0]?.tasks[0]?.path, ".tasks/0001-card.md");
+  });
+});

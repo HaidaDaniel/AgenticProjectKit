@@ -307,10 +307,13 @@ is a read-only opt-in branch comparison. It accepts full local refs pinned to
 full commits, reports `apk-task-branch-compare-v1` evidence, and resolves the
 task directory from each ref's committed configuration while validating the
 configured path. It reports missing configuration explicitly, warns when refs
-use different task directories, and exits nonzero for invalid or unavailable
-configuration, stale refs, incomplete/uncertain scans, shallow history or a
-ref that moves during the read. It never fetches, checks out, claims or changes
-the active build.
+use different task directories, and treats a resolved task directory that is
+absent or not a tree in a compared commit as an incomplete inventory with a
+diagnostic naming the ref and directory. An existing directory with no task
+cards remains a complete empty inventory. It exits nonzero for invalid or
+unavailable configuration, absent task directories, stale refs,
+incomplete/uncertain scans, shallow history or a ref that moves during the
+read. It never fetches, checks out, claims or changes the active build.
 
 `apkit task verify` records the loaded APK package identity on executed shell checks as well as builtin APK operations, and completion receipts derive build identity only from recorded evidence; historical records without an identity stay unavailable. `apkit task receipt check --rev` accepts an exact full commit, `HEAD`, an unambiguous abbreviated commit, or an existing local branch, remote or tag ref, rejecting ambiguous prefixes and unsupported expressions with the accepted forms.
 

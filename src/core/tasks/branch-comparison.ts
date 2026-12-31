@@ -422,12 +422,34 @@ export function compareTaskBranches(
     if (project.taskDirectory === null) {
       taskRead = { tasks: [], bytes: 0, diagnostics: [], complete: false };
     } else {
+      let directoryEntry: TreeRecord | undefined;
+      let unreadable = false;
       try {
-        taskRead = readTasks(git, item.source.commit, project.taskDirectory, project.name, pin.value, limits);
+        const root = parseTreeRecords(git(["ls-tree", "-z", item.source.commit, "--", project.taskDirectory], undefined, 256 * 1024));
+        directoryEntry = root.find((record) => record.path === project.taskDirectory);
       } catch (error: unknown) {
+        unreadable = true;
         complete = false;
-        diagnostics.push(`Task inventory at ${input.ref} is unavailable or incomplete: ${error instanceof Error ? error.message : String(error)}`);
+        diagnostics.push(`Task directory ${project.taskDirectory} at ${input.ref} is unreadable: ${error instanceof Error ? error.message : String(error)}`);
+      }
+      if (unreadable) {
         taskRead = { tasks: [], bytes: 0, diagnostics: [], complete: false };
+      } else if (!directoryEntry) {
+        complete = false;
+        diagnostics.push(`Task directory ${project.taskDirectory} is missing at ${input.ref} (${item.source.commit}); comparison coverage is incomplete.`);
+        taskRead = { tasks: [], bytes: 0, diagnostics: [], complete: false };
+      } else if (directoryEntry.type !== "tree" || directoryEntry.mode !== "040000") {
+        complete = false;
+        diagnostics.push(`Task directory ${project.taskDirectory} is not a directory tree at ${input.ref} (${item.source.commit}); comparison coverage is incomplete.`);
+        taskRead = { tasks: [], bytes: 0, diagnostics: [], complete: false };
+      } else {
+        try {
+          taskRead = readTasks(git, item.source.commit, project.taskDirectory, project.name, pin.value, limits);
+        } catch (error: unknown) {
+          complete = false;
+          diagnostics.push(`Task inventory at ${input.ref} is unavailable or incomplete: ${error instanceof Error ? error.message : String(error)}`);
+          taskRead = { tasks: [], bytes: 0, diagnostics: [], complete: false };
+        }
       }
     }
     if (!taskRead.complete) complete = false;
