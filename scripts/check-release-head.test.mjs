@@ -256,3 +256,40 @@ test("0613-0489 CLI proof check rejects missing expectations with nonzero exit a
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+test("0613-0501 proof check requires merge payload, checkout, run id and event evidence for both jobs", () => {
+  const firstAttempt = () => {
+    const proof = baseProof();
+    proof.run.attempt = 1;
+    proof.jobs[1].attempt = 1;
+    return proof;
+  };
+  const OTHER = "c".repeat(40);
+  for (const make of [firstAttempt, baseProof]) {
+    const valid = checkHostedReleaseProof(make());
+    assert.equal(valid.accepted, true, JSON.stringify(valid.reasons));
+    for (const [label, mutate, code] of [
+      ["no expected merge", (p) => { delete p.expected.mergeSha; }, "expected-merge-sha-invalid"],
+      ["top-level merge is not an expectation", (p) => { delete p.expected.mergeSha; p.mergeSha = MERGE; }, "expected-merge-sha-invalid"],
+      ["no observed merge", (p) => { delete p.run.mergeSha; }, "merge-payload-unproven"],
+      ["short observed merge", (p) => { p.run.mergeSha = MERGE.slice(0, 12); p.jobs[0].checkoutSha = MERGE.slice(0, 12); }, "merge-payload-unproven"],
+      ["consistent but unexpected merge", (p) => { p.run.mergeSha = OTHER; p.jobs[0].checkoutSha = OTHER; }, "merge-payload-mismatch"],
+      ["no clean checkout", (p) => { delete p.jobs[0].checkoutSha; }, "clean-checkout-sha-missing"],
+      ["clean head is not checkout", (p) => { delete p.jobs[0].checkoutSha; p.jobs[0].headSha = MERGE; }, "clean-checkout-sha-missing"],
+      ["wrong clean checkout", (p) => { p.jobs[0].checkoutSha = OTHER; }, "clean-checkout-sha-mismatch"],
+      ["exact head is not checkout", (p) => { delete p.jobs[1].checkoutSha; p.jobs[1].headSha = SHA; }, "exact-checkout-mismatch"],
+      ["no clean run id", (p) => { delete p.jobs[0].runId; }, "ordinary-run-id-missing"],
+      ["no exact run id", (p) => { p.jobs[1].runId = null; }, "exact-run-id-missing"],
+      ["other run", (p) => { p.jobs[0].runId = 1; }, "job-run-mismatch"],
+      ["no clean event", (p) => { delete p.jobs[0].event; }, "ordinary-event-mismatch"],
+      ["no exact event", (p) => { delete p.jobs[1].event; }, "exact-event-mismatch"],
+    ]) {
+      const proof = make();
+      mutate(proof);
+      const result = checkHostedReleaseProof(proof);
+      assert.equal(result.accepted, false, label);
+      assert.equal(result.hostedProof, false, label);
+      assert.ok(result.reasons.some((reason) => reason.code === code), `${label}: ${JSON.stringify(result.reasons)}`);
+    }
+  }
+});

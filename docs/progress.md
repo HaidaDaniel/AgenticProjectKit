@@ -21,6 +21,12 @@ commits and local refs, and reject ambiguous or unsupported forms with the
 accepted forms named. Named `0613-0488` core and CLI regressions exercise the
 full verify, review, done, receipt and receipt-check path.
 
+### 0501 · Require checkout evidence in the hosted release proof check
+
+The proof check accepted a clean-checkout job without a checkout SHA and a merge
+payload other than the expected one. It now requires the expected and observed
+merge SHA, and the checkout, run id and event of both jobs on every attempt.
+
 ### 0500 · Certify legacy dependency text compatibility
 
 Done and canceled cards keep any v0.6.12 dependency text that is not a valid

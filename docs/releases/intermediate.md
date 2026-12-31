@@ -224,9 +224,11 @@ repository/merge payload, observed selector accessibility, run id/attempt/
 event/repository/head-repository/head-ref/head-sha/merge-sha and both job
 records (`Clean-checkout quality` and `Exact release candidate Quality`) with
 job id, run id, attempt, status, conclusion, event and checkout SHA. The
-expected SHA, branch and repository must be supplied explicitly in the proof
-fixture; missing expectations are rejected with explicit reasons and observed
-run fields never substitute for them. Check it with:
+expected SHA, branch, repository and merge SHA must be supplied explicitly in
+the proof fixture; missing expectations are rejected with explicit reasons and
+observed run fields never substitute for them. Both job records need the run
+id, the pull_request event and the SHA that the job checked out, on every
+attempt. The head SHA of a job record is not checkout evidence. Check it with:
 
 ```sh
 node scripts/check-release-head.mjs --proof <fixture.json>
@@ -235,7 +237,8 @@ node scripts/check-release-head.mjs --proof <fixture.json>
 `apk-release-proof-check-v1` accepts only a pull_request run from the same
 repository with matching selector and exact reviewed SHA, a successful
 fresh-attempt exact-head job whose checkout equals the expected SHA, and a
-successful clean-checkout job whose checkout equals the merge payload. An
+successful clean-checkout job whose checkout equals the merge payload. The
+observed merge payload must equal the expected one. An
 ordinary merge/PR job alone is `merge-only-job`; skipped, failed and canceled
 jobs are refused. A carried successful clean-checkout job from an earlier
 attempt is accepted only when the merge payload matches (distinguishing reused

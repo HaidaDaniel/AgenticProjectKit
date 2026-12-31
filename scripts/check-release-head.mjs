@@ -77,8 +77,9 @@ function isOrdinaryJob(job) {
   return job?.role === "ordinary" || (name.includes("clean-checkout") && name.includes("quality") && !isExactJob(job));
 }
 
+// The head SHA of a job record names the PR head, not what the job checked out.
 function jobSha(job) {
-  return text(job?.checkoutSha ?? job?.checkout_sha ?? job?.checkout?.sha ?? job?.headSha ?? job?.head_sha);
+  return text(job?.checkoutSha ?? job?.checkout_sha ?? job?.checkout?.sha);
 }
 
 function jobAttempt(job, fallback) {
@@ -88,6 +89,11 @@ function jobAttempt(job, fallback) {
 
 function jobRunId(job) {
   return job?.runId ?? job?.run_id;
+}
+
+function hasRunId(job) {
+  const value = jobRunId(job);
+  return Number.isInteger(value) || text(value) !== "";
 }
 
 function jobConclusionReason(job, role) {
@@ -105,7 +111,7 @@ export function checkHostedReleaseProof(input = {}) {
     sha: text(input.expected?.sha ?? input.expectedSha),
     branch: branch(input.expected?.branch ?? input.expectedBranch ?? input.expectedRef),
     repository: text(input.expected?.repository ?? input.expectedRepository),
-    mergeSha: text(input.expected?.mergeSha ?? input.mergeSha),
+    mergeSha: text(input.expected?.mergeSha ?? input.expectedMergeSha),
   };
   const selectorRaw = input.selector ?? input.variable?.value ?? input.APK_RELEASE_CANDIDATE_BRANCH;
   const selector = typeof selectorRaw === "string" ? text(selectorRaw) : text(selectorRaw?.value);
@@ -120,7 +126,7 @@ export function checkHostedReleaseProof(input = {}) {
   const headRepository = text(run.headRepository ?? run.head_repository ?? input.headRepository);
   const headRef = branch(run.headRef ?? run.head_ref ?? input.headRef);
   const headSha = text(run.headSha ?? run.head_sha ?? input.headSha);
-  const mergeSha = text(run.mergeSha ?? run.merge_sha ?? input.mergeSha ?? expected.mergeSha);
+  const mergeSha = text(run.mergeSha ?? run.merge_sha ?? input.mergeSha);
   const jobs = Array.isArray(input.jobs) ? input.jobs : [];
   const reasons = [];
   const add = (code, detail) => reasons.push({ code, detail });
@@ -139,6 +145,9 @@ export function checkHostedReleaseProof(input = {}) {
   else if (expected.branch && headRef !== expected.branch) add("head-ref-mismatch", "The PR head ref does not match the expected release branch.");
   if (!headSha || !SHA.test(headSha)) add("head-sha-invalid", "Observed PR head SHA must be a full 40-character commit.");
   else if (expected.sha && headSha !== expected.sha) add("stale-head-sha", "The PR head SHA differs from the expected reviewed commit.");
+  if (!SHA.test(expected.mergeSha)) add("expected-merge-sha-invalid", "Supply the expected 40-character merge payload SHA explicitly; the observed merge SHA cannot substitute for it.");
+  if (!SHA.test(mergeSha)) add("merge-payload-unproven", "Observe the 40-character merge payload SHA of the selected run; the expected value cannot substitute for it.");
+  else if (SHA.test(expected.mergeSha) && mergeSha !== expected.mergeSha) add("merge-payload-mismatch", "The observed merge payload differs from the expected merge payload.");
   if (!Number.isInteger(runId) && !text(runId)) add("run-id-missing", "Observe the workflow run id explicitly.");
   if (!Number.isInteger(attempt) || attempt < 1) add("attempt-invalid", "Observe the positive workflow run attempt explicitly.");
   const exactJobs = jobs.filter(isExactJob);
@@ -156,30 +165,31 @@ export function checkHostedReleaseProof(input = {}) {
     exactAttempt = jobAttempt(exact, undefined);
     const reason = jobConclusionReason(exact, "exact");
     if (reason) add(reason, "The exact release candidate job must be completed successfully in the selected attempt.");
-    if (jobRunId(exact) !== undefined && runId !== undefined && String(jobRunId(exact)) !== String(runId)) add("job-run-mismatch", "Exact job run id differs from the selected run.");
+    if (!hasRunId(exact)) add("exact-run-id-missing", "Observe the run id of the exact job explicitly.");
+    else if (String(jobRunId(exact)) !== String(runId)) add("job-run-mismatch", "Exact job run id differs from the selected run.");
     if (!Number.isInteger(exactAttempt)) add("exact-attempt-missing", "Observe the exact job attempt explicitly.");
     else if (Number.isInteger(attempt) && exactAttempt !== attempt) add("exact-attempt-mismatch", "The exact job must be from the selected attempt, not a reused older attempt.");
     const sha = jobSha(exact);
     if (!sha || sha !== expected.sha) add("exact-checkout-mismatch", "Exact job checkout SHA does not match the expected reviewed commit.");
-    if (text(exact.event) && text(exact.event) !== "pull_request") add("exact-event-mismatch", "Exact job did not run from a pull_request event.");
+    if (text(exact.event) !== "pull_request") add("exact-event-mismatch", "Exact job was not observed running from a pull_request event.");
     if (text(exact.headRef ?? exact.head_ref) && branch(exact.headRef ?? exact.head_ref) !== expected.branch) add("exact-head-ref-mismatch", "Exact job checkout ref does not match the release branch.");
   }
   if (ordinary) {
     ordinaryAttempt = jobAttempt(ordinary, undefined);
     const reason = jobConclusionReason(ordinary, "ordinary");
     if (reason) add(reason, "The clean-checkout quality job must also be completed successfully.");
-    if (jobRunId(ordinary) !== undefined && runId !== undefined && String(jobRunId(ordinary)) !== String(runId)) add("job-run-mismatch", "Clean-checkout job run id differs from the selected run.");
+    if (!hasRunId(ordinary)) add("ordinary-run-id-missing", "Observe the run id of the clean-checkout job explicitly.");
+    else if (String(jobRunId(ordinary)) !== String(runId)) add("job-run-mismatch", "Clean-checkout job run id differs from the selected run.");
     if (!Number.isInteger(ordinaryAttempt)) add("ordinary-attempt-missing", "Observe the clean-checkout job attempt explicitly.");
     else if (Number.isInteger(attempt) && ordinaryAttempt > attempt) add("ordinary-attempt-future", "Clean-checkout job attempt cannot exceed the selected run attempt.");
-    else if (Number.isInteger(attempt) && ordinaryAttempt < attempt) {
-      reusedSuccessfulJob = true;
-      if (!mergeSha || !SHA.test(mergeSha)) add("merge-payload-unproven", "A reused clean-checkout job requires the observed merge payload SHA.");
-      const ordinarySha = jobSha(ordinary);
-      if (!ordinarySha || ordinarySha !== mergeSha) add("reused-job-payload-changed", "The reused clean-checkout job does not match the selected attempt's merge payload.");
-    }
     const ordinarySha = jobSha(ordinary);
-    if (mergeSha && ordinarySha && ordinarySha !== mergeSha) add("clean-checkout-sha-mismatch", "Clean-checkout job checkout SHA differs from the observed merge payload.");
-    if (text(ordinary.event) && text(ordinary.event) !== "pull_request") add("ordinary-event-mismatch", "Clean-checkout job did not run from a pull_request event.");
+    reusedSuccessfulJob = Number.isInteger(attempt) && Number.isInteger(ordinaryAttempt) && ordinaryAttempt < attempt;
+    if (!SHA.test(ordinarySha)) add("clean-checkout-sha-missing", "Observe the 40-character checkout SHA of the clean-checkout job explicitly.");
+    else if (ordinarySha !== mergeSha) {
+      add("clean-checkout-sha-mismatch", "Clean-checkout job checkout SHA differs from the observed merge payload.");
+      if (reusedSuccessfulJob) add("reused-job-payload-changed", "The reused clean-checkout job does not match the selected attempt's merge payload.");
+    }
+    if (text(ordinary.event) !== "pull_request") add("ordinary-event-mismatch", "Clean-checkout job was not observed running from a pull_request event.");
   }
   const accepted = reasons.length === 0;
   return {
