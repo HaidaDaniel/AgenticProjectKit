@@ -93,7 +93,7 @@ and then passed. That earlier failure had a different, still unknown cause.
 | Task | Finding | Result | Basis |
 | --- | --- | --- | --- |
 | 0494 | F1 | changes requested | The two original archived cards work. Two cases remain, see below. |
-| 0495 | F2 | pass | An absent directory on either side, a missing configuration, a file and a symbolic link all give an incomplete result, a diagnostic and exit 1. |
+| 0495 | F2 | pass | An absent directory on either side, a missing configuration when the default directory is also absent, a file and a symbolic link all give an incomplete result, a diagnostic and exit 1. |
 | 0496 | F3, F6 | pass | A one-line dist change gives another identity and its receipt check is refused. The digest was reproduced separately with shell tools. Version-only evidence stays unverified. Annotated and nested tags resolve; a tag on a blob is refused. v0.6.12 reads the new records. |
 | 0497 | F4, F5 | pass | The local matrix exits 0. Scenario 11 reports `local-checks-passed` separately from the refusal by the expected-hash check. v0.6.12 reads the card written by the target in 12 of 13 scenarios; scenario 13 records its refusal as a gap. Tests remove the defining condition of each scenario. |
 | 0498 | benchmark | pass, repeated in 0500 | The repeat comparison matches the tracked report and dist `ecb00fe3fea87d7cc2f7e485d6e619d27451518e80214a072447de90c5ee0f1c`. The slower 420-card inventory was reproduced: median 326 ms against 287 ms for v0.6.12. |
@@ -158,16 +158,21 @@ defect that all three rounds above had missed.
 | F7 | 0477 | The hosted proof check accepted a clean-checkout job without a checkout SHA, and a merge payload other than the expected one. Both printed `accepted: true` and exited 0. | 0501 |
 
 `claude-v0613-impl` implemented 0501. The same auditor reviewed
-`c8f067776723c3867f745ac7c84c897a18805219` and passed it after 212 altered
-proofs. Accepted limits: a clean-checkout attempt below 1, conflicting field
+`c8f067776723c3867f745ac7c84c897a18805219` and passed it after 212 test
+proofs, valid and altered. Accepted limits: a clean-checkout attempt below 1, conflicting field
 spellings, an explicit role that contradicts the job name, and one job in both
 roles when the merge payload equals the head are not refused. None of them
 appears in a faithful record of a real run. The operator of 0481 must build the
 proof from observed data.
 
-The auditor also read 0469, 0470, 0472, 0473, 0476, 0485, 0486, 0494–0496 and
+The auditor also read the production changes of 0469, 0470, 0472, 0473, 0476, 0485, 0486, 0494–0496 and
 0500, repeated the archive comparison and ran archiving against concurrent
 writes. It found no other blocking defect.
+
+The auditor confirmed that the reviewer is independent for 0469–0498 and that
+every listed task has a result. The confirmation does not extend to 0499–0501,
+which rest on the separate reviewers. It is an agent's observation, not human
+approval, and review depth varies by task as stated above.
 
 The audit used the same model and was started by the implementing session. The
 first two rounds left no entries in the review journal; this document and
@@ -186,7 +191,7 @@ At stage `a1a73390e1d14dd3bb5b13504277a9015744919d`:
 | 0477 | pass, F7 closed by 0501 |
 | 0478, 0490 | pass, F4 and F5 closed by 0497 |
 | 0479, 0498 | pass, measurements repeated in 0500 |
-| 0480 | superseded by 0493 |
+| 0480 | to be replaced by 0493 |
 | 0494 | pass together with 0500 |
 | 0495, 0496, 0497, 0500, 0501 | pass |
 | 0499 | canceled, replaced by 0500 |
