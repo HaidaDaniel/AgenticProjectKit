@@ -6,6 +6,12 @@ The [implementation handoff](handoff/v0.6.13.md) covers 0458–0483.
 Keep v0.6.12 as the validated installation until separate qualification
 and promotion. Require consumer scenarios and paired measurements before freeze.
 
+### 0492 · Independent review in progress
+
+The [independent review](delivery/v0613-independent-review.md) of stage
+`eae4add` requests changes. Five blocking findings are assigned to 0494–0497,
+and 0498 repeats the performance measurement. The freeze in 0493 stays on hold.
+
 ### 0488 · Shell-check verification identity and receipt revision resolution
 
 `apkit task verify` now records the loaded APK package identity on executed
