@@ -6,6 +6,12 @@ The [implementation handoff](handoff/v0.6.13.md) covers 0458–0483.
 Keep v0.6.12 as the validated installation until separate qualification
 and promotion. Require consumer scenarios and paired measurements before freeze.
 
+### 0493 · Freeze the corrected v0.6.13 candidate
+
+The new freeze replaces the 0480 candidate and contains every correction from
+the independent review. It is qualified locally on Node 22.24.0 and pnpm
+12.31.0 against v0.6.12. No tag, publication or promotion is part of it.
+
 ### 0492 · Independent review of the v0.6.13 implementation
 
 The [independent review](delivery/v0613-independent-review.md) passes after

@@ -188,7 +188,8 @@ distribution and hosted checkout checks bound to the original release.
 
 ## v0.6.13 candidate freeze
 
-Task 0480 freezes the numeric `0.6.13` candidate and its pre-tag note. The
+Task 0493 freezes the numeric `0.6.13` candidate and its pre-tag note. It
+replaces the 0480 candidate, which had blocking defects. The
 validated release sentinel remains `v0.6.12`; no tag, hosted mutation, stable
 promotion or supervised pin change is authorized. Run the standalone harness
 with `--mode local --package-dir . --prior-ref v0.6.12`, the collaboration and
@@ -249,7 +250,7 @@ workflow selectors or trigger extra hosted runs for ordinary development.
 
 ## Publication procedure
 
-Use the exact frozen commit throughout (0431 for v0.6.8, 0440 for v0.6.9, 0454 for v0.6.12). In post-tag-ref mode the
+Use the exact frozen commit throughout (0431 for v0.6.8, 0440 for v0.6.9, 0454 for v0.6.12, 0493 for v0.6.13). In post-tag-ref mode the
 harness disables Git object replacements, reads the exact local annotated
 ref with `git show-ref --verify --hash`, peels that object,
 requires matching HEAD and a clean checkout, and confirms both refs again.

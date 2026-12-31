@@ -3385,3 +3385,15 @@ Receipt revision resolution also peels annotated tags to their commit for
 missing/unsupported. Shell check lines printed by `task verify` retain their
 pre-0488 formatting while the identity remains recorded in evidence and check
 results.
+
+## ADR-0172 - Replace the 0480 candidate with the 0493 freeze
+
+Later reviews found blocking defects in the candidate frozen by 0480 under
+ADR-0169 and in its first corrections. Task 0493 freezes a new commit that
+contains corrections 0487–0491, 0494–0498, 0500 and 0501. The 0480 commit
+`360140a9465b2e504f81dff218666b647cae236c` keeps its evidence and is never
+published. Tasks 0481–0483 qualify, tag and promote only the 0493 commit. The
+other rules of ADR-0169 stay in force: the validated release remains v0.6.12,
+the supervised 0392 pin does not change, and publication, tagging and promotion
+each need operator authority. The full SHA is reported outside the payload,
+because a commit cannot contain its own identity.
