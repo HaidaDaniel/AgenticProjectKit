@@ -3335,7 +3335,8 @@ Task 0480 freezes package version `0.6.13` with its pre-tag release note while
 keeping the validated-release sentinel on v0.6.12 and the supervised 0392 pin
 unchanged. The freeze reconciles all 0458–0479 implementation, verification,
 consumer-matrix and paired-performance evidence on one clean full-history
-candidate. Qualification uses Node.js 22.24.0 and pnpm 12.31.0 with frozen
+candidate, including the separately scoped corrective 0485 and 0486 fixes.
+Qualification uses Node.js 22.24.0 and pnpm 12.31.0 with frozen
 install, standalone local harness against `--prior-ref v0.6.12`, release
 checks, collaboration and consumer matrices, and committed dist parity.
 Receipts remain outside the payload. No tag, hosted mutation, stable

@@ -32,6 +32,21 @@ failing file-only/merged-epoch focused tests pass. The freeze 0480 must be
 repeated after integration; remaining unrelated full-suite failures stay
 visible rather than being bypassed.
 
+### 0480 · Freeze and locally qualify v0.6.13 candidate
+
+Froze package version `0.6.13` with pre-tag note `docs/releases/v0.6.13.md`,
+keeping the validated-release sentinel on v0.6.12 and the supervised 0392 pin
+unchanged. Reconciled the 0458–0479 implementation, review, gate, consumer
+matrix and paired-performance records and included the separately scoped 0485
+diagnostic/verification fix and 0486 release-check test corrections. This
+repeated freeze candidate from the updated integration tip covers the
+Node.js 22.24.0 / pnpm 12.31.0 frozen install, standalone local qualification
+against `--prior-ref v0.6.12`, `pnpm release:check`, collaboration
+qualification, consumer matrix and contracts, with completion subject to fresh
+review and the native gate. Receipts stay outside the payload. No tag, hosted
+mutation, stable promotion or supervised pin change occurred; publication,
+tagging and promotion remain separate decisions in 0481–0483.
+
 ### 0479 · Paired v0.6.13 performance qualification
 
 Added `scripts/benchmarks/v0613.mjs` and `scripts/benchmarks/v0613.test.mjs`
