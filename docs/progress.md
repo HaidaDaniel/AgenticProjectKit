@@ -9,8 +9,9 @@ and promotion. Require consumer scenarios and paired measurements before freeze.
 ### 0492 · Independent review of the v0.6.13 implementation
 
 The [independent review](delivery/v0613-independent-review.md) passes after
-three rounds. Six blocking findings were closed by 0494–0498 and 0500. The
-implementer of 0500 also led this review, so separate reviewers checked 0500.
+three rounds and an audit. Seven blocking findings were closed by 0494–0498,
+0500 and 0501. The implementer of 0500 and 0501 also led this review, so
+separate reviewers checked those tasks.
 
 ### 0488 · Shell-check verification identity and receipt revision resolution
 
