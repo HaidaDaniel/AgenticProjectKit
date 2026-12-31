@@ -6,18 +6,6 @@ The [implementation handoff](handoff/v0.6.13.md) covers 0458–0483.
 Keep v0.6.12 as the validated installation until separate qualification
 and promotion. Require consumer scenarios and paired measurements before freeze.
 
-### 0480 · Freeze and locally qualify v0.6.13 candidate
-
-Froze package version `0.6.13` with pre-tag note `docs/releases/v0.6.13.md`,
-keeping the validated-release sentinel on v0.6.12 and the supervised 0392 pin
-unchanged. Reconciled the 0458–0479 implementation, review, gate, consumer
-matrix and paired-performance records; regenerated committed dist; ran the
-Node.js 22.24.0 / pnpm 12.31.0 frozen install, standalone local qualification
-against `--prior-ref v0.6.12`, release checks, collaboration qualification,
-consumer matrix and contracts. Receipts stay outside the payload. No tag,
-hosted mutation, stable promotion or supervised pin change occurred;
-publication, tagging and promotion remain separate decisions in 0481–0483.
-
 ### 0479 · Paired v0.6.13 performance qualification
 
 Added `scripts/benchmarks/v0613.mjs` and `scripts/benchmarks/v0613.test.mjs`
