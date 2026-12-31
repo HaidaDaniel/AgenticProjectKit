@@ -1,6 +1,6 @@
 # Task 0480 - v0.6.13 Freeze and qualify the combined local candidate
 
-State: doing
+State: done
 Owner: apk-v0613
 Mode: maintenance
 Lane: maintenance
