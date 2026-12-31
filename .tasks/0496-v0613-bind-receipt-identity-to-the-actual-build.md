@@ -1,7 +1,7 @@
 # Task 0496 - v0.6.13 Bind receipt identity to the actual build
 
-State: todo
-Owner: none
+State: done
+Owner: opencode-v0613-impl
 Mode: maintenance
 Lane: maintenance
 Scope: tasks,evidence,cli
