@@ -33,9 +33,17 @@ a reviewer from a different model. Journals and completed cards were not changed
 | F3 | 0475, 0488 | The recorded identity is only `agentic-project-kit@0.6.13:current-process`. A copy with a changed `dist` returns the same value, so receipts cannot separate two builds of one version. | 0496 |
 | F4 | 0478, 0490 | In scenario 11 the package returns exit 0 and `local-checks-passed`, while the report says `refused-version-collision` and `refused`. The script compares two copies that it altered itself. | 0497 |
 | F5 | 0478, 0490 | The scenario rollback check deletes the file it just created. No prior package reads the fixture after the target wrote to it. | 0497 |
+| F6 | 0488 | `pnpm release:check` fails at `eae4add` on Node 22.24.0. Commit `8888810` added `resolved=<identity>` to shell check lines, and the test `CLI manual artifact recording keeps artifact and observer evidence references distinct` fails every time. The 0488 checks did not run the full suite. | 0496 |
 
 Source changes for F1–F3 invalidate the measured dist hash, so 0498 repeats the
 0479/0491 benchmark on the final dist.
+
+## Full suite
+
+`pnpm release:check` on `eae4add` with Node 22.24.0 and pnpm 12.31.0 exited 1.
+F6 is the only failing test; coverage thresholds were met. Later steps of that
+command did not run. The same test failed once at `707ffb1` with empty output
+and then passed. That earlier failure had a different, still unknown cause.
 
 ## Smaller findings
 
@@ -67,7 +75,7 @@ Source changes for F1–F3 invalidate the measured dist hash, so 0498 repeats th
 | 0485 | pass | The system configuration exception applies only when `GIT_CONFIG_NOSYSTEM` is set. |
 | 0486 | pass | Test-only changes. The stricter doctor assertions still compare full messages. |
 | 0487 | changes requested | F2. Custom, invalid and differing directories behave as documented. |
-| 0488 | changes requested | F3 and annotated tags. `HEAD`, branch and short commits resolve; a different identity string is refused. v0.6.12 reads the new records. |
+| 0488 | changes requested | F3, F6 and annotated tags. `HEAD`, branch and short commits resolve; a different identity string is refused. v0.6.12 reads the new records. |
 | 0489 | pass | Each omitted expectation has its own rejection reason. |
 | 0490 | changes requested | F4 and F5. The other scenarios report values taken from executed commands. The older readers accept the ordinary fixture and refuse the conditional one. |
 | 0491 | pass | Counters come from the observer, and the tracked hash equals the current dist. |
