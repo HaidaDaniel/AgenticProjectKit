@@ -17,9 +17,9 @@
       "fileCount": 135
     },
     "candidate": {
-      "ref": "7cae9f375efa08feefc3b2d2b59b132ba513b18c",
+      "ref": "a51cd921138ac08f1bfcb388b1aa319c336490dc",
       "manifestSha256": "ccd1d8e8946778ad51d1a60830c7661e8da2d0323936b6c4564b667b22e80e63",
-      "distSha256": "ecb00fe3fea87d7cc2f7e485d6e619d27451518e80214a072447de90c5ee0f1c",
+      "distSha256": "75c318a7b54262323fd0bd24d845b7daca4800211aa63242a7e92bcd4841bcfb",
       "fileCount": 144
     }
   },
@@ -55,8 +55,8 @@
       "bulk": 218
     },
     "bytesDecoded": {
-      "reference": 524659616,
-      "bulk": 1599572
+      "reference": 524859696,
+      "bulk": 1600182
     },
     "directGitChildren": {
       "reference": 0,
@@ -78,12 +78,12 @@
         "resumeLaunches": 0,
         "counts": {
           "git": 390,
-          "filesRead": 1477,
-          "bytesDecoded": 17450107,
-          "fsPromises": 5361,
+          "filesRead": 1476,
+          "bytesDecoded": 17450999,
+          "fsPromises": 5356,
           "parses": 10,
           "hashCalls": 78,
-          "maxRssKb": 79596
+          "maxRssKb": 79604
         }
       },
       "candidate": {
@@ -95,20 +95,20 @@
         "resumeLaunches": 0,
         "counts": {
           "git": 401,
-          "filesRead": 1644,
-          "bytesDecoded": 20971186,
-          "fsPromises": 6790,
+          "filesRead": 1643,
+          "bytesDecoded": 20976378,
+          "fsPromises": 6786,
           "parses": 8,
           "hashCalls": 78,
-          "maxRssKb": 81720
+          "maxRssKb": 81932
         }
       }
     }
   },
   "memory": {
     "basis": "maximum child-process maxRSS reported by verification-observer (KiB)",
-    "maxRssKb": 81720,
-    "peakMemoryBytes": 83681280
+    "maxRssKb": 81932,
+    "peakMemoryBytes": 83898368
   },
   "gaps": [
     "Host-wide memory and OS file-cache memory are not measured; peakMemoryBytes is the maximum observed child-process maxRSS only.",
@@ -122,13 +122,13 @@
     "reference": {
       "launches": 328,
       "concurrency": 4,
-      "wallMs": 30367.96,
-      "childMsSum": 121032.74,
-      "perProjectionMs": 369
+      "wallMs": 30826.49,
+      "childMsSum": 122866.29,
+      "perProjectionMs": 374.59
     },
     "bulk": {
       "launches": 1,
-      "wallMs": 244.19
+      "wallMs": 235.44
     },
     "auditRaw": [
       {
@@ -137,9 +137,9 @@
           "bulk",
           "reference"
         ],
-        "bulkMs": 262.33,
-        "referenceWallMs": 25456.49,
-        "referenceChildMsSum": 101585.74,
+        "bulkMs": 266.75,
+        "referenceWallMs": 26772.94,
+        "referenceChildMsSum": 106540.82,
         "matchingProjections": 328,
         "referenceLaunches": 328,
         "bulkLaunches": 1,
@@ -147,16 +147,16 @@
           "bulk": {
             "git": 0,
             "filesRead": 218,
-            "bytesDecoded": 1599572,
+            "bytesDecoded": 1600182,
             "fsPromises": 1175,
             "parses": 164,
             "hashCalls": 0,
-            "maxRssKb": 64720
+            "maxRssKb": 64464
           },
           "reference": {
             "git": 0,
             "filesRead": 71504,
-            "bytesDecoded": 524659616,
+            "bytesDecoded": 524859696,
             "fsPromises": 385400,
             "parses": 53792,
             "hashCalls": 0,
@@ -170,9 +170,9 @@
           "reference",
           "bulk"
         ],
-        "bulkMs": 243.33,
-        "referenceWallMs": 30367.96,
-        "referenceChildMsSum": 121032.74,
+        "bulkMs": 235.44,
+        "referenceWallMs": 30826.49,
+        "referenceChildMsSum": 122866.29,
         "matchingProjections": 328,
         "referenceLaunches": 328,
         "bulkLaunches": 1,
@@ -180,20 +180,20 @@
           "bulk": {
             "git": 0,
             "filesRead": 218,
-            "bytesDecoded": 1599572,
+            "bytesDecoded": 1600182,
             "fsPromises": 1175,
             "parses": 164,
             "hashCalls": 0,
-            "maxRssKb": 64720
+            "maxRssKb": 64712
           },
           "reference": {
             "git": 0,
             "filesRead": 71504,
-            "bytesDecoded": 524659616,
+            "bytesDecoded": 524859696,
             "fsPromises": 385400,
             "parses": 53792,
             "hashCalls": 0,
-            "maxRssKb": 62444
+            "maxRssKb": 62432
           }
         }
       },
@@ -203,9 +203,9 @@
           "bulk",
           "reference"
         ],
-        "bulkMs": 244.19,
-        "referenceWallMs": 30923.34,
-        "referenceChildMsSum": 123459.78,
+        "bulkMs": 235.43,
+        "referenceWallMs": 30963.41,
+        "referenceChildMsSum": 123521.36,
         "matchingProjections": 328,
         "referenceLaunches": 328,
         "bulkLaunches": 1,
@@ -213,37 +213,37 @@
           "bulk": {
             "git": 0,
             "filesRead": 218,
-            "bytesDecoded": 1599572,
+            "bytesDecoded": 1600182,
             "fsPromises": 1175,
             "parses": 164,
             "hashCalls": 0,
-            "maxRssKb": 64556
+            "maxRssKb": 64456
           },
           "reference": {
             "git": 0,
             "filesRead": 71504,
-            "bytesDecoded": 524659616,
+            "bytesDecoded": 524859696,
             "fsPromises": 385400,
             "parses": 53792,
             "hashCalls": 0,
-            "maxRssKb": 62472
+            "maxRssKb": 62420
           }
         }
       }
     ],
     "coldWarm": {
-      "coldBulkAuditMs": 262.33,
-      "warmBulkAuditMs": 243.76,
+      "coldBulkAuditMs": 266.75,
+      "warmBulkAuditMs": 235.44,
       "basis": "first versus subsequent complete bulk launches on the same prepared fixture; OS file caches were not flushed"
     },
     "pairedInventory": {
       "baseline": {
-        "median": 290.62,
-        "p95": 301.3
+        "median": 294.04,
+        "p95": 311.34
       },
       "candidate": {
-        "median": 331.3,
-        "p95": 343.57
+        "median": 325.5,
+        "p95": 366.41
       },
       "raw": [
         {
@@ -252,8 +252,8 @@
             "baseline",
             "candidate"
           ],
-          "baselineMs": 283.52,
-          "candidateMs": 331.3
+          "baselineMs": 298.19,
+          "candidateMs": 314.75
         },
         {
           "sample": 2,
@@ -261,8 +261,8 @@
             "candidate",
             "baseline"
           ],
-          "baselineMs": 298.27,
-          "candidateMs": 329.27
+          "baselineMs": 294.04,
+          "candidateMs": 325.5
         },
         {
           "sample": 3,
@@ -270,8 +270,8 @@
             "baseline",
             "candidate"
           ],
-          "baselineMs": 301.3,
-          "candidateMs": 337.88
+          "baselineMs": 288.78,
+          "candidateMs": 320.57
         },
         {
           "sample": 4,
@@ -279,8 +279,8 @@
             "candidate",
             "baseline"
           ],
-          "baselineMs": 288.3,
-          "candidateMs": 327.74
+          "baselineMs": 289.89,
+          "candidateMs": 366.41
         },
         {
           "sample": 5,
@@ -288,8 +288,8 @@
             "baseline",
             "candidate"
           ],
-          "baselineMs": 290.62,
-          "candidateMs": 343.57
+          "baselineMs": 311.34,
+          "candidateMs": 339.02
         }
       ]
     }
@@ -318,21 +318,21 @@
         "Archive reference scan cannot inspect bin/blob-15.bin; file exceeds the 1048576-byte safety limit.",
         "Archive reference scan cannot inspect bin/blob-16.bin; file exceeds the 1048576-byte safety limit."
       ],
-      "wallMs": 193.06
+      "wallMs": 190.41
     },
     "candidate": {
       "exitCode": 0,
       "decision": "archive",
       "supported": true,
       "skipReasons": [],
-      "wallMs": 314.67
+      "wallMs": 312.93
     }
   },
   "comparisons": {
     "pairedOrder": "alternating",
     "payloadBound": true,
-    "medianBulkAuditMs": 244.19,
-    "medianReferenceAuditMs": 30367.96,
+    "medianBulkAuditMs": 235.44,
+    "medianReferenceAuditMs": 30826.49,
     "bulkFasterThanReference": true
   },
   "unsupportedBaselineCases": [
