@@ -1,7 +1,7 @@
 # Task 0499 - v0.6.13 Finish legacy dependency text compatibility
 
-State: todo
-Owner: none
+State: review
+Owner: claude-v0613-impl
 Mode: maintenance
 Lane: maintenance
 Scope: tasks,compatibility
