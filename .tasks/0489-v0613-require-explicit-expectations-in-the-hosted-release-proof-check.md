@@ -1,7 +1,7 @@
 # Task 0489 - v0.6.13 Require explicit expectations in the hosted release proof check
 
-State: todo
-Owner: none
+State: done
+Owner: opencode-v0613-impl
 Mode: maintenance
 Lane: maintenance
 Scope: release,qualification
