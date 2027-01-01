@@ -1,7 +1,7 @@
 # Task 0512 - Qualify the final local v0.6.14 corrections
 
-State: todo
-Owner: none
+State: doing
+Owner: codex-0614-final
 Mode: maintenance
 Lane: maintenance
 Scope: packaging,qualification
