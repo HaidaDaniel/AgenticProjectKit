@@ -28,6 +28,16 @@ files, recovery after commit and historical replay. Independent review also
 found a collapsed ignored repository and false positives for progress notes
 and unrelated names containing a backslash. The regression covers all three.
 
+### 0512 · Local qualification
+
+The previous local candidate was `da77e82`. At integrated stage `ccd7585`,
+all ten completion receipts for 0502–0509, 0513 and 0511 verified against
+identities computed from their committed manifests and distributions.
+The canceled 0510 attempt has no completion receipt. The [candidate note](releases/v0.6.14.md)
+records the changes and remaining limits. The [receipt guide](guides/collaboration.md#export-and-check-a-minimal-completion-receipt)
+now identifies the completion commit and explains when to export again.
+Keep final results and review evidence outside the payload.
+
 ## Corrections before v0.6.14
 
 Tasks 0506 and 0507 cover superseded optional reviews in receipts and APK pin
