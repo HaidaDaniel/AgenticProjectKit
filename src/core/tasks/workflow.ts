@@ -36,6 +36,7 @@ import {
   conditionalDependencyBlockers,
   evaluateTaskDependencyAdmission,
   loadTaskFile,
+  localTaskInputWarnings,
   normalizeRepoPath,
   proveTaskCompletionOwner,
   readMergedTaskBaselineHistory,
@@ -61,6 +62,8 @@ export interface TaskTransitionOptions {
   coordination?: TaskCoordinationOptions;
   /** Caller already holds the shared task coordination lock. */
   coordinationHeld?: boolean;
+  /** Receives non-blocking notices about the completed candidate. */
+  onCompletionWarning?: (message: string) => void;
 }
 
 export interface TaskEpochOptions extends TaskTransitionOptions {
@@ -749,6 +752,10 @@ export async function doneTask(options: TaskTransitionOptions): Promise<ProjectT
       });
     }
 
+    const localInputs = options.onCompletionWarning
+      ? await localTaskInputWarnings(options.rootDirectory, task, candidateAfterEvaluation.baseline, candidateAfterEvaluation.changedFiles)
+      : [];
+
     // 0364 Window A: a crash between the completion-evidence append and the
     // task-file write leaves a completion record behind. Reuse it instead of
     // appending a duplicate that would permanently block the historical gate.
@@ -919,6 +926,7 @@ export async function doneTask(options: TaskTransitionOptions): Promise<ProjectT
         + `the terminal reservation is kept held so re-running the done transition appends the missing run-log event.`,
       );
     }
+    for (const warning of localInputs) options.onCompletionWarning?.(warning);
     return nextTask;
   }), options.coordination));
 }

@@ -1,5 +1,141 @@
 # Progress
 
+## Final local review of v0.6.14
+
+Task 0515 prepares the [local candidate](releases/v0.6.14.md) with 0514. It
+replaces the unpublished 0512 candidate `d7b49e8`, whose records stay in the
+Git common directory.
+
+The [updated plan](handoff/v0614-capture.md) covers diagnostic recapture (0513),
+completion scope (0511), receipt guidance and renewed local qualification (0512).
+The four 0506–0509 receipts verified on stage at `8e7378b`. All four
+0506–0508 regression tests passed again on that checkout.
+
+0510 was canceled after contract lint rejected the shortened build command
+on `aba16a0`. Its draft is outside stage. Task 0513 repeats the work with
+the full clean build and the status deadline check from preliminary review.
+
+### 0513 · Home directory activity
+
+An unrelated file created in a disposable home directory reproduced the
+0509 failure. The focused verification now passes with one command execution
+and one evidence record. A disturbed read is discarded before recapture.
+Status and attention stop at the existing five-second retry deadline.
+
+### 0511 · Hidden local inputs
+
+Two fixtures verified a receipt even though the implementation existed
+only in the checkout. One file was dirty at claim and the other ignored.
+Active candidate capture rejected both cases within allowed scope (replaced by 0514).
+The regression covers pre-existing edits, deletions and new files, ignored
+files, recovery after commit and historical replay. Independent review also
+found a collapsed ignored repository and false positives for progress notes
+and unrelated names containing a backslash. The regression covers all three.
+
+### 0514 · Warnings instead of the 0511 refusal
+
+A recheck found that the 0511 refusal blocked tasks with `node_modules`,
+`dist` or `.env` inside allowed paths, and any check that writes ignored
+output there. All of these completed in v0.6.13. The operator approved a
+warning instead. Verification, the live gate and `done` now name such files
+without blocking. The regression covers ignored, generated, untracked,
+modified and deleted files.
+
+### 0512 · Local qualification
+
+The previous local candidate was `da77e82`. At integrated stage `ccd7585`,
+all ten completion receipts for 0502–0509, 0513 and 0511 verified against
+identities computed from their committed manifests and distributions.
+The canceled 0510 attempt has no completion receipt. The [candidate note](releases/v0.6.14.md)
+records the changes and remaining limits. The [receipt guide](guides/collaboration.md#export-and-check-a-minimal-completion-receipt)
+now identifies the completion commit and explains when to export again.
+Keep final results and review evidence outside the payload.
+
+## Corrections before v0.6.14
+
+Tasks 0506 and 0507 cover superseded optional reviews in receipts and APK pin
+noise in branch comparison. See the [handoff](handoff/v0614-corrections.md).
+Task 0508 binds receipts to the completion commit. Task 0509 replaces the
+earlier local freeze, which does not contain these fixes.
+
+### 0508 · Completion commit in receipts
+
+Verification and review before the commit let a receipt verify an earlier
+commit without the implementation, also for high-risk tasks. The candidate now
+comes from the completion record only. The new regression failed before the fix
+and passed afterward. Receipts bound to review evidence need a new export.
+The first review requested changes: after a detour through other content, the
+receipt named the newer review of that content. It now names the review that
+matches the completion, with a regression test.
+
+The core test "0613-0475 completion receipts" failed once on integrated stage
+`ae4b853` without a saved error. It then passed 36 repeats there. Twenty runs of
+the receipt and comparison group, four at a time, also passed with this fix.
+The cause of the single failure is unknown.
+
+### 0507 · APK pin differences
+
+A different declared APK pin no longer turns equal cards into collisions. The
+result still reports the difference for the whole source. The new regression
+failed before the fix and passed afterward. It covers related and diverged
+refs, three sources, a real contract conflict and different projects.
+
+### 0506 · Superseded optional reviews
+
+A completed task now verifies when its optional review covers an earlier
+candidate. The new regression failed before the fix and passed afterward. It
+also covers a current optional review, a stale required review and an explicit
+candidate that matches only the superseded review.
+
+## Local v0.6.14 freeze
+
+Task 0509 prepares the [local candidate](releases/v0.6.14.md) from 0502–0504
+and 0506–0508. It replaces the unpublished 0505 candidate `3663261`, whose
+qualification records stay in the Git common directory.
+
+Task 0505 prepared the first candidate from 0502–0504.
+The two focused receipt tests and documentation consistency check passed
+with package version 0.6.14. The full verification and review records belong
+to the exact candidate outside the package. Keep v0.6.13 as the installation
+reference pending separate publication and post-tag validation.
+
+## Post-release corrections
+
+Tasks 0502–0504 cover receipt verification, hosted job identity and reading
+closed legacy dependencies. See the [handoff](handoff/v0613-corrections.md).
+
+### 0504 · Closed legacy dependencies
+
+The reader preserves repeated annotated ids on done and canceled cards.
+All ten comparisons against the v0.6.12 reader matched the original contract
+hashes. The focused CLI and parser tests passed with legacy archive entries,
+strict active-card validation and a separate valid outcome on the same card.
+Review added two more hash comparisons for a spaced, unique edge beside a
+repeated annotation. Markdown rendering retains its spelling on the parsed
+card. The JSON graph carries the semantic requirement only.
+The first combined regression command on `59a7b75` exited 1 without a
+per-test log. All 31 tests passed on the unchanged diagnostic rerun.
+The cause of that first failure is unknown.
+
+### 0503 · Hosted job identity
+
+The proof checker requires the exact workflow names, distinct positive job
+IDs and positive attempts. Both new focused tests failed before the fix and
+passed afterward. The CLI rejected similar names and missing or repeated IDs
+in local fixtures. Review extended the checks to conflicting job names on
+additional records, run aliases and inaccessible named selectors. No hosted
+job was launched.
+
+### 0502 · Completion receipts
+
+The checker requires observed completion, the contract's required checks and
+consistent review evidence. A second ref must resolve to the requested commit.
+The focused core and CLI identity tests passed with the new pre-completion
+and mismatched-ref controls. The original 0493 receipt verified at v0.6.13.
+Review found that empty option values could silently remove an assertion.
+The CLI now rejects those values and multiple receipt paths. The checker also
+requires typed baseline and lifecycle fields and a commit object for the candidate.
+
 ## Audit fixes for v0.6.13
 
 The [implementation handoff](handoff/v0.6.13.md) covers 0458–0483.

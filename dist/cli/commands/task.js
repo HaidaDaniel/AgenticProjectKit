@@ -1513,7 +1513,7 @@ async function runReceiptSubcommand(argv) {
                     if (options.has(arg))
                         throw new Error(`Repeated option ${arg}.`);
                     const value = args[++index];
-                    if (value === undefined || value.startsWith("-"))
+                    if (!value?.trim() || value.startsWith("-"))
                         throw new Error(`${arg} requires a value.`);
                     options.set(arg, value);
                     continue;
@@ -1522,7 +1522,12 @@ async function runReceiptSubcommand(argv) {
                     throw new Error(`Unknown option: ${arg}`);
                 positional.push(arg);
             }
-            const file = positional[0] ?? options.get("--check") ?? options.get("--receipt");
+            const files = [...positional, options.get("--check"), options.get("--receipt")].filter(value => value !== undefined);
+            if (files.length > 1)
+                throw new Error("Supply only one receipt file.");
+            const file = files[0];
+            if (options.has("--rev") && options.has("--revision"))
+                throw new Error("Supply only one revision option.");
             const rev = options.get("--rev") ?? options.get("--revision");
             const identity = options.get("--identity");
             if (!file || !rev || !identity)
@@ -1547,7 +1552,7 @@ async function runReceiptSubcommand(argv) {
                 if (options.has(arg))
                     throw new Error(`Repeated option ${arg}.`);
                 const value = argv[++index];
-                if (value === undefined || value.startsWith("-"))
+                if (!value?.trim() || value.startsWith("-"))
                     throw new Error(`${arg} requires a value.`);
                 options.set(arg, value);
                 continue;

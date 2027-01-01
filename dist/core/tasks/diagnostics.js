@@ -16,6 +16,9 @@ export class DiagnosticSnapshotError extends Error {
         this.name = "DiagnosticSnapshotError";
     }
 }
+// A fresh read can replace this observation. Never accept the disturbed one.
+export class HomeDirectoryActivity extends DiagnosticSnapshotError {
+}
 function freeze(value) {
     if (value && typeof value === "object" && !Object.isFrozen(value)) {
         for (const child of Object.values(value))
@@ -112,18 +115,18 @@ async function witness(roots, excludedDirectories = new Set()) {
         await visit(path, recursive === true);
     return result;
 }
+function directoryFields(value) {
+    if (!value?.startsWith("["))
+        return undefined;
+    const fields = JSON.parse(value);
+    return Array.isArray(fields) && fields.length === 6 && fields.every((field) => typeof field === "string")
+        && (BigInt(fields[2]) & 61440n) === 16384n ? fields : undefined;
+}
 function inputChanged(path, before, after, roots) {
     if (before.get(path) === after.get(path))
         return false;
     if (roots.get(path) !== "ancestor")
         return true;
-    const directoryFields = (value) => {
-        if (!value?.startsWith("["))
-            return undefined;
-        const fields = JSON.parse(value);
-        return Array.isArray(fields) && fields.length === 6 && fields.every((field) => typeof field === "string")
-            && (BigInt(fields[2]) & 61440n) === 16384n ? fields : undefined;
-    };
     const prior = directoryFields(before.get(path)), current = directoryFields(after.get(path));
     if (!prior || !current || prior.slice(0, 3).some((field, index) => field !== current[index]))
         return true;
@@ -530,6 +533,19 @@ export class TaskDiagnosticSnapshot {
             .filter((path) => inputChanged(path, this.versions, after, this.roots));
         if (state === this.gitIdentity && !changes.length && !journalsChanged)
             return;
+        // Git watches the parent of ~/.gitconfig even when that file is absent.
+        // One unrelated sibling write invalidates the whole observation. Only a
+        // stable, external ordinary directory qualifies for one new read.
+        const home = resolve(process.env.HOME || homedir());
+        const rel = relative(this.rootDirectory, home);
+        if (this.complete && !journalsChanged && state === this.gitIdentity && state !== "no-git"
+            && changes.length === 1 && changes[0] === home && dirname(home) !== home
+            && (rel === ".." || rel.startsWith(".." + sep) || isAbsolute(rel))) {
+            const before = directoryFields(this.versions.get(home)), current = directoryFields(after.get(home));
+            if (before && current && before.slice(0, 3).every((field, i) => field === current[i])) {
+                throw new HomeDirectoryActivity("home directory changed during capture");
+            }
+        }
         // Check every change before permitting recapture. A journal write must
         // not mask a concurrent configuration, index or symlink replacement.
         const taskRoot = resolve(this.rootDirectory, this.taskDirectory);
@@ -593,6 +609,18 @@ export class TaskDiagnosticSnapshot {
     }
 }
 export const withDiagnosticSnapshot = TaskDiagnosticSnapshot.run;
+/** Use only for read-only projections. Command execution and journal appends
+ * must remain outside the callback. A second disturbance is terminal. */
+export async function readDiagnosticSnapshot(root, taskDirectory, project) {
+    try {
+        return await withDiagnosticSnapshot(root, taskDirectory, project);
+    }
+    catch (error) {
+        if (!(error instanceof HomeDirectoryActivity))
+            throw error;
+        return withDiagnosticSnapshot(root, taskDirectory, project);
+    }
+}
 /** A task-only read needs no Git or journal snapshot. Pin directories before
  * enumeration and files before reading, then compare metadata without a rescan. */
 export class TaskInventoryWitness {

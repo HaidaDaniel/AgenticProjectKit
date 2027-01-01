@@ -224,7 +224,11 @@ construct a sanitized local proof fixture containing the expected SHA/branch/
 repository/merge payload, observed selector accessibility, run id/attempt/
 event/repository/head-repository/head-ref/head-sha/merge-sha and both job
 records (`Clean-checkout quality` and `Exact release candidate Quality`) with
-job id, run id, attempt, status, conclusion, event and checkout SHA. The
+job id, run id, attempt, status, conclusion, event and checkout SHA.
+Use the exact workflow names, distinct positive decimal job IDs and positive
+integer attempts. Quote IDs that exceed the safe integer range. An optional
+role must agree with the name (`ordinary` and `exact` respectively). Preserve
+selector whitespace and avoid conflicting spellings of the same field. The
 expected SHA, branch, repository and merge SHA must be supplied explicitly in
 the proof fixture; missing expectations are rejected with explicit reasons and
 observed run fields never substitute for them. Both job records need the run

@@ -1,5 +1,5 @@
 import { renderScopeAttribution } from "./attribution.js";
-import { withDiagnosticSnapshot, type TaskDiagnosticSnapshot } from "./diagnostics.js";
+import { readDiagnosticSnapshot, type TaskDiagnosticSnapshot } from "./diagnostics.js";
 // Type-only: erased at compile time, so this cannot create a runtime import
 // cycle with claim-recovery.ts (which imports this module statically).
 import type { TaskCompletionDeduplication, TaskRecoveryRecord } from "./claim-recovery.js";
@@ -14,6 +14,7 @@ import {
   assessTaskContractPin,
   captureTaskScope,
   captureTaskEvidenceSubject,
+  localTaskInputWarnings,
   currentTaskAttributionApproval,
   evaluateTaskDependencyAdmission,
   findTaskFile,
@@ -625,12 +626,17 @@ export async function evaluateTaskCompletionGate(options: {
     // worktree/HEAD state, which later tasks have legitimately moved on.
     return options.diagnosticSnapshot
       ? evaluateDoneTaskCompletionGate(options, task, taskPath)
-      : withDiagnosticSnapshot(options.rootDirectory, options.taskDirectory, (diagnosticSnapshot) => (
+      : readDiagnosticSnapshot(options.rootDirectory, options.taskDirectory, (diagnosticSnapshot) => (
         evaluateTaskCompletionGate({ ...options, diagnosticSnapshot })
       ));
   }
   const candidate = await captureTaskCompletionCandidate(options);
-  return evaluateCompletionGateForCandidate(options, candidate, { blockers: [], diagnostics: [] });
+  return evaluateCompletionGateForCandidate(options, candidate, {
+    blockers: [],
+    diagnostics: await localTaskInputWarnings(
+      options.rootDirectory, candidate.task, candidate.baseline, candidate.changedFiles, options.diagnosticSnapshot,
+    ),
+  });
 }
 
 interface HistoricalGateContext {

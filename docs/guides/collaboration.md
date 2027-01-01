@@ -125,15 +125,28 @@ When cards or journals remain private or unpublished, an owner can emit a
 minimal, versioned `apk-task-completion-receipt-v1` JSON receipt to stdout.
 Nothing is written to disk, journals are not appended, and no branch is
 published or updated. The receipt binds the task id, material contract hash,
-epoch/baseline identity, reviewed SHA (taken from passing review evidence when
-available, otherwise completion subject), declared build identity from
-verification evidence, required check summaries, review level/status, gate
+epoch/baseline identity, candidate commit, build identity from verification
+evidence, required check summaries, review commit, review level/status, gate
 status, lifecycle tip and known omissions. Each section separates `observed`,
 `unverified` and `unavailable`. Private paths, owners, reviewers, prompts,
 commands/arguments, tokens, log contents and arbitrary summaries are omitted
 by default; only allowlisted fields appear. A missing proof can never appear
 as an observed pass, and the receipt cannot become gate evidence, restore
 ownership or prove the identity of its publisher.
+
+For a completed task the completion record alone supplies the candidate
+commit (`candidate.reviewedSha`). The separate `review.reviewedSha` can
+precede that commit when the reviewer inspected uncommitted work. The
+checker warns about differing commits. The exporter ignores a superseded
+optional review. Re-export older receipts with `candidate.source` equal to
+`review-evidence` or `explicit-revision` from the repository with the
+original journals. Omit the candidate override. An open task cannot
+produce verified completion proof.
+
+Select one local revision. If you supply `--branch`, it must resolve to the
+same commit as `--rev`. A descendant can verify the historical completion
+even after a revert. To confirm the implementation is still present, inspect
+the diff from the candidate to the selected revision.
 
 ```sh
 apk task receipt 0007 > receipt.json
@@ -143,7 +156,7 @@ apk task receipt check receipt.json --rev <full-local-revision> \
 
 Export reads the selected task and candidate evidence only. Check verifies the
 canonical digest, allowlisted schema, exact local revision, task contract
-match, reviewed-SHA ancestry, current review, required check proof, gate and
+match, candidate ancestry, required review, required check proof, gate and
 the independently supplied content-bound build identity. The recorded identity
 has the form `<name>@<version>:content-<first 32 hex>` and is at most 120
 characters (readable by v0.6.12 evidence readers). A checker obtains the
@@ -164,7 +177,7 @@ without an identity stays unavailable and is never inferred from a current
 launcher. It reports missing sources or cards, changed digests, ambiguous
 branch/revision resolution, stale reviews and unavailable historical build
 identity; a later HEAD with unchanged task content can validate contract
-identity while the reviewed SHA remains historical. The current launcher
+identity while the candidate SHA remains historical. The current launcher
 alone is never treated as proof of the historical build identity.
 `remoteFreshness` is never claimed. Check exits nonzero unless the receipt is
 fully verified; it never mutates the repository or creates an automatic

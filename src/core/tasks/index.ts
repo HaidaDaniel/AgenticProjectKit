@@ -4,7 +4,7 @@ import { parseCheckIgnoreOutput, runCheckIgnore } from "../init/operational-path
 import { MAX_TASK_ATTRIBUTION_COMMITS, MAX_TASK_ATTRIBUTION_FILES, renderScopeAttribution } from "./attribution.js";
 import { withLifecycleAdmission, withLifecycleCheckoutAdmission } from "../repository/lifecycle-publication.js";
 import type { HistoricalCompletionFormat } from "./completion-format.js";
-import { withDiagnosticSnapshot, type TaskDiagnosticSnapshot } from "./diagnostics.js";
+import { readDiagnosticSnapshot, type TaskDiagnosticSnapshot } from "./diagnostics.js";
 import { spawn, type ChildProcess } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
@@ -8478,6 +8478,61 @@ export async function currentTaskAttributionApproval(options: {
   }).then((approval) => ({ ...approval, evidenceId: record.id }));
 }
 
+const MAX_NAMED_LOCAL_INPUTS = 5;
+
+function nameLocalInputs(paths: readonly string[]): string {
+  const more = paths.length - MAX_NAMED_LOCAL_INPUTS;
+  return paths.slice(0, MAX_NAMED_LOCAL_INPUTS).map((path) => JSON.stringify(path)).join(", ")
+    + (more > 0 ? ` and ${more} more` : "");
+}
+
+/** A local file can satisfy a check while being absent from the commit.
+ * Dependencies and build output do so routinely, so name these files
+ * without blocking or changing ownership (ADR-0175). Never throws. */
+export async function localTaskInputWarnings(
+  root: string,
+  task: ProjectTask,
+  baseline: TaskClaimBaseline | undefined,
+  attributed: readonly string[],
+  snapshot?: TaskDiagnosticSnapshot,
+): Promise<string[]> {
+  if (baseline?.repository !== "git" || (task.state !== "doing" && task.state !== "review")) return [];
+  const patterns = task.allowedFiles.map(patternToRegex);
+  const allowed = (path: string) => path !== "docs/progress.md"
+    && patterns.some((pattern) => pattern.test(path)) && !isBookkeepingPath(path, baseline);
+  const warnings: string[] = [];
+  try {
+    const included = new Set(attributed);
+    const inherited = new Set(Object.keys(baseline.dirtyFiles).filter((path) => !included.has(path) && allowed(path)));
+    // Matching the pre-claim fingerprint alone is insufficient. The owner
+    // may already have committed those exact bytes.
+    const dirty = inherited.size
+      ? (await listGitChangedFiles(root, snapshot)).filter((path) => inherited.has(path))
+      : [];
+    if (dirty.length) {
+      warnings.push(`Warning: the commit does not include ${dirty.length} allowed path(s) changed before the claim and still uncommitted: ${nameLocalInputs(dirty)}. Commit any that belong to this task and verify again; leave unrelated work alone.`);
+    }
+
+    // "matching" reports a directory such as node_modules once and avoids
+    // walking it. Optional locks would refresh the index inside a snapshot.
+    const ignored = (await gitPaths(root, [
+      "--no-optional-locks", "status", "--porcelain=v1", "-z", "--no-renames",
+      "--ignore-submodules=all", "--untracked-files=all", "--ignored=matching",
+    ])).filter((entry) => entry.startsWith("!! ")).map((entry) => entry.slice(3));
+    // Contents of an ignored directory are unknown, so compare it by overlap.
+    const hidden = ignored.filter((path) => path.endsWith("/")
+      ? !isBookkeepingPath(path, baseline)
+        && task.allowedFiles.some((pattern) => taskPathPatternsOverlap(pattern, `${path}**`))
+      : allowed(path));
+    if (hidden.length) {
+      warnings.push(`Warning: Git ignores ${hidden.length} path(s) overlapping the allowed files, so the commit does not include them: ${nameLocalInputs(hidden)}. This is normal for dependencies and build output. If one is a deliverable, track it and verify again.`);
+    }
+  } catch {
+    warnings.push("Warning: local files missing from the commit could not be listed. Inspect git status --ignored before relying on this result.");
+  }
+  return warnings;
+}
+
 export async function captureTaskEvidenceSubject(
   rootDirectory: string,
   task: ProjectTask,
@@ -9367,7 +9422,7 @@ export async function planTaskVerification(options: Pick<TaskVerifyOptions,
 > & { owner: string }) {
   const { rootDirectory, taskDirectory, taskId, owner } = options;
   rejectGitAuthorityOverrides();
-  return withDiagnosticSnapshot(rootDirectory, taskDirectory, async (snapshot) => {
+  return readDiagnosticSnapshot(rootDirectory, taskDirectory, async (snapshot) => {
     const taskPath = await findTaskFile(rootDirectory, taskId, taskDirectory, snapshot);
     const { task } = await loadTaskFile(taskPath, snapshot);
     if ((task.state !== "doing" && task.state !== "review") || task.owner === "none" || task.owner !== owner) {
@@ -9494,7 +9549,7 @@ export async function verifyTask(options: TaskVerifyOptions): Promise<TaskVerify
 }
 
 async function verifyAdmittedTask(options: TaskVerifyOptions): Promise<TaskVerifyResult> {
-  const prepared = await withDiagnosticSnapshot(options.rootDirectory, options.taskDirectory, async (snapshot) => {
+  const prepared = await readDiagnosticSnapshot(options.rootDirectory, options.taskDirectory, async (snapshot) => {
     const taskPath = await findTaskFile(
       options.rootDirectory,
       options.taskId,
@@ -9809,7 +9864,7 @@ async function verifyAdmittedTask(options: TaskVerifyOptions): Promise<TaskVerif
     });
   }
 
-  const afterCapture = await withDiagnosticSnapshot(options.rootDirectory, options.taskDirectory, async (snapshot) => {
+  const afterCapture = await readDiagnosticSnapshot(options.rootDirectory, options.taskDirectory, async (snapshot) => {
     let scope = await captureTaskScope({
       rootDirectory: options.rootDirectory,
       task,
@@ -9834,10 +9889,11 @@ async function verifyAdmittedTask(options: TaskVerifyOptions): Promise<TaskVerif
     } catch (error: unknown) {
       errorMessage = error instanceof Error ? error.message : String(error);
     }
-    return { scope, subjectAfter, errorMessage };
+    const localInputs = await localTaskInputWarnings(options.rootDirectory, task, baseline, scope.changedFiles, snapshot);
+    return { scope, subjectAfter, errorMessage, localInputs };
   });
   const afterSnapshot = afterCapture.scope;
-  diagnostics.push(...afterSnapshot.diagnostics);
+  diagnostics.push(...afterSnapshot.diagnostics, ...afterCapture.localInputs);
 
   let afterSubject: TaskEvidenceCandidateSubject;
   if (afterCapture.errorMessage || !afterCapture.subjectAfter) {

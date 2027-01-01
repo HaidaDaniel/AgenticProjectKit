@@ -8641,6 +8641,8 @@ test("0613-0499 CLI keeps other cards usable beside legacy dependency text and n
     await mkdir(join(directory, ".tasks", "archive"), { recursive: true });
     await writeFile(join(directory, ".tasks/archive/0001-jira.md"), card("0001", "done", "owner-a", "jira:ABC-12"));
     await writeFile(join(directory, ".tasks/0002-canceled.md"), card("0002", "canceled", "none", "0001:maybe"));
+    await writeFile(join(directory, ".tasks/archive/0007-duplicate.md"), card("0007", "done", "owner-a", "0001:qualified,0001"));
+    await writeFile(join(directory, ".tasks/archive/0008-conflict.md"), card("0008", "canceled", "none", "0001:rejected,0001:qualified"));
     const active = [["0003", "0001 (see notes)"], ["0004", "ext:9"], ["0005", "a:b:c"]] as const;
     for (const [id, depends] of active) await writeFile(join(directory, `.tasks/${id}-active.md`), card(id, "todo", "none", depends));
     await writeFile(join(directory, ".tasks/0006-plain.md"), card("0006", "todo", "none", "0001"));
@@ -8649,7 +8651,7 @@ test("0613-0499 CLI keeps other cards usable beside legacy dependency text and n
 
     const all = await runCli(["tasks", "--all", "--json"], directory);
     assert.equal(all.exitCode, 0, all.stderr);
-    assert.deepEqual((JSON.parse(all.stdout) as Array<{ id: string }>).map((row) => row.id).sort(), ["0001", "0002", "0003", "0004", "0005", "0006"]);
+    assert.deepEqual((JSON.parse(all.stdout) as Array<{ id: string }>).map((row) => row.id).sort(), ["0001", "0002", "0003", "0004", "0005", "0006", "0007", "0008"]);
     const next = await runCli(["next-task"], directory);
     assert.equal(next.exitCode, 0, next.stderr);
     assert.match(next.stdout, /Task: 0006/);
@@ -8845,6 +8847,18 @@ test("0613-0496 CLI binds receipt identity to build content and resolves annotat
     await git("commit", "--quiet", "-m", "candidate");
     const verified = await runCli(["task", "verify", "0001", "--owner", "owner-a", "--profile", "all"], directory);
     assert.equal(verified.exitCode, 0, verified.stderr + verified.stdout);
+    const candidate = await sha();
+    const open = await runCli(["task", "receipt", "0001", "--candidate", candidate], directory);
+    assert.equal(open.exitCode, 0, open.stderr);
+    const pending = JSON.parse(open.stdout);
+    assert.equal(pending.status, "unverified");
+    assert.equal(pending.gate.status, "pass");
+    const openPath = join(directory, "tmp-open-receipt.json");
+    await writeFile(openPath, open.stdout);
+    const premature = await runCli(["task", "receipt", "check", openPath, "--rev", "HEAD", "--identity", pending.build.identity, "--json"], directory);
+    assert.equal(premature.exitCode, 1, premature.stdout);
+    assert.match(JSON.parse(premature.stdout).issues.join(" "), /completion is not observed/);
+    await rm(openPath);
     const done = await runCli(["done", "0001", "--owner", "owner-a"], directory);
     assert.equal(done.exitCode, 0, done.stderr + done.stdout);
     await git("add", ".tasks/0001-identity.md");
@@ -8855,7 +8869,10 @@ test("0613-0496 CLI binds receipt identity to build content and resolves annotat
     const receipt = JSON.parse(exported.stdout) as { status: string; build: { status: string; identity: string | null } };
     assert.equal(receipt.status, "observed");
     assert.equal(receipt.build.status, "observed");
-    assert.match(receipt.build.identity ?? "", /^agentic-project-kit@0\.6\.13:content-[a-f0-9]{32}$/);
+    const manifest = JSON.parse(await readFile(join(process.cwd(), "package.json"), "utf8")) as { version: string };
+    const prefix = `agentic-project-kit@${manifest.version}:content-`;
+    assert.ok((receipt.build.identity ?? "").startsWith(prefix));
+    assert.match((receipt.build.identity ?? "").slice(prefix.length), /^[a-f0-9]{32}$/);
     assert.ok((receipt.build.identity ?? "").length <= 120);
     const identity = receipt.build.identity!;
     const receiptPath = join(directory, "tmp-identity-receipt.json");
@@ -8877,6 +8894,24 @@ test("0613-0496 CLI binds receipt identity to build content and resolves annotat
     const branchJson = JSON.parse(branchTag.stdout) as { verified: boolean; revision: { resolvedSha: string } };
     assert.equal(branchJson.verified, true);
     assert.equal(branchJson.revision.resolvedSha, tip);
+
+    for (const rev of [candidate, "missing-ref"]) {
+      const mismatch = await runCli(["task", "receipt", "check", receiptPath, "--rev", rev, "--branch", "v-annotated", "--identity", identity, "--json"], directory);
+      assert.equal(mismatch.exitCode, 1, mismatch.stdout);
+      assert.equal(JSON.parse(mismatch.stdout).revision.resolvedSha, rev === candidate ? candidate : null);
+    }
+    for (const args of [
+      ["0001", "--candidate", ""],
+      ["check", receiptPath, "--rev", tip, "--branch", "", "--identity", identity],
+      ["check", receiptPath, receiptPath, "--rev", tip, "--identity", identity],
+    ]) {
+      const invalid = await runCli(["task", "receipt", ...args], directory);
+      assert.equal(invalid.exitCode, 1, invalid.stdout);
+      assert.match(invalid.stderr, /requires a value|only one receipt file/);
+    }
+    const aliases = await runCli(["task", "receipt", "check", receiptPath, "--rev", tip, "--revision", candidate, "--identity", identity], directory);
+    assert.equal(aliases.exitCode, 1);
+    assert.match(aliases.stderr, /only one revision/);
 
     await writeFile(join(directory, "blob.txt"), "blob\n");
     const blobSha = (await execFileAsync("git", ["hash-object", "-w", "blob.txt"], { cwd: directory })).stdout.trim();

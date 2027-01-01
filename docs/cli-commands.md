@@ -310,12 +310,31 @@ configured path. It reports missing configuration explicitly, warns when refs
 use different task directories, and treats a resolved task directory that is
 absent or not a tree in a compared commit as an incomplete inventory with a
 diagnostic naming the ref and directory. An existing directory with no task
-cards remains a complete empty inventory. It exits nonzero for invalid or
+cards remains a complete empty inventory. A different declared APK pin is
+reported once for the source and does not make equal cards collide. It exits nonzero for invalid or
 unavailable configuration, absent task directories, stale refs,
 incomplete/uncertain scans, shallow history or a ref that moves during the
 read. It never fetches, checks out, claims or changes the active build.
 
 `apkit task verify` records the loaded APK package identity on executed shell checks as well as builtin APK operations, and completion receipts derive build identity only from recorded evidence; historical records without an identity or with the old version-only `:current-process` identity stay unavailable/unverified. The content-bound identity has the form `<name>@<version>:content-<digest>` (<=120 characters) over the package manifest and `dist/**` bytes; a checker computes the expected value from trusted installed package bytes. `apkit task receipt check --rev` accepts an exact full commit, `HEAD`, an unambiguous abbreviated commit, or an existing local branch, remote or tag ref (annotated tags peel to their commit), rejecting ambiguous prefixes, non-commit tags and unsupported expressions with the accepted forms.
+
+A passing gate before `done` cannot verify completion. An explicit
+`--candidate` must agree with recorded evidence to verify. Export again
+without the override if an older receipt lists only an explicit revision.
+Use one revision option (`--rev` or `--revision`). When supplied, `--branch`
+must resolve to the same commit. The checker compares the required checks
+and review policy with the card at the requested revision.
+When policy does not require independent review, a review of an earlier
+candidate is ignored and the completion record identifies the candidate.
+Export again if an older receipt reports such a review as stale.
+
+After `done`, the completion record identifies the candidate commit. A review of the
+same content may name an earlier commit, for example when the work was not
+committed yet. The checker accepts it beside the completion commit and prints
+a warning. Receipts exported by v0.6.13 from a reviewed task took the commit
+from the review. They no longer verify; export them again from the
+repository that holds the task journals. A receipt verifies at descendants of
+the candidate even if a later commit reverts the work.
 
 `apkit task create` uses the task lock while allocating ids and writing files so concurrent creates cannot leave duplicate task ids. It preflights allowed/forbidden path overlap before writing; the positive allowlist remains the edit boundary, so a broad forbidden parent must be removed or narrowed when a child is allowed. Overlap remains an error and never becomes allowed-wins semantics.
 `apkit task lock status [--kind task|evidence] [--json]` classifies task/evidence locks as absent, live, dead, malformed, or uncertain using the shared local ownership rules. Old age is diagnostic only. `apkit task lock recover --kind <task|evidence>` recovers a confirmed-dead owner; `--force` is required for malformed/uncertain metadata and still refuses a confirmed-live local owner. Normal mutations automatically recover confirmed-dead owners without manual file deletion.

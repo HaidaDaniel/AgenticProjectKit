@@ -9,7 +9,7 @@ import { appendTaskEvidence, readTaskEvidence } from "./evidence.js";
 import { captureTaskCompletionCandidate, evaluateTaskCompletionGate, TaskCompletionGateError, } from "./gate.js";
 import { listTaskHumanDecisions } from "./review.js";
 import { readTaskReconciliation } from "./reconciliation.js";
-import { allTaskFiles, assessTaskContractPin, parseTaskContractSnapshot, readTaskBaseline, readTaskBaselineHistory, pausedCompletionIssue, findTaskFile, ensureTaskBaseline, conditionalDependencyBlockers, evaluateTaskDependencyAdmission, loadTaskFile, normalizeRepoPath, proveTaskCompletionOwner, readMergedTaskBaselineHistory, recordTaskHandoff, startTaskVerificationEpoch, taskContractHash, taskContractSnapshot, withTaskMutationLock, writeTaskFile, } from "./index.js";
+import { allTaskFiles, assessTaskContractPin, parseTaskContractSnapshot, readTaskBaseline, readTaskBaselineHistory, pausedCompletionIssue, findTaskFile, ensureTaskBaseline, conditionalDependencyBlockers, evaluateTaskDependencyAdmission, loadTaskFile, localTaskInputWarnings, normalizeRepoPath, proveTaskCompletionOwner, readMergedTaskBaselineHistory, recordTaskHandoff, startTaskVerificationEpoch, taskContractHash, taskContractSnapshot, withTaskMutationLock, writeTaskFile, } from "./index.js";
 import { resolveContainedRepositoryPath } from "../config/paths.js";
 import { requireLifecycleCheckoutRoot } from "../repository/lifecycle-sources.js";
 async function withTaskLock(rootDirectory, taskDirectory, command, taskId, run) {
@@ -558,6 +558,9 @@ export async function doneTask(options) {
                 ],
             });
         }
+        const localInputs = options.onCompletionWarning
+            ? await localTaskInputWarnings(options.rootDirectory, task, candidateAfterEvaluation.baseline, candidateAfterEvaluation.changedFiles)
+            : [];
         // 0364 Window A: a crash between the completion-evidence append and the
         // task-file write leaves a completion record behind. Reuse it instead of
         // appending a duplicate that would permanently block the historical gate.
@@ -717,6 +720,8 @@ export async function doneTask(options) {
                 + `(${runLogError instanceof Error ? runLogError.message : String(runLogError)}); `
                 + `the terminal reservation is kept held so re-running the done transition appends the missing run-log event.`);
         }
+        for (const warning of localInputs)
+            options.onCompletionWarning?.(warning);
         return nextTask;
     }), options.coordination));
 }

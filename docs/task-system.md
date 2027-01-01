@@ -221,19 +221,21 @@ Human and JSON output also include bounded **advisory context-hygiene estimates*
 
 ## Legacy dependency text
 
-v0.6.12 accepted any text in `Depends on`. Existing cards stay readable with
-their original text and contract hash, so one card cannot stop
-`apk tasks --all` or `apk next-task`.
+v0.6.12 accepted any text in `Depends on`. The reader uses the card state to
+distinguish historical text from active requirements.
 
 - Done and canceled cards keep every token that is not a valid outcome
-  annotation, including `jira:ABC-12` and `0001:maybe`.
+  annotation, including `jira:ABC-12` and `0001:maybe`. When an annotated
+  id occurs more than once as a plain or annotated edge, the reader keeps
+  those tokens in their original order as legacy text. It preserves unique
+  annotations on other ids. New and active cards reject such duplicates.
 - Active cards keep text that cannot be an outcome annotation, such as
   `0001 (see notes)`, `ext:9` or `a:b:c`. It is an ordinary missing
   dependency: lint reports `dependency-missing` and `apk next-task` skips the
   card. An explicit claim behaves as in v0.6.12.
 - Active cards with text that may be a mistyped outcome, such as `0001:maybe`
   or `jira:ABC-12`, are invalid. So is any text after a numeric task id and a
-  colon. Correct the card before using the project.
+  colon unless it names a valid outcome. Correct the card before using the project.
 
 New tasks accept only plain ids and valid outcome annotations.
 
@@ -493,6 +495,13 @@ The repository-only `.github/workflows/quality.yml` job is clean-checkout reprod
 
 `apk task verify <task-id>` runs all eligible automated checks by default. Pass `--profile deterministic|integration|trusted|report` to select one profile; `--profile all` is equivalent to the default. Automated checks in `static`, `ci`, or `local` environments can run. Manual checks and `live` environment checks remain `unavailable`, while checks outside the selected profile remain `not-run`.
 
+If activity in the home directory disturbs a diagnostic read, APK discards
+the read. When only metadata on the same ordinary external home directory
+changed, built-in read-only projections may take one fresh snapshot. This
+includes the separate reads before and after verification. The check itself
+runs once. If activity continues, retry once the directory is quiet and
+inspect the run journal first to see which commands already ran. See ADR-0173.
+
 Each command has a bounded execution contract. The default timeout is ten minutes (`600000` ms); `--command-timeout-ms` or `taskVerification.commandTimeoutMs` overrides it within `1000` ms to 24 hours. stdout and stderr are always drained so a long build cannot deadlock on a full pipe, and only a bounded sample is retained for diagnostics. The default capture limit is 2 MiB; `--max-output-bytes` sets a value from 1024 bytes to 64 MiB, and `--output-log .agentic/verify/<name>.log` streams an explicit, bounded copy with mode `0600`. Output verbose enough to exceed the capture limit is truncated for diagnostics but does not fail an otherwise successful command and is not stored in evidence by default. The log path must stay under `.agentic/verify/`; lifecycle journals such as `evidence.jsonl` and baseline files are refused, and an existing log is tightened to mode `0600`. Timeout, output overflow, external signal, cancellation, spawn failure, and an observed nonzero exit are reported as distinct process outcomes with duration and the configured limit. On timeout or cancellation APK terminates the child process group with `SIGTERM`, escalates to `SIGKILL` after a short grace period, and still drains the pipes. The CLI forwards `SIGINT` and `SIGTERM` to the active cancellation signal, so an interrupted `apk task verify` aborts the running check instead of leaving its detached process group behind. The output-log target is revalidated immediately before each check so an earlier command cannot redirect it through a newly created parent symlink or hardlink alias. A failed run suggests inspection of `apk task gate` and recording a blocker with `apk block` when the failure is environmental or repeats.
 
 The optional output log must be a regular, single-link file under
@@ -546,6 +555,20 @@ Release and block publish the task state before the handoff record; a handoff fa
 Claim publication writes the task state before the baseline and appends the baseline from the original contract snapshot; a baseline failure restores the todo task and releases the self-created reservation, so a baseline never outlives a claim that did not publish. Release, block, and cancel transitions release the shared reservation even when the run-log append fails, fall back to a force release only when the reservation is still bound to the invoking checkout, and then surface the combined run-log and/or release error; an OS-level unlink failure is reported with the exact reservation to inspect. The done transition is the exception: a caught run-log append failure keeps the terminal reservation held so a done re-run can resume the missing event (see Completion gate). See ADR-0120 and ADR-0136.
 
 Claiming a task records a baseline in `.agentic/task-baselines.jsonl`: HEAD when available, dirty-file fingerprints, task file, material task-contract hash, and workflow bookkeeping paths. Before a mutable claim, APK rejects another `doing` or `review` task in the same checkout with guidance to release it first or use `apk workspaces prepare`. `blocked`, `todo`, `done`, and `canceled` tasks do not hold that mutable slot. APK does not commit, stash, reset, or silently force a switch. Later scope verification compares committed, working-tree, new, deleted, and renamed paths against that baseline. Unchanged pre-claim dirty files are reported as `preExistingFiles` and excluded from violations; edits after claim are attributed to the task. Task/evidence/run/agent/session/review bookkeeping paths, including the transient `.agentic/evidence.append.lock`, are excluded explicitly. A non-Git baseline without explicit candidate paths remains `comparisonKnown=false`; diagnostic checks may run, but their PASS cannot satisfy the gate. Explicit non-Git callers may provide changed paths for fingerprinted comparison.
+
+For a claimed Git task in doing or review, APK also warns about local files
+in allowed paths that the commit does not include: paths changed before the
+claim and still uncommitted, and paths ignored by Git. A check can pass
+because of such a file. The warning appears after `task verify`, in the live
+`task gate` and after `done`. It names up to five paths per case and does not
+block or change ownership. An ignored directory such as `node_modules/` is
+named once and its contents are not inspected. Commit any deliverable and
+verify again. Use a clean checkout when the result must not depend on local
+files. Paths outside the allowed files, bookkeeping and files that a command
+creates and removes are not reported. Neither are ignored files inside
+submodules. Staged files count as changes of the task and appear in its
+changed files instead. Receipts do not carry the warning.
+See ADR-0175.
 
 When a long-lived task's bounded lineage becomes unusable, its owner may run `apk task epoch <task-id> --owner <agent-id> --reason <text>`. This writes a new `phase: epoch` record with a stable epoch ID, predecessor baseline and epoch links, contract hash, and carried-forward candidate identity. Verify, gate, review, status, and provenance select the new anchor. Older evidence remains in the append-only history and becomes stale because its baseline subject differs. Linear recovery carries every historically touched path and newly owned worktree path, including paths later restored or deleted. Carried files stay attributed at the new anchor and still have to fit the task contract. Active ownership, an explicit reason, a stable Git and index snapshot, and the pinned contract or an exact approved amendment are required. Tasks without epochs continue to use earliest-claim behavior.
 

@@ -2,7 +2,9 @@
 
 <!-- APK_VALIDATED_RELEASE: v0.6.13 -->
 
-The current package/candidate version is `0.6.13`.
+The current package/candidate version is `0.6.14`.
+See the [v0.6.14 local candidate](v0.6.14.md) for the proposed corrections.
+
 The latest validated tagged release is [v0.6.13](v0.6.13.md).
 The annotated tag `d78812979087d27f06fb86d4ec8a056fc74aa3ee` peels to
 `81cfe5205fde6d68d4e5b8653c78448680c66c81`. The release note preserves

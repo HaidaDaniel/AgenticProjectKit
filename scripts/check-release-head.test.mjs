@@ -293,3 +293,64 @@ test("0613-0501 proof check requires merge payload, checkout, run id and event e
     }
   }
 });
+
+test("0503 hosted proof requires the designated jobs, distinct IDs and positive attempts", () => {
+  const proof = baseProof();
+  proof.jobs[0].id = "11";
+  proof.jobs[0].role = "ordinary";
+  proof.jobs[1].role = "exact";
+  assert.equal(checkHostedReleaseProof(proof).accepted, true);
+  for (const [index, patch] of [
+    [1, { name: "Non-exact release candidate diagnostics" }],
+    [0, { name: "Clean-checkout quality (preview)" }],
+    [1, { name: "Exact release candidate Quality " }],
+    [1, { name: undefined, role: "exact" }],
+    [0, { role: "exact" }], [1, { role: "ordinary" }],
+    [1, { id: 11 }], [0, { id: "12" }],
+    [1, { jobName: "Other" }], [0, { run_attempt: 0 }],
+    [1, { run_id: 2 }], [0, { checkout_sha: SHA }],
+  ]) {
+    const sample = structuredClone(proof);
+    Object.assign(sample.jobs[index], patch);
+    const result = checkHostedReleaseProof(sample);
+    assert.equal(result.accepted, false, JSON.stringify(patch));
+    assert.equal(result.hostedProof, false);
+  }
+  for (const index of [0, 1]) {
+    for (const id of [undefined, null, "", "0", "01", 0, -1, 1.5, {}, Number.MAX_SAFE_INTEGER + 1]) {
+      const sample = baseProof();
+      sample.jobs[index].id = id;
+      assert.equal(checkHostedReleaseProof(sample).accepted, false, String(id));
+    }
+    for (const attempt of [0, -1, 0.5, Number.MAX_SAFE_INTEGER + 1]) {
+      const sample = baseProof();
+      sample.jobs[index].attempt = attempt;
+      assert.equal(checkHostedReleaseProof(sample).accepted, false);
+    }
+  }
+  const samePayload = baseProof();
+  samePayload.run.mergeSha = samePayload.expected.mergeSha = SHA;
+  samePayload.jobs = [{ ...samePayload.jobs[1], role: "ordinary" }];
+  assert.equal(checkHostedReleaseProof(samePayload).accepted, false);
+  assert.equal(preflightReleaseHead({ ...basePreflight, selector: BRANCH + " " }).ok, false);
+  for (const patch of [
+    { selector: BRANCH + " " }, { selectorAccessible: false },
+    { selector: undefined, variable: { value: BRANCH, accessible: false } },
+    { selector: undefined, APK_RELEASE_CANDIDATE_BRANCH: { value: BRANCH, accessible: false } },
+    { run: { ...proof.run, run_attempt: 0 } },
+    { run: { ...proof.run, head_ref: "other" } },
+    { run: { ...proof.run, head_repository: "other/fork" } },
+    { expectedRepository: "other/fork" },
+    { jobs: [...proof.jobs, { id: 32, name: "other", jobName: proof.jobs[1].name, conclusion: "failure" }] },
+  ]) assert.equal(checkHostedReleaseProof({ ...proof, ...patch }).accepted, false);
+});
+
+test("0503 CLI refuses unrelated jobs and duplicate or missing identifiers", () => {
+  for (const patch of [{ name: "Non-exact release candidate diagnostics" }, { id: "11" }, { id: undefined }]) {
+    const sample = baseProof();
+    Object.assign(sample.jobs[1], patch);
+    const result = spawnSync(process.execPath, [script, "--proof", "-"], { input: JSON.stringify(sample), encoding: "utf8" });
+    assert.equal(result.status, 1, result.stdout);
+    assert.equal(JSON.parse(result.stdout).hostedProof, false);
+  }
+});

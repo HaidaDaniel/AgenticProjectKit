@@ -164,7 +164,7 @@ export async function runTaskStateCommand(command, argv) {
                     : command === "review"
                         ? await reviewTask(options)
                         : command === "done"
-                            ? await doneTask(options)
+                            ? await doneTask({ ...options, onCompletionWarning: (message) => console.error(message) })
                             : await cancelTask(options);
         console.log(renderTransition(task));
         return 0;

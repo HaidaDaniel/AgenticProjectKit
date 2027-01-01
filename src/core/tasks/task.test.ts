@@ -1,3 +1,4 @@
+import { parseDependencySpecs } from "./outcomes.js";
 import { inspectTasks } from "./inspect.js";
 import { historicalCompletionFormats } from "./completion-format.js";
 import { withDiagnosticSnapshot, type TaskDiagnosticSnapshot } from "./diagnostics.js";
@@ -51,6 +52,7 @@ import {
   buildTaskFileName,
   captureTaskBaseline,
   captureTaskEvidenceSubject,
+  localTaskInputWarnings,
   captureTaskScope,
   captureTaskCompletionCandidate,
   createTask,
@@ -24453,7 +24455,8 @@ test("0613-0475 reviewed SHA comes from review evidence and historical build ide
     await git("commit", "--quiet", "-m", "later head");
     const later = (await execFileAsync("git", ["rev-parse", "HEAD"], { cwd: directory })).stdout.trim();
     const receipt = await buildTaskCompletionReceipt(directory, ".tasks", "0007");
-    assert.equal(receipt.candidate.source, "review-evidence");
+    assert.equal(receipt.candidate.source, "completion-subject");
+    assert.equal(receipt.review.reviewedSha, reviewedSha);
     assert.equal(receipt.candidate.reviewedSha, reviewedSha);
     assert.equal(receipt.build.status, "unavailable");
     assert.equal(receipt.build.identity, null);
@@ -24966,9 +24969,42 @@ Read legacy dependency text.
     const annotated = parseTaskMarkdown(card("0001:qualified,0002", state));
     assert.deepEqual(annotated.dependsOn, ["0001", "0002"]);
     assert.deepEqual(annotated.dependencyOutcomes, { "0001": "qualified" });
-    // Repeating an annotated id is ambiguous and must not be rewritten into an unreadable card.
-    assert.throws(() => parseTaskMarkdown(card("0001:qualified,0001", state)), /incompatible outcome/);
   }
+
+  // v0.6.12 hashes for repeated IDs with both orders and mixed annotations.
+  for (const [depends, hash] of [
+    ["0001:qualified,0001", "b710425914d9515e73f42818375a8b180e850fde810edd890a33f5fdec13d5fe"],
+    ["0001,0001:qualified", "66da31f1f948b6230d18afdba606482e25a906b928cde8d52a6438d92061ebac"],
+    ["0001:qualified,0001:qualified", "a210108beed92cfa8b73d6d9ff8108bf374d88933d7db33ac087811b93408980"],
+    ["0001:qualified,0001:rejected", "ec5dfbb649cf9f2f019aa15fe0248279271f3e4ba88ccf7a81ce9401a1dfdd9e"],
+    ["0001 : qualified,0001,0002:rejected", "d344c5a3f77c845f4e95c42e0a1d8605b0533b1c4d107cfe80a7dbee494a2bd5"],
+  ] as const) {
+    for (const state of ["done", "canceled"]) {
+      const closed = parseTaskMarkdown(card(depends, state));
+      assert.equal(taskContractHash(closed), hash);
+      assert.deepEqual(closed.dependencyOutcomes, depends.includes("0002") ? { "0002": "rejected" } : undefined);
+      assert.deepEqual(parseTaskMarkdown(renderTaskMarkdown(closed)), closed);
+    }
+    for (const state of ["todo", "doing", "review", "blocked"]) {
+      assert.throws(() => parseTaskMarkdown(card(depends, state)), /incompatible outcome/);
+    }
+    assert.ok(parseDependencySpecs(depends.split(",")).issues.length > 0);
+  }
+  for (const state of ["done", "canceled"]) {
+    const spaced = parseTaskMarkdown(card("0001:qualified,0001,0002 : inconclusive", state));
+    assert.equal(taskContractHash(spaced), "c1c5469ecc9bc9317dac7c6a33cb53ae4bd74693b4016da93acfc1c13ffa94e4");
+    assert.deepEqual(spaced.dependencyOutcomes, { "0002": "inconclusive" });
+    assert.deepEqual(parseTaskMarkdown(renderTaskMarkdown(spaced)), spaced);
+    spaced.dependencyOutcomes!["0002"] = "qualified";
+    assert.match(renderTaskMarkdown(spaced), /0001:qualified,0001,0002:qualified/);
+  }
+  const canonical = parseTaskMarkdown(card("0001,0001,0002 : inconclusive"));
+  assert.match(renderTaskMarkdown(canonical), /0001,0001,0002:inconclusive/);
+  const named = parseTaskMarkdown(card("constructor:qualified,constructor,0002:rejected"));
+  assert.deepEqual(parseTaskMarkdown(renderTaskMarkdown(named)), named);
+  const mixed = parseTaskMarkdown(card("0001:maybe,0001:qualified,0002,0002"));
+  assert.deepEqual(mixed.dependencyOutcomes, { "0001": "qualified" });
+  assert.deepEqual(parseTaskMarkdown(renderTaskMarkdown(mixed)), mixed);
 
   for (const mistyped of [
     "jira:ABC-12", "0001:maybe", "0001: maybe", "0001:Qualified", "0001:qualified.", "0001:qualifed!", "0001: see notes", "0001:", ":qualified",
@@ -25132,7 +25168,10 @@ test("0613-0496 APK identities bind package content and receipts reject legacy o
     const verified = await verifyTask(options);
     assert.equal(verified.passed, true, verified.diagnostics.join("; "));
     const identity = await currentApkIdentity();
-    assert.match(identity, /^agentic-project-kit@0\.6\.13:content-[a-f0-9]{32}$/);
+    const manifest = JSON.parse(await readFile(join(process.cwd(), "package.json"), "utf8")) as { version: string };
+    const prefix = `agentic-project-kit@${manifest.version}:content-`;
+    assert.ok(identity.startsWith(prefix));
+    assert.match(identity.slice(prefix.length), /^[a-f0-9]{32}$/);
     assert.ok(identity.length <= 120);
     const evidence = await readTaskEvidence(directory, "0007");
     assert.equal(evidence.find((record) => record.checkId === "shell-check")?.resolvedApkIdentity, identity);
@@ -25146,6 +25185,48 @@ test("0613-0496 APK identities bind package content and receipts reject legacy o
     assert.equal(receipt.build.identity, identity);
     const checked = await checkTaskCompletionReceipt(directory, receipt, { revision: tip, identity });
     assert.equal(checked.verified, true, checked.issues.join("; "));
+
+    const candidate = receipt.candidate.reviewedSha!;
+    const explicit = await buildTaskCompletionReceipt(directory, ".tasks", "0007", { candidate });
+    assert.equal((await checkTaskCompletionReceipt(directory, explicit, { revision: candidate, identity })).verified, true);
+    const unrelated = await buildTaskCompletionReceipt(directory, ".tasks", "0007", { candidate: tip });
+    assert.equal((await checkTaskCompletionReceipt(directory, unrelated, { revision: tip, identity })).verified, false);
+    await git("branch", "nested/only-child", tip);
+    for (const revision of ["nested", "refs/heads/nested", "missing-ref"]) {
+      const result = await checkTaskCompletionReceipt(directory, receipt, { revision, identity, branch: "HEAD" });
+      assert.equal(result.verified, false);
+      assert.equal(result.revision.resolvedSha, null);
+    }
+    const conflict = await checkTaskCompletionReceipt(directory, receipt, { revision: candidate, identity, branch: "HEAD" });
+    assert.equal(conflict.verified, false);
+    assert.equal(conflict.revision.resolvedSha, candidate);
+    assert.match(conflict.issues.join(" "), /different commits/);
+
+    // A consistent digest alone cannot prove that all required observations exist.
+    const canonical = (value: unknown): string => {
+      if (value === null || typeof value !== "object") return JSON.stringify(value);
+      if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
+      return `{${Object.entries(value).sort(([a], [b]) => a < b ? -1 : 1)
+        .map(([key, item]) => JSON.stringify(key) + ":" + canonical(item)).join(",")}}`;
+    };
+    await git("tag", "-a", "candidate-tag", "-m", "candidate", candidate);
+    const tagObject = await sha("refs/tags/candidate-tag");
+    const { digest, ...payload } = receipt;
+    for (const patch of [
+      { epoch: { ...receipt.epoch, baselineId: [] } },
+      { lifecycleTip: { ...receipt.lifecycleTip, sha: [tip] } },
+      { candidate: { ...receipt.candidate, reviewedSha: tagObject } },
+      { status: "unverified" }, { checks: [] }, { checks: [...receipt.checks, ...receipt.checks] },
+      { checks: [{ ...receipt.checks[0], required: false }] }, { gate: { ...receipt.gate, blockers: 1 } },
+      { review: { ...receipt.review, status: "pass", reviewedSha: null } },
+    ]) {
+      const changed = { ...payload, ...patch };
+      const checkedChange = await checkTaskCompletionReceipt(directory, {
+        ...changed, digest: createHash("sha256").update(canonical(changed)).digest("hex"),
+      }, { revision: tip, identity });
+      assert.equal(checkedChange.digest, "ok", digest);
+      assert.equal(checkedChange.verified, false);
+    }
 
     const otherSameVersion = identity.replace(/content-[a-f0-9]+$/, `content-${"0".repeat(32)}`);
     assert.notEqual(otherSameVersion, identity);
@@ -25186,5 +25267,467 @@ test("0613-0496 APK identities bind package content and receipts reject legacy o
     assert.ok(checkedLegacy.issues.some((issue) => /version-only|unavailable|unverified/i.test(issue)));
     const checkedCurrent = await checkTaskCompletionReceipt(directory, legacyReceipt, { revision: tip, identity });
     assert.equal(checkedCurrent.verified, false);
+  });
+});
+
+test("0506 receipts ignore superseded optional reviews without relaxing required reviews", { timeout: 120_000 }, async () => {
+  // later: a commit follows the review. required: policy demands the review.
+  for (const { later, required } of [
+    { later: true, required: false }, { later: false, required: false }, { later: true, required: true },
+  ]) {
+    await withTempDirectory(async (directory) => {
+      const git = async (...args: string[]) => { await execFileAsync("git", args, { cwd: directory }); };
+      const sha = async () => (await execFileAsync("git", ["rev-parse", "HEAD"], { cwd: directory })).stdout.trim();
+      const commit = async (path: string, content: string) => {
+        await writeFile(join(directory, path), content);
+        await git("add", path);
+        await git("commit", "--quiet", "-m", path);
+        return sha();
+      };
+      await git("init", "--quiet");
+      await git("config", "user.email", "codex@example.test");
+      await git("config", "user.name", "Codex");
+      await mkdir(join(directory, ".agentic"), { recursive: true });
+      await mkdir(join(directory, ".tasks"), { recursive: true });
+      await mkdir(join(directory, "src"), { recursive: true });
+      await writeFile(join(directory, ".agentic/config.json"), JSON.stringify({ schemaVersion: 2, projectName: "Optional review", taskDirectory: ".tasks" }));
+      await writeFile(join(directory, ".gitignore"), ".agentic/\n.tasks/.apk.lock\n");
+      await writeTaskFile(join(directory, ".tasks/0007-review.md"), {
+        ...TASK, id: "0007", title: "Optional review fixture", state: "todo", owner: "none", risk: required ? "high" : "low", tags: [],
+        dependsOn: [], allowedFiles: ["src/**"], forbiddenFiles: [], verificationCommands: [],
+        verification: [{ id: "shell-check", type: "automated", required: true, environment: "local", profile: "report", command: "true", evidenceRef: "src/a.ts" }],
+      });
+      await git("add", ".gitignore", ".tasks/0007-review.md");
+      await git("add", "-f", ".agentic/config.json");
+      await git("commit", "--quiet", "-m", "initial");
+      for (const id of ["owner-a", "reviewer-a"]) await registerAgent(directory, { id, developer: "alice", platform: "opencode", model: "m1" });
+      const options = { rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" };
+      await claimTask(options);
+      let candidate = await commit("src/a.ts", "export const a = 1;\n");
+      const reviewed = candidate;
+      assert.equal((await verifyTask({ ...options, profile: "all" })).passed, true);
+      const prepared = await prepareTaskReview({ ...options, reviewer: "reviewer-a" });
+      await recordTaskReview({ ...options, reviewer: "reviewer-a", reviewRunId: prepared.reviewRunId, outcome: "pass" });
+      if (later) {
+        candidate = await commit("src/b.ts", "export const b = 1;\n");
+        assert.equal((await verifyTask({ ...options, profile: "all" })).passed, true);
+      }
+      const identity = await currentApkIdentity();
+      if (required) {
+        await assert.rejects(() => doneTask(options), /review/i);
+        const pending = await buildTaskCompletionReceipt(directory, ".tasks", "0007");
+        assert.equal(pending.status, "unverified");
+        assert.equal(pending.candidate.reviewedSha, reviewed);
+        assert.notEqual(pending.review.status, "pass");
+        assert.equal((await checkTaskCompletionReceipt(directory, pending, { revision: candidate, identity })).verified, false);
+        return;
+      }
+      await doneTask(options);
+      await git("add", ".tasks/0007-review.md");
+      await git("commit", "--quiet", "-m", "done lifecycle");
+      const tip = await sha();
+      const receipt = await buildTaskCompletionReceipt(directory, ".tasks", "0007");
+      assert.equal(receipt.status, "observed");
+      assert.equal(receipt.candidate.reviewedSha, candidate);
+      assert.equal(receipt.candidate.source, "completion-subject");
+      assert.equal(receipt.review.status, "not-required");
+      assert.equal(receipt.review.reviewedSha, later ? null : candidate);
+      const explicit = await buildTaskCompletionReceipt(directory, ".tasks", "0007", { candidate });
+      for (const value of [receipt, explicit]) {
+        for (const revision of [candidate, tip]) {
+          const checked = await checkTaskCompletionReceipt(directory, value, { revision, identity });
+          assert.equal(checked.verified, true, checked.issues.join("; "));
+        }
+      }
+      if (later) {
+        const older = await buildTaskCompletionReceipt(directory, ".tasks", "0007", { candidate: reviewed });
+        assert.equal(older.candidate.source, "explicit-revision");
+        assert.equal((await checkTaskCompletionReceipt(directory, older, { revision: tip, identity })).verified, false);
+      }
+    });
+  }
+});
+
+test("0507 branch comparison reports an APK pin difference once without marking equal cards", { timeout: 60_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    const git = async (...args: string[]) => (await execFileAsync("git", args, { cwd: directory })).stdout.trim();
+    await git("init", "--quiet");
+    await git("config", "user.email", "codex@example.test");
+    await git("config", "user.name", "Codex");
+    await mkdir(join(directory, ".agentic"), { recursive: true });
+    await mkdir(join(directory, ".tasks"), { recursive: true });
+    const base: ProjectTask = {
+      ...TASK, state: "todo", owner: "none", risk: "low", tags: [], dependsOn: [],
+      allowedFiles: ["src/**"], forbiddenFiles: [], verificationCommands: ["true"],
+    };
+    const write = (id: string, patch: Partial<ProjectTask> = {}) => (
+      writeTaskFile(join(directory, `.tasks/${id}-card.md`), { ...base, id, title: `Card ${id}`, ...patch })
+    );
+    const commit = async (branch: string, version: string, projectName = "Alpha") => {
+      await writeFile(join(directory, ".agentic/config.json"), JSON.stringify({ projectName }));
+      await writeFile(join(directory, "package.json"), JSON.stringify({ name: "agentic-project-kit", version }));
+      await git("add", ".");
+      await git("commit", "--quiet", "-m", branch);
+      return { ref: `refs/heads/${branch}`, expect: await git("rev-parse", "HEAD") };
+    };
+    await git("checkout", "--quiet", "-b", "old");
+    for (const id of ["0001", "0002", "0003"]) await write(id);
+    const old = await commit("old", "0.6.13");
+
+    await git("checkout", "--quiet", "-b", "new");
+    await write("0002", { state: "done", owner: "agent-a" });
+    const next = await commit("new", "0.6.14");
+
+    await git("checkout", "--quiet", "-b", "side", old.expect);
+    await write("0003", { goal: "Independent contract with the same id." });
+    const side = await commit("side", "0.6.12");
+
+    await git("checkout", "--quiet", "-b", "foreign", old.expect);
+    const foreign = await commit("foreign", "0.6.13", "Beta");
+
+    const classes = (result: ReturnType<typeof compareTaskBranches>) => (
+      Object.fromEntries(result.tasks.map((task) => [task.taskId, task.classification]))
+    );
+    const related = compareTaskBranches(directory, [old, next]);
+    assert.equal(related.complete, true);
+    assert.deepEqual(classes(related), { "0001": "same", "0002": "ancestry-lag", "0003": "same" });
+    assert.equal(related.collisions.length, 0);
+    assert.equal(related.pinMismatch, true);
+    assert.equal(related.hasActionableCollisions, true);
+    assert.equal(related.warnings.filter((warning) => /APK pin differs/.test(warning)).length, 1);
+    for (const task of related.tasks) assert.ok(task.fieldsDiffering.includes("declaredApkPin"));
+    assert.match(renderBranchComparison(related), /Actionable collisions: 0 \(declared APK pin differs\)/);
+
+    const diverged = compareTaskBranches(directory, [next, side]);
+    assert.deepEqual(classes(diverged), { "0001": "same", "0002": "collision", "0003": "collision" });
+    assert.ok(diverged.tasks.find((task) => task.taskId === "0003")?.reasons.some((reason) => /contract/.test(reason)));
+    assert.deepEqual(diverged.collisions.map((task) => task.taskId), ["0002", "0003"]);
+
+    const three = compareTaskBranches(directory, [old, next, side]);
+    assert.deepEqual(classes(three), { "0001": "same", "0002": "collision", "0003": "collision" });
+
+    const projects = compareTaskBranches(directory, [old, foreign]);
+    assert.equal(projects.pinMismatch, false);
+    assert.equal(projects.collisions.length, 3);
+  });
+});
+
+test("0508 receipts bind the completion commit when verification and review preceded it", { timeout: 120_000 }, async () => {
+  for (const risk of ["low", "high"] as const) {
+    await withTempDirectory(async (directory) => {
+      const git = async (...args: string[]) => (await execFileAsync("git", args, { cwd: directory })).stdout.trim();
+      await git("init", "--quiet");
+      await git("config", "user.email", "codex@example.test");
+      await git("config", "user.name", "Codex");
+      await mkdir(join(directory, ".agentic"), { recursive: true });
+      await mkdir(join(directory, ".tasks"), { recursive: true });
+      await mkdir(join(directory, "src"), { recursive: true });
+      await writeFile(join(directory, ".agentic/config.json"), JSON.stringify({ schemaVersion: 2, projectName: "Binding", taskDirectory: ".tasks" }));
+      await writeFile(join(directory, ".gitignore"), ".agentic/\n.tasks/.apk.lock\n");
+      await writeTaskFile(join(directory, ".tasks/0007-binding.md"), {
+        ...TASK, id: "0007", title: "Binding fixture", state: "todo", owner: "none", risk, tags: [],
+        dependsOn: [], allowedFiles: ["src/**"], forbiddenFiles: [], verificationCommands: [],
+        verification: [{ id: "shell-check", type: "automated", required: true, environment: "local", profile: "report", command: "true", evidenceRef: "src/a.ts" }],
+      });
+      await git("add", ".gitignore", ".tasks/0007-binding.md");
+      await git("add", "-f", ".agentic/config.json");
+      await git("commit", "--quiet", "-m", "initial");
+      const base = await git("rev-parse", "HEAD");
+      for (const id of ["owner-a", "reviewer-a"]) await registerAgent(directory, { id, developer: "alice", platform: "opencode", model: "m1" });
+      const options = { rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" };
+      await claimTask(options);
+      await writeFile(join(directory, "src/a.ts"), "export const a = 1;\n");
+      assert.equal((await verifyTask({ ...options, profile: "all" })).passed, true);
+      const prepared = await prepareTaskReview({ ...options, reviewer: "reviewer-a" });
+      await recordTaskReview({ ...options, reviewer: "reviewer-a", reviewRunId: prepared.reviewRunId, outcome: "pass" });
+      await git("add", "src/a.ts");
+      await git("commit", "--quiet", "-m", "implementation");
+      const implementation = await git("rev-parse", "HEAD");
+      await doneTask(options);
+      await git("add", ".tasks/0007-binding.md");
+      await git("commit", "--quiet", "-m", "done lifecycle");
+      const tip = await git("rev-parse", "HEAD");
+      const side = await git("commit-tree", `${base}^{tree}`, "-p", base, "-m", "side without the work");
+
+      const identity = await currentApkIdentity();
+      const verify = async (receipt: unknown, revision: string) => (
+        checkTaskCompletionReceipt(directory, receipt, { revision, identity })
+      );
+      const receipt = await buildTaskCompletionReceipt(directory, ".tasks", "0007");
+      assert.equal(receipt.status, "observed");
+      assert.equal(receipt.candidate.source, "completion-subject");
+      assert.equal(receipt.candidate.reviewedSha, implementation);
+      assert.equal(receipt.review.reviewedSha, base);
+      const explicit = await buildTaskCompletionReceipt(directory, ".tasks", "0007", { candidate: implementation });
+      for (const value of [receipt, explicit]) {
+        for (const revision of [implementation, tip]) {
+          const checked = await verify(value, revision);
+          assert.equal(checked.verified, true, checked.issues.join("; "));
+          assert.ok(checked.warnings.some((warning) => warning.includes(base)));
+        }
+        for (const revision of [base, side]) assert.equal((await verify(value, revision)).verified, false);
+      }
+      const early = await buildTaskCompletionReceipt(directory, ".tasks", "0007", { candidate: base });
+      assert.equal(early.candidate.source, "explicit-revision");
+      for (const revision of [base, side, tip]) assert.equal((await verify(early, revision)).verified, false);
+
+      // The v0.6.13 exporter bound the candidate to the earlier review commit.
+      const canonical = (value: unknown): string => {
+        if (value === null || typeof value !== "object") return JSON.stringify(value);
+        if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
+        return `{${Object.entries(value).sort(([a], [b]) => a < b ? -1 : 1)
+          .map(([key, item]) => `${JSON.stringify(key)}:${canonical(item)}`).join(",")}}`;
+      };
+      const { digest, ...payload } = receipt;
+      const old = { ...payload, candidate: { reviewedSha: base, source: "review-evidence", status: "observed" } };
+      const checkedOld = await verify({ ...old, digest: createHash("sha256").update(canonical(old)).digest("hex") }, base);
+      assert.equal(checkedOld.digest, "ok", digest);
+      assert.equal(checkedOld.verified, false);
+      assert.match(checkedOld.issues.join(" "), /export it again/i);
+    });
+  }
+});
+
+test("0508 receipts name the review of the completed content after a detour", { timeout: 120_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    const git = async (...args: string[]) => (await execFileAsync("git", args, { cwd: directory })).stdout.trim();
+    await git("init", "--quiet");
+    await git("config", "user.email", "codex@example.test");
+    await git("config", "user.name", "Codex");
+    await mkdir(join(directory, ".agentic"), { recursive: true });
+    await mkdir(join(directory, ".tasks"), { recursive: true });
+    await mkdir(join(directory, "src"), { recursive: true });
+    await writeFile(join(directory, ".agentic/config.json"), JSON.stringify({ schemaVersion: 2, projectName: "Detour", taskDirectory: ".tasks" }));
+    await writeFile(join(directory, ".gitignore"), ".agentic/\n.tasks/.apk.lock\n");
+    await writeTaskFile(join(directory, ".tasks/0007-detour.md"), {
+      ...TASK, id: "0007", title: "Detour fixture", state: "todo", owner: "none", risk: "high", tags: [],
+      dependsOn: [], allowedFiles: ["src/**"], forbiddenFiles: [], verificationCommands: [],
+      verification: [{ id: "shell-check", type: "automated", required: true, environment: "local", profile: "report", command: "true", evidenceRef: "src/a.ts" }],
+    });
+    await git("add", ".gitignore", ".tasks/0007-detour.md");
+    await git("add", "-f", ".agentic/config.json");
+    await git("commit", "--quiet", "-m", "initial");
+    for (const id of ["owner-a", "reviewer-a"]) await registerAgent(directory, { id, developer: "alice", platform: "opencode", model: "m1" });
+    const options = { rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" };
+    await claimTask(options);
+    const commit = async (message: string) => {
+      await git("add", "-A", "src");
+      await git("commit", "--quiet", "-m", message);
+      assert.equal((await verifyTask({ ...options, profile: "all" })).passed, true);
+      return git("rev-parse", "HEAD");
+    };
+    const review = async () => {
+      const prepared = await prepareTaskReview({ ...options, reviewer: "reviewer-a" });
+      await recordTaskReview({ ...options, reviewer: "reviewer-a", reviewRunId: prepared.reviewRunId, outcome: "pass" });
+    };
+    await writeFile(join(directory, "src/a.ts"), "export const a = 1;\n");
+    const first = await commit("first");
+    await review();
+    await writeFile(join(directory, "src/b.ts"), "export const b = 1;\n");
+    const detour = await commit("detour");
+    await review();
+    await rm(join(directory, "src/b.ts"));
+    const completed = await commit("back to the first content");
+    await doneTask(options);
+
+    const identity = await currentApkIdentity();
+    const receipt = await buildTaskCompletionReceipt(directory, ".tasks", "0007");
+    assert.equal(receipt.status, "observed");
+    assert.equal(receipt.candidate.reviewedSha, completed);
+    assert.equal(receipt.review.status, "pass");
+    assert.equal(receipt.review.reviewedSha, first);
+    const checked = await checkTaskCompletionReceipt(directory, receipt, { revision: completed, identity });
+    assert.equal(checked.verified, true, checked.issues.join("; "));
+    assert.ok(checked.warnings.some((warning) => warning.includes(first)));
+    assert.equal((await checkTaskCompletionReceipt(directory, receipt, { revision: detour, identity })).verified, false);
+  });
+});
+
+test("0513 verification discards a snapshot disturbed only by HOME activity and executes once", async () => {
+  await withTempDirectory(async root => {
+    const directory = join(root, "repo"), home = join(root, "home");
+    const { options } = await setupDiagnosticRepo(directory, 1);
+    await mkdir(home);
+    const savedHome = process.env.HOME, global = process.env.GIT_CONFIG_GLOBAL;
+    process.env.HOME = home;
+    process.env.GIT_CONFIG_GLOBAL = join(home, ".gitconfig");
+    const { TaskDiagnosticSnapshot } = await import("./diagnostics.js");
+    const original = TaskDiagnosticSnapshot.prototype.readBytes;
+    const captures = new Set<TaskDiagnosticSnapshot>();
+    let calls = 0;
+    try {
+      TaskDiagnosticSnapshot.prototype.readBytes = async function (...args) {
+        const bytes = await original.apply(this, args);
+        if (!captures.size) await writeFile(join(home, "unrelated"), "");
+        captures.add(this);
+        return bytes;
+      };
+      const verified = await verifyTask({ ...options, runCommand: async () => { calls++; return 0; } });
+      assert.equal(verified.passed, true);
+      assert.equal(calls, 1);
+      assert.ok(captures.size >= 2);
+      assert.equal((await readTaskEvidence(directory, options.taskId)).filter(r => r.runId === verified.runId).length, 1);
+    } finally {
+      TaskDiagnosticSnapshot.prototype.readBytes = original;
+      if (savedHome === undefined) delete process.env.HOME;
+      else process.env.HOME = savedHome;
+      if (global === undefined) delete process.env.GIT_CONFIG_GLOBAL;
+      else process.env.GIT_CONFIG_GLOBAL = global;
+    }
+  });
+});
+
+test("0513 home recapture has a single retry and rejects mixed and incomplete observations", async () => {
+  await withTempDirectory(async root => {
+    const directory = join(root, "repo"), home = join(root, "home");
+    await setupDiagnosticRepo(directory, 1);
+    await mkdir(home);
+    const savedHome = process.env.HOME, global = process.env.GIT_CONFIG_GLOBAL;
+    const config = join(home, ".gitconfig");
+    process.env.HOME = home;
+    process.env.GIT_CONFIG_GLOBAL = config;
+    const { readDiagnosticSnapshot } = await import("./diagnostics.js");
+    try {
+      let calls = 0;
+      const value = await readDiagnosticSnapshot(directory, ".tasks", async () => {
+        if (++calls === 1) {
+          await writeFile(config, "[test]\nvalue = temporary\n");
+          await unlink(config);
+          return "discard";
+        }
+        return "fresh";
+      });
+      assert.equal(value, "fresh");
+      const originalNow = performance.now.bind(performance);
+      calls = 0;
+      try {
+        await assert.rejects(readStatusSnapshot(directory, ".tasks", async () => {
+          calls++;
+          await writeFile(join(home, "deadline"), "");
+          performance.now = () => originalNow() + 5100;
+        }), /Diagnostic snapshot unavailable/);
+        assert.equal(calls, 1);
+      } finally {
+        performance.now = originalNow;
+      }
+      for (const mode of ["raw", "continuous", "incomplete", "journal", "config"]) {
+        calls = 0;
+        const run = mode === "raw" ? withDiagnosticSnapshot : readDiagnosticSnapshot;
+        await assert.rejects(run(directory, ".tasks", async snapshot => {
+          await writeFile(join(home, mode + ++calls), "");
+          if (mode === "incomplete") snapshot.markIncomplete();
+          if (mode === "journal") await appendFile(join(directory, TASK_EVIDENCE_PATH), "\n");
+          if (mode === "config") await writeFile(config, "[test]\nvalue = permanent\n");
+        }), /Diagnostic snapshot unavailable/, mode);
+        assert.equal(calls, mode === "continuous" ? 2 : 1, mode);
+      }
+    } finally {
+      if (savedHome === undefined) delete process.env.HOME;
+      else process.env.HOME = savedHome;
+      if (global === undefined) delete process.env.GIT_CONFIG_GLOBAL;
+      else process.env.GIT_CONFIG_GLOBAL = global;
+    }
+  });
+});
+
+test("0514 local files outside the commit warn without blocking completion", { timeout: 180_000 }, async () => {
+  for (const kind of ["ignored", "generated", "untracked", "modified", "deleted", "clean"] as const) {
+    await withTempDirectory(async directory => {
+      const git = (...args: string[]) => execFileAsync("git", args, { cwd: directory });
+      await setupDoneTaskRepository(directory);
+      const card = ".tasks/0007-gated-done-task.md";
+      await writeTaskFile(join(directory, card), {
+        ...TASK, risk: "low", tags: [], dependsOn: [], forbiddenFiles: [],
+        allowedFiles: ["src/**"], verificationCommands: ["pass"],
+      });
+      await writeFile(join(directory, ".gitignore"), ".agentic/\nother/\nnode_modules/\ndist/\n");
+      const local = join(directory, "src/local.ts");
+      if (kind === "modified" || kind === "deleted") {
+        await writeFile(local, "old\n");
+        await git("add", "src/local.ts");
+      }
+      await git("add", ".gitignore", card);
+      await git("commit", "-qm", "scope");
+      await mkdir(join(directory, "other"));
+      await writeFile(join(directory, "other/unrelated"), "ignored\n");
+      if (kind === "deleted") await unlink(local);
+      if (kind === "untracked" || kind === "modified") await writeFile(local, "unrelated work\n");
+      if (kind === "ignored") {
+        await mkdir(join(directory, "src/node_modules/x"), { recursive: true });
+        for (const name of ["a.js", "b.js"]) await writeFile(join(directory, "src/node_modules/x", name), "");
+      }
+      const options = { rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "codex-owner" };
+      await claimTask(options);
+      await writeFile(join(directory, "src/work.ts"), "work\n");
+      await git("add", "src/work.ts");
+      await git("commit", "-qm", "work");
+
+      const warnings = (messages: readonly string[]) => messages.filter(message => message.startsWith("Warning: "));
+      const expected = kind === "clean" ? undefined
+        : kind === "ignored" ? '"src/node_modules/"'
+          : kind === "generated" ? '"src/dist/"' : '"src/local.ts"';
+      const check = (messages: readonly string[], stage: string) => {
+        const found = warnings(messages);
+        assert.equal(found.length, expected ? 1 : 0, `${kind} ${stage}: ${found.join(" ")}`);
+        if (expected) assert.ok(found[0].includes(expected), `${kind} ${stage}: ${found[0]}`);
+      };
+      const verified = await verifyTask({ ...options, runCommand: async () => {
+        if (kind === "generated") {
+          await mkdir(join(directory, "src/dist"), { recursive: true });
+          await writeFile(join(directory, "src/dist/out.js"), "");
+        }
+        return 0;
+      } });
+      assert.equal(verified.passed, true, kind);
+      check(verified.diagnostics, "verify");
+      const gate = await evaluateTaskCompletionGate(options);
+      assert.equal(gate.passed, true, kind);
+      check(gate.diagnostics, "gate");
+      const emitted: string[] = [];
+      assert.equal((await doneTask({ ...options, onCompletionWarning: message => emitted.push(message) })).state, "done");
+      check(emitted, "done");
+      const replay = await evaluateTaskCompletionGate(options);
+      assert.equal(replay.passed, true, kind);
+      assert.deepEqual(warnings(replay.diagnostics), []);
+    });
+  }
+});
+
+test("0514 local input warnings are bounded, path-accurate and survive a listing failure", async () => {
+  await withTempDirectory(async directory => {
+    const { options, git } = await setupDiagnosticRepo(directory, 1);
+    const baseline = await readTaskBaseline(directory, options.taskId);
+    assert.ok(baseline);
+    const { task } = await loadTaskFile(join(directory, ".tasks/0001-snapshot.md"));
+    const warn = (pattern: string, root = directory) => localTaskInputWarnings(
+      root, { ...task, allowedFiles: [pattern] },
+      { ...baseline, dirtyFiles: { ...baseline.dirtyFiles, "docs/progress.md": "already-dirty" } }, [],
+    );
+    await appendFile(join(directory, ".gitignore"), "docs/progress.md\nsrc/inner/\n*.tmp\n");
+    await mkdir(join(directory, "docs"));
+    await writeFile(join(directory, "docs/progress.md"), "local notes");
+    assert.deepEqual(await warn("docs/**"), []);
+
+    const nested = join(directory, "src/inner");
+    await git("init", "--quiet", nested);
+    await writeFile(join(nested, "input.ts"), "local input");
+    for (const pattern of ["src/inner/input.ts", "src/inner/*.ts", "src/**/input.ts"]) {
+      assert.match((await warn(pattern)).join(" "), /"src\/inner\/"/, pattern);
+    }
+    assert.deepEqual(await warn("src/*.md"), []);
+    if (process.platform !== "win32") {
+      await writeFile(join(directory, "src/x\\y.tmp"), "unrelated");
+      assert.deepEqual(await warn("src/x/*.tmp"), []);
+    }
+
+    await mkdir(join(directory, "many"));
+    for (let index = 0; index < 8; index += 1) await writeFile(join(directory, `many/${index}.tmp`), "");
+    const [message, ...rest] = await warn("many/**");
+    assert.deepEqual(rest, []);
+    assert.match(message, /ignores 8 path\(s\)/);
+    assert.match(message, /and 3 more/);
+    assert.equal(message.match(/many\//g)?.length, 5);
+
+    assert.match((await warn("src/**", join(directory, "missing"))).join(" "), /could not be listed/);
   });
 });

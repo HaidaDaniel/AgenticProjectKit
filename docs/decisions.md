@@ -3311,8 +3311,9 @@ when task cards and lifecycle journals stay private. Add an opt-in, stdout-only
 It binds task id, contract hash, epoch/baseline, reviewed SHA, build identity,
 required check summaries, review level/status, gate status, lifecycle tip and
 known omissions, using explicit observed, unverified and unavailable states.
-Reviewed SHA comes from passing review evidence when present and otherwise the
-completion subject; build identity comes only from verification evidence, so a
+After completion, the candidate SHA comes only from the completion subject, because a
+review of uncommitted work can name an earlier commit (amended by task 0508). The review
+SHA is reported separately; build identity comes only from verification evidence, so a
 current launcher is never proof of a historical build. A later HEAD with
 unchanged task content can validate contract identity while keeping the
 reviewed SHA historical and build identity unavailable.
@@ -3397,3 +3398,42 @@ other rules of ADR-0169 stay in force: the validated release remains v0.6.12,
 the supervised 0392 pin does not change, and publication, tagging and promotion
 each need operator authority. The full SHA is reported outside the payload,
 because a commit cannot contain its own identity.
+
+## ADR-0173 - Discard a diagnostic read disturbed by home directory activity
+
+Git watches the parent of its global configuration even when the file is
+absent. During 0509 an unrelated directory change could abort verification.
+Keep the parent witness so create/remove cycles still invalidate the read.
+Built-in read-only projections can start once more from an empty snapshot
+when the only change is metadata on the ordinary external home directory.
+The device, inode and mode must match. A mixed or incomplete observation
+cannot use this rule. Raw callbacks retain single-invocation semantics.
+Verification commands and journal writes remain outside the retry. This
+amends the single-attempt rule in 0385 for this one cause. Status and
+attention retain their five-second deadline to start the second capture.
+
+## ADR-0174 - Reject ambiguous local inputs during active candidate capture
+
+Replaced by ADR-0175 before publication.
+
+Unchanged pre-claim dirt belongs to its previous owner. Ignored files carry
+no reliable ownership record. Either can supply an implementation to a
+passing check and disappear on checkout. For active claimed Git tasks,
+refuse to capture the candidate when either case overlaps allowed paths.
+Use Git's ignored path listing and the task matcher. Do not read ignored
+file contents or transfer ownership. A clean commit containing pre-claim
+bytes does not trigger the guard. Keep the existing candidate hash and
+historical completion rules. This check observes capture boundaries and
+does not isolate command execution.
+
+## ADR-0175 - Warn about local inputs instead of refusing the candidate
+
+This replaces the refusal in ADR-0174, which was never published. Ignored
+dependencies, build output and APK's own audit report commonly sit inside
+allowed paths. Refusing them blocked ordinary tasks, and a clean checkout did
+not help when the check itself writes ignored output. Verification, the live
+gate and completion now name these paths in a bounded warning. Ownership,
+candidate identity and historical replay are unchanged. If the listing fails,
+the warning says so and the gate continues. The remaining risk is accepted: a
+completion can still rely on a file that is missing from its commit, and the
+receipt does not show it.
