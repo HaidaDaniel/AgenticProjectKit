@@ -11,15 +11,15 @@ pnpm `12.31.0`. For an older project, read the [upgrade procedure](docs/getting-
 before changing its pin. Install the validated release tag in the target repository:
 
 ```bash
-pnpm add -D agentic-project-kit@git+https://github.com/HaidaDaniel/AgenticProjectKit.git#v0.6.13
+pnpm add -D agentic-project-kit@git+https://github.com/HaidaDaniel/AgenticProjectKit.git#v0.6.14
 pnpm install --frozen-lockfile
 pnpm exec apkit doctor --json
 pnpm exec apkit --help
 ```
 
 Check for `result=observed` and `locked.status=matched` at commit
-`81cfe5205fde6d68d4e5b8653c78448680c66c81`. Compare the installed
-manifest and distribution hashes with the [published values](docs/delivery/v0613-remote-qualification.md#installation-by-full-commit).
+`aa78143ffb026042a0827e400c3bb5d463497039`. Compare the installed
+manifest and distribution hashes with the [published values](docs/delivery/workflow-v0.6.14-post-release.md#installation-by-full-commit).
 See [installation diagnostics](docs/guides/installation-identity.md) if
 the result is `unknown` or `mismatch`.
 
@@ -66,16 +66,17 @@ of Orchestrator.
 
 ## Maturity and compatibility
 
-The current validated installable release is [v0.6.13](docs/releases/v0.6.13.md).
-This version adds an [offline upgrade check](docs/guides/installation-identity.md#upgrade-readiness),
-a read-only task API, branch comparison, conditional dependencies and
-completion receipts.
+The current validated installable release is [v0.6.14](docs/releases/v0.6.14.md).
+This release fixes completion receipts and branch comparisons. It warns
+when files in task scope are missing from the commit. Review the
+[upgrade and rollback steps](docs/getting-started.md#upgrading-an-existing-installation)
+before switching from v0.6.13.
 The release note preserves the pre-publication snapshot. Use the
 [release index](docs/releases/index.md) for current status.
-The package declares Node.js `>=22.22.1`. The [published tag installation](docs/delivery/workflow-v0.6.13-post-release.md#checks-of-the-published-tag)
+The package declares Node.js `>=22.22.1`. The [published tag installation](docs/delivery/workflow-v0.6.14-post-release.md#checks-of-the-published-tag)
 was verified on Linux x64 with Node.js `22.24.0` and pnpm `12.31.0`.
 End-to-end macOS and Windows installs remain unverified. A first install
-needs Git and network access. For an [offline rebuild](docs/delivery/workflow-v0.6.13-post-release.md#checks-of-the-published-tag),
+needs Git and network access. For an [offline rebuild](docs/delivery/workflow-v0.6.14-post-release.md#checks-of-the-published-tag),
 retain both the pnpm store and its metadata cache.
 
 See the [maturity and compatibility policy](docs/product/maturity-and-compatibility.md) for the evidence and support limits.

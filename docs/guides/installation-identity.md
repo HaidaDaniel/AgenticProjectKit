@@ -8,6 +8,10 @@ apkit doctor --json
 
 Exit 0 means the report was produced. Plain `apkit doctor` retains its text workflow checks and their exit status. The JSON command reads local files without starting project commands, launcher shims, Git, network requests or performance tracing. It never enrolls the project or approves an operation.
 
+For v0.6.14 compare the installed and launcher fingerprints with the
+[verified package hashes](../delivery/workflow-v0.6.14-post-release.md#installation-by-full-commit).
+The resolved commit should be `aa78143ffb026042a0827e400c3bb5d463497039`.
+
 ## Reading apk-installation-v1
 
 | Field | Meaning |

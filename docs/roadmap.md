@@ -6,11 +6,11 @@ This page separates released capabilities from work on `main` and future plans. 
 
 ### Latest validated installable release
 
-[v0.6.13](releases/v0.6.13.md) is the latest validated installable release.
-The [remote qualification](delivery/v0613-remote-qualification.md) identifies the
-installed package and records that the operator waived hosted CI. The
-[post-tag record](delivery/workflow-v0.6.13-post-release.md) covers installation
-by tag, workspace diagnostics, offline replay and rollback to v0.6.12.
+[v0.6.14](releases/v0.6.14.md) is the latest validated installable release.
+It corrects receipt verification and branch comparison, keeps ambiguous
+historical dependencies readable and warns about missing local files.
+The [publication record](delivery/workflow-v0.6.14-post-release.md) covers
+hosted CI, tag installation, offline replay and rollback to v0.6.13.
 
 ### Gated workflow foundation
 
@@ -84,7 +84,7 @@ operational proof, branch comparison, collaboration and hosted checks.
 The consumer matrix and paired measurements in 0478–0479 are recorded. The
 0480 candidate had blocking defects. After the corrections and the independent
 review 0492, task 0493 froze and locally qualified its replacement. 0481 checked
-the remote installation, 0482 published the approved tag and 0483 updates the
+the remote installation, 0482 published the approved tag and 0483 updated the
 stable guidance. The supervised pin is unchanged.
 
 ## Current state

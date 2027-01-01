@@ -5,10 +5,10 @@ This guide takes a repository from an exact APK install to one completed sample 
 ## Prerequisites and support boundary
 
 A first install needs Git and network access. The package declares Node.js `>=22.22.1`.
-The [published tag checks](delivery/workflow-v0.6.13-post-release.md#checks-of-the-published-tag)
+The [published tag checks](delivery/workflow-v0.6.14-post-release.md#checks-of-the-published-tag)
 used Linux x64, Node.js `22.24.0` and pnpm `12.31.0`. See the
 [maturity and compatibility policy](product/maturity-and-compatibility.md)
-for other toolchains and platform limits. For an [offline reinstall](delivery/workflow-v0.6.13-post-release.md#checks-of-the-published-tag),
+for other toolchains and platform limits. For an [offline reinstall](delivery/workflow-v0.6.14-post-release.md#checks-of-the-published-tag),
 preserve both the pnpm store and the metadata cache.
 
 ## 1. Install the exact release in the target repository
@@ -16,12 +16,12 @@ preserve both the pnpm store and the metadata cache.
 From the repository root, install the validated release tag as a development dependency:
 
 ```bash
-pnpm add -D agentic-project-kit@git+https://github.com/HaidaDaniel/AgenticProjectKit.git#v0.6.13
+pnpm add -D agentic-project-kit@git+https://github.com/HaidaDaniel/AgenticProjectKit.git#v0.6.14
 ```
 
 Inspect `package.json` and `pnpm-lock.yaml` before committing. pnpm can save
-`github:HaidaDaniel/AgenticProjectKit#v0.6.13`. Check that the lock resolves
-this tag to `81cfe5205fde6d68d4e5b8653c78448680c66c81`. If pnpm created
+`github:HaidaDaniel/AgenticProjectKit#v0.6.14`. Check that the lock resolves
+this tag to `aa78143ffb026042a0827e400c3bb5d463497039`. If pnpm created
 a tooling-only manifest, set `"private": true` when it must stay unpublished.
 Ignore `node_modules/` in Git.
 
@@ -34,10 +34,10 @@ pnpm exec apkit doctor --json
 pnpm exec apkit --help
 ```
 
-Expect `agentic-project-kit 0.6.13` and `result=observed`. Check that
+Expect `agentic-project-kit 0.6.14` and `result=observed`. Check that
 `locked.status` is `matched` and `locked.commit` is the SHA above.
 Compare the installed manifest and
-distribution hashes with the [published values](delivery/v0613-remote-qualification.md#installation-by-full-commit).
+distribution hashes with the [published values](delivery/workflow-v0.6.14-post-release.md#installation-by-full-commit).
 The launcher and installed package should report the same digests.
 An [installation report](guides/installation-identity.md)
 describes local observations. It grants no permission to enroll a repository
@@ -45,8 +45,9 @@ or change an existing pin. Avoid `#main` for reproducible installs.
 
 ### Upgrading an existing installation
 
-Upgrade from v0.6.12 to v0.6.13. Upgrades from earlier versions were not
-tested. From v0.6.9 install v0.6.12 first. [Git collaboration](guides/collaboration.md)
+The tested upgrade starts at v0.6.13. For older projects, review the
+[previous release](releases/v0.6.13.md) and its migration requirements first.
+[Git collaboration](guides/collaboration.md)
 is optional. Existing projects can keep their branch policy and journals.
 
 Before changing the pin, stop APK writers across linked checkouts. Preserve
@@ -58,8 +59,8 @@ requires separate approval.
 
 Run the [upgrade check](guides/installation-identity.md#upgrade-readiness)
 of the new version by absolute path from the project root before changing any
-files. It also reports task cards whose [free-form dependency text](guides/consumer-migration.md#free-form-dependency-text)
-v0.6.13 rejects.
+files. Check [free-form dependency text](guides/consumer-migration.md#free-form-dependency-text)
+on active cards and preserve the history on closed cards.
 Resolve reported blockers and review the rollback notices. Keep custom
 instructions when comparing the generated files.
 
@@ -77,11 +78,14 @@ lockfile, run `pnpm install --no-frozen-lockfile` and let pnpm recreate
 its modules for the new store. Review the generated lock diff. Reject
 unexpected dependency changes and repeat with `pnpm install --frozen-lockfile`.
 
-After the install `lint` and `sync` exit 1 while the exported agent
-instructions come from the old version. The upgrade check reports this as
-`export-stale`. Run `pnpm exec apkit sync --write`, review the Git diff and
-restore any custom text by hand. After a rollback repeat this step with the
-old version.
+If the upgrade check reports `export-stale`, run `pnpm exec apkit sync --write`,
+review the Git diff and restore any custom text by hand. Check again after
+rollback with the old binary.
+
+Export [completion receipts](guides/collaboration.md#export-and-check-a-minimal-completion-receipt)
+again from the original journals if v0.6.13 took the commit from a review.
+Review warnings about local files missing from a commit before closing a
+task. The receipt omits these warnings.
 
 Run `pnpm exec apkit doctor --json`. If `locked.status` is `unknown`,
 check the [two common causes](guides/installation-identity.md#when-a-git-install-returns-unknown).
@@ -90,13 +94,11 @@ installed files cannot be confirmed.
 
 Test rollback on a disposable copy first. Restore the previous manifest
 and lock together, reinstall with `--frozen-lockfile` and check existing
-records read-only. The [v0.6.13 rollback check](delivery/workflow-v0.6.13-post-release.md#checks-of-the-published-tag)
-confirmed that v0.6.12 could read the new task, evidence and passing
-gate on a copy. This does not hold for a project that uses an `Outcome`:
-v0.6.12 rejects a card with that section, and a recorded outcome blocks its
-gates for every task in the same journal. Read the
-[downgrade boundary](guides/consumer-migration.md#outcome-and-conditional-work-downgrade-boundary)
-before using outcomes.
+records read-only. The [v0.6.14 rollback check](delivery/workflow-v0.6.14-post-release.md#checks-of-the-published-tag)
+confirmed that v0.6.13 read tasks, evidence and passing gates on the test
+copy. v0.6.13 still rejects ambiguous repeated dependencies on closed cards.
+Test your own history with that reader before rolling back.
+For older releases, also check the [outcome downgrade boundary](guides/consumer-migration.md#outcome-and-conditional-work-downgrade-boundary).
 Preserve the lock and check the archive and installed files independently.
 
 The [v0.6.6](releases/v0.6.6.md) rollback test covered

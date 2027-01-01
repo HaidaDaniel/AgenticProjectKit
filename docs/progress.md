@@ -4,11 +4,14 @@
 
 0516 records the [hosted checks, published tag and rollback](delivery/workflow-v0.6.14-post-release.md).
 PR 19 preserved the reviewed commit. The published installation matched
-the full-SHA installation. The default pin remains a separate decision.
+the full-SHA installation. Independent review and the owner gate passed.
+
+0517 promotes v0.6.14 in the release index and installation examples.
+The tested upgrade and rollback use v0.6.13.
 
 ## Final local review of v0.6.14
 
-Task 0515 prepares the [local candidate](releases/v0.6.14.md) with 0514. It
+Task 0515 prepared the [local candidate](releases/v0.6.14.md) with 0514. It
 replaces the unpublished 0512 candidate `d7b49e8`, whose records stay in the
 Git common directory.
 
@@ -95,15 +98,15 @@ candidate that matches only the superseded review.
 
 ## Local v0.6.14 freeze
 
-Task 0509 prepares the [local candidate](releases/v0.6.14.md) from 0502–0504
+Task 0509 prepared the [local candidate](releases/v0.6.14.md) from 0502–0504
 and 0506–0508. It replaces the unpublished 0505 candidate `3663261`, whose
 qualification records stay in the Git common directory.
 
 Task 0505 prepared the first candidate from 0502–0504.
 The two focused receipt tests and documentation consistency check passed
 with package version 0.6.14. The full verification and review records belong
-to the exact candidate outside the package. Keep v0.6.13 as the installation
-reference pending separate publication and post-tag validation.
+to the exact candidate outside the package. At that point v0.6.13 remained the
+installation reference pending publication and post-tag validation.
 
 ## Post-release corrections
 
@@ -145,13 +148,12 @@ requires typed baseline and lifecycle fields and a commit object for the candida
 ## Audit fixes for v0.6.13
 
 The [implementation handoff](handoff/v0.6.13.md) covers 0458–0483.
-v0.6.13 is published and is the validated installation. Keep v0.6.12 for
-rollback.
+The v0.6.13 release used v0.6.12 for rollback.
 
 ### 0483 · Promote the v0.6.13 installation guidance
 
-The install commands, release index, support policy and rollback guidance name
-v0.6.13. They state the limits found by the reviews: `sync --write` after a
+The install commands, release index, support policy and rollback guidance named
+v0.6.13. They stated the limits found by the reviews: `sync --write` after a
 version change, no v0.6.12 reader for projects with an `Outcome`, and no hosted
 CI run of the tagged commit. The archive SHA-512 in the records applies to the
 download by full commit.
@@ -881,11 +883,11 @@ step and a comma in a scope name. Task 0459 covers that separate boundary.
 
 ## Stable installation guidance
 
-The latest validated, installable release is [v0.6.13](releases/v0.6.13.md).
-With separate operator approval, 0483 updates the [release index](releases/index.md)
-and [installation guide](getting-started.md) after independent review
-and gate for 0482. The tag and original release note remain unchanged.
-Keep v0.6.12 available for rollback. Consumer upgrades and changes to the
+The latest validated, installable release is [v0.6.14](releases/v0.6.14.md).
+After the [publication checks](delivery/workflow-v0.6.14-post-release.md)
+and independent review of 0516, task 0517 updates the [release index](releases/index.md)
+and [installation guide](getting-started.md) with operator approval.
+Keep v0.6.13 available for rollback. Consumer upgrades and changes to the
 [supervised pin](releases/orchestration-pin.md) remain separate decisions.
 
 ## Published v0.6.12 tag

@@ -1,24 +1,20 @@
 # Release index
 
-<!-- APK_VALIDATED_RELEASE: v0.6.13 -->
+<!-- APK_VALIDATED_RELEASE: v0.6.14 -->
 
 The current package/candidate version is `0.6.14`.
-See the [v0.6.14 local candidate](v0.6.14.md) for the proposed corrections.
 
-The latest validated tagged release is [v0.6.13](v0.6.13.md).
-The annotated tag `d78812979087d27f06fb86d4ec8a056fc74aa3ee` peels to
-`81cfe5205fde6d68d4e5b8653c78448680c66c81`. The release note preserves
-the candidate description from before publication, including a hosted check that
-the operator later waived. No hosted CI run checked the tagged commit. See the
-[pre-tag record](../delivery/v0613-remote-qualification.md) for the package
-hashes and the [post-tag validation record](../delivery/workflow-v0.6.13-post-release.md)
-for installation by tag and rollback.
+The latest validated tagged release is [v0.6.14](v0.6.14.md).
+The annotated tag `13a5397e80d27eec0e2a5e9f98f4eadd2e3c20cf` peels to
+`aa78143ffb026042a0827e400c3bb5d463497039`. The release note preserves
+the original candidate description. The [publication record](../delivery/workflow-v0.6.14-post-release.md)
+covers both hosted jobs, package hashes and installation by tag.
 
-Upgrade from [v0.6.12](v0.6.12.md), the tested starting version. Keep its
-manifest and lock for [rollback testing](../getting-started.md#upgrading-an-existing-installation).
-v0.6.12 cannot read a project that uses an `Outcome`. Read the
-[downgrade boundary](../guides/consumer-migration.md#outcome-and-conditional-work-downgrade-boundary)
-first.
+Upgrade from [v0.6.13](v0.6.13.md), the tested starting version.
+Keep its manifest, lock and journals for [rollback testing](../getting-started.md#upgrading-an-existing-installation).
+Check [legacy dependency lists](../guides/consumer-migration.md#free-form-dependency-text)
+before switching back. Export receipts again if the old exporter took
+the commit from a review.
 
 The [supervised 0392 pin](orchestration-pin.md) stays separate from this
 [numeric release sequence](../delivery/consolidation-v068.md).
@@ -41,6 +37,7 @@ post-tag results.
 
 | Tag | Tagged source | Canonical detailed note or retained historical detail | Additional delivery/evidence record |
 | --- | --- | --- | --- |
+| `v0.6.14` | [source](https://github.com/HaidaDaniel/AgenticProjectKit/tree/v0.6.14) | [v0.6.14 release note](v0.6.14.md) | [post-tag validation](../delivery/workflow-v0.6.14-post-release.md) |
 | `v0.6.13` | [source](https://github.com/HaidaDaniel/AgenticProjectKit/tree/v0.6.13) | [v0.6.13 release note](v0.6.13.md) | [post-tag validation](../delivery/workflow-v0.6.13-post-release.md) |
 | `v0.6.12` | [source](https://github.com/HaidaDaniel/AgenticProjectKit/tree/v0.6.12) | [v0.6.12 release note](v0.6.12.md) | [post-tag validation](../delivery/workflow-v0.6.12-post-release.md) |
 | `v0.6.9` | [source](https://github.com/HaidaDaniel/AgenticProjectKit/tree/v0.6.9) | [v0.6.9 release note](v0.6.9.md) | [post-tag validation](../delivery/workflow-v0.6.9-post-release.md) |

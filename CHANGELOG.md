@@ -6,9 +6,18 @@ source, and separate validation record without copying their details here.
 
 ## Current validated release
 
-[v0.6.13](docs/releases/v0.6.13.md) is the latest validated installable release.
+[v0.6.14](docs/releases/v0.6.14.md) is the latest validated installable release.
 The [release index](docs/releases/index.md) tracks the validated tag separately
 from the package version during preparation of the next candidate.
+
+## v0.6.14
+
+Upgrade from v0.6.13. The [release note](docs/releases/v0.6.14.md) covers
+completion receipts, branch comparisons, legacy dependency lists, hosted
+checks and warnings for local files missing from a commit. Export old
+receipts again if they identified the commit from a review. See the
+[installation and rollback checks](docs/delivery/workflow-v0.6.14-post-release.md)
+and the [migration steps](docs/getting-started.md#upgrading-an-existing-installation).
 
 ## v0.6.13
 

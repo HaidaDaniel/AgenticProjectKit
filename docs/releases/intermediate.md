@@ -14,7 +14,7 @@ The [consolidation plan](../delivery/consolidation-v068.md) delivered numeric v0
 | `v0.6.6d` | `0.6.6+d` | W6 report-only risk |
 
 The numeric plan includes the v0.6.7 milestone. 0435 moved the stable marker and default installation to v0.6.8. After [post-tag validation](../delivery/workflow-v0.6.9-post-release.md), 0443 moved them to v0.6.9.
-0457 promoted v0.6.12 after [published tag checks](../delivery/workflow-v0.6.12-post-release.md). 0483 promotes v0.6.13 after [its own](../delivery/workflow-v0.6.13-post-release.md). Track intermediate candidates and validated builds in the [index](index.md#intermediate-git-builds). Use explicit pairs and exact Git refs. Build metadata has equal SemVer precedence. Never use ranges, sorting, package version alone or patch/minor/major bump helpers to choose these builds. Keep published tags immutable. A replacement needs a new agreed identity and approval.
+0457 promoted v0.6.12 after [published tag checks](../delivery/workflow-v0.6.12-post-release.md). 0483 promoted v0.6.13 after [its own](../delivery/workflow-v0.6.13-post-release.md). 0517 promotes v0.6.14 after [tag verification](../delivery/workflow-v0.6.14-post-release.md). Track intermediate candidates and validated builds in the [index](index.md#intermediate-git-builds). Use explicit pairs and exact Git refs. Build metadata has equal SemVer precedence. Never use ranges, sorting, package version alone or patch/minor/major bump helpers to choose these builds. Keep published tags immutable. A replacement needs a new agreed identity and approval.
 
 ## Candidate and validation records
 
@@ -82,14 +82,14 @@ Use [W2 qualification](orchestration-pin.md) and [prior publication evidence](..
 | `pre-tag-sha` | `github:...#<sha>` using the full 40-character candidate SHA | Candidate qualification before tag creation, run from the clean checkout at that exact SHA with matching committed `dist/`. |
 | `post-tag-ref` | `github:...#<tag>` using an explicit release tag | Post-publication qualification against the actual annotated tag; the local tag object and peeled commit must agree with the installed lock resolution. |
 
-For the next candidate after v0.6.13, explicitly set `--prior-ref v0.6.13`.
+For the next candidate after v0.6.14, explicitly set `--prior-ref v0.6.14`.
 The harness default remains v0.6.6.
 
-To [repeat the v0.6.13 checks](../cli-commands.md#standalone-qualification-harness),
-use pnpm `12.31.0` and the 0493 checkout at
-`81cfe5205fde6d68d4e5b8653c78448680c66c81`. The [pre-tag report](../delivery/v0613-remote-qualification.md)
-and [published object](../delivery/workflow-v0.6.13-post-release.md#publication)
-identify the two remote sources. Pass `--prior-ref v0.6.12` explicitly
+To [repeat the v0.6.14 checks](../cli-commands.md#standalone-qualification-harness),
+use pnpm `12.31.0` and the 0515 checkout at
+`aa78143ffb026042a0827e400c3bb5d463497039`. The [pre-tag report](../delivery/workflow-v0.6.14-post-release.md#installation-by-full-commit)
+and [published object](../delivery/workflow-v0.6.14-post-release.md#publication)
+identify the two remote sources. Pass `--prior-ref v0.6.13` explicitly
 in all three modes. Use the full frozen SHA for `pre-tag-sha`. Run
 `post-tag-ref` only after approval and publication of that exact commit.
 Keep reports outside the frozen tree.
@@ -210,11 +210,11 @@ hosted proof.
 
 ```sh
 node scripts/check-release-head.mjs \
-  --expected-ref release/v0.6.13 --expected-sha <full-reviewed-sha> \
+  --expected-ref release/v0.6.14 --expected-sha <full-reviewed-sha> \
   --repository HaidaDaniel/AgenticProjectKit \
   --selector "${APK_RELEASE_CANDIDATE_BRANCH:-}" \
   --head-repository HaidaDaniel/AgenticProjectKit \
-  --head-ref release/v0.6.13 --head-sha <observed-pr-head-sha>
+  --head-ref release/v0.6.14 --head-sha <observed-pr-head-sha>
 ```
 
 The JSON result `apk-release-head-preflight-v1` always has
@@ -254,7 +254,7 @@ workflow selectors or trigger extra hosted runs for ordinary development.
 
 ## Publication procedure
 
-Use the exact frozen commit throughout (0431 for v0.6.8, 0440 for v0.6.9, 0454 for v0.6.12, 0493 for v0.6.13). In post-tag-ref mode the
+Use the exact frozen commit throughout (0431 for v0.6.8, 0440 for v0.6.9, 0454 for v0.6.12, 0493 for v0.6.13, 0515 for v0.6.14). In post-tag-ref mode the
 harness disables Git object replacements, reads the exact local annotated
 ref with `git show-ref --verify --hash`, peels that object,
 requires matching HEAD and a clean checkout, and confirms both refs again.

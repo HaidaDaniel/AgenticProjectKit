@@ -115,10 +115,13 @@ active card, such as `0001 (see notes)` or `ext:9`, stays readable and is
 reported as a missing dependency, as in v0.6.12.
 
 The published v0.6.13 reader rejects a repeated id with an outcome, even
-on closed cards. The subsequent source correction preserves ambiguous
+on closed cards. The v0.6.14 reader preserves ambiguous
 groups such as `0001:qualified,0001` as legacy text on done and canceled
 cards, including archived cards. A unique outcome for another id still
 applies. When creating or reopening work, use one edge per annotated id.
+Check these cards with the older reader on a copy before rolling back.
+When upgrading, [export completion receipts again](collaboration.md#export-and-check-a-minimal-completion-receipt)
+if v0.6.13 used the review commit.
 
 ## Local proof versus live acceptance
 
