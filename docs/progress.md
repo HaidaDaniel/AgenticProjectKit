@@ -1,5 +1,10 @@
 # Progress
 
+## Local v0.6.14 freeze
+
+Task 0505 covers the local package, release checks and independent review.
+Keep v0.6.13 as the installation reference throughout this work.
+
 ## Post-release corrections
 
 Tasks 0502–0504 cover receipt verification, hosted job identity and reading
