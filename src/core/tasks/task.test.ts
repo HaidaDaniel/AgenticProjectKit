@@ -25693,3 +25693,30 @@ test("0511 hidden in-scope files cannot prove a clean completion", { timeout: 12
     });
   }
 });
+
+test("0511 ignored directories cannot hide allowed descendants and progress stays bookkeeping", async () => {
+  await withTempDirectory(async directory => {
+    const { options, git } = await setupDiagnosticRepo(directory, 1);
+    const baseline = await readTaskBaseline(directory, options.taskId);
+    assert.ok(baseline);
+    const { task } = await loadTaskFile(join(directory, ".tasks/0001-snapshot.md"));
+    const capture = (pattern: string) => captureTaskEvidenceSubject(
+      directory, { ...task, allowedFiles: [pattern] }, [],
+      { ...baseline, dirtyFiles: { ...baseline.dirtyFiles, "docs/progress.md": "already-dirty" } },
+      { allowUnresolvedLineage: true },
+    );
+    await mkdir(join(directory, "docs"));
+    await writeFile(join(directory, "docs/progress.md"), "local notes");
+    await capture("docs/progress.md");
+    await appendFile(join(directory, ".gitignore"), "docs/progress.md\nsrc/\n");
+    await capture("docs/**");
+    const nested = join(directory, "src/inner");
+    await git("init", "--quiet", nested);
+    await writeFile(join(nested, "input.ts"), "local input");
+    if (process.platform !== "win32") await writeFile(join(directory, "src/x\\y.tmp"), "unrelated");
+    await capture("src/*.md");
+    for (const pattern of ["src/inner/input.ts", "src/inner/*.ts", "src/**/input.ts"]) {
+      await assert.rejects(capture(pattern), /src\/inner\/.*ignored by Git/, pattern);
+    }
+  });
+});

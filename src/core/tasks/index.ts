@@ -8487,8 +8487,9 @@ async function rejectHiddenTaskInputs(
   attributed: readonly string[],
   snapshot?: TaskDiagnosticSnapshot,
 ): Promise<void> {
-  const allowed = (path: string) => !isBookkeepingPath(path, baseline)
-    && task.allowedFiles.some(pattern => pathMatchesPattern(path, pattern));
+  const patterns = task.allowedFiles.map(patternToRegex);
+  const allowed = (path: string) => path !== "docs/progress.md"
+    && patterns.some(pattern => pattern.test(path)) && !isBookkeepingPath(path, baseline);
   const included = new Set(attributed);
   const inherited = new Set(Object.keys(baseline.dirtyFiles).filter(path => !included.has(path) && allowed(path)));
   if (inherited.size) {
@@ -8513,7 +8514,12 @@ async function rejectHiddenTaskInputs(
       "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--",
       ...batch.map(path => `:(literal)${path}`),
     ]);
-    const hidden = ignored.map(normalizeGitPath).find(allowed);
+    // Git can collapse an ignored nested repository to its directory even
+    // for a literal file pathspec. Avoid treating that as an empty result.
+    // Match raw Git names first. On Unix a backslash can be a filename byte.
+    const hidden = ignored.find(path => path.endsWith("/")
+      ? task.allowedFiles.some(pattern => taskPathPatternsOverlap(pattern, path + "**"))
+      : allowed(path));
     if (hidden) throw new Error(
       `In-scope file ${JSON.stringify(hidden)} is ignored by Git. Verify from a clean checkout or track the intended deliverable before verifying again.`,
     );

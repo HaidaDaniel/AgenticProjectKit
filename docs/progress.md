@@ -24,7 +24,9 @@ Two fixtures verified a receipt even though the implementation existed
 only in the checkout. One file was dirty at claim and the other ignored.
 Active candidate capture now rejects both cases within allowed scope.
 The regression covers pre-existing edits, deletions and new files, ignored
-files, recovery after commit and historical replay.
+files, recovery after commit and historical replay. Independent review also
+found a collapsed ignored repository and false positives for progress notes
+and unrelated names containing a backslash. The regression covers all three.
 
 ## Corrections before v0.6.14
 

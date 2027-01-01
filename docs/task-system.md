@@ -565,6 +565,8 @@ unrelated work alone and use a clean checkout. For intended deliverables,
 review the ignore rules and commit only the intended changes, then verify
 again. Keep generated output away from allowed source paths. Even an
 unrelated ignored file under a broad allowed pattern can block capture.
+If Git reports an ignored nested repository only as a directory, an
+overlapping allowed pattern blocks capture because its contents are unknown.
 Outside-scope inputs, bookkeeping and files created and removed during a
 command are outside this check. Older completions retain historical replay.
 
