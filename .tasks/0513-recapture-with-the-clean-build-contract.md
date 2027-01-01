@@ -1,6 +1,6 @@
 # Task 0513 - Recapture diagnostics under the clean build contract
 
-State: doing
+State: done
 Owner: codex-0614-final
 Mode: maintenance
 Lane: maintenance
