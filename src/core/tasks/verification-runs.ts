@@ -716,13 +716,14 @@ export async function startVerificationRun(
     if (input.rebootRunId !== undefined) {
       const target = history.filter(row => row.runId === input.rebootRunId);
       const prior = target[0];
+      const issued = Number(/^verify-([1-9]\d{12})-[a-z0-9]{1,6}$/.exec(input.rebootRunId)?.[1]);
       if (target.length !== 1 || prior?.taskId !== input.taskId || prior.event !== "started" || !prior.linuxGuarded
         || input.linuxGuarded || !input.owner || input.owner === "none" || prior.owner !== input.owner
         || input.agent?.id !== input.owner || prior.agent?.id !== input.owner
         || prior.agent.developer !== input.agent.developer || prior.agent.platform !== input.agent.platform
         || prior.agent.model !== input.agent.model || prior.process.pid < 2 || prior.process.pid >= 4194304
-        || [prior.time, prior.process.processStart].some(value => new Date(value).toISOString() !== value)
-        || prior.process.processStart > prior.time
+        || [prior.time, prior.process.processStart].some(value => value.length !== 24 || new Date(value).toISOString() !== value)
+        || !(Date.parse(prior.process.processStart) <= issued && issued <= Date.parse(prior.time))
         || prior.checkout?.repository !== "git" || input.checkout?.repository !== "git"
         || !prior.checkout.baselineId || prior.checkout.baselineId !== input.checkout.baselineId) {
         throw new Error("Reboot recovery requires a pending guarded run by this owner on this task baseline.");

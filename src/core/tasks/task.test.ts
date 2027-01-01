@@ -21056,7 +21056,7 @@ test("0532 only a proven prior host boot settles the selected dead run without c
     const previous = "1258938a-c5ee-4aac-a76e-2edf35194f86";
     const bootTime = Date.now() - uptime() * 1000;
     const time = new Date(bootTime - 60000).toISOString();
-    const runId = "verify-123456-abcdef";
+    const runId = `verify-${Date.parse(time)}-abcdef`;
     const owner = "agent-a";
     const taskId = "0007";
     const start = {
@@ -21178,14 +21178,21 @@ test("0532 recovery preserves a torn or ambiguous verification journal byte for 
       agent: { id: "agent-a", developer: "alice", platform: "codex", model: "gpt-5" },
       checkout: { repository: "git" as const, baselineId: "baseline:test" },
     };
-    const rebootRunId = "verify-123-test";
+    const rebootRunId = `verify-${Date.now()}-test`;
     await startVerificationRun(directory, { ...input, runId: rebootRunId, linuxGuarded: true });
     const path = join(directory, VERIFICATION_RUNS_PATH);
     const complete = await readFile(path, "utf8");
-    await writeFile(path, complete.replace(/"(time|processStart)":"[^"]+"/g, '"$1":"2026-02-31"'));
-    await assert.rejects(startVerificationRun(directory, {
-      ...input, rebootRunId, runId: "verify-124-next",
-    }), /pending guarded/);
+    for (const invalid of [
+      complete.replace(/"(time|processStart)":"[^"]+"/g, '"$1":"2026-02-31"'),
+      complete.replace(PROCESS_START, "+010000-01-01T00:00:00.000Z"),
+      complete.replace(PROCESS_START, new Date(Date.now() + 60000).toISOString()),
+    ]) {
+      await writeFile(path, invalid);
+      await assert.rejects(startVerificationRun(directory, {
+        ...input, rebootRunId, runId: "verify-124-next",
+      }), /pending guarded/);
+      assert.equal(await readFile(path, "utf8"), invalid);
+    }
     for (const broken of [complete.trimEnd(), complete.replace('"schema":1', '"schema":2,"schema":1')]) {
       await writeFile(path, broken);
       await assert.rejects(startVerificationRun(directory, {
@@ -21203,7 +21210,7 @@ test("0532 a live or uncertain verification supervisor remains unsettled", async
       agent: { id: "agent-a", developer: "alice", platform: "codex", model: "gpt-5" },
       checkout: { repository: "git" as const, baselineId: "baseline:test" },
     };
-    const rebootRunId = "verify-123-test";
+    const rebootRunId = `verify-${Date.now()}-test`;
     await startVerificationRun(directory, { ...input, runId: rebootRunId, linuxGuarded: true });
     for (const state of ["alive", "uncertain"] as const) {
       const result = await startVerificationRun(directory, {
