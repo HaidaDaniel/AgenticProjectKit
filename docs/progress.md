@@ -4,7 +4,8 @@
 
 Tasks 0506 and 0507 cover superseded optional reviews in receipts and APK pin
 noise in branch comparison. See the [handoff](handoff/v0614-corrections.md).
-The earlier local freeze does not contain these fixes.
+Task 0508 binds receipts to the completion commit. Task 0509 replaces the
+earlier local freeze, which does not contain these fixes.
 
 ### 0507 · APK pin differences
 
