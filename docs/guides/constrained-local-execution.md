@@ -12,11 +12,10 @@ Profiles choose resource spending, not task risk or accepted evidence. They do n
 
 ## Pin and acquire APK while connected
 
-The supported installation model is a repository-local dependency pinned to a release tag, with its resolution recorded in the repository's `pnpm-lock.yaml`. For example, in the downstream repository:
-
-```sh
-pnpm add -D git+https://github.com/HaidaDaniel/AgenticProjectKit.git#v0.4.7
-```
+While connected, run the [Quickstart](../../README.md#quickstart) commands in the
+target repository. They pin APK to the validated Git tag and let you
+check the resolved commit and installed files. Before replacing an existing
+pin, follow the [upgrade procedure](../getting-started.md#upgrading-an-existing-installation).
 
 Commit both `package.json` and `pnpm-lock.yaml`. For a later install from that committed pin:
 
@@ -25,7 +24,12 @@ pnpm install --frozen-lockfile
 pnpm exec apk doctor
 ```
 
-The frozen install preserves the recorded resolution; it does not promise that a cold install is offline. It may need the Git host for the APK tag and a package registry for uncached dependencies. It can run without network only when the required package sources and dependency artifacts are already available locally through the package-manager store or an approved mirror. If Node, Corepack, or pnpm is not already installed, bootstrapping that toolchain may also require acquisition. Do not replace the repository pin with a global APK binary. The [installation instructions](../../README.md#using-it-in-other-repositories) document the current path; the [distribution research](../research/non-node-apk-installation-and-distribution.md) records why it remains the supported default.
+A frozen install preserves the recorded resolution. A cold install may
+still need the Git host, a package registry and the tools to run pnpm.
+For offline use, keep the pnpm store and metadata cache, then test
+`pnpm install --frozen-lockfile --offline` in a disposable project.
+Use the project-local executable. The [distribution research](../research/non-node-apk-installation-and-distribution.md)
+explains this choice.
 
 ## Which operations stay local?
 

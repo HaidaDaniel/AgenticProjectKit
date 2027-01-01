@@ -9,6 +9,9 @@ the full-SHA installation. Independent review and the owner gate passed.
 0517 promotes v0.6.14 in the release index and installation examples.
 The tested upgrade and rollback use v0.6.13.
 
+0518 links the [local execution guide](guides/constrained-local-execution.md#pin-and-acquire-apk-while-connected)
+to the maintained Quickstart so its installation example stays current.
+
 ## Final local review of v0.6.14
 
 Task 0515 prepared the [local candidate](releases/v0.6.14.md) with 0514. It
