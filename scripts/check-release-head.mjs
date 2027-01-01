@@ -23,8 +23,8 @@ export function preflightReleaseHead(input = {}) {
     repository: text(input.repository ?? input.expected?.repository),
   };
   const observed = {
-    selector: text(input.selector ?? input.variable ?? input.APK_RELEASE_CANDIDATE_BRANCH),
-    selectorAccessible: input.selectorAccessible !== false && input.accessible !== false,
+    selector: selectorValue(input.selector ?? input.variable ?? input.APK_RELEASE_CANDIDATE_BRANCH),
+    selectorAccessible: selectorReadable(input),
     repository: text(input.repository ?? input.expected?.repository),
     headRepository: text(input.headRepository),
     headRef: branch(input.headRef),
@@ -63,18 +63,42 @@ export function preflightReleaseHead(input = {}) {
   };
 }
 
+function selectorValue(raw) {
+  const value = typeof raw === "string" ? raw : raw?.value;
+  return typeof value === "string" ? value : "";
+}
+
+function selectorReadable(input) {
+  return [input.selector?.accessible, input.variable?.accessible, input.selectorAccessible, input.accessible]
+    .every(value => value === undefined || value === true);
+}
+
+function validId(id) {
+  return (Number.isSafeInteger(id) && id > 0) || (typeof id === "string" && /^[1-9][0-9]*$/.test(id));
+}
+
+function consistent(...values) {
+  const supplied = values.filter(value => value !== undefined);
+  return supplied.every(value => value === supplied[0]);
+}
+
 function jobName(job) {
-  return text(job?.name ?? job?.jobName).toLowerCase();
+  return job?.name ?? job?.jobName;
 }
 
-function isExactJob(job) {
-  const name = jobName(job);
-  return job?.role === "exact" || (name.includes("exact") && name.includes("release") && name.includes("candidate"));
-}
-
-function isOrdinaryJob(job) {
-  const name = jobName(job);
-  return job?.role === "ordinary" || (name.includes("clean-checkout") && name.includes("quality") && !isExactJob(job));
+function checkJobIdentity(job, role, jobs, add) {
+  if (!job) return;
+  if (job.role !== undefined && job.role !== "exact" && job.role !== "ordinary") add("job-role-mismatch", "Job role contradicts the workflow name.");
+  if (!validId(job.id)) add(`${role}-job-id-invalid`, "Observe a positive decimal job id.");
+  else if (jobs.some(other => other !== job && validId(other?.id) && String(other.id) === String(job.id))) {
+    add("job-id-ambiguous", "Each designated job must have its own unique job id.");
+  }
+  if (!consistent(job.name, job.jobName) || !consistent(job.runId, job.run_id)
+    || !consistent(job.attempt, job.runAttempt, job.run_attempt)
+    || !consistent(job.checkoutSha, job.checkout_sha, job.checkout?.sha)
+    || !consistent(job.headRef, job.head_ref)) {
+    add("job-fields-ambiguous", "Conflicting fields identify different jobs, attempts or checkouts.");
+  }
 }
 
 // The head SHA of a job record names the PR head, not what the job checked out.
@@ -82,9 +106,9 @@ function jobSha(job) {
   return text(job?.checkoutSha ?? job?.checkout_sha ?? job?.checkout?.sha);
 }
 
-function jobAttempt(job, fallback) {
+function jobAttempt(job) {
   const value = job?.attempt ?? job?.runAttempt ?? job?.run_attempt;
-  return Number.isInteger(value) ? value : fallback;
+  return Number.isSafeInteger(value) && value > 0 ? value : undefined;
 }
 
 function jobRunId(job) {
@@ -93,7 +117,7 @@ function jobRunId(job) {
 
 function hasRunId(job) {
   const value = jobRunId(job);
-  return Number.isInteger(value) || text(value) !== "";
+  return validId(value);
 }
 
 function jobConclusionReason(job, role) {
@@ -113,11 +137,9 @@ export function checkHostedReleaseProof(input = {}) {
     repository: text(input.expected?.repository ?? input.expectedRepository),
     mergeSha: text(input.expected?.mergeSha ?? input.expectedMergeSha),
   };
-  const selectorRaw = input.selector ?? input.variable?.value ?? input.APK_RELEASE_CANDIDATE_BRANCH;
-  const selector = typeof selectorRaw === "string" ? text(selectorRaw) : text(selectorRaw?.value);
-  const selectorAccessible = typeof selectorRaw === "object" && selectorRaw !== null
-    ? selectorRaw.accessible !== false
-    : input.selectorAccessible !== false && input.accessible !== false;
+  const selectorRaw = input.selector ?? input.variable ?? input.APK_RELEASE_CANDIDATE_BRANCH;
+  const selector = selectorValue(selectorRaw);
+  const selectorAccessible = selectorReadable(input);
   const run = input.run ?? {};
   const runId = run.id ?? run.runId ?? input.runId;
   const attempt = run.attempt ?? run.run_attempt ?? input.attempt;
@@ -148,26 +170,38 @@ export function checkHostedReleaseProof(input = {}) {
   if (!SHA.test(expected.mergeSha)) add("expected-merge-sha-invalid", "Supply the expected 40-character merge payload SHA explicitly; the observed merge SHA cannot substitute for it.");
   if (!SHA.test(mergeSha)) add("merge-payload-unproven", "Observe the 40-character merge payload SHA of the selected run; the expected value cannot substitute for it.");
   else if (SHA.test(expected.mergeSha) && mergeSha !== expected.mergeSha) add("merge-payload-mismatch", "The observed merge payload differs from the expected merge payload.");
-  if (!Number.isInteger(runId) && !text(runId)) add("run-id-missing", "Observe the workflow run id explicitly.");
-  if (!Number.isInteger(attempt) || attempt < 1) add("attempt-invalid", "Observe the positive workflow run attempt explicitly.");
-  const exactJobs = jobs.filter(isExactJob);
-  const ordinaryJobs = jobs.filter(isOrdinaryJob);
+  if (!consistent(run.id, run.runId, input.runId) || !consistent(run.attempt, run.run_attempt, input.attempt)
+    || !consistent(run.mergeSha, run.merge_sha, input.mergeSha) || !consistent(run.headSha, run.head_sha, input.headSha)
+    || !consistent(run.event, run.eventName, input.event)) add("run-fields-ambiguous", "Supply consistent run and attempt evidence.");
+  if (!consistent(input.selector?.value ?? input.selector, input.variable?.value ?? input.variable, input.APK_RELEASE_CANDIDATE_BRANCH)) {
+    add("selector-ambiguous", "Conflicting release selectors were supplied.");
+  }
+  if (!validId(runId)) add("run-id-missing", "Observe the workflow run id explicitly.");
+  if (!Number.isSafeInteger(attempt) || attempt < 1) add("attempt-invalid", "Observe the positive workflow run attempt explicitly.");
+  const designated = { exact: "Exact release candidate Quality", ordinary: "Clean-checkout quality" };
+  if (jobs.some(job => (job?.role === "exact" || job?.role === "ordinary") && jobName(job) !== designated[job.role])) {
+    add("job-role-mismatch", "Job role contradicts the workflow name.");
+  }
+  const exactJobs = jobs.filter(job => jobName(job) === designated.exact);
+  const ordinaryJobs = jobs.filter(job => jobName(job) === designated.ordinary);
   if (exactJobs.length === 0) add(ordinaryJobs.length > 0 ? "merge-only-job" : "exact-job-missing", "A successful Exact release candidate Quality job is required; an ordinary merge/PR job alone cannot qualify.");
   if (ordinaryJobs.length === 0) add("clean-checkout-job-missing", "A successful Clean-checkout quality job is also required.");
   if (exactJobs.length > 1) add("exact-job-ambiguous", "Multiple exact release candidate jobs exist; select one explicit attempt.");
   if (ordinaryJobs.length > 1) add("ordinary-job-ambiguous", "Multiple clean-checkout jobs exist; select one explicit attempt.");
   const exact = exactJobs[0];
   const ordinary = ordinaryJobs[0];
+  checkJobIdentity(exact, "exact", jobs, add);
+  checkJobIdentity(ordinary, "ordinary", jobs, add);
   let exactAttempt;
   let ordinaryAttempt;
   let reusedSuccessfulJob = false;
   if (exact) {
-    exactAttempt = jobAttempt(exact, undefined);
+    exactAttempt = jobAttempt(exact);
     const reason = jobConclusionReason(exact, "exact");
     if (reason) add(reason, "The exact release candidate job must be completed successfully in the selected attempt.");
     if (!hasRunId(exact)) add("exact-run-id-missing", "Observe the run id of the exact job explicitly.");
     else if (String(jobRunId(exact)) !== String(runId)) add("job-run-mismatch", "Exact job run id differs from the selected run.");
-    if (!Number.isInteger(exactAttempt)) add("exact-attempt-missing", "Observe the exact job attempt explicitly.");
+    if (!Number.isInteger(exactAttempt)) add("exact-attempt-missing", "Observe a positive exact job attempt.");
     else if (Number.isInteger(attempt) && exactAttempt !== attempt) add("exact-attempt-mismatch", "The exact job must be from the selected attempt, not a reused older attempt.");
     const sha = jobSha(exact);
     if (!sha || sha !== expected.sha) add("exact-checkout-mismatch", "Exact job checkout SHA does not match the expected reviewed commit.");
@@ -175,12 +209,12 @@ export function checkHostedReleaseProof(input = {}) {
     if (text(exact.headRef ?? exact.head_ref) && branch(exact.headRef ?? exact.head_ref) !== expected.branch) add("exact-head-ref-mismatch", "Exact job checkout ref does not match the release branch.");
   }
   if (ordinary) {
-    ordinaryAttempt = jobAttempt(ordinary, undefined);
+    ordinaryAttempt = jobAttempt(ordinary);
     const reason = jobConclusionReason(ordinary, "ordinary");
     if (reason) add(reason, "The clean-checkout quality job must also be completed successfully.");
     if (!hasRunId(ordinary)) add("ordinary-run-id-missing", "Observe the run id of the clean-checkout job explicitly.");
     else if (String(jobRunId(ordinary)) !== String(runId)) add("job-run-mismatch", "Clean-checkout job run id differs from the selected run.");
-    if (!Number.isInteger(ordinaryAttempt)) add("ordinary-attempt-missing", "Observe the clean-checkout job attempt explicitly.");
+    if (!Number.isInteger(ordinaryAttempt)) add("ordinary-attempt-missing", "Observe a positive clean-checkout job attempt.");
     else if (Number.isInteger(attempt) && ordinaryAttempt > attempt) add("ordinary-attempt-future", "Clean-checkout job attempt cannot exceed the selected run attempt.");
     const ordinarySha = jobSha(ordinary);
     reusedSuccessfulJob = Number.isInteger(attempt) && Number.isInteger(ordinaryAttempt) && ordinaryAttempt < attempt;

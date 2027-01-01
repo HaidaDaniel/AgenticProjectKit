@@ -5,6 +5,13 @@
 Tasks 0502–0504 cover receipt verification, hosted job identity and reading
 closed legacy dependencies. See the [handoff](handoff/v0613-corrections.md).
 
+### 0503 · Hosted job identity
+
+The proof checker requires the exact workflow names, distinct positive job
+IDs and positive attempts. Both new focused tests failed before the fix and
+passed afterward. The CLI rejected similar names and missing or repeated IDs
+in local fixtures. No hosted job was launched.
+
 ### 0502 · Completion receipts
 
 The checker requires observed completion, the contract's required checks and
