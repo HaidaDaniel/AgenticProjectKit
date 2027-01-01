@@ -10,7 +10,7 @@ import { readDiagnosticSnapshot } from "../tasks/diagnostics.js";
 import { workerContextInputs } from "../docs/context.js";
 import { appendTaskEvidence, compareTaskEvidenceFreshness, readTaskEvidence, readTaskEvidenceWithSources, TASK_EVIDENCE_PATH, } from "../tasks/evidence.js";
 import { captureTaskCompletionCandidate, evaluateTaskCompletionGate, isGateEligibleEvidence, selectTaskReview, readTaskFrontierUsage, } from "../tasks/gate.js";
-import { resolveTaskPolicy } from "../tasks/policy.js";
+import { resolveTaskPolicy, reviewMeetsExplicitFloor } from "../tasks/policy.js";
 import { asTaskReviewRecord, cleanupPreparedWorkerReview, prepareTaskReview, recordTaskReview, withTaskReviewBudgetLock, } from "../tasks/review.js";
 import { directBranchAdmission, recheckBranchPlan } from "../workspaces/branch-plan.js";
 import { withCommonTaskLock } from "../tasks/common-lock.js";
@@ -461,7 +461,7 @@ async function resolveLatestHandoff(rootDirectory, task, currentSubject) {
             continue;
         if (classified.kind === "review") {
             if (!isGateEligibleEvidence(record, agents) || record.reviewer !== record.agent
-                || (record.result === "pass" && record.agent === task.owner))
+                || (record.result === "pass" && (record.agent === task.owner || !reviewMeetsExplicitFloor(task, record.assuranceLevel))))
                 continue;
             const review = asTaskReviewRecord(record);
             if (review)

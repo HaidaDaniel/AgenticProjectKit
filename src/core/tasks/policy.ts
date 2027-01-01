@@ -156,9 +156,21 @@ function assuranceFloorForRule(rule: TaskPolicyTagRule): AssuranceLevel | undefi
   return undefined;
 }
 
+export const INDEPENDENT_REVIEW_TAG = "review-independent";
+
+/** A pre-tag reader may have recorded self-check on the same task text. */
+export function reviewMeetsExplicitFloor(task: ProjectTask, level: string | undefined): boolean {
+  return !task.tags.includes(INDEPENDENT_REVIEW_TAG) || level === "independent" || level === "diverse";
+}
+
 function assuranceTriggers(task: ProjectTask): AssuranceTrigger[] {
   const tags = new Set(policyTags(task));
   const triggers: AssuranceTrigger[] = [];
+  if (tags.has(INDEPENDENT_REVIEW_TAG)) triggers.push({
+    id: INDEPENDENT_REVIEW_TAG,
+    reason: "The task explicitly requires a current independent review pass.",
+    raisesTo: "independent",
+  });
   if (tags.has("security") || tags.has("auth") || tags.has("authorization")) triggers.push({ id: "security-auth", reason: "Security or authentication changes require independent assurance.", raisesTo: "independent" });
   const safetyVerdictTags = ["containment", "provenance", "security-verdict", "safety-diagnostic", "security-diagnostic"];
   const reportsSafetyVerdict = tags.has("diagnostics") && (

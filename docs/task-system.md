@@ -637,6 +637,20 @@ Tag rules are additive and can be extended through the resolver API. Contradicto
 
 ## Independent review
 
+Use `Tags: INTERACTIVE,review-independent` for a medium-risk task that
+needs a separate registered reviewer. The case-sensitive tag
+`review-independent` raises the minimum assurance to `independent`
+and preserves stronger requirements. It leaves risk, budgets, evidence
+categories and routing unchanged. `INTERACTIVE` only opts in to a
+client workflow. Neither tag grants launch or deployment permission.
+
+With current verification, a missing pass routes to review. Only a
+current independent or diverse pass by a different registered agent
+satisfies the explicit requirement. An exhausted-budget decision cannot
+substitute for it. Older tools may ignore the tag. Before dispatch,
+check the actual policy as described in the [CLI guide](cli-commands.md).
+Keep the original writer for active work. No card is upgraded automatically.
+
 An optional review can block completion. For the same task, repository and
 claim baseline, a registered reviewer's gate-eligible `changes_requested`
 or `fail` requires repair. The reviewer must be the recorded agent and

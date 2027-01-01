@@ -7,7 +7,7 @@ import { resolveContainedAgenticPath } from "../config/paths.js";
 import { captureTaskEvidenceSubject, findTaskFile, loadTaskFile, readTaskBaseline, captureTaskScope, conditionalDependencyBlockers, currentTaskAttributionApproval, evaluateTaskDependencyAdmission, validateTaskAttributionApproval, } from "./index.js";
 import { TASK_DECISION_TRUST_MODEL, TASK_ATTRIBUTION_BLOCKER, TASK_HUMAN_DECISIONS, TASK_REVIEW_EXHAUSTION_BLOCKER, appendTaskEvidence, compareTaskEvidenceFreshness, readTaskEvidence, } from "./evidence.js";
 import { assertAdvisoryNotes, isSafeRunId } from "../work/contract.js";
-import { resolveTaskPolicy } from "./policy.js";
+import { resolveTaskPolicy, reviewMeetsExplicitFloor } from "./policy.js";
 import { readActiveWorkerSession, withWorkerReviewLifecycleLock, } from "../work/session.js";
 import { withLocalMutationLock } from "./lock.js";
 import { withCommonTaskLock } from "./common-lock.js";
@@ -195,6 +195,7 @@ export function renderTaskReviewPrompt(input) {
         `Reviewer: ${input.reviewer}`,
         `Review run: ${input.reviewRunId ?? "pending"}`,
         `Task: ${input.task.id} - ${input.task.title}`,
+        `Review assurance: ${resolveTaskPolicy(input.task).requirements.assurance}`,
         `Evaluated HEAD: ${current}`,
         `Baseline: ${input.subject.baselineId}`,
         `Candidate: ${input.subject.candidateId}`,
@@ -466,6 +467,10 @@ async function recordTaskReviewAdmitted(options) {
         taskId: prepared.task.id,
         resourceCostClass,
     });
+    const assuranceLevel = options.assuranceLevel ?? resolveTaskPolicy(prepared.task).requirements.assurance;
+    if (options.outcome === "pass" && !reviewMeetsExplicitFloor(prepared.task, assuranceLevel)) {
+        throw new Error("The review-independent tag requires independent or diverse assurance.");
+    }
     const evidence = await appendTaskEvidence(options.rootDirectory, {
         taskId: prepared.task.id,
         runId,
@@ -479,7 +484,7 @@ async function recordTaskReviewAdmitted(options) {
         workerProtocol: options.workerProtocol,
         workerRole: options.workerRole,
         workerStatus: options.workerStatus,
-        assuranceLevel: options.assuranceLevel ?? resolveTaskPolicy(prepared.task).requirements.assurance,
+        assuranceLevel,
         resourceId,
         resourceCostClass,
         resourceFamily,

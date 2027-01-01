@@ -8992,3 +8992,83 @@ test("0519 optional worker objection survives restart and routes repair to verif
     assert.equal((await cli("done", "0001", "--owner", "writer")).exitCode, 1);
   });
 });
+
+test("0520 explicit independent review from inspection through worker repair and receipt", { timeout: 120000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    const git = async (...args: string[]) => execFileAsync("git", args, { cwd: directory });
+    const cli = (...args: string[]) => runCli(args, directory);
+    const json = async (...args: string[]) => JSON.parse((await cli(...args, "--json")).stdout);
+    const id = "0001";
+    await git("init", "-q");
+    await git("config", "user.email", "test@example.invalid");
+    await git("config", "user.name", "Fixture");
+    await mkdir(join(directory, ".tasks"), { recursive: true });
+    await mkdir(join(directory, ".agentic"), { recursive: true });
+    await writeFile(join(directory, ".agentic/config.json"), JSON.stringify({ schemaVersion: 2, projectName: "Explicit" }));
+    await writeFile(join(directory, ".gitignore"), ".agentic/*\n!.agentic/config.json\n.tasks/.apk.lock\n");
+    const task = (taskId: string, tags: string) => buildTaskMarkdown(taskId, "Review", "todo")
+      .replace("Risk: low", "Risk: medium").replace("Tags: none", "Tags: " + tags)
+      .replace(`- .tasks/${taskId}-task.md`, "- sample.txt").replace("- pnpm test", "- true");
+    await writeFile(join(directory, ".tasks/0001-review.md"), task(id, "INTERACTIVE,review-independent"));
+    await writeFile(join(directory, ".tasks/0002-control.md"), task("0002", "INTERACTIVE"));
+    await git("add", ".gitignore", ".agentic/config.json", ".tasks");
+    await git("commit", "-qm", "fixture");
+    const view = await json("tasks", "inspect", "--all", "--include", "policy");
+    assert.ok(view.complete);
+    const [tagged, control] = view.tasks;
+    assert.equal(control.policy.requirements.assurance, "self-check");
+    assert.equal(control.policy.requirements.independentReview, false);
+    assert.equal(tagged.policy.risk, "medium");
+    assert.equal(tagged.policy.requirements.independentReview, true);
+    assert.equal(tagged.policy.requirements.reviewLevel, "independent");
+    assert.equal(tagged.policy.requirements.assurance, "independent");
+    for (const actor of ["writer", "inspector"]) {
+      assert.equal((await cli("agent", "register", "--id", actor, "--platform", "codex", "--model", "fixture")).exitCode, 0);
+    }
+    const gate = () => json("task", "gate", id);
+    const work = (actor: string) => json("work", id, "--owner", actor, "--target", "codex");
+    const done = () => cli("done", id, "--owner", "writer");
+    const commit = async (content: string) => {
+      await writeFile(join(directory, "sample.txt"), content);
+      await git("add", "sample.txt");
+      await git("commit", "-qm", content);
+      assert.equal((await cli("task", "verify", id, "--owner", "writer", "--profile", "all")).exitCode, 0);
+    };
+    const verdict = async (status: string) => {
+      const pkg = await work("inspector");
+      assert.equal(pkg.workerPackage.role, "review");
+      return json("work", "result", id, "--run-id", pkg.runId, "--owner", "inspector", "--role", "review",
+        "--status", status, ...(status === "completed" ? [] : ["--reason", "Fix sample.", "--finding", "Fix sample."]));
+    };
+    assert.equal((await cli("claim", id, "--owner", "writer")).exitCode, 0);
+    assert.equal((await gate()).nextRole, "verify");
+    await commit("first");
+    const pending = await gate();
+    assert.deepEqual(pending.policy, tagged.policy);
+    assert.equal(pending.nextRole, "review");
+    assert.equal((await done()).exitCode, 1);
+    assert.equal((await cli("work", id, "--owner", "writer", "--role", "review", "--target", "codex")).exitCode, 1);
+    assert.equal((await verdict("completed")).evidence.assuranceLevel, "independent");
+    assert.equal((await gate()).passed, true);
+    await commit("changed");
+    assert.equal((await gate()).nextRole, "review");
+    assert.equal((await done()).exitCode, 1);
+    const rejection = await verdict("changes_requested");
+    assert.equal(rejection.nextRole, "fix");
+    assert.equal((await gate()).nextRole, "fix");
+    const fix = await work("writer");
+    assert.equal(fix.workerPackage.handoff.fromRunId, rejection.result.runId);
+    await commit("repair");
+    const fixed = await json("work", "result", id, "--run-id", fix.runId, "--owner", "writer", "--role", "fix", "--status", "completed");
+    assert.equal(fixed.nextRole, "review");
+    await verdict("completed");
+    assert.equal((await done()).exitCode, 0);
+    await git("add", ".tasks/0001-review.md");
+    await git("commit", "-qm", "lifecycle");
+    assert.equal((await gate()).passed, true);
+    const receipt = JSON.parse((await cli("task", "receipt", id)).stdout);
+    assert.equal(receipt.status, "observed");
+    assert.equal(receipt.review.level, "independent");
+    assert.equal(receipt.review.status, "pass");
+  });
+});

@@ -3475,3 +3475,14 @@ the completion evidence set, including for foreign-task attribution.
 Replay completed tasks from their pinned set so a later review cannot
 change the original decision. Prior self-check completions without a
 pinned review keep their original semantics.
+
+## ADR-0178 - Require independent review by explicit opt-in
+
+The exact task tag `review-independent` sets a minimum assurance of
+`independent` through the shared resolver. Risk, resource routing,
+evidence requirements and review budgets keep their existing inputs.
+A budget decision cannot replace the required verdict. Older binaries
+can read the tag as an ordinary classification. Reject unknown and
+weaker passes for this tag while retaining the records and counting
+their cost. A client must inspect the actual policy before assigning
+work. Model diversity and launch permission stay with the client.

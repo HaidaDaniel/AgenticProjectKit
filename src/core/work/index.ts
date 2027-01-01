@@ -25,7 +25,7 @@ import {
   readTaskFrontierUsage,
   type TaskCompletionGateResult,
 } from "../tasks/gate.js";
-import { resolveTaskPolicy } from "../tasks/policy.js";
+import { resolveTaskPolicy, reviewMeetsExplicitFloor } from "../tasks/policy.js";
 import {
   asTaskReviewRecord,
   cleanupPreparedWorkerReview,
@@ -651,7 +651,7 @@ async function resolveLatestHandoff(
     if (!classified) continue;
     if (classified.kind === "review") {
       if (!isGateEligibleEvidence(record, agents) || record.reviewer !== record.agent
-        || (record.result === "pass" && record.agent === task.owner)) continue;
+        || (record.result === "pass" && (record.agent === task.owner || !reviewMeetsExplicitFloor(task, record.assuranceLevel)))) continue;
       const review = asTaskReviewRecord(record);
       if (review) reviews.push(review);
     }

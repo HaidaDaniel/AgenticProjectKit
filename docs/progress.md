@@ -4,6 +4,11 @@
 
 [The v0.6.15 plan](delivery/v0.6.15.md) starts at 0519. A disposable test on v0.6.14 and v0.6.9 reproduced a current optional objection followed by a passing gate and successful completion. The required-review control refused completion. 0519 reproduced exit 1 on the unchanged v0.6.14 CLI at integration commit `580edae`. The self-check gate passed with a null verdict and done exited 0. The required control returned fix and done exited 1. Both now refuse completion in the unchanged regression. Independent review also reproduced a lost objection when its author took ownership. The correction retains that objection across release and reclaim. A second counterexample with unchanged content across verification epochs now requires a fresh pass. See [the repair rule](task-system.md#independent-review). ADR-0176 supersedes the former external W3 prerequisite.
 
+0519 passed independent review and the owner gate at `d1ada80`, followed
+by lifecycle commit `2b1d84d`. 0520 adds the explicit
+[`review-independent` requirement](task-system.md#independent-review)
+and a medium-risk worker cycle with an untagged control.
+
 ## P1 · Repository relocation after v0.6.14
 
 [0531](../.tasks/0531-migrate-repository-identity-after-a-full-move-f05.md)

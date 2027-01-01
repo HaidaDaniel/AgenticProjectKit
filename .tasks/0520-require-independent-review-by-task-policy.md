@@ -1,7 +1,7 @@
 # Task 0520 - Allow an explicit independent review requirement on ordinary tasks
 
-State: todo
-Owner: none
+State: doing
+Owner: codex-615-owner
 Mode: maintenance
 Lane: maintenance
 Scope: tasks,policy,review
