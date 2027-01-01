@@ -2,7 +2,7 @@ import { renderScopeAttribution } from "./attribution.js";
 import { readDiagnosticSnapshot } from "./diagnostics.js";
 import { relative } from "node:path";
 import { listAgents, } from "../agents/index.js";
-import { allTaskFiles, assessCompletionGitTree, assessTaskContractPin, captureTaskScope, captureTaskEvidenceSubject, currentTaskAttributionApproval, evaluateTaskDependencyAdmission, findTaskFile, getTaskVerification, loadTaskFile, normalizeRepoPath, proveTaskCompletionOwner, readTaskBaseline, readMergedTaskBaselineHistory, readTaskBaselineLocations, sameEvidenceCandidate, validatePinnedCommitProvenance, verifyTaskFileScope, } from "./index.js";
+import { allTaskFiles, assessCompletionGitTree, assessTaskContractPin, captureTaskScope, captureTaskEvidenceSubject, localTaskInputWarnings, currentTaskAttributionApproval, evaluateTaskDependencyAdmission, findTaskFile, getTaskVerification, loadTaskFile, normalizeRepoPath, proveTaskCompletionOwner, readTaskBaseline, readMergedTaskBaselineHistory, readTaskBaselineLocations, sameEvidenceCandidate, validatePinnedCommitProvenance, verifyTaskFileScope, } from "./index.js";
 import { compareTaskEvidenceFreshness, validCompletionExclusions, readTaskEvidenceWithSources, } from "./evidence.js";
 import { assessTaskHumanDecisions, assessTaskReviews, listTaskHumanDecisions, listTaskReviews, MAX_HUMAN_REVIEW_GRANT_PASSES, TASK_DECISION_RESOLVED_BLOCKER, } from "./review.js";
 import { MAX_EFFECTIVE_REVIEW_PASSES, resolveTaskPolicy, } from "./policy.js";
@@ -372,7 +372,10 @@ export async function evaluateTaskCompletionGate(options) {
             : readDiagnosticSnapshot(options.rootDirectory, options.taskDirectory, (diagnosticSnapshot) => (evaluateTaskCompletionGate({ ...options, diagnosticSnapshot })));
     }
     const candidate = await captureTaskCompletionCandidate(options);
-    return evaluateCompletionGateForCandidate(options, candidate, { blockers: [], diagnostics: [] });
+    return evaluateCompletionGateForCandidate(options, candidate, {
+        blockers: [],
+        diagnostics: await localTaskInputWarnings(options.rootDirectory, candidate.task, candidate.baseline, candidate.changedFiles, options.diagnosticSnapshot),
+    });
 }
 /**
  * 0364: Honor committed completion-deduplication recovery records. A crash

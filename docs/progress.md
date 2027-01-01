@@ -28,6 +28,15 @@ files, recovery after commit and historical replay. Independent review also
 found a collapsed ignored repository and false positives for progress notes
 and unrelated names containing a backslash. The regression covers all three.
 
+### 0514 · Warnings instead of the 0511 refusal
+
+A recheck found that the 0511 refusal blocked tasks with `node_modules`,
+`dist` or `.env` inside allowed paths, and any check that writes ignored
+output there. All of these completed in v0.6.13. The operator approved a
+warning instead. Verification, the live gate and `done` now name such files
+without blocking. The regression covers ignored, generated, untracked,
+modified and deleted files.
+
 ### 0512 · Local qualification
 
 The previous local candidate was `da77e82`. At integrated stage `ccd7585`,

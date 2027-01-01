@@ -52,6 +52,7 @@ import {
   buildTaskFileName,
   captureTaskBaseline,
   captureTaskEvidenceSubject,
+  localTaskInputWarnings,
   captureTaskScope,
   captureTaskCompletionCandidate,
   createTask,
@@ -25629,94 +25630,104 @@ test("0513 home recapture has a single retry and rejects mixed and incomplete ob
   });
 });
 
-test("0511 hidden in-scope files cannot prove a clean completion", { timeout: 120_000 }, async () => {
-  for (const kind of ["ignored", "untracked", "modified", "deleted"] as const) {
+test("0514 local files outside the commit warn without blocking completion", { timeout: 180_000 }, async () => {
+  for (const kind of ["ignored", "generated", "untracked", "modified", "deleted", "clean"] as const) {
     await withTempDirectory(async directory => {
       const git = (...args: string[]) => execFileAsync("git", args, { cwd: directory });
-      const file = "src/hidden.ts", path = join(directory, file);
       await setupDoneTaskRepository(directory);
       const card = ".tasks/0007-gated-done-task.md";
       await writeTaskFile(join(directory, card), {
         ...TASK, risk: "low", tags: [], dependsOn: [], forbiddenFiles: [],
-        allowedFiles: [kind === "modified" ? file : "src/**"],
-        verificationCommands: ["pass"],
+        allowedFiles: ["src/**"], verificationCommands: ["pass"],
       });
-      await writeFile(join(directory, ".gitignore"), ".agentic/\nother/\n" + (kind === "ignored" ? "src/\n" : ""));
+      await writeFile(join(directory, ".gitignore"), ".agentic/\nother/\nnode_modules/\ndist/\n");
+      const local = join(directory, "src/local.ts");
       if (kind === "modified" || kind === "deleted") {
-        await writeFile(path, "old\n");
-        await git("add", file);
+        await writeFile(local, "old\n");
+        await git("add", "src/local.ts");
       }
       await git("add", ".gitignore", card);
       await git("commit", "-qm", "scope");
       await mkdir(join(directory, "other"));
       await writeFile(join(directory, "other/unrelated"), "ignored\n");
-      await writeFile(join(directory, "unrelated"), "before\n");
-      if (kind === "deleted") await unlink(path);
-      else if (kind !== "ignored") await writeFile(path, "implementation\n");
+      if (kind === "deleted") await unlink(local);
+      if (kind === "untracked" || kind === "modified") await writeFile(local, "unrelated work\n");
+      if (kind === "ignored") {
+        await mkdir(join(directory, "src/node_modules/x"), { recursive: true });
+        for (const name of ["a.js", "b.js"]) await writeFile(join(directory, "src/node_modules/x", name), "");
+      }
       const options = { rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "codex-owner" };
       await claimTask(options);
-      if (kind === "ignored") await writeFile(path, "implementation\n");
-      let calls = 0;
-      const verify = () => verifyTask({ ...options, runCommand: async () => { calls++; return 0; } });
-      const blocked = await verify();
-      assert.equal(blocked.passed, false, kind);
-      assert.equal(calls, 0);
-      assert.match(blocked.diagnostics.join(" "), /src\/hidden\.ts/);
-      assert.equal((await evaluateTaskCompletionGate(options)).passed, false);
-      await assert.rejects(doneTask(options), /gate/i);
-      assert.equal((await readTaskEvidence(directory, options.taskId)).some(r => r.type === "completion"), false);
-      await git("add", "-f", "--", file);
-      await git("commit", "-qm", "include implementation");
-      if (kind === "ignored") {
-        const result = await verifyTask({ ...options, runCommand: async () => {
-          await writeFile(join(directory, "src/late.ts"), "late\n");
-          return 0;
-        } });
-        assert.equal(result.passed, false);
-        await unlink(join(directory, "src/late.ts"));
-        assert.equal((await evaluateTaskCompletionGate(options)).passed, false);
-      }
-      assert.equal((await verify()).passed, true, kind);
-      assert.equal(calls, 1);
-      if (kind === "ignored") {
-        await writeFile(join(directory, "src/late.ts"), "late\n");
-        const gate = await evaluateTaskCompletionGate(options);
-        assert.equal(gate.passed, false);
-        assert.match(gate.diagnostics.join(" "), /src\/late\.ts/);
-        await assert.rejects(doneTask(options), /gate/i);
-        await unlink(join(directory, "src/late.ts"));
-      }
-      await doneTask(options);
-      await writeFile(join(directory, "src/later.ts"), "after\n");
-      assert.equal((await evaluateTaskCompletionGate(options)).passed, true, kind);
-      assert.equal(await readFile(join(directory, "unrelated"), "utf8"), "before\n");
+      await writeFile(join(directory, "src/work.ts"), "work\n");
+      await git("add", "src/work.ts");
+      await git("commit", "-qm", "work");
+
+      const warnings = (messages: readonly string[]) => messages.filter(message => message.startsWith("Warning: "));
+      const expected = kind === "clean" ? undefined
+        : kind === "ignored" ? '"src/node_modules/"'
+          : kind === "generated" ? '"src/dist/"' : '"src/local.ts"';
+      const check = (messages: readonly string[], stage: string) => {
+        const found = warnings(messages);
+        assert.equal(found.length, expected ? 1 : 0, `${kind} ${stage}: ${found.join(" ")}`);
+        if (expected) assert.ok(found[0].includes(expected), `${kind} ${stage}: ${found[0]}`);
+      };
+      const verified = await verifyTask({ ...options, runCommand: async () => {
+        if (kind === "generated") {
+          await mkdir(join(directory, "src/dist"), { recursive: true });
+          await writeFile(join(directory, "src/dist/out.js"), "");
+        }
+        return 0;
+      } });
+      assert.equal(verified.passed, true, kind);
+      check(verified.diagnostics, "verify");
+      const gate = await evaluateTaskCompletionGate(options);
+      assert.equal(gate.passed, true, kind);
+      check(gate.diagnostics, "gate");
+      const emitted: string[] = [];
+      assert.equal((await doneTask({ ...options, onCompletionWarning: message => emitted.push(message) })).state, "done");
+      check(emitted, "done");
+      const replay = await evaluateTaskCompletionGate(options);
+      assert.equal(replay.passed, true, kind);
+      assert.deepEqual(warnings(replay.diagnostics), []);
     });
   }
 });
 
-test("0511 ignored directories cannot hide allowed descendants and progress stays bookkeeping", async () => {
+test("0514 local input warnings are bounded, path-accurate and survive a listing failure", async () => {
   await withTempDirectory(async directory => {
     const { options, git } = await setupDiagnosticRepo(directory, 1);
     const baseline = await readTaskBaseline(directory, options.taskId);
     assert.ok(baseline);
     const { task } = await loadTaskFile(join(directory, ".tasks/0001-snapshot.md"));
-    const capture = (pattern: string) => captureTaskEvidenceSubject(
-      directory, { ...task, allowedFiles: [pattern] }, [],
-      { ...baseline, dirtyFiles: { ...baseline.dirtyFiles, "docs/progress.md": "already-dirty" } },
-      { allowUnresolvedLineage: true },
+    const warn = (pattern: string, root = directory) => localTaskInputWarnings(
+      root, { ...task, allowedFiles: [pattern] },
+      { ...baseline, dirtyFiles: { ...baseline.dirtyFiles, "docs/progress.md": "already-dirty" } }, [],
     );
+    await appendFile(join(directory, ".gitignore"), "docs/progress.md\nsrc/inner/\n*.tmp\n");
     await mkdir(join(directory, "docs"));
     await writeFile(join(directory, "docs/progress.md"), "local notes");
-    await capture("docs/progress.md");
-    await appendFile(join(directory, ".gitignore"), "docs/progress.md\nsrc/\n");
-    await capture("docs/**");
+    assert.deepEqual(await warn("docs/**"), []);
+
     const nested = join(directory, "src/inner");
     await git("init", "--quiet", nested);
     await writeFile(join(nested, "input.ts"), "local input");
-    if (process.platform !== "win32") await writeFile(join(directory, "src/x\\y.tmp"), "unrelated");
-    await capture("src/*.md");
     for (const pattern of ["src/inner/input.ts", "src/inner/*.ts", "src/**/input.ts"]) {
-      await assert.rejects(capture(pattern), /src\/inner\/.*ignored by Git/, pattern);
+      assert.match((await warn(pattern)).join(" "), /"src\/inner\/"/, pattern);
     }
+    assert.deepEqual(await warn("src/*.md"), []);
+    if (process.platform !== "win32") {
+      await writeFile(join(directory, "src/x\\y.tmp"), "unrelated");
+      assert.deepEqual(await warn("src/x/*.tmp"), []);
+    }
+
+    await mkdir(join(directory, "many"));
+    for (let index = 0; index < 8; index += 1) await writeFile(join(directory, `many/${index}.tmp`), "");
+    const [message, ...rest] = await warn("many/**");
+    assert.deepEqual(rest, []);
+    assert.match(message, /ignores 8 path\(s\)/);
+    assert.match(message, /and 3 more/);
+    assert.equal(message.match(/many\//g)?.length, 5);
+
+    assert.match((await warn("src/**", join(directory, "missing"))).join(" "), /could not be listed/);
   });
 });

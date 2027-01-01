@@ -14,6 +14,7 @@ import {
   assessTaskContractPin,
   captureTaskScope,
   captureTaskEvidenceSubject,
+  localTaskInputWarnings,
   currentTaskAttributionApproval,
   evaluateTaskDependencyAdmission,
   findTaskFile,
@@ -630,7 +631,12 @@ export async function evaluateTaskCompletionGate(options: {
       ));
   }
   const candidate = await captureTaskCompletionCandidate(options);
-  return evaluateCompletionGateForCandidate(options, candidate, { blockers: [], diagnostics: [] });
+  return evaluateCompletionGateForCandidate(options, candidate, {
+    blockers: [],
+    diagnostics: await localTaskInputWarnings(
+      options.rootDirectory, candidate.task, candidate.baseline, candidate.changedFiles, options.diagnosticSnapshot,
+    ),
+  });
 }
 
 interface HistoricalGateContext {

@@ -556,19 +556,17 @@ Claim publication writes the task state before the baseline and appends the base
 
 Claiming a task records a baseline in `.agentic/task-baselines.jsonl`: HEAD when available, dirty-file fingerprints, task file, material task-contract hash, and workflow bookkeeping paths. Before a mutable claim, APK rejects another `doing` or `review` task in the same checkout with guidance to release it first or use `apk workspaces prepare`. `blocked`, `todo`, `done`, and `canceled` tasks do not hold that mutable slot. APK does not commit, stash, reset, or silently force a switch. Later scope verification compares committed, working-tree, new, deleted, and renamed paths against that baseline. Unchanged pre-claim dirty files are reported as `preExistingFiles` and excluded from violations; edits after claim are attributed to the task. Task/evidence/run/agent/session/review bookkeeping paths, including the transient `.agentic/evidence.append.lock`, are excluded explicitly. A non-Git baseline without explicit candidate paths remains `comparisonKnown=false`; diagnostic checks may run, but their PASS cannot satisfy the gate. Explicit non-Git callers may provide changed paths for fingerprinted comparison.
 
-For a claimed Git task in doing or review, APK also checks whether any
-allowed path is still dirty and excluded as pre-existing, or is an ignored
-untracked file. Such a path could make a check pass without being in the
-commit. Candidate capture refuses it before and after verification, at the
-live gate and again during completion. Ownership does not change. Leave
-unrelated work alone and use a clean checkout. For intended deliverables,
-review the ignore rules and commit only the intended changes, then verify
-again. Keep generated output away from allowed source paths. Even an
-unrelated ignored file under a broad allowed pattern can block capture.
-If Git reports an ignored nested repository only as a directory, an
-overlapping allowed pattern blocks capture because its contents are unknown.
-Outside-scope inputs, bookkeeping and files created and removed during a
-command are outside this check. Older completions retain historical replay.
+For a claimed Git task in doing or review, APK also warns about local files
+in allowed paths that the commit does not include: paths changed before the
+claim and still uncommitted, and paths ignored by Git. A check can pass
+because of such a file. The warning appears after `task verify`, in the live
+`task gate` and after `done`. It names up to five paths per case and does not
+block or change ownership. An ignored directory such as `node_modules/` is
+named once and its contents are not inspected. Commit any deliverable and
+verify again. Use a clean checkout when the result must not depend on local
+files. Paths outside the allowed files, bookkeeping and files that a command
+creates and removes are not reported. Receipts do not carry the warning.
+See ADR-0175.
 
 When a long-lived task's bounded lineage becomes unusable, its owner may run `apk task epoch <task-id> --owner <agent-id> --reason <text>`. This writes a new `phase: epoch` record with a stable epoch ID, predecessor baseline and epoch links, contract hash, and carried-forward candidate identity. Verify, gate, review, status, and provenance select the new anchor. Older evidence remains in the append-only history and becomes stale because its baseline subject differs. Linear recovery carries every historically touched path and newly owned worktree path, including paths later restored or deleted. Carried files stay attributed at the new anchor and still have to fit the task contract. Active ownership, an explicit reason, a stable Git and index snapshot, and the pinned contract or an exact approved amendment are required. Tasks without epochs continue to use earliest-claim behavior.
 

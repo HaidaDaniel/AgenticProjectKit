@@ -7155,44 +7155,52 @@ export async function currentTaskAttributionApproval(options) {
         diagnosticSnapshot: options.diagnosticSnapshot,
     }).then((approval) => ({ ...approval, evidenceId: record.id }));
 }
-/** An excluded file can satisfy a check locally while being absent from
- * the commit. Keep ownership unchanged and refuse to certify that input. */
-async function rejectHiddenTaskInputs(root, task, baseline, attributed, snapshot) {
+const MAX_NAMED_LOCAL_INPUTS = 5;
+function nameLocalInputs(paths) {
+    const more = paths.length - MAX_NAMED_LOCAL_INPUTS;
+    return paths.slice(0, MAX_NAMED_LOCAL_INPUTS).map((path) => JSON.stringify(path)).join(", ")
+        + (more > 0 ? ` and ${more} more` : "");
+}
+/** A local file can satisfy a check while being absent from the commit.
+ * Dependencies and build output do so routinely, so name these files
+ * without blocking or changing ownership (ADR-0175). Never throws. */
+export async function localTaskInputWarnings(root, task, baseline, attributed, snapshot) {
+    if (baseline?.repository !== "git" || (task.state !== "doing" && task.state !== "review"))
+        return [];
     const patterns = task.allowedFiles.map(patternToRegex);
     const allowed = (path) => path !== "docs/progress.md"
-        && patterns.some(pattern => pattern.test(path)) && !isBookkeepingPath(path, baseline);
-    const included = new Set(attributed);
-    const inherited = new Set(Object.keys(baseline.dirtyFiles).filter(path => !included.has(path) && allowed(path)));
-    if (inherited.size) {
+        && patterns.some((pattern) => pattern.test(path)) && !isBookkeepingPath(path, baseline);
+    const warnings = [];
+    try {
+        const included = new Set(attributed);
+        const inherited = new Set(Object.keys(baseline.dirtyFiles).filter((path) => !included.has(path) && allowed(path)));
         // Matching the pre-claim fingerprint alone is insufficient. The owner
         // may already have committed those exact bytes.
-        const dirty = (await listGitChangedFiles(root, snapshot)).find(path => inherited.has(path));
-        if (dirty)
-            throw new Error(`In-scope file ${JSON.stringify(dirty)} was dirty before claim and is still uncommitted. Preserve unrelated work and verify from a clean checkout.`);
-    }
-    // Use literal directories to narrow Git's traversal. APK's own matcher
-    // decides membership, including patterns that differ from Git wildmatch.
-    const roots = new Set(task.allowedFiles.map(pattern => {
-        const path = normalizeRepoPath(pattern);
-        if (!path.includes("*"))
-            return path;
-        const prefix = path.slice(0, path.indexOf("*"));
-        return prefix.slice(0, prefix.lastIndexOf("/") + 1) || ".";
-    }));
-    for (const batch of gitPathspecBatches(roots.has(".") ? ["."] : [...roots])) {
-        const ignored = await gitPaths(root, [
-            "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--",
-            ...batch.map(path => `:(literal)${path}`),
-        ]);
-        // Git can collapse an ignored nested repository to its directory even
-        // for a literal file pathspec. Avoid treating that as an empty result.
-        // Match raw Git names first. On Unix a backslash can be a filename byte.
-        const hidden = ignored.find(path => path.endsWith("/")
-            ? task.allowedFiles.some(pattern => taskPathPatternsOverlap(pattern, path + "**"))
+        const dirty = inherited.size
+            ? (await listGitChangedFiles(root, snapshot)).filter((path) => inherited.has(path))
+            : [];
+        if (dirty.length) {
+            warnings.push(`Warning: the commit does not include ${dirty.length} allowed path(s) changed before the claim and still uncommitted: ${nameLocalInputs(dirty)}. Commit any that belong to this task and verify again; leave unrelated work alone.`);
+        }
+        // "matching" reports a directory such as node_modules once and avoids
+        // walking it. Optional locks would refresh the index inside a snapshot.
+        const ignored = (await gitPaths(root, [
+            "--no-optional-locks", "status", "--porcelain=v1", "-z", "--no-renames",
+            "--ignore-submodules=all", "--untracked-files=all", "--ignored=matching",
+        ])).filter((entry) => entry.startsWith("!! ")).map((entry) => entry.slice(3));
+        // Contents of an ignored directory are unknown, so compare it by overlap.
+        const hidden = ignored.filter((path) => path.endsWith("/")
+            ? !isBookkeepingPath(path, baseline)
+                && task.allowedFiles.some((pattern) => taskPathPatternsOverlap(pattern, `${path}**`))
             : allowed(path));
-        if (hidden)
-            throw new Error(`In-scope file ${JSON.stringify(hidden)} is ignored by Git. Verify from a clean checkout or track the intended deliverable before verifying again.`);
+        if (hidden.length) {
+            warnings.push(`Warning: Git ignores ${hidden.length} path(s) overlapping the allowed files, so the commit does not include them: ${nameLocalInputs(hidden)}. This is normal for dependencies and build output. If one is a deliverable, track it and verify again.`);
+        }
     }
+    catch {
+        warnings.push("Warning: local files missing from the commit could not be listed. Inspect git status --ignored before relying on this result.");
+    }
+    return warnings;
 }
 export async function captureTaskEvidenceSubject(rootDirectory, task, changedFiles, baseline, options = {}) {
     rejectGitAuthorityOverrides(options.diagnosticSnapshot !== undefined);
@@ -7386,9 +7394,6 @@ export async function captureTaskEvidenceSubject(rootDirectory, task, changedFil
         throw new TaskGitComparisonError(["baseline lineage"], new Error(afterLineageCheck));
     }
     await rejectHiddenStagedPath();
-    if (isGit && baseline?.repository === "git" && (task.state === "doing" || task.state === "review")) {
-        await rejectHiddenTaskInputs(rootDirectory, task, baseline, normalizedChangedFiles, options.diagnosticSnapshot);
-    }
     if (stagedSubjectSnapshot) {
         const finalStagedPaths = [];
         for (const batch of gitPathspecBatches([...candidateFiles, taskFile])) {
@@ -8483,10 +8488,11 @@ async function verifyAdmittedTask(options) {
         catch (error) {
             errorMessage = error instanceof Error ? error.message : String(error);
         }
-        return { scope, subjectAfter, errorMessage };
+        const localInputs = await localTaskInputWarnings(options.rootDirectory, task, baseline, scope.changedFiles, snapshot);
+        return { scope, subjectAfter, errorMessage, localInputs };
     });
     const afterSnapshot = afterCapture.scope;
-    diagnostics.push(...afterSnapshot.diagnostics);
+    diagnostics.push(...afterSnapshot.diagnostics, ...afterCapture.localInputs);
     let afterSubject;
     if (afterCapture.errorMessage || !afterCapture.subjectAfter) {
         diagnostics.push(afterCapture.errorMessage ?? "Task evidence subject capture failed.");

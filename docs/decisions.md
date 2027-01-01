@@ -3423,3 +3423,15 @@ file contents or transfer ownership. A clean commit containing pre-claim
 bytes does not trigger the guard. Keep the existing candidate hash and
 historical completion rules. This check observes capture boundaries and
 does not isolate command execution.
+
+## ADR-0175 - Warn about local inputs instead of refusing the candidate
+
+This replaces the refusal in ADR-0174, which was never published. Ignored
+dependencies, build output and APK's own audit report commonly sit inside
+allowed paths. Refusing them blocked ordinary tasks, and a clean checkout did
+not help when the check itself writes ignored output. Verification, the live
+gate and completion now name these paths in a bounded warning. Ownership,
+candidate identity and historical replay are unchanged. If the listing fails,
+the warning says so and the gate continues. The remaining risk is accepted: a
+completion can still rely on a file that is missing from its commit, and the
+receipt does not show it.
