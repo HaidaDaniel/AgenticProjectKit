@@ -1,6 +1,6 @@
 # Task 0505 - Freeze and qualify the local v0.6.14 candidate
 
-State: doing
+State: done
 Owner: codex-freeze-0505
 Mode: maintenance
 Lane: maintenance
