@@ -310,7 +310,8 @@ configured path. It reports missing configuration explicitly, warns when refs
 use different task directories, and treats a resolved task directory that is
 absent or not a tree in a compared commit as an incomplete inventory with a
 diagnostic naming the ref and directory. An existing directory with no task
-cards remains a complete empty inventory. It exits nonzero for invalid or
+cards remains a complete empty inventory. A different declared APK pin is
+reported once for the source and does not make equal cards collide. It exits nonzero for invalid or
 unavailable configuration, absent task directories, stale refs,
 incomplete/uncertain scans, shallow history or a ref that moves during the
 read. It never fetches, checks out, claims or changes the active build.

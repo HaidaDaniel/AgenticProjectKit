@@ -62,8 +62,11 @@ cards are reported as missing, never as an unused ID), contract hash (lifecycle
 state/owner/notes excluded), state, dependencies/outcome requirements, project
 and declared APK pin. Differences on a strict ancestor/descendant pair are
 classified as harmless `ancestry-lag`; differing contracts, states or
-dependencies on diverged/unrelated branches, project mismatch, or a different
-declared APK pin are actionable collisions. `remoteFreshness` is always
+dependencies on diverged/unrelated branches or a project mismatch are
+actionable collisions. A different declared APK pin belongs to the whole
+source: it sets `pinMismatch`, `hasActionableCollisions` and one warning, and
+stays listed in `fieldsDiffering`, but does not make equal cards collide.
+`remoteFreshness` is always
 `unknown`: a local tracking ref does not prove remote branch state.
 
 Missing objects, shallow history, a ref that moves during the scan, invalid or

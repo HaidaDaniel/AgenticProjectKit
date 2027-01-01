@@ -548,9 +548,11 @@ export function compareTaskBranches(
         if (differing.length === 0) continue;
         const relation = relationForPair(a.ref, b.ref);
         const lag = relation?.relation === "left-ancestor" || relation?.relation === "right-ancestor" || relation?.relation === "same";
-        const hard = differing.filter((field) => field === "declaredApkPin" || field === "project");
+        // The pin belongs to the source, not the card. Report it once through
+        // pinMismatch so real card conflicts stay visible after a version bump.
+        const projectDiffers = differing.includes("project");
         const soft = differing.filter((field) => field !== "declaredApkPin" && field !== "project");
-        if (hard.length > 0 || (!lag && soft.length > 0)) {
+        if (projectDiffers || (!lag && soft.length > 0)) {
           actionable = true;
           reasons.push(`${a.ref} vs ${b.ref} (${relation?.relation ?? "unknown"}): ${differing.join(", ")} differ.`);
         } else if (soft.length > 0) {
@@ -560,7 +562,7 @@ export function compareTaskBranches(
     }
     const classification: BranchTaskComparison["classification"] = actionable
       ? "collision"
-      : fieldsDiffering.length > 0 && !(missingIn.length > 0 && sides.length < 2)
+      : fieldsDiffering.some((field) => field !== "declaredApkPin")
         ? "ancestry-lag"
         : missingIn.length > 0
           ? "missing"

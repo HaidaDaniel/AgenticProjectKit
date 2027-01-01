@@ -6,6 +6,13 @@ Tasks 0506 and 0507 cover superseded optional reviews in receipts and APK pin
 noise in branch comparison. See the [handoff](handoff/v0614-corrections.md).
 The earlier local freeze does not contain these fixes.
 
+### 0507 · APK pin differences
+
+A different declared APK pin no longer turns equal cards into collisions. The
+result still reports the difference for the whole source. The new regression
+failed before the fix and passed afterward. It covers related and diverged
+refs, three sources, a real contract conflict and different projects.
+
 ### 0506 · Superseded optional reviews
 
 A completed task now verifies when its optional review covers an earlier

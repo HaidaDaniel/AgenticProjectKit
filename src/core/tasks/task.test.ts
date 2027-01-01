@@ -25345,3 +25345,67 @@ test("0506 receipts ignore superseded optional reviews without relaxing required
     });
   }
 });
+
+test("0507 branch comparison reports an APK pin difference once without marking equal cards", { timeout: 60_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    const git = async (...args: string[]) => (await execFileAsync("git", args, { cwd: directory })).stdout.trim();
+    await git("init", "--quiet");
+    await git("config", "user.email", "codex@example.test");
+    await git("config", "user.name", "Codex");
+    await mkdir(join(directory, ".agentic"), { recursive: true });
+    await mkdir(join(directory, ".tasks"), { recursive: true });
+    const base: ProjectTask = {
+      ...TASK, state: "todo", owner: "none", risk: "low", tags: [], dependsOn: [],
+      allowedFiles: ["src/**"], forbiddenFiles: [], verificationCommands: ["true"],
+    };
+    const write = (id: string, patch: Partial<ProjectTask> = {}) => (
+      writeTaskFile(join(directory, `.tasks/${id}-card.md`), { ...base, id, title: `Card ${id}`, ...patch })
+    );
+    const commit = async (branch: string, version: string, projectName = "Alpha") => {
+      await writeFile(join(directory, ".agentic/config.json"), JSON.stringify({ projectName }));
+      await writeFile(join(directory, "package.json"), JSON.stringify({ name: "agentic-project-kit", version }));
+      await git("add", ".");
+      await git("commit", "--quiet", "-m", branch);
+      return { ref: `refs/heads/${branch}`, expect: await git("rev-parse", "HEAD") };
+    };
+    await git("checkout", "--quiet", "-b", "old");
+    for (const id of ["0001", "0002", "0003"]) await write(id);
+    const old = await commit("old", "0.6.13");
+
+    await git("checkout", "--quiet", "-b", "new");
+    await write("0002", { state: "done", owner: "agent-a" });
+    const next = await commit("new", "0.6.14");
+
+    await git("checkout", "--quiet", "-b", "side", old.expect);
+    await write("0003", { goal: "Independent contract with the same id." });
+    const side = await commit("side", "0.6.12");
+
+    await git("checkout", "--quiet", "-b", "foreign", old.expect);
+    const foreign = await commit("foreign", "0.6.13", "Beta");
+
+    const classes = (result: ReturnType<typeof compareTaskBranches>) => (
+      Object.fromEntries(result.tasks.map((task) => [task.taskId, task.classification]))
+    );
+    const related = compareTaskBranches(directory, [old, next]);
+    assert.equal(related.complete, true);
+    assert.deepEqual(classes(related), { "0001": "same", "0002": "ancestry-lag", "0003": "same" });
+    assert.equal(related.collisions.length, 0);
+    assert.equal(related.pinMismatch, true);
+    assert.equal(related.hasActionableCollisions, true);
+    assert.equal(related.warnings.filter((warning) => /APK pin differs/.test(warning)).length, 1);
+    for (const task of related.tasks) assert.ok(task.fieldsDiffering.includes("declaredApkPin"));
+    assert.match(renderBranchComparison(related), /Actionable collisions: 0 \(declared APK pin differs\)/);
+
+    const diverged = compareTaskBranches(directory, [next, side]);
+    assert.deepEqual(classes(diverged), { "0001": "same", "0002": "collision", "0003": "collision" });
+    assert.ok(diverged.tasks.find((task) => task.taskId === "0003")?.reasons.some((reason) => /contract/.test(reason)));
+    assert.deepEqual(diverged.collisions.map((task) => task.taskId), ["0002", "0003"]);
+
+    const three = compareTaskBranches(directory, [old, next, side]);
+    assert.deepEqual(classes(three), { "0001": "same", "0002": "collision", "0003": "collision" });
+
+    const projects = compareTaskBranches(directory, [old, foreign]);
+    assert.equal(projects.pinMismatch, false);
+    assert.equal(projects.collisions.length, 3);
+  });
+});

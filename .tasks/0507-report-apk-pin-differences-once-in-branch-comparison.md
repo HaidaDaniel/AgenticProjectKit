@@ -1,7 +1,7 @@
 # Task 0507 - Report APK pin differences once in branch comparison
 
-State: todo
-Owner: none
+State: doing
+Owner: claude-0614-fix
 Mode: maintenance
 Lane: maintenance
 Scope: tasks,comparison
