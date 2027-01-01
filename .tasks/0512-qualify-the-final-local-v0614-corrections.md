@@ -1,6 +1,6 @@
 # Task 0512 - Qualify the final local v0.6.14 corrections
 
-State: doing
+State: done
 Owner: codex-0614-final
 Mode: maintenance
 Lane: maintenance
