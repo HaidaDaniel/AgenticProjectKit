@@ -38,7 +38,11 @@ candidate that matches only the superseded review.
 
 ## Local v0.6.14 freeze
 
-Task 0505 prepares the [local candidate](releases/v0.6.14.md) from 0502–0504.
+Task 0509 prepares the [local candidate](releases/v0.6.14.md) from 0502–0504
+and 0506–0508. It replaces the unpublished 0505 candidate `3663261`, whose
+qualification records stay in the Git common directory.
+
+Task 0505 prepared the first candidate from 0502–0504.
 The two focused receipt tests and documentation consistency check passed
 with package version 0.6.14. The full verification and review records belong
 to the exact candidate outside the package. Keep v0.6.13 as the installation

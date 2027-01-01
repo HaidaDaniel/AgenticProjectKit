@@ -3311,8 +3311,9 @@ when task cards and lifecycle journals stay private. Add an opt-in, stdout-only
 It binds task id, contract hash, epoch/baseline, reviewed SHA, build identity,
 required check summaries, review level/status, gate status, lifecycle tip and
 known omissions, using explicit observed, unverified and unavailable states.
-Reviewed SHA comes from passing review evidence when present and otherwise the
-completion subject; build identity comes only from verification evidence, so a
+After completion, the candidate SHA comes only from the completion subject, because a
+review of uncommitted work can name an earlier commit (amended by task 0508). The review
+SHA is reported separately; build identity comes only from verification evidence, so a
 current launcher is never proof of a historical build. A later HEAD with
 unchanged task content can validate contract identity while keeping the
 reviewed SHA historical and build identity unavailable.
