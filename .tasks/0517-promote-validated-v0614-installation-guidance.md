@@ -1,6 +1,6 @@
 # Task 0517 - Promote validated v0.6.14 installation guidance
 
-State: doing
+State: done
 Owner: codex-v0614-publication
 Mode: maintenance
 Lane: maintenance
