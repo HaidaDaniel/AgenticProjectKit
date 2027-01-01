@@ -20,12 +20,14 @@ Keep a source-wide APK pin difference from marking every shared task as a collis
 - docs/task-system.md
 - src/core/tasks/branch-comparison.ts
 - docs/cli-commands.md
+- docs/guides/branch-policy.md
 
 ## Files allowed to edit
 
 - src/core/tasks/branch-comparison.ts
 - src/core/tasks/task.test.ts
 - docs/cli-commands.md
+- docs/guides/branch-policy.md
 - docs/progress.md
 - dist/**
 
@@ -58,6 +60,7 @@ Keep a source-wide APK pin difference from marking every shared task as a collis
 ## Documentation updates
 
 - docs/cli-commands.md
+- docs/guides/branch-policy.md
 - docs/progress.md
 
 ## Notes
