@@ -6,6 +6,13 @@ Tasks 0506 and 0507 cover superseded optional reviews in receipts and APK pin
 noise in branch comparison. See the [handoff](handoff/v0614-corrections.md).
 The earlier local freeze does not contain these fixes.
 
+### 0506 · Superseded optional reviews
+
+A completed task now verifies when its optional review covers an earlier
+candidate. The new regression failed before the fix and passed afterward. It
+also covers a current optional review, a stale required review and an explicit
+candidate that matches only the superseded review.
+
 ## Local v0.6.14 freeze
 
 Task 0505 prepares the [local candidate](releases/v0.6.14.md) from 0502–0504.

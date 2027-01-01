@@ -51,12 +51,17 @@ export async function buildTaskCompletionReceipt(rootDirectory, taskDirectory, t
     const evidenceRead = await readTaskEvidenceWithSources(rootDirectory, task.id);
     const records = evidenceRead.records;
     const completion = completionRecord(records, task.id);
-    const review = reviewRecord(records, task.id);
+    const policy = resolveTaskPolicy(task);
+    const latestReview = reviewRecord(records, task.id);
+    // An optional review of an earlier candidate cannot identify or block the
+    // completed one. A required review always stays visible, even when stale.
+    const review = latestReview && completion && !policy.requirements.independentReview
+        && compareTaskEvidenceFreshness(latestReview, completion.subject).freshness !== "current"
+        ? undefined : latestReview;
     const baselineHistory = await readTaskBaselineHistory(rootDirectory, task.id);
     const authoritativeBaseline = completion
         ? baselineHistory.find((record) => record.baselineId === completion.subject.baselineId)
         : await readTaskBaseline(rootDirectory, task.id);
-    const policy = resolveTaskPolicy(task);
     const pin = await assessTaskContractPin(rootDirectory, task, authoritativeBaseline);
     const contractStatus = pin.mismatch ? "unverified" : "observed";
     const epoch = {

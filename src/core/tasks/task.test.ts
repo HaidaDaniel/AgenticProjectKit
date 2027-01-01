@@ -25267,3 +25267,81 @@ test("0613-0496 APK identities bind package content and receipts reject legacy o
     assert.equal(checkedCurrent.verified, false);
   });
 });
+
+test("0506 receipts ignore superseded optional reviews without relaxing required reviews", { timeout: 120_000 }, async () => {
+  // later: a commit follows the review. required: policy demands the review.
+  for (const { later, required } of [
+    { later: true, required: false }, { later: false, required: false }, { later: true, required: true },
+  ]) {
+    await withTempDirectory(async (directory) => {
+      const git = async (...args: string[]) => { await execFileAsync("git", args, { cwd: directory }); };
+      const sha = async () => (await execFileAsync("git", ["rev-parse", "HEAD"], { cwd: directory })).stdout.trim();
+      const commit = async (path: string, content: string) => {
+        await writeFile(join(directory, path), content);
+        await git("add", path);
+        await git("commit", "--quiet", "-m", path);
+        return sha();
+      };
+      await git("init", "--quiet");
+      await git("config", "user.email", "codex@example.test");
+      await git("config", "user.name", "Codex");
+      await mkdir(join(directory, ".agentic"), { recursive: true });
+      await mkdir(join(directory, ".tasks"), { recursive: true });
+      await mkdir(join(directory, "src"), { recursive: true });
+      await writeFile(join(directory, ".agentic/config.json"), JSON.stringify({ schemaVersion: 2, projectName: "Optional review", taskDirectory: ".tasks" }));
+      await writeFile(join(directory, ".gitignore"), ".agentic/\n.tasks/.apk.lock\n");
+      await writeTaskFile(join(directory, ".tasks/0007-review.md"), {
+        ...TASK, id: "0007", title: "Optional review fixture", state: "todo", owner: "none", risk: required ? "high" : "low", tags: [],
+        dependsOn: [], allowedFiles: ["src/**"], forbiddenFiles: [], verificationCommands: [],
+        verification: [{ id: "shell-check", type: "automated", required: true, environment: "local", profile: "report", command: "true", evidenceRef: "src/a.ts" }],
+      });
+      await git("add", ".gitignore", ".tasks/0007-review.md");
+      await git("add", "-f", ".agentic/config.json");
+      await git("commit", "--quiet", "-m", "initial");
+      for (const id of ["owner-a", "reviewer-a"]) await registerAgent(directory, { id, developer: "alice", platform: "opencode", model: "m1" });
+      const options = { rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" };
+      await claimTask(options);
+      let candidate = await commit("src/a.ts", "export const a = 1;\n");
+      const reviewed = candidate;
+      assert.equal((await verifyTask({ ...options, profile: "all" })).passed, true);
+      const prepared = await prepareTaskReview({ ...options, reviewer: "reviewer-a" });
+      await recordTaskReview({ ...options, reviewer: "reviewer-a", reviewRunId: prepared.reviewRunId, outcome: "pass" });
+      if (later) {
+        candidate = await commit("src/b.ts", "export const b = 1;\n");
+        assert.equal((await verifyTask({ ...options, profile: "all" })).passed, true);
+      }
+      const identity = await currentApkIdentity();
+      if (required) {
+        await assert.rejects(() => doneTask(options), /review/i);
+        const pending = await buildTaskCompletionReceipt(directory, ".tasks", "0007");
+        assert.equal(pending.status, "unverified");
+        assert.equal(pending.candidate.reviewedSha, reviewed);
+        assert.notEqual(pending.review.status, "pass");
+        assert.equal((await checkTaskCompletionReceipt(directory, pending, { revision: candidate, identity })).verified, false);
+        return;
+      }
+      await doneTask(options);
+      await git("add", ".tasks/0007-review.md");
+      await git("commit", "--quiet", "-m", "done lifecycle");
+      const tip = await sha();
+      const receipt = await buildTaskCompletionReceipt(directory, ".tasks", "0007");
+      assert.equal(receipt.status, "observed");
+      assert.equal(receipt.candidate.reviewedSha, candidate);
+      assert.equal(receipt.candidate.source, later ? "completion-subject" : "review-evidence");
+      assert.equal(receipt.review.status, "not-required");
+      assert.equal(receipt.review.reviewedSha, later ? null : candidate);
+      const explicit = await buildTaskCompletionReceipt(directory, ".tasks", "0007", { candidate });
+      for (const value of [receipt, explicit]) {
+        for (const revision of [candidate, tip]) {
+          const checked = await checkTaskCompletionReceipt(directory, value, { revision, identity });
+          assert.equal(checked.verified, true, checked.issues.join("; "));
+        }
+      }
+      if (later) {
+        const older = await buildTaskCompletionReceipt(directory, ".tasks", "0007", { candidate: reviewed });
+        assert.equal(older.candidate.source, "explicit-revision");
+        assert.equal((await checkTaskCompletionReceipt(directory, older, { revision: tip, identity })).verified, false);
+      }
+    });
+  }
+});

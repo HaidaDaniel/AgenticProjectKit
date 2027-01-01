@@ -1,7 +1,7 @@
 # Task 0506 - Ignore superseded optional reviews in completion receipts
 
-State: todo
-Owner: none
+State: doing
+Owner: claude-0614-fix
 Mode: maintenance
 Lane: maintenance
 Scope: tasks,receipts

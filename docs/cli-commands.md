@@ -323,6 +323,9 @@ without the override if an older receipt lists only an explicit revision.
 Use one revision option (`--rev` or `--revision`). When supplied, `--branch`
 must resolve to the same commit. The checker compares the required checks
 and review policy with the card at the requested revision.
+When policy does not require independent review, a review of an earlier
+candidate is ignored and the completion record identifies the candidate.
+Export again if an older receipt reports such a review as stale.
 
 `apkit task create` uses the task lock while allocating ids and writing files so concurrent creates cannot leave duplicate task ids. It preflights allowed/forbidden path overlap before writing; the positive allowlist remains the edit boundary, so a broad forbidden parent must be removed or narrowed when a child is allowed. Overlap remains an error and never becomes allowed-wins semantics.
 `apkit task lock status [--kind task|evidence] [--json]` classifies task/evidence locks as absent, live, dead, malformed, or uncertain using the shared local ownership rules. Old age is diagnostic only. `apkit task lock recover --kind <task|evidence>` recovers a confirmed-dead owner; `--force` is required for malformed/uncertain metadata and still refuses a confirmed-live local owner. Normal mutations automatically recover confirmed-dead owners without manual file deletion.
