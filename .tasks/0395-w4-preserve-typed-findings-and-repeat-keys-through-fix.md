@@ -8,7 +8,7 @@ Scope: work,review
 Risk: high
 Parallel: false
 Depends on: 0394
-Tags: orchestration,invariant
+Tags: orchestration,invariant,v0615,provenance
 
 ## Goal
 
@@ -16,6 +16,8 @@ Define a bounded compatible schema for severity, scope, stable key, claim, locat
 
 ## Context files
 
+- docs/handoff/v0.6.15.md
+- docs/delivery/v0.6.15.md
 - docs/releases/intermediate.md
 - docs/architecture.md
 - AGENTS.md
@@ -29,6 +31,8 @@ Define a bounded compatible schema for severity, scope, stable key, claim, locat
 
 ## Files allowed to edit
 
+- docs/api-v1.md
+- docs/decisions.md
 - src/cli/cli.test.ts
 - src/core/tasks/task.test.ts
 - src/cli/command-registry.ts
@@ -46,6 +50,7 @@ Define a bounded compatible schema for severity, scope, stable key, claim, locat
 
 ## Files forbidden to edit
 
+- .tasks/**
 - .agentic/**
 - pnpm-lock.yaml
 - package.json
@@ -58,6 +63,7 @@ Define a bounded compatible schema for severity, scope, stable key, claim, locat
 
 ## Acceptance criteria
 
+- Round-trip a repeated blocker across two candidate SHAs and a process restart. The old finding key is a link, never a verdict or automatic scope expansion.
 - Round-trip legacy string findings and typed notes without losing blockers. Keep severity and scope explicit. Hold unsupported lossy conversions. No scheduler or client dependencies.
 - Include standalone and legacy regression cases. Check old and new v1 readers and writers, version any new mandatory semantics and preserve historical evidence. Release requires the standalone matrix. No publication in this task.
 - Reject pass with blockers on every path. Preserve advisory and pre-existing notes without expanding scope. Test repeated findings across candidates, truncation and legacy reading.
@@ -65,12 +71,15 @@ Define a bounded compatible schema for severity, scope, stable key, claim, locat
 
 ## Verification
 
-- `{"id":"check-0","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"pnpm quality:static","evidenceRef":"docs/assurance-campaign.md"}`
-- `{"id":"check-1","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"node scripts/test-source.mjs src/core/tasks/task.test.ts src/cli/cli.test.ts","evidenceRef":"docs/assurance-campaign.md"}`
 - `{"id":"build-current","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"rm -rf dist && pnpm build && dist_status=$(git status --porcelain --untracked-files=all --ignored=matching -- dist) && test -z \"$dist_status\""}`
+- `{"id":"check-1","type":"automated","required":true,"environment":"local","profile":"report","command":"node scripts/test-source.mjs src/core/tasks/task.test.ts src/cli/cli.test.ts","evidenceRef":"docs/assurance-campaign.md"}`
+- `{"id":"review-regression","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"node scripts/apk-review-regression.mjs ./dist/cli/index.js"}`
+- `{"id":"check-0","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"pnpm quality:static","evidenceRef":"docs/assurance-campaign.md"}`
 
 ## Documentation updates
 
+- docs/api-v1.md
+- docs/decisions.md
 - docs/assurance-campaign.md
 - docs/progress.md
 - docs/task-system.md

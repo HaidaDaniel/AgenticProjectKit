@@ -1,10 +1,14 @@
 # Progress
 
+## Planned review and recovery work
+
+[The v0.6.15 plan](delivery/v0.6.15.md) starts at 0519. A disposable test on v0.6.14 and v0.6.9 reproduced a current optional objection followed by a passing gate and successful completion. The required-review control refused completion. The correction, downstream adoption and release remain pending. ADR-0176 supersedes the former external W3 prerequisite.
+
 ## P1 · Repository relocation after v0.6.14
 
-[0519](../.tasks/0519-migrate-repository-identity-after-a-full-move-f05.md)
-is first in the [development plan](roadmap.md#next-development-priority),
-unclaimed and ready. The [Linux reproduction](audits/f05-relocation.md)
+[0531](../.tasks/0531-migrate-repository-identity-after-a-full-move-f05.md)
+remains unclaimed outside the release. Its former local ID 0519 collided
+with the approved release plan. See the [roadmap](roadmap.md#next-development-priority). The [Linux reproduction](audits/f05-relocation.md)
 confirmed that a move can block new verification and review even with
 zero doctor failures. Returning the fixture to the original path restored
 all three historical gates. Migration to a new path remains unimplemented.

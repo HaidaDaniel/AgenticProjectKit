@@ -4,12 +4,12 @@ This page separates released capabilities from work on `main` and future plans. 
 
 ## Next development priority
 
-Start with [0519, safe repository relocation](../.tasks/0519-migrate-repository-identity-after-a-full-move-f05.md)
-before the remaining research and feature queue. [F05](audits/f05-relocation.md)
-blocks verification of unrelated new work after a full move. Use
-`node dist/cli/index.js context 0519 --level 3` in the kit checkout.
-`next-task` selects the lowest eligible ID. This scheduling decision
-leaves other tasks available and adds no dependency edges.
+The release starts with [0519](delivery/v0.6.15.md). Keep
+[0531, safe repository relocation](../.tasks/0531-migrate-repository-identity-after-a-full-move-f05.md)
+as a separate priority outside v0.6.15. [F05](audits/f05-relocation.md)
+blocks verification of unrelated new work after a full move. The release
+covers diagnosis in 0523. Full migration remains in 0531.
+Use `node dist/cli/index.js context 0531 --level 3` for that contract.
 
 ## Shipped
 
@@ -96,6 +96,12 @@ review 0492, task 0493 froze and locally qualified its replacement. 0481 checked
 the remote installation, 0482 published the approved tag and 0483 updated the
 stable guidance. The supervised pin is unchanged.
 
+## Planned v0.6.15
+
+Use the [single release plan](delivery/v0.6.15.md) and [operator handoff](handoff/v0.6.15.md).
+The first task addresses a disagreement between a review result and owner completion.
+The current stable installation remains v0.6.14 pending post-tag qualification.
+
 ## Current state
 
 AgenticProjectKit remains the product identity. Tasks 0149 and 0150 remain
@@ -174,4 +180,6 @@ The earlier gated-workflow and resource-aware dependency maps remain available i
 
 ## Orchestration assurance campaign
 
-[W1.2](assurance-campaign.md) tightened review admission. W2 provides the current gate and a qualified 0392 pin. The [supervised pin](releases/orchestration-pin.md) stays unchanged pending separate downstream review. Task 0394 requires 0393, 0434 and actual W3 acceptance. Decide W4 (self-review and typed findings), W5 (resource measurement) and W6 (report-only risk assessment) independently. The existing publication, lifecycle storage and provenance projects retain separate scopes.
+[W1.2](assurance-campaign.md) tightened review admission. W2 provides the current gate and a qualified 0392 pin. The [supervised pin](releases/orchestration-pin.md) stays unchanged pending separate downstream review. Under ADR-0176, 0394 follows 0393, 0434 and the local cycle in 0521.
+0395 and 0396 complete the workflow work for this plan. Keep 0397 outside
+the release until the required two-pilot evidence is available.

@@ -1,5 +1,7 @@
 # Consolidation execution plan
 
+Historical order. For 0394–0397 and subsequent consumer qualification, use [ADR-0176 and the new sequence](v0.6.15.md). The original observations below remain as recorded.
+
 Planning source [bf18a9e](https://github.com/HaidaDaniel/AgenticProjectKit/blob/bf18a9ef4f138ab7b429e76b88b27d639c2eff08/docs/handoff/apk-consolidation.md). This record assigns work to the integration tree. The planning tree stays separate.
 
 ## Reconciliation on 2026-12-28

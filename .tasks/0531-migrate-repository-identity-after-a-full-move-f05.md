@@ -1,4 +1,4 @@
-# Task 0519 - Migrate repository identity after a full move (F05)
+# Task 0531 - Migrate repository identity after a full move (F05)
 
 State: todo
 Owner: none
