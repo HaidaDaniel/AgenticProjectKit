@@ -33,6 +33,7 @@ Replace the superseded local v0.6.14 freeze with a qualified candidate that cont
 ## Files allowed to edit
 
 - docs/releases/v0.6.14.md
+- docs/decisions.md
 - docs/progress.md
 
 ## Files forbidden to edit
@@ -51,9 +52,9 @@ Replace the superseded local v0.6.14 freeze with a qualified candidate that cont
 ## Steps
 
 1. Confirm 0502–0508 and their gates at integrated stage. Keep version 0.6.14, the v0.6.13 validated marker and installation instructions.
-2. Add 0506–0508 to the candidate note.
+2. Add 0506–0508 to the candidate note. Correct the candidate source in ADR-0168 after 0508.
 3. Use Node 22.24.0 and pnpm 12.31.0 on the clean committed candidate. Run all checks with a sufficient timeout. Keep candidate-bound qualification evidence in the Git common directory.
-4. Obtain independent review and owner gate. Fast-forward local release/v0.6.14 from `3663261e58923a597e4ac91bf3380fd9c741b115` to the exact reviewed candidate and the separate completion commit on stage. Return the full SHA and evidence for further local review.
+4. Obtain independent review and owner gate. Fast-forward local release/v0.6.14 from `3663261e58923a597e4ac91bf3380fd9c741b115` to the exact reviewed candidate. Keep the separate completion commit on stage. Return the full SHA and evidence for further local review.
 
 ## Acceptance criteria
 
@@ -73,6 +74,7 @@ Replace the superseded local v0.6.14 freeze with a qualified candidate that cont
 ## Documentation updates
 
 - docs/releases/v0.6.14.md
+- docs/decisions.md
 - docs/progress.md
 
 ## Notes
