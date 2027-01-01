@@ -1,5 +1,9 @@
 # Progress
 
+## Planned review and recovery work
+
+[The v0.6.15 plan](delivery/v0.6.15.md) starts at 0519. A disposable test on v0.6.14 and v0.6.9 reproduced a current optional objection followed by a passing gate and successful completion. The required-review control refused completion. The correction, downstream adoption and release remain pending. ADR-0176 supersedes the former external W3 prerequisite.
+
 ## Publication of v0.6.14
 
 0516 records the [hosted checks, published tag and rollback](delivery/workflow-v0.6.14-post-release.md).

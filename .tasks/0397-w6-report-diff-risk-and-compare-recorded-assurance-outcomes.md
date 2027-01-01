@@ -7,7 +7,7 @@ Lane: implementation
 Scope: policy,report
 Risk: high
 Parallel: false
-Depends on: 0396
+Depends on: 0396,0530
 Tags: orchestration,invariant
 
 ## Goal
@@ -16,6 +16,8 @@ Use a read-only report on actual candidate diff and project-sensitive paths incl
 
 ## Context files
 
+- docs/handoff/v0.6.15.md
+- docs/delivery/v0.6.15.md
 - docs/releases/intermediate.md
 - docs/architecture.md
 - AGENTS.md
@@ -75,4 +77,5 @@ Use a read-only report on actual candidate diff and project-sensitive paths incl
 
 ## Notes
 
+- Deferred beyond v0.6.15. Require separate approval and 30–50 consented observations across two pilots before claim. This work never blocks release.
 - Use task verify --profile all --command-timeout-ms 1800000 for full source tests. Implement and fix in the original task. Escalate repeated failures or scope expansion. Could selection bias or unavailable evidence be counted as savings or lower the floor?

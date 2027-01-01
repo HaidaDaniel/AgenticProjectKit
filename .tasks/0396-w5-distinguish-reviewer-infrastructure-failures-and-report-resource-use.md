@@ -8,14 +8,16 @@ Scope: review,budget
 Risk: high
 Parallel: false
 Depends on: 0395
-Tags: orchestration,invariant
+Tags: orchestration,invariant,v0615,provenance
 
 ## Goal
 
-After W4 demonstrates review and fix, separate technical failure from content verdict and expose requested and observed resource identity with unknowns. Account for actual activation separately.
+Using the 0521 cycle and 0395 typed handoff, separate technical failure from content verdict and expose requested and observed resource identity with unknowns. Account for actual activation separately.
 
 ## Context files
 
+- docs/handoff/v0.6.15.md
+- docs/delivery/v0.6.15.md
 - docs/releases/intermediate.md
 - docs/architecture.md
 - AGENTS.md
@@ -29,6 +31,8 @@ After W4 demonstrates review and fix, separate technical failure from content ve
 
 ## Files allowed to edit
 
+- docs/api-v1.md
+- docs/decisions.md
 - src/cli/cli.test.ts
 - src/core/tasks/task.test.ts
 - src/core/tasks/gate.ts
@@ -43,6 +47,7 @@ After W4 demonstrates review and fix, separate technical failure from content ve
 
 ## Files forbidden to edit
 
+- .tasks/**
 - .agentic/**
 - pnpm-lock.yaml
 - package.json
@@ -50,11 +55,12 @@ After W4 demonstrates review and fix, separate technical failure from content ve
 
 ## Steps
 
-1. After W4 demonstrates review and fix, separate technical failure from content verdict and expose requested and observed resource identity with unknowns. Account for actual activation separately.
+1. Using the 0521 cycle and 0395 typed handoff, separate technical failure from content verdict and expose requested and observed resource identity with unknowns. Account for actual activation separately.
 2. Add regression controls and update the campaign handoff with actual evidence.
 
 ## Acceptance criteria
 
+- Demonstrate a lost reply after activation, timeout, quota wait and a real content rejection. Reconciliation preserves the actual budget and never converts infrastructure events into a passing review.
 - Use synthetic events from callers only. Do not invoke clients, detect providers, choose models, manage sessions or retry. Missing observations stay unknown. Technical failure cannot grant review credit or a free attempt.
 - Include standalone and legacy regression cases. Check old and new v1 readers and writers, version any new mandatory semantics and preserve historical evidence. Release requires the standalone matrix. No publication in this task.
 - No false pass, free retry loop or fabricated zero cost. Retain existing ceilings and grants. Test interrupted provider calls, unknown resources, scarce limits and restart.
@@ -62,12 +68,15 @@ After W4 demonstrates review and fix, separate technical failure from content ve
 
 ## Verification
 
-- `{"id":"check-0","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"pnpm quality:static","evidenceRef":"docs/assurance-campaign.md"}`
-- `{"id":"check-1","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"node scripts/test-source.mjs src/core/tasks/task.test.ts src/cli/cli.test.ts","evidenceRef":"docs/assurance-campaign.md"}`
 - `{"id":"build-current","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"rm -rf dist && pnpm build && dist_status=$(git status --porcelain --untracked-files=all --ignored=matching -- dist) && test -z \"$dist_status\""}`
+- `{"id":"check-1","type":"automated","required":true,"environment":"local","profile":"report","command":"node scripts/test-source.mjs src/core/tasks/task.test.ts src/cli/cli.test.ts","evidenceRef":"docs/assurance-campaign.md"}`
+- `{"id":"review-regression","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"node scripts/apk-review-regression.mjs ./dist/cli/index.js"}`
+- `{"id":"check-0","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"pnpm quality:static","evidenceRef":"docs/assurance-campaign.md"}`
 
 ## Documentation updates
 
+- docs/api-v1.md
+- docs/decisions.md
 - docs/assurance-campaign.md
 - docs/progress.md
 - docs/task-system.md

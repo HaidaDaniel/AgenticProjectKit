@@ -3437,3 +3437,23 @@ candidate identity and historical replay are unchanged. If the listing fails,
 the warning says so and the gate continues. The remaining risk is accepted: a
 completion can still rely on a file that is missing from its commit, and the
 receipt does not show it.
+
+## ADR-0176 - Qualify one standalone kit before client adoption
+
+The [v0.6.15 plan](delivery/v0.6.15.md) replaces the external W3 and W4
+demonstrations as prerequisites for developing 0394–0396. Use the executable
+standalone review and fix cycle in 0521, the typed handoff in 0395 and
+disposable consumer tests. An actual supervised deployment still requires
+independent downstream acceptance. Keep 0397 outside this release.
+
+A task may permit self-check. Once an eligible reviewer requests changes
+on the current candidate, completion must honor the objection. A repaired
+candidate needs current verification and fresh review. The proposed
+`review-independent` tag sets a minimum assurance level without changing
+risk or selecting a client. These are planned semantics. Old completions
+remain bound to their original evidence.
+
+Keep a single numeric candidate. Qualify pre-tag and post-tag installations
+on the exact reviewed commit. Only then change stable guidance. Historical
+writer profiles remain available for settlement. No client enrollment,
+operational access or publication authority follows from this decision.
