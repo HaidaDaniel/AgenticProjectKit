@@ -25821,3 +25821,37 @@ test("0519 a handoff to the objecting reviewer cannot erase a current rejection"
     await assert.rejects(() => recordTaskReview({ ...successor, reviewer: "agent-b", outcome: "pass" }), /owner/i);
   });
 });
+
+test("0519 predecessor objections require fresh review across verification epochs", { timeout: 90000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    await setupClaimedVerificationTask(directory, [{
+      id: "probe", type: "automated", required: true, environment: "local", profile: "report", command: "true",
+    }], { risk: "medium", tags: [], allowedFiles: ["sample.txt"] });
+    const options = { rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a" };
+    const git = async (...args: string[]) => execFileAsync("git", args, { cwd: directory });
+    await writeFile(join(directory, "sample.txt"), "candidate");
+    await git("add", "sample.txt");
+    await git("commit", "-qm", "candidate");
+    await verifyTask({ ...options, profile: "all" });
+    const objection = await recordTaskReview({ ...options, reviewer: "agent-b", outcome: "changes_requested",
+      findings: ["Check exact output."] });
+    for (const reason of ["Start verification epoch", "Refresh the epoch again"]) {
+      await startTaskEpoch({ ...options, reason });
+      assert.ok((await verifyTask({ ...options, profile: "all" })).passed);
+      const blocked = await evaluateTaskCompletionGate(options);
+      assert.notEqual(blocked.subject.baselineId, objection.subject.baselineId);
+      assert.equal(blocked.subject.candidateId, objection.subject.candidateId);
+      assert.equal(blocked.review.freshness, "stale");
+      assert.equal(blocked.passed, false);
+      assert.ok(!blocked.evidenceIds.includes(objection.evidence.id));
+      await assert.rejects(() => doneTask(options), /review evidence stale/i);
+    }
+    const pass = await recordTaskReview({ ...options, reviewer: "agent-b", outcome: "pass" });
+    assert.equal((await doneTask(options)).state, "done");
+    await git("add", ".tasks/0007-integrity.md");
+    await git("commit", "-qm", "lifecycle");
+    const replay = await evaluateTaskCompletionGate(options);
+    assert.ok(replay.passed, replay.blockers.join(", "));
+    assert.equal(replay.review.evidenceId, pass.evidence.id);
+  });
+});

@@ -2,7 +2,7 @@ import { renderScopeAttribution } from "./attribution.js";
 import { readDiagnosticSnapshot } from "./diagnostics.js";
 import { relative } from "node:path";
 import { listAgents, } from "../agents/index.js";
-import { allTaskFiles, assessCompletionGitTree, assessTaskContractPin, captureTaskScope, captureTaskEvidenceSubject, localTaskInputWarnings, currentTaskAttributionApproval, evaluateTaskDependencyAdmission, findTaskFile, getTaskVerification, loadTaskFile, normalizeRepoPath, proveTaskCompletionOwner, readTaskBaseline, readMergedTaskBaselineHistory, readTaskBaselineLocations, sameEvidenceCandidate, validatePinnedCommitProvenance, verifyTaskFileScope, } from "./index.js";
+import { allTaskFiles, assessCompletionGitTree, assessTaskContractPin, captureTaskScope, captureTaskEvidenceSubject, localTaskInputWarnings, currentTaskAttributionApproval, evaluateTaskDependencyAdmission, findTaskFile, getTaskVerification, loadTaskFile, normalizeRepoPath, proveTaskCompletionOwner, readTaskBaseline, readTaskBaselineHistory, readMergedTaskBaselineHistory, readTaskBaselineLocations, sameEvidenceCandidate, validatePinnedCommitProvenance, verifyTaskFileScope, } from "./index.js";
 import { compareTaskEvidenceFreshness, validCompletionExclusions, readTaskEvidenceWithSources, } from "./evidence.js";
 import { assessTaskHumanDecisions, assessTaskReviews, listTaskHumanDecisions, listTaskReviews, MAX_HUMAN_REVIEW_GRANT_PASSES, TASK_DECISION_RESOLVED_BLOCKER, } from "./review.js";
 import { MAX_EFFECTIVE_REVIEW_PASSES, resolveTaskPolicy, } from "./policy.js";
@@ -245,15 +245,17 @@ export function validForeignCompletionEvidence(task, completion, records) {
     }
     return sameEvidenceOrder(ids, expected);
 }
-/** Only a verdict from this claim can open or settle a repair obligation.
+/** An objection follows the claim across epochs. Only a current pass can settle it.
  * Content can return to an earlier revision, so an older pass on that
  * revision must not clear a subsequent objection on the same claim. */
-export function selectTaskReview(records, subject, owner) {
+export function selectTaskReview(records, subject, owner, predecessors = new Set()) {
     // Admission checks who owned the task at submission. A later handoff
     // must not erase an objection or let the new owner certify the repair.
     const lineage = records.filter(({ agent, reviewer, result, subject: other }) => reviewer === agent && (result !== "pass" || reviewer !== owner) && other.taskId === subject.taskId
-        && other.repository === subject.repository && other.baselineId === subject.baselineId
-        && (other.candidateId !== subject.candidateId || other.worktreeId === subject.worktreeId));
+        && other.repository === subject.repository
+        && (other.baselineId === subject.baselineId
+            ? other.candidateId !== subject.candidateId || other.worktreeId === subject.worktreeId
+            : result !== "pass" && predecessors.has(other.baselineId)));
     const assessments = assessTaskReviews(lineage, subject)
         .sort((a, b) => Date.parse(a.record.time) - Date.parse(b.record.time));
     const current = assessments.filter(item => item.freshness === "current");
@@ -1032,7 +1034,20 @@ async function evaluateCompletionGateForCandidate(options, candidate, historical
     // Historical selection sees only pinned evidence, including an optional
     // repair pass when it was actually used to close the task.
     const reviewSelectionRecords = reviewRecords.filter(record => inEvidenceSet(record.id));
-    const { selected, repair, ambiguous } = selectTaskReview(reviewSelectionRecords, subject, task.owner);
+    // A new epoch invalidates old evidence, but cannot remove the need for
+    // review. The local reader validates each link back to the first claim.
+    // Never borrow a different checkout's chain or replay later objections.
+    const predecessors = new Set();
+    if (evidenceConstraint === undefined && candidate.baseline?.phase === "epoch") {
+        const history = await readTaskBaselineHistory(options.rootDirectory, task.id, options.diagnosticSnapshot);
+        for (const entry of history) {
+            if (entry.phase === "epoch" && entry.predecessorBaselineId)
+                predecessors.add(entry.predecessorBaselineId);
+            if (entry.baselineId === subject.baselineId)
+                break;
+        }
+    }
+    const { selected, repair, ambiguous } = selectTaskReview(reviewSelectionRecords, subject, task.owner, predecessors);
     const reviewRequired = policy.requirements.independentReview || repair
         || (evidenceConstraint !== undefined && selected !== undefined);
     if (ambiguous)

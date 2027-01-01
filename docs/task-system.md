@@ -642,6 +642,9 @@ claim baseline, a registered reviewer's gate-eligible `changes_requested`
 or `fail` requires repair. The reviewer must be the recorded agent and
 different from the owner at submission. A handoff to the objecting reviewer
 preserves the objection. The current owner cannot supply a resolving pass.
+Across a verification epoch, objections from the validated local predecessor
+chain remain stale and require a fresh verdict. Neither a predecessor pass
+nor evidence from an unrelated baseline can settle that obligation.
 The latest current verdict by recorded time
 applies to both gate and fixer. Equal latest times block completion.
 A worker report or a missing transport reply supplies no review verdict.

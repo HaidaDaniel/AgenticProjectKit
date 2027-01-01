@@ -3461,7 +3461,10 @@ operational access or publication authority follows from this decision.
 ## ADR-0177 - Bind a repair to its review history
 
 A self-check policy permits completion without a reviewer. Once a separate
-registered reviewer objects, retain that obligation for the claim. Select
+registered reviewer objects, retain that obligation for the claim, including
+handoffs and verification epochs. ADR-0081 still makes all predecessor
+evidence stale. Carry only the need for a fresh review through validated
+local predecessor links. Select
 eligible reviews by task, repository and baseline. Candidate and worktree
 hashes both cover content and can both change during repair. Require both
 hashes for a current verdict. A pass must be newer than the objection,
