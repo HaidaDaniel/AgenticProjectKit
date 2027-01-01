@@ -1,6 +1,6 @@
 # Task 0518 - Link local execution to the maintained installation command
 
-State: doing
+State: done
 Owner: codex-v0614-publication
 Mode: maintenance
 Lane: maintenance
