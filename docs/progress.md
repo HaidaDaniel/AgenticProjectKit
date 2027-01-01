@@ -11,6 +11,16 @@ and a medium-risk worker cycle with an untagged control. The compatibility
 check requires the exact trigger even when `provenance` already raises
 assurance on an older build.
 
+0520 resumed on its original branch with the same owner. The local
+reboot interrupted `verify-1798842784294-faevc0`. A progress note restored
+before reclaim invalidated the handoff comparison. The first native epoch
+carried all 14 implementation paths. After 0532 and 0533 passed independent
+review and reached stage, the reviewed `c6b834f` build recorded exactly one
+interrupted outcome in `verify-1798847402107-52bss7`. The original journal
+prefix, process receipts and prior evidence were unchanged. Recovery ran
+no checks and provided no review credit. All checks and independent review
+must bind the new candidate.
+
 ## P1 · Repository relocation after v0.6.14
 
 [0531](../.tasks/0531-migrate-repository-identity-after-a-full-move-f05.md)

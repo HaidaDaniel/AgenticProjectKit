@@ -84,3 +84,5 @@ Give a project an enforceable review-independent tag for a medium-risk task with
 ## Notes
 
 - Check the committed change, get a separate read-only review and complete through the owner gate. Commit the lifecycle change separately. No publication or downstream writes.
+- block: Linux guardian boot changed after verify-1798842784294-faevc0. File-only recovery verify-1798844226536-kxc7yw left containment unresolved. Preserve receipts and require supported settlement before full verification.
+- block: Progress note restored before reclaim caused an intervening handoff fingerprint. APK refused reboot settlement. Preserve original run verify-1798842784294-faevc0 and full diff pending authorized recovery across verification epochs.
