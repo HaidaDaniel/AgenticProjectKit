@@ -1,7 +1,7 @@
 # Task 0516 - Record hosted and published v0.6.14 qualification
 
-State: todo
-Owner: none
+State: doing
+Owner: codex-v0614-publication
 Mode: maintenance
 Lane: maintenance
 Scope: release,qualification

@@ -1,5 +1,11 @@
 # Progress
 
+## Publication of v0.6.14
+
+0516 records the [hosted checks, published tag and rollback](delivery/workflow-v0.6.14-post-release.md).
+PR 19 preserved the reviewed commit. The published installation matched
+the full-SHA installation. The default pin remains a separate decision.
+
 ## Final local review of v0.6.14
 
 Task 0515 prepares the [local candidate](releases/v0.6.14.md) with 0514. It
