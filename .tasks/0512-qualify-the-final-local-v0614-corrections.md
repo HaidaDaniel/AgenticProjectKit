@@ -55,14 +55,14 @@ Replace the superseded local v0.6.14 freeze with a qualified candidate that cont
 
 ## Steps
 
-1. Confirm 0502–0511 and their gates at integrated stage. Keep version 0.6.14, the v0.6.13 validated marker and installation instructions.
+1. Confirm gates for 0502–0509, 0513 and 0511 at integrated stage. Preserve the canceled 0510 record. Keep version 0.6.14, the v0.6.13 validated marker and installation instructions.
 2. Add 0513 and 0511 to the candidate note. Correct the candidate source and old receipt migration guidance in the collaboration guide.
 3. Use Node 22.24.0 and pnpm 12.31.0 on the clean committed candidate. Run all checks with a sufficient timeout. Keep candidate-bound qualification evidence in the Git common directory.
 4. Obtain independent review and owner gate. Fast-forward local release/v0.6.14 from `da77e8241b02b3c2c36fa5f834421f3bd6f4afcf` to the exact reviewed candidate. Keep the separate completion commit on stage. Return the full SHA and evidence for further local review.
 
 ## Acceptance criteria
 
-- The frozen candidate includes 0502–0504 and 0513 and 0511. Coverage, build parity, standalone installation, upgrade and rollback with v0.6.13, collaboration and consumer qualification pass on that SHA.
+- The frozen candidate includes corrections 0502–0504, 0506–0508, 0513 and 0511. Coverage, build parity, standalone installation, upgrade and rollback with v0.6.13, collaboration and consumer qualification pass on that SHA.
 - The old consumer matrix keeps its historical v0.6.12 control. No tag, push, GitHub mutation, promotion or downstream change.
 
 ## Verification
