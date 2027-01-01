@@ -1,5 +1,14 @@
 # Progress
 
+## P1 · Repository relocation after v0.6.14
+
+[0519](../.tasks/0519-migrate-repository-identity-after-a-full-move-f05.md)
+is first in the [development plan](roadmap.md#next-development-priority),
+unclaimed and ready. The [Linux reproduction](audits/f05-relocation.md)
+confirmed that a move can block new verification and review even with
+zero doctor failures. Returning the fixture to the original path restored
+all three historical gates. Migration to a new path remains unimplemented.
+
 ## Publication of v0.6.14
 
 0516 records the [hosted checks, published tag and rollback](delivery/workflow-v0.6.14-post-release.md).

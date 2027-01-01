@@ -2,6 +2,15 @@
 
 This page separates released capabilities from work on `main` and future plans. Task contracts define lifecycle state and dependencies; release notes and delivery records define what has shipped. Roadmap grouping does not override either source.
 
+## Next development priority
+
+Start with [0519, safe repository relocation](../.tasks/0519-migrate-repository-identity-after-a-full-move-f05.md)
+before the remaining research and feature queue. [F05](audits/f05-relocation.md)
+blocks verification of unrelated new work after a full move. Use
+`node dist/cli/index.js context 0519 --level 3` in the kit checkout.
+`next-task` selects the lowest eligible ID. This scheduling decision
+leaves other tasks available and adds no dependency edges.
+
 ## Shipped
 
 ### Latest validated installable release
