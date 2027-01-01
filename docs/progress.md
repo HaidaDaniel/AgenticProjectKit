@@ -1,5 +1,10 @@
 # Progress
 
+## Post-release corrections
+
+Tasks 0502–0504 cover receipt verification, hosted job identity and reading
+closed legacy dependencies. See the [handoff](handoff/v0613-corrections.md).
+
 ## Audit fixes for v0.6.13
 
 The [implementation handoff](handoff/v0.6.13.md) covers 0458–0483.
