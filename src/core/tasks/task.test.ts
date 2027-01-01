@@ -24454,7 +24454,8 @@ test("0613-0475 reviewed SHA comes from review evidence and historical build ide
     await git("commit", "--quiet", "-m", "later head");
     const later = (await execFileAsync("git", ["rev-parse", "HEAD"], { cwd: directory })).stdout.trim();
     const receipt = await buildTaskCompletionReceipt(directory, ".tasks", "0007");
-    assert.equal(receipt.candidate.source, "review-evidence");
+    assert.equal(receipt.candidate.source, "completion-subject");
+    assert.equal(receipt.review.reviewedSha, reviewedSha);
     assert.equal(receipt.candidate.reviewedSha, reviewedSha);
     assert.equal(receipt.build.status, "unavailable");
     assert.equal(receipt.build.identity, null);
@@ -25327,7 +25328,7 @@ test("0506 receipts ignore superseded optional reviews without relaxing required
       const receipt = await buildTaskCompletionReceipt(directory, ".tasks", "0007");
       assert.equal(receipt.status, "observed");
       assert.equal(receipt.candidate.reviewedSha, candidate);
-      assert.equal(receipt.candidate.source, later ? "completion-subject" : "review-evidence");
+      assert.equal(receipt.candidate.source, "completion-subject");
       assert.equal(receipt.review.status, "not-required");
       assert.equal(receipt.review.reviewedSha, later ? null : candidate);
       const explicit = await buildTaskCompletionReceipt(directory, ".tasks", "0007", { candidate });
@@ -25408,4 +25409,80 @@ test("0507 branch comparison reports an APK pin difference once without marking 
     assert.equal(projects.pinMismatch, false);
     assert.equal(projects.collisions.length, 3);
   });
+});
+
+test("0508 receipts bind the completion commit when verification and review preceded it", { timeout: 120_000 }, async () => {
+  for (const risk of ["low", "high"] as const) {
+    await withTempDirectory(async (directory) => {
+      const git = async (...args: string[]) => (await execFileAsync("git", args, { cwd: directory })).stdout.trim();
+      await git("init", "--quiet");
+      await git("config", "user.email", "codex@example.test");
+      await git("config", "user.name", "Codex");
+      await mkdir(join(directory, ".agentic"), { recursive: true });
+      await mkdir(join(directory, ".tasks"), { recursive: true });
+      await mkdir(join(directory, "src"), { recursive: true });
+      await writeFile(join(directory, ".agentic/config.json"), JSON.stringify({ schemaVersion: 2, projectName: "Binding", taskDirectory: ".tasks" }));
+      await writeFile(join(directory, ".gitignore"), ".agentic/\n.tasks/.apk.lock\n");
+      await writeTaskFile(join(directory, ".tasks/0007-binding.md"), {
+        ...TASK, id: "0007", title: "Binding fixture", state: "todo", owner: "none", risk, tags: [],
+        dependsOn: [], allowedFiles: ["src/**"], forbiddenFiles: [], verificationCommands: [],
+        verification: [{ id: "shell-check", type: "automated", required: true, environment: "local", profile: "report", command: "true", evidenceRef: "src/a.ts" }],
+      });
+      await git("add", ".gitignore", ".tasks/0007-binding.md");
+      await git("add", "-f", ".agentic/config.json");
+      await git("commit", "--quiet", "-m", "initial");
+      const base = await git("rev-parse", "HEAD");
+      for (const id of ["owner-a", "reviewer-a"]) await registerAgent(directory, { id, developer: "alice", platform: "opencode", model: "m1" });
+      const options = { rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" };
+      await claimTask(options);
+      await writeFile(join(directory, "src/a.ts"), "export const a = 1;\n");
+      assert.equal((await verifyTask({ ...options, profile: "all" })).passed, true);
+      const prepared = await prepareTaskReview({ ...options, reviewer: "reviewer-a" });
+      await recordTaskReview({ ...options, reviewer: "reviewer-a", reviewRunId: prepared.reviewRunId, outcome: "pass" });
+      await git("add", "src/a.ts");
+      await git("commit", "--quiet", "-m", "implementation");
+      const implementation = await git("rev-parse", "HEAD");
+      await doneTask(options);
+      await git("add", ".tasks/0007-binding.md");
+      await git("commit", "--quiet", "-m", "done lifecycle");
+      const tip = await git("rev-parse", "HEAD");
+      const side = await git("commit-tree", `${base}^{tree}`, "-p", base, "-m", "side without the work");
+
+      const identity = await currentApkIdentity();
+      const verify = async (receipt: unknown, revision: string) => (
+        checkTaskCompletionReceipt(directory, receipt, { revision, identity })
+      );
+      const receipt = await buildTaskCompletionReceipt(directory, ".tasks", "0007");
+      assert.equal(receipt.status, "observed");
+      assert.equal(receipt.candidate.source, "completion-subject");
+      assert.equal(receipt.candidate.reviewedSha, implementation);
+      assert.equal(receipt.review.reviewedSha, base);
+      const explicit = await buildTaskCompletionReceipt(directory, ".tasks", "0007", { candidate: implementation });
+      for (const value of [receipt, explicit]) {
+        for (const revision of [implementation, tip]) {
+          const checked = await verify(value, revision);
+          assert.equal(checked.verified, true, checked.issues.join("; "));
+          assert.ok(checked.warnings.some((warning) => warning.includes(base)));
+        }
+        for (const revision of [base, side]) assert.equal((await verify(value, revision)).verified, false);
+      }
+      const early = await buildTaskCompletionReceipt(directory, ".tasks", "0007", { candidate: base });
+      assert.equal(early.candidate.source, "explicit-revision");
+      for (const revision of [base, side, tip]) assert.equal((await verify(early, revision)).verified, false);
+
+      // The v0.6.13 exporter bound the candidate to the earlier review commit.
+      const canonical = (value: unknown): string => {
+        if (value === null || typeof value !== "object") return JSON.stringify(value);
+        if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
+        return `{${Object.entries(value).sort(([a], [b]) => a < b ? -1 : 1)
+          .map(([key, item]) => `${JSON.stringify(key)}:${canonical(item)}`).join(",")}}`;
+      };
+      const { digest, ...payload } = receipt;
+      const old = { ...payload, candidate: { reviewedSha: base, source: "review-evidence", status: "observed" } };
+      const checkedOld = await verify({ ...old, digest: createHash("sha256").update(canonical(old)).digest("hex") }, base);
+      assert.equal(checkedOld.digest, "ok", digest);
+      assert.equal(checkedOld.verified, false);
+      assert.match(checkedOld.issues.join(" "), /export it again/i);
+    });
+  }
 });

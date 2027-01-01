@@ -7,6 +7,18 @@ noise in branch comparison. See the [handoff](handoff/v0614-corrections.md).
 Task 0508 binds receipts to the completion commit. Task 0509 replaces the
 earlier local freeze, which does not contain these fixes.
 
+### 0508 · Completion commit in receipts
+
+Verification and review before the commit let a receipt verify an earlier
+commit without the implementation, also for high-risk tasks. The candidate now
+comes from the completion record only. The new regression failed before the fix
+and passed afterward. Receipts bound to review evidence need a new export.
+
+The core test "0613-0475 completion receipts" failed once on integrated stage
+`ae4b853` without a saved error. It then passed 36 repeats there. Twenty runs of
+the receipt and comparison group, four at a time, also passed with this fix.
+The cause of the single failure is unknown.
+
 ### 0507 · APK pin differences
 
 A different declared APK pin no longer turns equal cards into collisions. The

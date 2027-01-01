@@ -1,7 +1,7 @@
 # Task 0508 - Bind completion receipts to the completion commit
 
-State: todo
-Owner: none
+State: doing
+Owner: claude-0614-fix
 Mode: maintenance
 Lane: maintenance
 Scope: tasks,receipts

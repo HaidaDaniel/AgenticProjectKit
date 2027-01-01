@@ -74,18 +74,16 @@ export async function buildTaskCompletionReceipt(rootDirectory, taskDirectory, t
     if (options.candidate !== undefined && !FULL_COMMIT.test(options.candidate)) {
         throw new Error("Supply a full commit SHA for --candidate.");
     }
-    const recordedSha = review?.subject.headSha ?? completion?.subject.headSha;
+    // Review freshness follows content, so a review of uncommitted work names an
+    // earlier commit without that work. Only the completion names the candidate.
+    const recordedSha = completion ? completion.subject.headSha : review?.subject.headSha;
     if (options.candidate && options.candidate !== recordedSha) {
         reviewedSha = options.candidate;
         candidateSource = "explicit-revision";
     }
-    else if (review?.subject.headSha) {
-        reviewedSha = review.subject.headSha;
-        candidateSource = "review-evidence";
-    }
-    else if (completion?.subject.headSha) {
-        reviewedSha = completion.subject.headSha;
-        candidateSource = "completion-subject";
+    else if (recordedSha) {
+        reviewedSha = recordedSha;
+        candidateSource = completion ? "completion-subject" : "review-evidence";
     }
     const candidateStatus = reviewedSha ? "observed" : "unavailable";
     const evidenceSet = new Set(completion?.evidenceSet ?? gate.evidenceIds);
@@ -381,9 +379,12 @@ export async function checkTaskCompletionReceipt(rootDirectory, rawReceipt, opti
     if (receipt) {
         if (receipt.status !== "observed")
             issues.push("Task completion is not observed.");
-        if (receipt.candidate.status !== "observed" || typeof receipt.candidate.reviewedSha !== "string"
+        if (receipt.candidate.source === "review-evidence") {
+            issues.push("Receipt candidate comes from review evidence, which may precede the implementation commit. Export it again from the completed task.");
+        }
+        else if (receipt.candidate.status !== "observed" || typeof receipt.candidate.reviewedSha !== "string"
             || !FULL_COMMIT.test(receipt.candidate.reviewedSha)
-            || !["completion-subject", "review-evidence"].includes(receipt.candidate.source)) {
+            || receipt.candidate.source !== "completion-subject") {
             issues.push("Receipt has no evidence-bound candidate SHA.");
         }
         if (receipt.epoch.status !== "observed" || typeof receipt.epoch.baselineId !== "string" || !receipt.epoch.baselineId.trim()
@@ -411,17 +412,27 @@ export async function checkTaskCompletionReceipt(rootDirectory, rawReceipt, opti
             }
         }
     }
+    const reviewCommitDiffers = Boolean(receipt?.review.reviewedSha && receipt.candidate.reviewedSha
+        && receipt.review.reviewedSha !== receipt.candidate.reviewedSha);
+    // A current review can name another commit with the same content. Accept that
+    // only beside the completion commit and report it.
+    const reviewMismatch = reviewCommitDiffers && receipt?.candidate.source !== "completion-subject";
+    if (receipt && reviewCommitDiffers && !reviewMismatch) {
+        if (typeof receipt.review.reviewedSha !== "string" || !FULL_COMMIT.test(receipt.review.reviewedSha)) {
+            issues.push("Receipt review commit is invalid.");
+        }
+        else
+            warnings.push(`Review was recorded at ${receipt.review.reviewedSha}, before or beside the completion commit, for the same content.`);
+    }
     const requirements = localTask.task && resolveTaskPolicy(localTask.task).requirements;
     const reviewStale = Boolean(receipt && (receipt.review.statusKind !== "observed"
         || (requirements && (receipt.review.level !== requirements.reviewLevel
             || (requirements.independentReview && receipt.review.status !== "pass")))
         || (receipt.review.status === "pass" && !receipt.review.reviewedSha)
-        || (receipt.candidate.source === "review-evidence" && !receipt.review.reviewedSha)
         || (receipt.review.status !== "pass" && receipt.review.status !== "not-required")
-        || (receipt.review.reviewedSha && receipt.candidate.reviewedSha && receipt.review.reviewedSha !== receipt.candidate.reviewedSha)));
+        || reviewMismatch));
     if (receipt && reviewStale) {
-        const mismatch = Boolean(receipt.review.reviewedSha && receipt.candidate.reviewedSha && receipt.review.reviewedSha !== receipt.candidate.reviewedSha);
-        issues.push(receipt.review.status === "stale" || mismatch ? "Receipt review is stale." : "Receipt review is not proven.");
+        issues.push(receipt.review.status === "stale" || reviewMismatch ? "Receipt review is stale." : "Receipt review is not proven.");
     }
     if (receipt && (receipt.gate.status !== "pass" || receipt.gate.statusKind !== "observed" || receipt.gate.blockers !== 0))
         issues.push("Receipt gate did not pass.");
