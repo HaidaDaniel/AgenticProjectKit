@@ -1,6 +1,6 @@
 # Task 0509 - Freeze the corrected local v0.6.14 candidate
 
-State: doing
+State: done
 Owner: claude-freeze-0509
 Mode: maintenance
 Lane: maintenance
