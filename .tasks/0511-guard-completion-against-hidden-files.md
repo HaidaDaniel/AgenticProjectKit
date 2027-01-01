@@ -1,6 +1,6 @@
 # Task 0511 - Guard completion against uncommitted files hidden from task attribution
 
-State: doing
+State: done
 Owner: codex-0614-final
 Mode: maintenance
 Lane: maintenance
