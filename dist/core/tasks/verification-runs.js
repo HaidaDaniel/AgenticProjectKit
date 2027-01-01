@@ -5,7 +5,7 @@ import { readLifecycleTextFiles } from "../repository/lifecycle-sources.js";
 import { withLifecycleAdmission, withLifecyclePublication } from "../repository/lifecycle-publication.js";
 import { resolveContainedAgenticPath } from "../config/paths.js";
 import { PROCESS_START, defaultProcessLiveness, defaultProcessStartIdentity, sameProcessStart, withLocalMutationLock, } from "./lock.js";
-import { createVerificationGuardianJournal, inspectVerificationGuardians } from "./verification-processes.js";
+import { createVerificationGuardianJournal, inspectVerificationGuardians, inspectVerificationReboot } from "./verification-processes.js";
 import { TASK_EVIDENCE_REPOSITORIES, readTaskEvidence } from "./evidence.js";
 export const VERIFICATION_RUNS_PATH = ".agentic/verification-runs.jsonl";
 export const VERIFICATION_RUNS_LOCK_PATH = ".agentic/verification-runs.append.lock";
@@ -403,7 +403,8 @@ async function settleVerificationRunRecordsUnlocked(rootDirectory, taskId, recov
         }
         seenStarted.add(record.runId);
     }
-    const candidates = startedRecords.filter((record) => !settledByRunId.has(record.runId) && record.runId !== excludeRunId);
+    const candidates = startedRecords.filter((record) => !settledByRunId.has(record.runId) && record.runId !== excludeRunId
+        && (options.rebootRunId === undefined || options.rebootRunId === record.runId));
     const settled = [];
     const unsettled = [];
     const diagnostics = [];
@@ -461,12 +462,16 @@ async function settleVerificationRunRecordsUnlocked(rootDirectory, taskId, recov
                 reason = `verification process PID ${record.process.pid} (start ${record.process.processStart}) is no longer running`;
             }
         }
-        const guarded = await inspectVerificationGuardians(rootDirectory, record.runId, record.linuxGuarded);
+        const guarded = options.rebootRunId
+            ? await inspectVerificationReboot(rootDirectory, record.runId, record.time)
+            : await inspectVerificationGuardians(rootDirectory, record.runId, record.linuxGuarded);
         if (guarded) {
             unsettled.push({ runId: record.runId, reason: guarded, linuxContainmentUnresolved: true });
             diagnostics.push(`Verification run ${record.runId} left unsettled: ${guarded}.`);
             continue;
         }
+        if (options.rebootRunId)
+            reason += "; local reboot confirmed by system journal";
         const terminalTime = now().toISOString();
         const terminal = normalizeVerificationRunRecord({
             schema: 1,
@@ -498,7 +503,20 @@ export async function settleInterruptedVerificationRuns(rootDirectory, taskId, r
 }
 export async function startVerificationRun(rootDirectory, input, runtime = {}) {
     return withVerificationRunJournalLock(rootDirectory, "task verify journal start", async () => {
-        await readVerificationRunRecords(rootDirectory, input.taskId);
+        const history = await readVerificationRunRecords(rootDirectory);
+        if (input.rebootRunId !== undefined) {
+            const target = history.filter(row => row.runId === input.rebootRunId);
+            const prior = target[0];
+            if (target.length !== 1 || prior?.taskId !== input.taskId || prior.event !== "started" || !prior.linuxGuarded
+                || input.linuxGuarded || !input.owner || input.owner === "none" || prior.owner !== input.owner
+                || input.agent?.id !== input.owner || prior.agent?.id !== input.owner
+                || prior.agent.developer !== input.agent.developer || prior.agent.platform !== input.agent.platform
+                || prior.agent.model !== input.agent.model || !(Date.parse(prior.process.processStart) <= Date.parse(prior.time))
+                || prior.checkout?.repository !== "git" || input.checkout?.repository !== "git"
+                || !prior.checkout.baselineId || prior.checkout.baselineId !== input.checkout.baselineId) {
+                throw new Error("Reboot recovery requires a pending guarded run by this owner on this task baseline.");
+            }
+        }
         const record = normalizeVerificationRunRecord({
             schema: 1,
             event: "started",
@@ -517,6 +535,7 @@ export async function startVerificationRun(rootDirectory, input, runtime = {}) {
             livenessOf: runtime.processLiveness ?? defaultProcessLiveness,
             identityOf: runtime.processStartIdentity ?? defaultProcessStartIdentity,
             excludeRunId: input.runId,
+            rebootRunId: input.rebootRunId,
         });
         return { record, ...settlement };
     });

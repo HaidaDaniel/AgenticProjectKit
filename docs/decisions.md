@@ -3475,3 +3475,18 @@ the completion evidence set, including for foreign-task attribution.
 Replay completed tasks from their pinned set so a later review cannot
 change the original decision. Prior self-check completions without a
 pinned review keep their original semantics.
+
+## ADR-0179 - Settle one interrupted verification across a local reboot
+
+Keep ADR-0140 for ordinary retry and all workspace operations. An explicit
+file-only request may settle one guarded run in its reserved checkout.
+Require the original registered owner, current baseline, dead supervisor,
+canonical guardian identities in the initial Linux PID namespace and
+ordered root systemd events in the trusted local persistent journal.
+A different boot ID by itself proves neither locality nor termination.
+
+This is an operational trust boundary on one host. Exclude migrated,
+cloned, restored or shared histories. Refuse incomplete observations.
+Keep receipts intact and append the interrupted outcome under the
+verification journal lock. The owner must still verify the candidate
+and obtain the required review.

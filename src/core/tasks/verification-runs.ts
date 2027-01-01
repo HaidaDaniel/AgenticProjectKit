@@ -12,7 +12,7 @@ import {
   withLocalMutationLock,
   type ProcessLiveness,
 } from "./lock.js";
-import { createVerificationGuardianJournal, inspectVerificationGuardians } from "./verification-processes.js";
+import { createVerificationGuardianJournal, inspectVerificationGuardians, inspectVerificationReboot } from "./verification-processes.js";
 import { TASK_EVIDENCE_REPOSITORIES, readTaskEvidence, type TaskEvidenceRepository } from "./evidence.js";
 
 export const VERIFICATION_RUNS_PATH = ".agentic/verification-runs.jsonl";
@@ -545,6 +545,7 @@ interface SettleVerificationRunOptions {
   livenessOf: (pid: number) => ProcessLiveness;
   identityOf: (pid: number) => Promise<string | undefined>;
   excludeRunId?: string;
+  rebootRunId?: string;
 }
 
 async function settleVerificationRunRecordsUnlocked(
@@ -569,7 +570,8 @@ async function settleVerificationRunRecordsUnlocked(
     seenStarted.add(record.runId);
   }
   const candidates = startedRecords.filter(
-    (record) => !settledByRunId.has(record.runId) && record.runId !== excludeRunId,
+    (record) => !settledByRunId.has(record.runId) && record.runId !== excludeRunId
+      && (options.rebootRunId === undefined || options.rebootRunId === record.runId),
   );
 
   const settled: VerificationRunRecord[] = [];
@@ -630,12 +632,15 @@ async function settleVerificationRunRecordsUnlocked(
         reason = `verification process PID ${record.process.pid} (start ${record.process.processStart}) is no longer running`;
       }
     }
-    const guarded = await inspectVerificationGuardians(rootDirectory, record.runId, record.linuxGuarded);
+    const guarded = options.rebootRunId
+      ? await inspectVerificationReboot(rootDirectory, record.runId, record.time)
+      : await inspectVerificationGuardians(rootDirectory, record.runId, record.linuxGuarded);
     if (guarded) {
       unsettled.push({ runId: record.runId, reason: guarded, linuxContainmentUnresolved: true });
       diagnostics.push(`Verification run ${record.runId} left unsettled: ${guarded}.`);
       continue;
     }
+    if (options.rebootRunId) reason += "; local reboot confirmed by system journal";
     const terminalTime = now().toISOString();
     const terminal = normalizeVerificationRunRecord({
       schema: 1,
@@ -681,6 +686,7 @@ export interface StartVerificationRunInput {
   process: VerificationRunProcessIdentity;
   checkout?: VerificationRunCheckout;
   linuxGuarded?: true;
+  rebootRunId?: string;
   time?: string;
 }
 
@@ -694,7 +700,20 @@ export async function startVerificationRun(
   runtime: VerificationRunRecoveryRuntime = {},
 ): Promise<VerificationRunStart> {
   return withVerificationRunJournalLock(rootDirectory, "task verify journal start", async () => {
-    await readVerificationRunRecords(rootDirectory, input.taskId);
+    const history = await readVerificationRunRecords(rootDirectory);
+    if (input.rebootRunId !== undefined) {
+      const target = history.filter(row => row.runId === input.rebootRunId);
+      const prior = target[0];
+      if (target.length !== 1 || prior?.taskId !== input.taskId || prior.event !== "started" || !prior.linuxGuarded
+        || input.linuxGuarded || !input.owner || input.owner === "none" || prior.owner !== input.owner
+        || input.agent?.id !== input.owner || prior.agent?.id !== input.owner
+        || prior.agent.developer !== input.agent.developer || prior.agent.platform !== input.agent.platform
+        || prior.agent.model !== input.agent.model || !(Date.parse(prior.process.processStart) <= Date.parse(prior.time))
+        || prior.checkout?.repository !== "git" || input.checkout?.repository !== "git"
+        || !prior.checkout.baselineId || prior.checkout.baselineId !== input.checkout.baselineId) {
+        throw new Error("Reboot recovery requires a pending guarded run by this owner on this task baseline.");
+      }
+    }
     const record = normalizeVerificationRunRecord({
       schema: 1,
       event: "started",
@@ -713,6 +732,7 @@ export async function startVerificationRun(
       livenessOf: runtime.processLiveness ?? defaultProcessLiveness,
       identityOf: runtime.processStartIdentity ?? defaultProcessStartIdentity,
       excludeRunId: input.runId,
+      rebootRunId: input.rebootRunId,
     });
     return { record, ...settlement };
   });

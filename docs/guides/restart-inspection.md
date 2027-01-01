@@ -56,6 +56,9 @@ Check a pending creation against the original intent before any retry.
   Planning and timeline leave runs unsettled. Wait for a live guardian.
   An unknown process identity requires investigation. For a provably dead
   run, the authorized owner uses real verification for settlement.
+  After a confirmed local reboot, the original owner can use the
+  [single-run procedure](verification-timeout-recovery.md#confirm-a-local-linux-reboot)
+  on supported Linux hosts. Preserve every receipt and verify again.
   When planning is available, run `apk task verify 0042 --owner agent-a --profile all --plan --resume --json`
   with the actual owner, then repeat with `--expect-plan <plan-id>`
   replacing `--plan` and omit `--json`. Keep `--resume` and the same

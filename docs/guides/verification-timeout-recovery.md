@@ -343,6 +343,39 @@ Once the session is gone, rerunning the command settles the old run without
 replaying its commands. Running without `--check-files-only` performs the
 normally selected checks. Parallel live runs remain separate.
 
+### Confirm a local Linux reboot
+
+First inspect the [checkout and outstanding work](restart-inspection.md).
+Use this procedure only on one trusted physical system with the original
+checkout, machine identity, unmodified local receipts and persistent
+systemd journal. Exclude snapshots, clones, shared or copied journals,
+containers, migrations, clock corrections and remote writers. Confirm
+the reboot and check for partial command effects independently. If any
+of these assumptions is uncertain, preserve the checkout and investigate.
+
+When a guarded run is still pending after ordinary inspection, identify
+its exact started record. As the same registered owner with the same
+active task baseline and reservation, run only the following flags.
+
+```sh
+apk task verify <task-id> --check-files-only --owner <agent-id> --recover-reboot <run-id>
+```
+
+APK checks supervisor liveness and the complete guardian receipt. All
+identities must agree on one prior boot and the initial PID namespace.
+The fixed local `/usr/bin/journalctl` must find root PID 1 systemd events
+in `/var/log/journal/<machine-id>` for both boots. The old event must
+cover the run start and precede the current boot estimated from uptime.
+The current event must follow it. Missing access, uncertain chronology,
+a changed receipt or a running supervisor leaves the old run pending.
+Do not alter a journal, clear a lock or signal a recorded PID.
+
+A successful file-only operation appends one interrupted outcome to the
+selected run. It runs no checks and grants no evidence or review credit.
+Repeat requests for a settled run fail. Inspect the result, then run
+`apk task verify <task-id> --owner <agent-id> --profile all` on the committed
+candidate. This procedure grants no authority for workspace cleanup.
+
 This applies to Linux with accessible procfs and a filesystem that supports
 the durable receipt writes. Linux PIDs in a container can remain visible as
 zombies until its init reaps them; zombies are not surviving work. A process

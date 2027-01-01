@@ -289,6 +289,7 @@ const TASK_VERIFY_HELP_TEXT = [
   "Timeout, output overflow, external signal, cancellation, spawn failure, and observed exit are reported distinctly with duration and configured limits.",
   "Manual/live and unselected checks remain visible as unavailable or not-run.",
   "Use --expect-plan with the same owner, profile and resume choice to reject changes before verification.",
+  "After confirming a local Linux reboot, use --check-files-only --owner <agent-id> --recover-reboot <run-id> to settle one interrupted run. Then verify normally.",
   "Use --plan with the active owner to inspect scope and check selection without starting or settling a run. Add --resume for reuse decisions.",
   "Use --resume to reuse existing gate-eligible PASS evidence for the unchanged current candidate instead of rerunning expensive checks; stale, changed, unknown, or failed checks still run.",
   "Every verification run is journaled in .agentic/verification-runs.jsonl: a started record (runId, task, owner, PID plus process-start identity, checkout identity) is appended before checks execute and a terminal pass/fail record after. A run killed abnormally leaves its started record unsettled, and per-check evidence appended before the terminal record can remain on disk after such a crash. That evidence is gate-eligible only while bound to the current candidate and is honored by gate and --resume; the next verify of the same task names any such evidence in its settlement diagnostics, classifies provably dead runs as interrupted, and reruns safely. Runs whose recorded process is still alive or whose liveness cannot be proven are left unsettled.",
@@ -1248,7 +1249,13 @@ async function runVerifySubcommand(argv: string[]): Promise<number> {
       seen.add(flag);
     }
   }
+  const rebootRunId = parseFlag(argv, "--recover-reboot");
+  if (rebootRunId !== undefined && (argv.length !== 6 || !hasFlag(argv, "--check-files-only")
+    || !parseFlag(argv, "--owner") || !/^verify-[0-9]+-[a-z0-9]+$/.test(rebootRunId))) {
+    throw new Error("Use only --check-files-only --owner <agent-id> --recover-reboot <run-id> with the task ID.");
+  }
   const knownVerifyFlags = new Set([
+    "--recover-reboot",
     "--expect-plan", ...(planning ? ["--plan", "--json"] : []),
     "--check-files-only", "--profile", "--owner", "--resume", "--command-timeout-ms", "--max-output-bytes", "--output-log",
     "--help", "-h",
@@ -1263,7 +1270,7 @@ async function runVerifySubcommand(argv: string[]): Promise<number> {
   const valueFlags = new Set(
     recording
       ? ["--owner", "--profile", "--check", "--result", "--evidence", "--summary"]
-      : ["--owner", "--profile", "--expect-plan", "--command-timeout-ms", "--max-output-bytes", "--output-log"],
+      : ["--owner", "--profile", "--expect-plan", "--recover-reboot", "--command-timeout-ms", "--max-output-bytes", "--output-log"],
   );
   const positional = argv.filter((arg, index) => (
     !arg.startsWith("-") && !valueFlags.has(argv[index - 1] ?? "")
@@ -1355,6 +1362,7 @@ async function runVerifySubcommand(argv: string[]): Promise<number> {
       taskId: positional[0],
       owner: parseFlag(argv, "--owner"),
       checkFilesOnly: hasFlag(argv, "--check-files-only"),
+      rebootRunId,
       expectedPlanId: parseFlag(argv, "--expect-plan"),
       profile: profile as (typeof TASK_VERIFICATION_PROFILES)[number] | "all" | undefined,
       resume: hasFlag(argv, "--resume"),

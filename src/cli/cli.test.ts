@@ -6627,6 +6627,26 @@ test("CLI manual artifact recording keeps artifact and observer evidence referen
   });
 });
 
+test("0532 CLI recovery is restricted to an explicit owner, file-only mode and one run", async () => {
+  await withTempDirectory(async directory => {
+    const verify = ["task", "verify", "0007"];
+    const recovery = ["--recover-reboot", "verify-123-abcdef"];
+    const owner = ["--owner", "agent-a"];
+    const files = "--check-files-only";
+    for (const args of [
+      [...recovery, ...owner], [...recovery, files], [...recovery, ...owner, files, "--resume"],
+      [...recovery, ...owner, files, "--plan"], [...recovery, ...owner, files, "--record"],
+      [...recovery, ...owner, files, ...recovery], [...owner, files, "--recover-reboot", "bad"],
+    ]) {
+      const result = await runCli([...verify, ...args], directory);
+      assert.equal(result.exitCode, 1);
+      assert.match(result.stderr, /recover-reboot|Cannot combine/);
+    }
+    assert.match((await runCli([...verify, "--help"], directory)).stdout, /--recover-reboot/);
+    await assert.rejects(readFile(join(directory, ".agentic/verification-runs.jsonl")), /ENOENT/);
+  });
+});
+
 test("CLI task verify rejects record-only flags without --record", async () => {
   await withTempDirectory(async (directory) => {
     await mkdir(join(directory, ".tasks"), { recursive: true });

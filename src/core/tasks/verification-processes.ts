@@ -3,6 +3,7 @@ import { constants } from "node:fs";
 import { mkdir, open, opendir, readFile, readlink } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { dirname } from "node:path";
+import { confirmLocalReboot } from "./verification-reboot.js";
 import { resolveContainedAgenticPath } from "../config/paths.js";
 
 export const VERIFICATION_PROCESS_RECEIPTS = ".agentic/runs/verification-processes";
@@ -150,7 +151,7 @@ export function parseVerificationGuardianJournal(relativePath: string, content: 
   return { runId, processes };
 }
 
-async function readReceipt(rootDirectory: string, runId: string, expected: boolean): Promise<VerificationGuardianIdentity[]> {
+async function readReceipt(rootDirectory: string, runId: string, expected: boolean, canonical = false): Promise<VerificationGuardianIdentity[]> {
   const relativePath = receiptPath(runId);
   const path = await resolveContainedAgenticPath(rootDirectory, relativePath);
   try {
@@ -161,7 +162,13 @@ async function readReceipt(rootDirectory: string, runId: string, expected: boole
       const bytes = Buffer.alloc(info.size + 1);
       const { bytesRead } = await handle.read(bytes, 0, bytes.length, 0);
       if (bytesRead !== info.size) throw new Error("Verification-process receipt changed during inspection.");
-      return parseVerificationGuardianJournal(relativePath, bytes.subarray(0, bytesRead).toString("utf8")).processes;
+      const content = bytes.subarray(0, bytesRead).toString("utf8");
+      const { processes } = parseVerificationGuardianJournal(relativePath, content);
+      if (canonical) {
+        const lines = [JSON.stringify({ schema: 1, runId }), ...processes.map(entry => JSON.stringify({ runId, ...entry }))];
+        if (lines.join("\n") + "\n" !== content) throw new Error("Noncanonical guardian receipt.");
+      }
+      return processes;
     } finally {
       await handle.close();
     }
@@ -171,6 +178,29 @@ async function readReceipt(rootDirectory: string, runId: string, expected: boole
       return [];
     }
     throw error;
+  }
+}
+
+/** Mismatched boots stay unresolved on ordinary retry and during workspace cleanup. */
+export async function inspectVerificationReboot(rootDirectory: string, runId: string, started: string): Promise<string | undefined> {
+  try {
+    const host = await linuxHost();
+    const records = await readReceipt(rootDirectory, runId, true, true);
+    const prior = records[0]?.boot;
+    if (!prior || host.namespace !== "pid:[4026531836]"
+      || new Set(records.map(entry => entry.pid)).size !== records.length
+      || records.some(entry => entry.namespace !== host.namespace || entry.boot !== prior || !/^[1-9]\d*$/.test(entry.ticks))) {
+      return "missing or mixed verification guardian identities or unsupported PID namespace";
+    }
+    if (!await confirmLocalReboot(prior, host.boot, started)) return "local system journal does not prove a reboot";
+    const current = await linuxHost();
+    if (current.boot !== host.boot || current.namespace !== host.namespace
+      || JSON.stringify(await readReceipt(rootDirectory, runId, true, true)) !== JSON.stringify(records)) {
+      return "host or verification receipt changed during reboot inspection";
+    }
+    return undefined;
+  } catch {
+    return "verification reboot identity could not be established";
   }
 }
 

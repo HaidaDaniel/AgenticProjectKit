@@ -6,7 +6,7 @@ import { writeAnalyticsSummary } from "../analytics/index.js";
 import { readStatusSnapshot, summarizeStatus } from "../status/index.js";
 import { buildAttentionView } from "../status/attention.js";
 import type { ConfigReader } from "../config/file.js";
-import { execFile, spawn } from "node:child_process";
+import childProcess, { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import fsPromises, { appendFile, chmod, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, symlink, unlink, utimes, writeFile } from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
@@ -14,7 +14,7 @@ import { assertLifecycleSourceInventory, listLifecycleSources, readLifecycleDire
 import { captureLifecycleSource, PRESERVED_LIFECYCLE_DIRECTORY, publishLifecycleSnapshot, serializePreservedLifecycle } from "../repository/lifecycle-preservation.js";
 import { LIFECYCLE_REMOVAL_INTENT, publishLifecycleRemovalIntent, readLifecycleRemovalIntent } from "../repository/lifecycle-removal.js";
 import { withLifecyclePublication } from "../repository/lifecycle-publication.js";
-import { tmpdir } from "node:os";
+import { tmpdir, uptime } from "node:os";
 import { basename, dirname, join, relative } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import assert from "node:assert/strict";
@@ -21040,6 +21040,144 @@ test("CLI SIGTERM preserves the graceful verification outcome instead of an inte
     const verifyEvent = runEvents.find((event) => event.event === "verify" && event.runId === records[1]?.runId);
     assert.ok(verifyEvent);
     assert.equal(verifyEvent?.outcome, "error");
+  });
+});
+
+test("0532 only a proven prior host boot settles the selected dead run without check credit", {
+  skip: process.platform !== "linux",
+}, async () => {
+  await withTempDirectory(async (directory) => {
+    const command = 'node -e "process.exit(0)"';
+    await setupClaimedVerificationTask(directory, [
+      { id: "real", type: "automated", required: true, environment: "local", profile: "deterministic", command },
+    ]);
+    const baseline = await readTaskBaseline(directory, "0007");
+    const current = (await readFile("/proc/sys/kernel/random/boot_id", "utf8")).trim();
+    const previous = "1258938a-c5ee-4aac-a76e-2edf35194f86";
+    const bootTime = Date.now() - uptime() * 1000;
+    const time = new Date(bootTime - 60000).toISOString();
+    const runId = "verify-123456-abcdef";
+    const owner = "agent-a";
+    const taskId = "0007";
+    const start = {
+      taskId, runId, owner, time, linuxGuarded: true as const,
+      agent: { id: owner, developer: "alice", platform: "codex", model: "gpt-5" },
+      checkout: { repository: "git" as const, baselineId: baseline!.baselineId },
+      process: { pid: 2147483645, processStart: time },
+    };
+    await startVerificationRun(directory, start);
+    const receipt = join(directory, VERIFICATION_PROCESS_RECEIPTS, createHash("sha256").update(runId).digest("hex") + ".jsonl");
+    const header = await readFile(receipt, "utf8");
+    const guardian = { runId, pid: 100, ticks: "12345", boot: previous, namespace: "pid:[4026531836]" };
+    const valid = header + JSON.stringify(guardian) + "\n";
+    const base = { rootDirectory: directory, taskDirectory: ".tasks", taskId, owner };
+    const recovery = { ...base, checkFilesOnly: true, rebootRunId: runId };
+    await assert.rejects(verifyTask({ ...recovery, owner: "agent-b" }), /active owner/);
+    await assert.rejects(verifyTask({ ...recovery, checkFilesOnly: false }), /file-only/);
+    await assert.rejects(verifyTask({ ...recovery, rebootRunId: "verify-123-other" }), /pending guarded/);
+    await assert.rejects(startVerificationRun(directory, {
+      ...start, linuxGuarded: undefined, runId: "verify-123-other", rebootRunId: runId,
+      checkout: { ...start.checkout, baselineId: "baseline:other" },
+    }), /pending guarded/);
+    assert.equal((await readVerificationRunRecords(directory)).length, 1);
+    await writeFile(receipt, valid);
+    const ordinary = await verifyTask(base);
+    assert.equal(ordinary.passed, false);
+    assert.equal(ordinary.commandsRun.length, 0);
+
+    // Isolate journalctl and host readings in this disposable fixture. Keep the
+    // real Git, reservation, journal, process liveness and gate code.
+    const { execFile: original } = childProcess;
+    const { readFile: originalRead, readlink: originalLink } = fsPromises;
+    const machine = "0123456789abcdef0123456789abcdef";
+    let mode = "good";
+    let queries = 0;
+    const fake = Object.defineProperty(function () {}, promisify.custom, {
+      value: async (file: string, args: string[], opts: object) => {
+        if (file !== "/usr/bin/journalctl") return execFileAsync(file, args, opts);
+        queries++;
+        assert.ok(args.includes("--directory=/var/log/journal/" + machine));
+        if (mode === "missing") throw new Error("missing journal");
+        const prior = args.includes("_BOOT_ID=" + previous.replaceAll("-", ""));
+        const stamp = prior ? bootTime + (mode === "overlap" ? 2000 : mode === "stale" ? -70000 : -5000) : Date.now() - 1;
+        const row = {
+          _MACHINE_ID: mode === "foreign" ? "other" : machine, _TRANSPORT: "journal", _COMM: "systemd",
+          _PID: "1", _UID: "0", _BOOT_ID: (prior ? previous : current).replaceAll("-", ""),
+          __REALTIME_TIMESTAMP: String(Math.round(stamp * 1000)),
+        };
+        if (mode === "changed") await writeFile(receipt, header);
+        return { stdout: mode === "malformed" ? "{" : JSON.stringify(row), stderr: "" };
+      },
+    });
+    try {
+      childProcess.execFile = fake as unknown as typeof execFile;
+      fsPromises.readFile = (async (...args: Parameters<typeof originalRead>) =>
+        args[0] === "/etc/machine-id" ? machine : originalRead(...args)) as typeof originalRead;
+      fsPromises.readlink = (async (...args: Parameters<typeof originalLink>) =>
+        args[0] === "/proc/self/ns/pid" ? guardian.namespace : originalLink(...args)) as typeof originalLink;
+      syncBuiltinESMExports();
+      for (const content of [
+        header, valid.trim(), valid + JSON.stringify({ ...guardian, pid: 101, boot: current }) + "\n",
+        valid.replace(previous, current), valid.replace(guardian.namespace, "pid:[12]"), valid.replace('"pid":100', '"pid":99,"pid":100'),
+      ]) {
+        await writeFile(receipt, content);
+        const result = await verifyTask(recovery);
+        assert.equal(result.passed, false);
+        assert.equal(result.evidenceWritten, 0);
+      }
+      assert.equal(queries, 0);
+      for (mode of ["missing", "foreign", "malformed", "stale", "overlap", "changed"]) {
+        await writeFile(receipt, valid);
+        const result = await verifyTask(recovery);
+        assert.equal(result.passed, false, mode);
+        assert.equal(result.evidenceWritten, 0);
+      }
+      mode = "good";
+      await writeFile(receipt, valid);
+      await appendVerificationRunRecord(directory, { owner, taskId, process: start.process, event: "started", runId: "verify-999-other" });
+      const result = await verifyTask(recovery);
+      assert.equal(result.passed, true, result.diagnostics.join("\n"));
+      assert.deepEqual(result.commandsRun, []);
+      assert.equal(result.evidenceWritten, 0);
+      assert.match(result.nextStep, /task verify/);
+      assert.equal(await readFile(receipt, "utf8"), valid);
+      await assert.rejects(verifyTask(recovery), /pending guarded/);
+      const journal = await readVerificationRunRecords(directory);
+      const records = journal.filter(entry => entry.runId === runId);
+      assert.deepEqual(records.map(entry => entry.outcome), [undefined, "interrupted"]);
+      assert.equal(records[1].settledByRunId, result.runId);
+      assert.match(records[1].reason!, /system journal/);
+      assert.equal(journal.filter(entry => entry.runId === "verify-999-other").length, 1);
+      assert.deepEqual(await readTaskEvidence(directory, taskId), []);
+    } finally {
+      childProcess.execFile = original;
+      fsPromises.readFile = originalRead;
+      fsPromises.readlink = originalLink;
+      syncBuiltinESMExports();
+    }
+    const checked = await verifyTask(base);
+    assert.equal(checked.passed, true, checked.diagnostics.join("\n"));
+    assert.equal(checked.commandsRun.length, 1);
+    assert.equal(checked.evidenceWritten, 1);
+  });
+});
+
+test("0532 a live or uncertain verification supervisor remains unsettled", async () => {
+  await withTempDirectory(async directory => {
+    const input = {
+      taskId: "0007", owner: "agent-a", process: { pid: process.pid, processStart: PROCESS_START },
+      agent: { id: "agent-a", developer: "alice", platform: "codex", model: "gpt-5" },
+      checkout: { repository: "git" as const, baselineId: "baseline:test" },
+    };
+    const rebootRunId = "verify-123-test";
+    await startVerificationRun(directory, { ...input, runId: rebootRunId, linuxGuarded: true });
+    for (const state of ["alive", "uncertain"] as const) {
+      const result = await startVerificationRun(directory, {
+        ...input, rebootRunId, runId: "verify-124-" + state,
+      }, { processLiveness: () => state });
+      assert.equal(result.settled.length, 0);
+      assert.match(result.unsettled[0].reason, /matching start|liveness is unavailable/);
+    }
   });
 });
 

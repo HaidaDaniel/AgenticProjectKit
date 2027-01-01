@@ -8286,15 +8286,33 @@ async function verifyAdmittedTask(options) {
             && !!check.command && !check.apkOperation && isSelectedVerificationProfile(check, options.profile));
     await resolveValidatedOutputLogPath(options);
     const verificationLock = { timeoutMs: 60_000 };
-    const settlement = await withCommonTaskLock(options.rootDirectory, task.id, "verification-admission", () => (startVerificationRun(options.rootDirectory, {
-        taskId: task.id,
-        runId,
-        owner: task.owner,
-        ...(runAgentIdentity ? { agent: runAgentIdentity } : {}),
-        process: runProcess,
-        checkout: runCheckout,
-        ...(linuxGuarded ? { linuxGuarded: true } : {}),
-    })), verificationLock);
+    const settlement = await withCommonTaskLock(options.rootDirectory, task.id, "verification-admission", async () => {
+        if (options.rebootRunId !== undefined) {
+            const { currentTaskCheckoutId, readTaskReservation } = await import("../workspaces/reservations.js");
+            const reservation = await readTaskReservation(options.rootDirectory, task.id);
+            const { task: current } = await loadTaskFile(taskPath);
+            if (!/^verify-[0-9]+-[a-z0-9]+$/.test(options.rebootRunId) || !options.checkFilesOnly || options.resume
+                || options.runCommand || options.runApkOperation || options.changedFiles || options.outputLogPath || options.profile
+                || options.expectedPlanId || beforeSnapshot.outOfScopeFiles.length || beforeSnapshot.forbiddenTouchedFiles.length
+                || !baseline || !beforeSnapshot.comparisonKnown || !ownerAgent || ownerlessTask || ownerMismatch
+                || current.owner !== ownerAgent.id || !["doing", "review"].includes(current.state)
+                || !reservation || reservation.owner !== current.owner
+                || reservation.checkoutId !== await currentTaskCheckoutId(options.rootDirectory)
+                || (await readTaskBaseline(options.rootDirectory, task.id))?.baselineId !== baseline.baselineId) {
+                throw new Error("Reboot recovery requires file-only verification by the active owner in the reserved checkout.");
+            }
+        }
+        return startVerificationRun(options.rootDirectory, {
+            taskId: task.id,
+            runId,
+            owner: task.owner,
+            ...(runAgentIdentity ? { agent: runAgentIdentity } : {}),
+            process: runProcess,
+            checkout: runCheckout,
+            ...(linuxGuarded ? { linuxGuarded: true } : {}),
+            rebootRunId: options.rebootRunId,
+        });
+    }, verificationLock);
     diagnostics.push(...settlement.diagnostics);
     const priorContainmentUnresolved = !options.checkFilesOnly
         && settlement.unsettled.some((entry) => entry.linuxContainmentUnresolved);
@@ -8308,7 +8326,8 @@ async function verifyAdmittedTask(options) {
     let containmentUnresolved = false;
     const commandsRun = [];
     const checkResults = [];
-    let passed = !priorContainmentUnresolved && (beforeSnapshot.comparisonKnown || attributionApproved)
+    const recovered = !options.rebootRunId || settlement.settled.some(row => row.runId === options.rebootRunId);
+    let passed = recovered && !priorContainmentUnresolved && (beforeSnapshot.comparisonKnown || attributionApproved)
         && (attributionApproved
             || (beforeSnapshot.outOfScopeFiles.length === 0 && beforeSnapshot.forbiddenTouchedFiles.length === 0));
     const commandTimeoutMs = options.commandTimeoutMs ?? DEFAULT_TASK_COMMAND_TIMEOUT_MS;
@@ -8336,7 +8355,7 @@ async function verifyAdmittedTask(options) {
         let outputTruncated;
         let usedDefaultRunner = false;
         let reusedFromEvidenceId;
-        if (containmentUnresolved || priorContainmentUnresolved) {
+        if (!recovered || containmentUnresolved || priorContainmentUnresolved) {
             reason = "verification process containment unresolved";
         }
         else if (!passed) {
@@ -8537,7 +8556,7 @@ async function verifyAdmittedTask(options) {
     let evidenceWritten = 0;
     for (const [index, check] of checks.entries()) {
         const result = checkResults[index];
-        if (result.reusedFromEvidenceId) {
+        if (options.rebootRunId || result.reusedFromEvidenceId) {
             continue;
         }
         if (result.status === "not-run" && (result.reason === "file-only verification requested"
@@ -8611,11 +8630,13 @@ async function verifyAdmittedTask(options) {
         commandsSkipped: options.checkFilesOnly ?? false,
         passed,
         diagnostics: [...new Set(diagnostics)],
-        nextStep: verifyNextStep({
-            passed,
-            owner: options.owner,
-            taskId: task.id,
-        }),
+        nextStep: options.rebootRunId
+            ? (passed ? `apk task verify ${task.id} --owner ${options.owner} --profile all` : "Inspect the unresolved run and retain the checkout.")
+            : verifyNextStep({
+                passed,
+                owner: options.owner,
+                taskId: task.id,
+            }),
     };
 }
 export function renderTaskVerifyResult(result) {
