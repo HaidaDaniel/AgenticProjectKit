@@ -1,6 +1,6 @@
 # Task 0502 - Verify completion receipts against the requested revision
 
-State: doing
+State: done
 Owner: codex-0614-fix
 Mode: maintenance
 Lane: maintenance
