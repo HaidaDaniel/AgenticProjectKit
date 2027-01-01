@@ -365,7 +365,11 @@ supervised use. Run `apkit tasks inspect --ids 0007 --include policy --json`
 with the actual task ID. Require a complete matching row without policy
 blockers. In `policy.requirements` check `assurance` is `independent` or
 `diverse`, `independentReview` is true and `reviewLevel` is `independent`.
-Confirm the same values in `apkit task gate 0007 --json`. If either reader
+Require an entry in `policy.requirements.assuranceTriggers` with
+`id` equal to `review-independent` and `raisesTo` equal to `independent`.
+Confirm the same values and trigger in `apkit task gate 0007 --json`.
+Another tag such as `provenance` can produce the same assurance level
+on a build that ignores the explicit review requirement. If either reader
 is unavailable, inconsistent or weaker, hold the assignment. Older tools
 can echo an unknown tag without enforcing it. `INTERACTIVE` alone only
 opts in to a client workflow. Clients check launch authority and model

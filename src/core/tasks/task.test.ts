@@ -25871,6 +25871,13 @@ test("0520 exact independent review tag raises only the assurance floor", () => 
     assuranceTriggers: [{ id: "review-independent", reason: "The task explicitly requires a current independent review pass.",
       raisesTo: "independent" }],
   });
+  const legacy = resolveTaskPolicy({ ...medium, tags: ["INTERACTIVE", "provenance"] });
+  const mixed = resolveTaskPolicy({ ...explicit, tags: [...explicit.tags, "provenance"] });
+  assert.equal(legacy.requirements.assurance, mixed.requirements.assurance);
+  const supportsTag = (projection: typeof mixed) => projection.requirements.assuranceTriggers?.some(
+    trigger => trigger.id === "review-independent" && trigger.raisesTo === "independent");
+  assert.equal(supportsTag(legacy), false);
+  assert.equal(supportsTag(mixed), true);
   const combined = resolveTaskPolicy({ ...explicit, tags: [...explicit.tags, "migration", "no-review"] });
   assert.equal(combined.requirements.assurance, "independent");
   assert.ok(combined.requirements.evidenceCategories.includes("report"));

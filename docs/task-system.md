@@ -648,7 +648,8 @@ With current verification, a missing pass routes to review. Only a
 current independent or diverse pass by a different registered agent
 satisfies the explicit requirement. An exhausted-budget decision cannot
 substitute for it. Older tools may ignore the tag. Before dispatch,
-check the actual policy as described in the [CLI guide](cli-commands.md).
+require the `review-independent` trigger in both inspection and gate as
+described in the [CLI guide](cli-commands.md).
 Keep the original writer for active work. No card is upgraded automatically.
 
 An optional review can block completion. For the same task, repository and

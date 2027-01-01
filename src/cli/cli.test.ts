@@ -9045,6 +9045,8 @@ test("0520 explicit independent review from inspection through worker repair and
     await commit("first");
     const pending = await gate();
     assert.deepEqual(pending.policy, tagged.policy);
+    assert.ok(pending.policy.requirements.assuranceTriggers.some((trigger: { id: string; raisesTo: string }) =>
+      trigger.id === "review-independent" && trigger.raisesTo === "independent"));
     assert.equal(pending.nextRole, "review");
     assert.equal((await done()).exitCode, 1);
     assert.equal((await cli("work", id, "--owner", "writer", "--role", "review", "--target", "codex")).exitCode, 1);

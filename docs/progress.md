@@ -7,7 +7,9 @@
 0519 passed independent review and the owner gate at `d1ada80`, followed
 by lifecycle commit `2b1d84d`. 0520 adds the explicit
 [`review-independent` requirement](task-system.md#independent-review)
-and a medium-risk worker cycle with an untagged control.
+and a medium-risk worker cycle with an untagged control. The compatibility
+check requires the exact trigger even when `provenance` already raises
+assurance on an older build.
 
 ## P1 · Repository relocation after v0.6.14
 
