@@ -1,3 +1,4 @@
+import { parseDependencySpecs } from "./outcomes.js";
 import { inspectTasks } from "./inspect.js";
 import { historicalCompletionFormats } from "./completion-format.js";
 import { withDiagnosticSnapshot, type TaskDiagnosticSnapshot } from "./diagnostics.js";
@@ -24966,9 +24967,32 @@ Read legacy dependency text.
     const annotated = parseTaskMarkdown(card("0001:qualified,0002", state));
     assert.deepEqual(annotated.dependsOn, ["0001", "0002"]);
     assert.deepEqual(annotated.dependencyOutcomes, { "0001": "qualified" });
-    // Repeating an annotated id is ambiguous and must not be rewritten into an unreadable card.
-    assert.throws(() => parseTaskMarkdown(card("0001:qualified,0001", state)), /incompatible outcome/);
   }
+
+  // v0.6.12 hashes for repeated IDs with both orders and mixed annotations.
+  for (const [depends, hash] of [
+    ["0001:qualified,0001", "b710425914d9515e73f42818375a8b180e850fde810edd890a33f5fdec13d5fe"],
+    ["0001,0001:qualified", "66da31f1f948b6230d18afdba606482e25a906b928cde8d52a6438d92061ebac"],
+    ["0001:qualified,0001:qualified", "a210108beed92cfa8b73d6d9ff8108bf374d88933d7db33ac087811b93408980"],
+    ["0001:qualified,0001:rejected", "ec5dfbb649cf9f2f019aa15fe0248279271f3e4ba88ccf7a81ce9401a1dfdd9e"],
+    ["0001 : qualified,0001,0002:rejected", "d344c5a3f77c845f4e95c42e0a1d8605b0533b1c4d107cfe80a7dbee494a2bd5"],
+  ] as const) {
+    for (const state of ["done", "canceled"]) {
+      const closed = parseTaskMarkdown(card(depends, state));
+      assert.equal(taskContractHash(closed), hash);
+      assert.deepEqual(closed.dependencyOutcomes, depends.includes("0002") ? { "0002": "rejected" } : undefined);
+      assert.deepEqual(parseTaskMarkdown(renderTaskMarkdown(closed)), closed);
+    }
+    for (const state of ["todo", "doing", "review", "blocked"]) {
+      assert.throws(() => parseTaskMarkdown(card(depends, state)), /incompatible outcome/);
+    }
+    assert.ok(parseDependencySpecs(depends.split(",")).issues.length > 0);
+  }
+  const named = parseTaskMarkdown(card("constructor:qualified,constructor,0002:rejected"));
+  assert.deepEqual(parseTaskMarkdown(renderTaskMarkdown(named)), named);
+  const mixed = parseTaskMarkdown(card("0001:maybe,0001:qualified,0002,0002"));
+  assert.deepEqual(mixed.dependencyOutcomes, { "0001": "qualified" });
+  assert.deepEqual(parseTaskMarkdown(renderTaskMarkdown(mixed)), mixed);
 
   for (const mistyped of [
     "jira:ABC-12", "0001:maybe", "0001: maybe", "0001:Qualified", "0001:qualified.", "0001:qualifed!", "0001: see notes", "0001:", ":qualified",

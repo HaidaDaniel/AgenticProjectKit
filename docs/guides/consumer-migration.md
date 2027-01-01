@@ -114,6 +114,12 @@ Done and canceled cards keep such text and need no change. Other text on an
 active card, such as `0001 (see notes)` or `ext:9`, stays readable and is
 reported as a missing dependency, as in v0.6.12.
 
+The published v0.6.13 reader rejects a repeated id with an outcome, even
+on closed cards. The subsequent source correction preserves ambiguous
+groups such as `0001:qualified,0001` as legacy text on done and canceled
+cards, including archived cards. A unique outcome for another id still
+applies. When creating or reopening work, use one edge per annotated id.
+
 ## Local proof versus live acceptance
 
 A production contract whose declared checks are all local or CI can still

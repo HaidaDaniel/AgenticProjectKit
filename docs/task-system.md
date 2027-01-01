@@ -221,19 +221,21 @@ Human and JSON output also include bounded **advisory context-hygiene estimates*
 
 ## Legacy dependency text
 
-v0.6.12 accepted any text in `Depends on`. Existing cards stay readable with
-their original text and contract hash, so one card cannot stop
-`apk tasks --all` or `apk next-task`.
+v0.6.12 accepted any text in `Depends on`. The reader uses the card state to
+distinguish historical text from active requirements.
 
 - Done and canceled cards keep every token that is not a valid outcome
-  annotation, including `jira:ABC-12` and `0001:maybe`.
+  annotation, including `jira:ABC-12` and `0001:maybe`. When an annotated
+  id occurs more than once as a plain or annotated edge, the reader keeps
+  those tokens in their original order as legacy text. It preserves unique
+  annotations on other ids. New and active cards reject such duplicates.
 - Active cards keep text that cannot be an outcome annotation, such as
   `0001 (see notes)`, `ext:9` or `a:b:c`. It is an ordinary missing
   dependency: lint reports `dependency-missing` and `apk next-task` skips the
   card. An explicit claim behaves as in v0.6.12.
 - Active cards with text that may be a mistyped outcome, such as `0001:maybe`
   or `jira:ABC-12`, are invalid. So is any text after a numeric task id and a
-  colon. Correct the card before using the project.
+  colon unless it names a valid outcome. Correct the card before using the project.
 
 New tasks accept only plain ids and valid outcome annotations.
 

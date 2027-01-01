@@ -15,7 +15,7 @@ export interface ParsedDependencySpecs {
 export interface ParseDependencySpecOptions {
   /**
    * How to read free-form dependency text that v0.6.12 accepted on existing cards.
-   * `terminal` keeps everything except a valid outcome annotation. `active` also
+   * `terminal` keeps everything except an unambiguous outcome annotation. `active` also
    * refuses text that may be a mistyped outcome. Omit it for new input.
    */
   legacyText?: "active" | "terminal";
@@ -38,18 +38,34 @@ function isLegacyDependencyText(token: string, mode: "active" | "terminal"): boo
   return !mayBeOutcome;
 }
 
+// Closed cards may predate outcome syntax. Count only plain ids and valid
+// annotations, so a legacy note such as "0001:maybe" cannot hide a separate
+// valid edge. Decide before consuming the first token to preserve both orders.
+function repeatedTerminalIds(tokens: readonly string[]): Set<string> {
+  const seen = new Set<string>();
+  const repeated = new Set<string>();
+  for (const token of tokens) {
+    if (isLegacyDependencyText(token, "terminal")) continue;
+    const id = token.split(":", 1)[0]!.trim();
+    if (seen.has(id)) repeated.add(id);
+    seen.add(id);
+  }
+  return repeated;
+}
+
 /**
  * Parse existing dependency-edge tokens. Legacy `id` tokens keep done-only
  * semantics; `id:qualified|rejected|inconclusive` adds an explicit outcome
- * requirement. Annotated duplicate edges are rejected rather than silently
- * overwritten or treated as two different requirements.
+ * requirement. New and active cards reject duplicate annotations.
+ * Closed cards retain the original tokens for the ambiguous id only.
  */
 export function parseDependencySpecs(
   tokens: readonly string[],
   options: ParseDependencySpecOptions = {},
 ): ParsedDependencySpecs {
   const dependsOn: string[] = [];
-  const requirements: Record<string, TaskOutcome> = {};
+  const repeated = options.legacyText === "terminal" && tokens.length > 1 && tokens.some(token => token.includes(":"))
+    ? repeatedTerminalIds(tokens) : undefined;
   const issues: string[] = [];
   const annotated = new Map<string, TaskOutcome>();
   for (const token of tokens) {
@@ -66,6 +82,10 @@ export function parseDependencySpecs(
     const id = parts[0]!.trim();
     if (id.length === 0 || /\s/.test(id)) {
       issues.push(`Dependency edge ${JSON.stringify(token)} must name a non-empty task id without whitespace.`);
+      continue;
+    }
+    if (repeated?.has(id)) {
+      dependsOn.push(token);
       continue;
     }
     if (parts.length === 1) {
@@ -85,14 +105,12 @@ export function parseDependencySpecs(
       issues.push(`Dependency ${id} has a duplicate or incompatible outcome requirement; keep one edge per task.`);
       continue;
     }
-    const outcome = rawOutcome;
-    annotated.set(id, outcome);
-    requirements[id] = outcome;
+    annotated.set(id, rawOutcome);
     dependsOn.push(id);
   }
   return {
     dependsOn,
-    ...(Object.keys(requirements).length > 0 ? { dependencyOutcomes: requirements } : {}),
+    ...(annotated.size > 0 ? { dependencyOutcomes: Object.fromEntries(annotated) } : {}),
     issues,
   };
 }
@@ -102,7 +120,7 @@ export function renderDependencySpecs(
   dependencyOutcomes?: Readonly<Record<string, TaskOutcome>>,
 ): string[] {
   return dependsOn.map((id) => {
-    const outcome = dependencyOutcomes?.[id];
+    const outcome = dependencyOutcomeRequirement({ dependsOn, dependencyOutcomes }, id);
     return outcome ? `${id}:${outcome}` : id;
   });
 }
@@ -111,5 +129,6 @@ export function dependencyOutcomeRequirement(
   task: { dependsOn: readonly string[]; dependencyOutcomes?: Readonly<Record<string, TaskOutcome>> },
   dependencyId: string,
 ): TaskOutcome | undefined {
-  return task.dependencyOutcomes?.[dependencyId];
+  const requirements = task.dependencyOutcomes;
+  return requirements && Object.hasOwn(requirements, dependencyId) ? requirements[dependencyId] : undefined;
 }

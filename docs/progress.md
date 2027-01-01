@@ -5,6 +5,13 @@
 Tasks 0502–0504 cover receipt verification, hosted job identity and reading
 closed legacy dependencies. See the [handoff](handoff/v0613-corrections.md).
 
+### 0504 · Closed legacy dependencies
+
+The reader preserves repeated annotated ids on done and canceled cards.
+All ten comparisons against the v0.6.12 reader matched the original contract
+hashes. The focused CLI and parser tests passed with legacy archive entries,
+strict active-card validation and a separate valid outcome on the same card.
+
 ### 0503 · Hosted job identity
 
 The proof checker requires the exact workflow names, distinct positive job

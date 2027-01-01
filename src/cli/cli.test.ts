@@ -8641,6 +8641,8 @@ test("0613-0499 CLI keeps other cards usable beside legacy dependency text and n
     await mkdir(join(directory, ".tasks", "archive"), { recursive: true });
     await writeFile(join(directory, ".tasks/archive/0001-jira.md"), card("0001", "done", "owner-a", "jira:ABC-12"));
     await writeFile(join(directory, ".tasks/0002-canceled.md"), card("0002", "canceled", "none", "0001:maybe"));
+    await writeFile(join(directory, ".tasks/archive/0007-duplicate.md"), card("0007", "done", "owner-a", "0001:qualified,0001"));
+    await writeFile(join(directory, ".tasks/archive/0008-conflict.md"), card("0008", "canceled", "none", "0001:rejected,0001:qualified"));
     const active = [["0003", "0001 (see notes)"], ["0004", "ext:9"], ["0005", "a:b:c"]] as const;
     for (const [id, depends] of active) await writeFile(join(directory, `.tasks/${id}-active.md`), card(id, "todo", "none", depends));
     await writeFile(join(directory, ".tasks/0006-plain.md"), card("0006", "todo", "none", "0001"));
@@ -8649,7 +8651,7 @@ test("0613-0499 CLI keeps other cards usable beside legacy dependency text and n
 
     const all = await runCli(["tasks", "--all", "--json"], directory);
     assert.equal(all.exitCode, 0, all.stderr);
-    assert.deepEqual((JSON.parse(all.stdout) as Array<{ id: string }>).map((row) => row.id).sort(), ["0001", "0002", "0003", "0004", "0005", "0006"]);
+    assert.deepEqual((JSON.parse(all.stdout) as Array<{ id: string }>).map((row) => row.id).sort(), ["0001", "0002", "0003", "0004", "0005", "0006", "0007", "0008"]);
     const next = await runCli(["next-task"], directory);
     assert.equal(next.exitCode, 0, next.stderr);
     assert.match(next.stdout, /Task: 0006/);

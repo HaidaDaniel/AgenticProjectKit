@@ -21,15 +21,32 @@ function isLegacyDependencyText(token, mode) {
         || (suffixes.length === 1 && /^[A-Za-z][A-Za-z0-9_-]*$/.test(suffixes[0]));
     return !mayBeOutcome;
 }
+// Closed cards may predate outcome syntax. Count only plain ids and valid
+// annotations, so a legacy note such as "0001:maybe" cannot hide a separate
+// valid edge. Decide before consuming the first token to preserve both orders.
+function repeatedTerminalIds(tokens) {
+    const seen = new Set();
+    const repeated = new Set();
+    for (const token of tokens) {
+        if (isLegacyDependencyText(token, "terminal"))
+            continue;
+        const id = token.split(":", 1)[0].trim();
+        if (seen.has(id))
+            repeated.add(id);
+        seen.add(id);
+    }
+    return repeated;
+}
 /**
  * Parse existing dependency-edge tokens. Legacy `id` tokens keep done-only
  * semantics; `id:qualified|rejected|inconclusive` adds an explicit outcome
- * requirement. Annotated duplicate edges are rejected rather than silently
- * overwritten or treated as two different requirements.
+ * requirement. New and active cards reject duplicate annotations.
+ * Closed cards retain the original tokens for the ambiguous id only.
  */
 export function parseDependencySpecs(tokens, options = {}) {
     const dependsOn = [];
-    const requirements = {};
+    const repeated = options.legacyText === "terminal" && tokens.length > 1 && tokens.some(token => token.includes(":"))
+        ? repeatedTerminalIds(tokens) : undefined;
     const issues = [];
     const annotated = new Map();
     for (const token of tokens) {
@@ -49,6 +66,10 @@ export function parseDependencySpecs(tokens, options = {}) {
             issues.push(`Dependency edge ${JSON.stringify(token)} must name a non-empty task id without whitespace.`);
             continue;
         }
+        if (repeated?.has(id)) {
+            dependsOn.push(token);
+            continue;
+        }
         if (parts.length === 1) {
             if (annotated.has(id)) {
                 issues.push(`Dependency ${id} is repeated with an incompatible outcome requirement; keep one edge per task.`);
@@ -66,23 +87,22 @@ export function parseDependencySpecs(tokens, options = {}) {
             issues.push(`Dependency ${id} has a duplicate or incompatible outcome requirement; keep one edge per task.`);
             continue;
         }
-        const outcome = rawOutcome;
-        annotated.set(id, outcome);
-        requirements[id] = outcome;
+        annotated.set(id, rawOutcome);
         dependsOn.push(id);
     }
     return {
         dependsOn,
-        ...(Object.keys(requirements).length > 0 ? { dependencyOutcomes: requirements } : {}),
+        ...(annotated.size > 0 ? { dependencyOutcomes: Object.fromEntries(annotated) } : {}),
         issues,
     };
 }
 export function renderDependencySpecs(dependsOn, dependencyOutcomes) {
     return dependsOn.map((id) => {
-        const outcome = dependencyOutcomes?.[id];
+        const outcome = dependencyOutcomeRequirement({ dependsOn, dependencyOutcomes }, id);
         return outcome ? `${id}:${outcome}` : id;
     });
 }
 export function dependencyOutcomeRequirement(task, dependencyId) {
-    return task.dependencyOutcomes?.[dependencyId];
+    const requirements = task.dependencyOutcomes;
+    return requirements && Object.hasOwn(requirements, dependencyId) ? requirements[dependencyId] : undefined;
 }
