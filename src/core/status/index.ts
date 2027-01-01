@@ -1,5 +1,5 @@
 import { countLiveWorktreeRegistrations, LIFECYCLE_WORKTREE_WARNING, MAX_LIFECYCLE_RECOVERY_WORKTREES, MAX_LIFECYCLE_WORKTREES, readLifecycleWriterProtocolWarning, readPendingLifecycleRemoval, type PendingLifecycleRemovalView } from "../repository/lifecycle-sources.js";
-import { DiagnosticSnapshotError, withDiagnosticSnapshot, type TaskDiagnosticSnapshot } from "../tasks/diagnostics.js";
+import { DiagnosticSnapshotError, HomeDirectoryActivity, withDiagnosticSnapshot, type TaskDiagnosticSnapshot } from "../tasks/diagnostics.js";
 import { constants } from "node:fs";
 import { lstat, open, opendir } from "node:fs/promises";
 import { join, resolve } from "node:path";
@@ -489,7 +489,7 @@ async function summarizeActiveTask(
   };
 }
 
-/** Only status and attention can replay their read-only projection. The
+/** Status and attention also allow one retry for lifecycle publication. The
  * failed snapshot has already been disposed, including all memoized bytes. */
 export async function readStatusSnapshot<T>(
   rootDirectory: string,
@@ -500,7 +500,7 @@ export async function readStatusSnapshot<T>(
   try {
     return await withDiagnosticSnapshot(rootDirectory, taskDirectory, project);
   } catch (error) {
-    if (!(error instanceof DiagnosticSnapshotError && error.transient)) throw error;
+    if (!(error instanceof HomeDirectoryActivity || (error instanceof DiagnosticSnapshotError && error.transient))) throw error;
     // One verification publishes several times. An immediate second read
     // often collides with its next write. Directory activity is a scheduling
     // hint only. Never use it to validate or reuse the prior projection.

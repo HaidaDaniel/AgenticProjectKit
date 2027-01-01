@@ -11,6 +11,13 @@ The four 0506–0509 receipts verified on stage at `8e7378b`. All four
 on `aba16a0`. Its draft is outside stage. Task 0513 repeats the work with
 the full clean build and the status deadline check from preliminary review.
 
+### 0513 · Home directory activity
+
+An unrelated file created in a disposable home directory reproduced the
+0509 failure. The focused verification now passes with one command execution
+and one evidence record. A disturbed read is discarded before recapture.
+Status and attention stop at the existing five-second retry deadline.
+
 ## Corrections before v0.6.14
 
 Tasks 0506 and 0507 cover superseded optional reviews in receipts and APK pin

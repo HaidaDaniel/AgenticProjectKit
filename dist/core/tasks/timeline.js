@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { readRunLog } from "../agents/index.js";
-import { withDiagnosticSnapshot } from "./diagnostics.js";
+import { readDiagnosticSnapshot } from "./diagnostics.js";
 import { readTaskEvidenceWithSources, TASK_HUMAN_DECISIONS } from "./evidence.js";
 import { findTaskFile, getTaskVerification, loadTaskFile, readMergedTaskBaselineHistory, } from "./index.js";
 import { readVerificationRunRecords, VERIFICATION_RUNS_PATH } from "./verification-runs.js";
@@ -103,7 +103,7 @@ export function projectTaskTimeline(input) {
 export async function readTaskTimeline(root, taskId) {
     if (!/^\d{4,}$/.test(taskId))
         throw new Error("Expected a task ID of at least four digits.");
-    return withDiagnosticSnapshot(root, undefined, async (snapshot) => {
+    return readDiagnosticSnapshot(root, undefined, async (snapshot) => {
         const path = await findTaskFile(root, taskId, snapshot.taskDirectory, snapshot);
         const { task } = await loadTaskFile(path, snapshot);
         if (task.id !== taskId)

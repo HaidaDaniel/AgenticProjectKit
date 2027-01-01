@@ -1,7 +1,7 @@
 # Task 0513 - Recapture diagnostics under the clean build contract
 
-State: todo
-Owner: none
+State: doing
+Owner: codex-0614-final
 Mode: maintenance
 Lane: maintenance
 Scope: tasks,diagnostics
@@ -53,9 +53,9 @@ Recover from the intermittent diagnostic failure in 0509 without trusting a chan
 
 ## Steps
 
-- Reproduce an unrelated write with a disposable HOME outside the checkout.
-- Allow one fresh capture of built-in read-only projections after isolated ordinary home directory metadata churn. Preserve raw snapshot semantics and Git configuration witnesses.
-- Keep the five-second retry deadline for status and attention. Exercise simultaneous real changes and repeated churn. Rebuild dist.
+1. - Reproduce an unrelated write with a disposable HOME outside the checkout.
+2. - Allow one fresh capture of built-in read-only projections after isolated ordinary home directory metadata churn. Preserve raw snapshot semantics and Git configuration witnesses.
+3. - Keep the five-second retry deadline for status and attention. Exercise simultaneous real changes and repeated churn. Rebuild dist.
 
 ## Acceptance criteria
 

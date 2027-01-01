@@ -6,7 +6,7 @@ import { appendRunLog, requireAgent } from "../agents/index.js";
 import { readAgenticConfigFile } from "../config/index.js";
 import { resolveContainedAgenticPath } from "../config/paths.js";
 import { buildTaskPromptInput, parsePromptAgent, renderTaskPrompt } from "../docs/prompt.js";
-import { withDiagnosticSnapshot } from "../tasks/diagnostics.js";
+import { readDiagnosticSnapshot } from "../tasks/diagnostics.js";
 import { workerContextInputs } from "../docs/context.js";
 import { appendTaskEvidence, compareTaskEvidenceFreshness, readTaskEvidence, readTaskEvidenceWithSources, TASK_EVIDENCE_PATH, } from "../tasks/evidence.js";
 import { captureTaskCompletionCandidate, evaluateTaskCompletionGate, readTaskFrontierUsage, } from "../tasks/gate.js";
@@ -644,7 +644,7 @@ async function projectWorkerInputs(options) {
     }
     requireTaskActor(owner);
     parsePromptAgent(target);
-    return withDiagnosticSnapshot(root, undefined, async (snapshot) => {
+    return readDiagnosticSnapshot(root, undefined, async (snapshot) => {
         const { config, taskDirectory } = snapshot;
         const agent = await requireAgent(root, owner, snapshot);
         const taskPath = await findTaskFile(root, taskId, taskDirectory, snapshot);

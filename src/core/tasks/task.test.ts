@@ -25541,3 +25541,90 @@ test("0508 receipts name the review of the completed content after a detour", { 
     assert.equal((await checkTaskCompletionReceipt(directory, receipt, { revision: detour, identity })).verified, false);
   });
 });
+
+test("0513 verification discards a snapshot disturbed only by HOME activity and executes once", async () => {
+  await withTempDirectory(async root => {
+    const directory = join(root, "repo"), home = join(root, "home");
+    const { options } = await setupDiagnosticRepo(directory, 1);
+    await mkdir(home);
+    const savedHome = process.env.HOME, global = process.env.GIT_CONFIG_GLOBAL;
+    process.env.HOME = home;
+    process.env.GIT_CONFIG_GLOBAL = join(home, ".gitconfig");
+    const { TaskDiagnosticSnapshot } = await import("./diagnostics.js");
+    const original = TaskDiagnosticSnapshot.prototype.readBytes;
+    const captures = new Set<TaskDiagnosticSnapshot>();
+    let calls = 0;
+    try {
+      TaskDiagnosticSnapshot.prototype.readBytes = async function (...args) {
+        const bytes = await original.apply(this, args);
+        if (!captures.size) await writeFile(join(home, "unrelated"), "");
+        captures.add(this);
+        return bytes;
+      };
+      const verified = await verifyTask({ ...options, runCommand: async () => { calls++; return 0; } });
+      assert.equal(verified.passed, true);
+      assert.equal(calls, 1);
+      assert.ok(captures.size >= 2);
+      assert.equal((await readTaskEvidence(directory, options.taskId)).filter(r => r.runId === verified.runId).length, 1);
+    } finally {
+      TaskDiagnosticSnapshot.prototype.readBytes = original;
+      if (savedHome === undefined) delete process.env.HOME;
+      else process.env.HOME = savedHome;
+      if (global === undefined) delete process.env.GIT_CONFIG_GLOBAL;
+      else process.env.GIT_CONFIG_GLOBAL = global;
+    }
+  });
+});
+
+test("0513 home recapture has a single retry and rejects mixed and incomplete observations", async () => {
+  await withTempDirectory(async root => {
+    const directory = join(root, "repo"), home = join(root, "home");
+    await setupDiagnosticRepo(directory, 1);
+    await mkdir(home);
+    const savedHome = process.env.HOME, global = process.env.GIT_CONFIG_GLOBAL;
+    const config = join(home, ".gitconfig");
+    process.env.HOME = home;
+    process.env.GIT_CONFIG_GLOBAL = config;
+    const { readDiagnosticSnapshot } = await import("./diagnostics.js");
+    try {
+      let calls = 0;
+      const value = await readDiagnosticSnapshot(directory, ".tasks", async () => {
+        if (++calls === 1) {
+          await writeFile(config, "[test]\nvalue = temporary\n");
+          await unlink(config);
+          return "discard";
+        }
+        return "fresh";
+      });
+      assert.equal(value, "fresh");
+      const originalNow = performance.now.bind(performance);
+      calls = 0;
+      try {
+        await assert.rejects(readStatusSnapshot(directory, ".tasks", async () => {
+          calls++;
+          await writeFile(join(home, "deadline"), "");
+          performance.now = () => originalNow() + 5100;
+        }), /Diagnostic snapshot unavailable/);
+        assert.equal(calls, 1);
+      } finally {
+        performance.now = originalNow;
+      }
+      for (const mode of ["raw", "continuous", "incomplete", "journal", "config"]) {
+        calls = 0;
+        const run = mode === "raw" ? withDiagnosticSnapshot : readDiagnosticSnapshot;
+        await assert.rejects(run(directory, ".tasks", async snapshot => {
+          await writeFile(join(home, mode + ++calls), "");
+          if (mode === "incomplete") snapshot.markIncomplete();
+          if (mode === "journal") await appendFile(join(directory, TASK_EVIDENCE_PATH), "\n");
+          if (mode === "config") await writeFile(config, "[test]\nvalue = permanent\n");
+        }), /Diagnostic snapshot unavailable/, mode);
+        assert.equal(calls, mode === "continuous" ? 2 : 1, mode);
+      }
+    } finally {
+      if (savedHome === undefined) delete process.env.HOME;
+      else process.env.HOME = savedHome;
+      if (global === undefined) delete process.env.GIT_CONFIG_GLOBAL;
+      else process.env.GIT_CONFIG_GLOBAL = global;
+    }
+  });
+});

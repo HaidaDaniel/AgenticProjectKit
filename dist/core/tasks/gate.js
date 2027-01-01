@@ -1,5 +1,5 @@
 import { renderScopeAttribution } from "./attribution.js";
-import { withDiagnosticSnapshot } from "./diagnostics.js";
+import { readDiagnosticSnapshot } from "./diagnostics.js";
 import { relative } from "node:path";
 import { listAgents, } from "../agents/index.js";
 import { allTaskFiles, assessCompletionGitTree, assessTaskContractPin, captureTaskScope, captureTaskEvidenceSubject, currentTaskAttributionApproval, evaluateTaskDependencyAdmission, findTaskFile, getTaskVerification, loadTaskFile, normalizeRepoPath, proveTaskCompletionOwner, readTaskBaseline, readMergedTaskBaselineHistory, readTaskBaselineLocations, sameEvidenceCandidate, validatePinnedCommitProvenance, verifyTaskFileScope, } from "./index.js";
@@ -369,7 +369,7 @@ export async function evaluateTaskCompletionGate(options) {
         // worktree/HEAD state, which later tasks have legitimately moved on.
         return options.diagnosticSnapshot
             ? evaluateDoneTaskCompletionGate(options, task, taskPath)
-            : withDiagnosticSnapshot(options.rootDirectory, options.taskDirectory, (diagnosticSnapshot) => (evaluateTaskCompletionGate({ ...options, diagnosticSnapshot })));
+            : readDiagnosticSnapshot(options.rootDirectory, options.taskDirectory, (diagnosticSnapshot) => (evaluateTaskCompletionGate({ ...options, diagnosticSnapshot })));
     }
     const candidate = await captureTaskCompletionCandidate(options);
     return evaluateCompletionGateForCandidate(options, candidate, { blockers: [], diagnostics: [] });

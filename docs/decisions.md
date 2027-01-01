@@ -3398,3 +3398,16 @@ other rules of ADR-0169 stay in force: the validated release remains v0.6.12,
 the supervised 0392 pin does not change, and publication, tagging and promotion
 each need operator authority. The full SHA is reported outside the payload,
 because a commit cannot contain its own identity.
+
+## ADR-0173 - Discard a diagnostic read disturbed by home directory activity
+
+Git watches the parent of its global configuration even when the file is
+absent. During 0509 an unrelated directory change could abort verification.
+Keep the parent witness so create/remove cycles still invalidate the read.
+Built-in read-only projections can start once more from an empty snapshot
+when the only change is metadata on the ordinary external home directory.
+The device, inode and mode must match. A mixed or incomplete observation
+cannot use this rule. Raw callbacks retain single-invocation semantics.
+Verification commands and journal writes remain outside the retry. This
+amends the single-attempt rule in 0385 for this one cause. Status and
+attention retain their five-second deadline to start the second capture.

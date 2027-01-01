@@ -3,7 +3,7 @@ import { dependencyOutcomeRequirement, parseDependencySpecs, parseTaskOutcome, r
 import { parseCheckIgnoreOutput, runCheckIgnore } from "../init/operational-paths.js";
 import { MAX_TASK_ATTRIBUTION_COMMITS, MAX_TASK_ATTRIBUTION_FILES, renderScopeAttribution } from "./attribution.js";
 import { withLifecycleAdmission, withLifecycleCheckoutAdmission } from "../repository/lifecycle-publication.js";
-import { withDiagnosticSnapshot } from "./diagnostics.js";
+import { readDiagnosticSnapshot } from "./diagnostics.js";
 import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
@@ -7975,7 +7975,7 @@ class VerificationPlanError extends Error {
 export async function planTaskVerification(options) {
     const { rootDirectory, taskDirectory, taskId, owner } = options;
     rejectGitAuthorityOverrides();
-    return withDiagnosticSnapshot(rootDirectory, taskDirectory, async (snapshot) => {
+    return readDiagnosticSnapshot(rootDirectory, taskDirectory, async (snapshot) => {
         const taskPath = await findTaskFile(rootDirectory, taskId, taskDirectory, snapshot);
         const { task } = await loadTaskFile(taskPath, snapshot);
         if ((task.state !== "doing" && task.state !== "review") || task.owner === "none" || task.owner !== owner) {
@@ -8110,7 +8110,7 @@ export async function verifyTask(options) {
     });
 }
 async function verifyAdmittedTask(options) {
-    const prepared = await withDiagnosticSnapshot(options.rootDirectory, options.taskDirectory, async (snapshot) => {
+    const prepared = await readDiagnosticSnapshot(options.rootDirectory, options.taskDirectory, async (snapshot) => {
         const taskPath = await findTaskFile(options.rootDirectory, options.taskId, options.taskDirectory, snapshot);
         const { task } = await loadTaskFile(taskPath, snapshot);
         const issue = verificationCommandIssue(task);
@@ -8421,7 +8421,7 @@ async function verifyAdmittedTask(options) {
             ...(reusedFromEvidenceId ? { reusedFromEvidenceId } : {}),
         });
     }
-    const afterCapture = await withDiagnosticSnapshot(options.rootDirectory, options.taskDirectory, async (snapshot) => {
+    const afterCapture = await readDiagnosticSnapshot(options.rootDirectory, options.taskDirectory, async (snapshot) => {
         let scope = await captureTaskScope({
             rootDirectory: options.rootDirectory,
             task,

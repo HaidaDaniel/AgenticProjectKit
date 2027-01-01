@@ -495,6 +495,13 @@ The repository-only `.github/workflows/quality.yml` job is clean-checkout reprod
 
 `apk task verify <task-id>` runs all eligible automated checks by default. Pass `--profile deterministic|integration|trusted|report` to select one profile; `--profile all` is equivalent to the default. Automated checks in `static`, `ci`, or `local` environments can run. Manual checks and `live` environment checks remain `unavailable`, while checks outside the selected profile remain `not-run`.
 
+If activity in the home directory disturbs a diagnostic read, APK discards
+the read. When only metadata on the same ordinary external home directory
+changed, built-in read-only projections may take one fresh snapshot. This
+includes the separate reads before and after verification. The check itself
+runs once. If activity continues, retry once the directory is quiet and
+inspect the run journal first to see which commands already ran. See ADR-0173.
+
 Each command has a bounded execution contract. The default timeout is ten minutes (`600000` ms); `--command-timeout-ms` or `taskVerification.commandTimeoutMs` overrides it within `1000` ms to 24 hours. stdout and stderr are always drained so a long build cannot deadlock on a full pipe, and only a bounded sample is retained for diagnostics. The default capture limit is 2 MiB; `--max-output-bytes` sets a value from 1024 bytes to 64 MiB, and `--output-log .agentic/verify/<name>.log` streams an explicit, bounded copy with mode `0600`. Output verbose enough to exceed the capture limit is truncated for diagnostics but does not fail an otherwise successful command and is not stored in evidence by default. The log path must stay under `.agentic/verify/`; lifecycle journals such as `evidence.jsonl` and baseline files are refused, and an existing log is tightened to mode `0600`. Timeout, output overflow, external signal, cancellation, spawn failure, and an observed nonzero exit are reported as distinct process outcomes with duration and the configured limit. On timeout or cancellation APK terminates the child process group with `SIGTERM`, escalates to `SIGKILL` after a short grace period, and still drains the pipes. The CLI forwards `SIGINT` and `SIGTERM` to the active cancellation signal, so an interrupted `apk task verify` aborts the running check instead of leaving its detached process group behind. The output-log target is revalidated immediately before each check so an earlier command cannot redirect it through a newly created parent symlink or hardlink alias. A failed run suggests inspection of `apk task gate` and recording a blocker with `apk block` when the failure is environmental or repeats.
 
 The optional output log must be a regular, single-link file under
