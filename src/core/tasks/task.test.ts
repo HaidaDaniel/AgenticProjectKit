@@ -25628,3 +25628,68 @@ test("0513 home recapture has a single retry and rejects mixed and incomplete ob
     }
   });
 });
+
+test("0511 hidden in-scope files cannot prove a clean completion", { timeout: 120_000 }, async () => {
+  for (const kind of ["ignored", "untracked", "modified", "deleted"] as const) {
+    await withTempDirectory(async directory => {
+      const git = (...args: string[]) => execFileAsync("git", args, { cwd: directory });
+      const file = "src/hidden.ts", path = join(directory, file);
+      await setupDoneTaskRepository(directory);
+      const card = ".tasks/0007-gated-done-task.md";
+      await writeTaskFile(join(directory, card), {
+        ...TASK, risk: "low", tags: [], dependsOn: [], forbiddenFiles: [],
+        allowedFiles: [kind === "modified" ? file : "src/**"],
+        verificationCommands: ["pass"],
+      });
+      await writeFile(join(directory, ".gitignore"), ".agentic/\nother/\n" + (kind === "ignored" ? "src/\n" : ""));
+      if (kind === "modified" || kind === "deleted") {
+        await writeFile(path, "old\n");
+        await git("add", file);
+      }
+      await git("add", ".gitignore", card);
+      await git("commit", "-qm", "scope");
+      await mkdir(join(directory, "other"));
+      await writeFile(join(directory, "other/unrelated"), "ignored\n");
+      await writeFile(join(directory, "unrelated"), "before\n");
+      if (kind === "deleted") await unlink(path);
+      else if (kind !== "ignored") await writeFile(path, "implementation\n");
+      const options = { rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "codex-owner" };
+      await claimTask(options);
+      if (kind === "ignored") await writeFile(path, "implementation\n");
+      let calls = 0;
+      const verify = () => verifyTask({ ...options, runCommand: async () => { calls++; return 0; } });
+      const blocked = await verify();
+      assert.equal(blocked.passed, false, kind);
+      assert.equal(calls, 0);
+      assert.match(blocked.diagnostics.join(" "), /src\/hidden\.ts/);
+      assert.equal((await evaluateTaskCompletionGate(options)).passed, false);
+      await assert.rejects(doneTask(options), /gate/i);
+      assert.equal((await readTaskEvidence(directory, options.taskId)).some(r => r.type === "completion"), false);
+      await git("add", "-f", "--", file);
+      await git("commit", "-qm", "include implementation");
+      if (kind === "ignored") {
+        const result = await verifyTask({ ...options, runCommand: async () => {
+          await writeFile(join(directory, "src/late.ts"), "late\n");
+          return 0;
+        } });
+        assert.equal(result.passed, false);
+        await unlink(join(directory, "src/late.ts"));
+        assert.equal((await evaluateTaskCompletionGate(options)).passed, false);
+      }
+      assert.equal((await verify()).passed, true, kind);
+      assert.equal(calls, 1);
+      if (kind === "ignored") {
+        await writeFile(join(directory, "src/late.ts"), "late\n");
+        const gate = await evaluateTaskCompletionGate(options);
+        assert.equal(gate.passed, false);
+        assert.match(gate.diagnostics.join(" "), /src\/late\.ts/);
+        await assert.rejects(doneTask(options), /gate/i);
+        await unlink(join(directory, "src/late.ts"));
+      }
+      await doneTask(options);
+      await writeFile(join(directory, "src/later.ts"), "after\n");
+      assert.equal((await evaluateTaskCompletionGate(options)).passed, true, kind);
+      assert.equal(await readFile(join(directory, "unrelated"), "utf8"), "before\n");
+    });
+  }
+});

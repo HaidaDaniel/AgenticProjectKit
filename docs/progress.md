@@ -18,6 +18,14 @@ An unrelated file created in a disposable home directory reproduced the
 and one evidence record. A disturbed read is discarded before recapture.
 Status and attention stop at the existing five-second retry deadline.
 
+### 0511 · Hidden local inputs
+
+Two fixtures verified a receipt even though the implementation existed
+only in the checkout. One file was dirty at claim and the other ignored.
+Active candidate capture now rejects both cases within allowed scope.
+The regression covers pre-existing edits, deletions and new files, ignored
+files, recovery after commit and historical replay.
+
 ## Corrections before v0.6.14
 
 Tasks 0506 and 0507 cover superseded optional reviews in receipts and APK pin

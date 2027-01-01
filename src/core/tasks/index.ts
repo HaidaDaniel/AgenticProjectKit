@@ -8478,6 +8478,48 @@ export async function currentTaskAttributionApproval(options: {
   }).then((approval) => ({ ...approval, evidenceId: record.id }));
 }
 
+/** An excluded file can satisfy a check locally while being absent from
+ * the commit. Keep ownership unchanged and refuse to certify that input. */
+async function rejectHiddenTaskInputs(
+  root: string,
+  task: ProjectTask,
+  baseline: TaskClaimBaseline,
+  attributed: readonly string[],
+  snapshot?: TaskDiagnosticSnapshot,
+): Promise<void> {
+  const allowed = (path: string) => !isBookkeepingPath(path, baseline)
+    && task.allowedFiles.some(pattern => pathMatchesPattern(path, pattern));
+  const included = new Set(attributed);
+  const inherited = new Set(Object.keys(baseline.dirtyFiles).filter(path => !included.has(path) && allowed(path)));
+  if (inherited.size) {
+    // Matching the pre-claim fingerprint alone is insufficient. The owner
+    // may already have committed those exact bytes.
+    const dirty = (await listGitChangedFiles(root, snapshot)).find(path => inherited.has(path));
+    if (dirty) throw new Error(
+      `In-scope file ${JSON.stringify(dirty)} was dirty before claim and is still uncommitted. Preserve unrelated work and verify from a clean checkout.`,
+    );
+  }
+
+  // Use literal directories to narrow Git's traversal. APK's own matcher
+  // decides membership, including patterns that differ from Git wildmatch.
+  const roots = new Set(task.allowedFiles.map(pattern => {
+    const path = normalizeRepoPath(pattern);
+    if (!path.includes("*")) return path;
+    const prefix = path.slice(0, path.indexOf("*"));
+    return prefix.slice(0, prefix.lastIndexOf("/") + 1) || ".";
+  }));
+  for (const batch of gitPathspecBatches(roots.has(".") ? ["."] : [...roots])) {
+    const ignored = await gitPaths(root, [
+      "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--",
+      ...batch.map(path => `:(literal)${path}`),
+    ]);
+    const hidden = ignored.map(normalizeGitPath).find(allowed);
+    if (hidden) throw new Error(
+      `In-scope file ${JSON.stringify(hidden)} is ignored by Git. Verify from a clean checkout or track the intended deliverable before verifying again.`,
+    );
+  }
+}
+
 export async function captureTaskEvidenceSubject(
   rootDirectory: string,
   task: ProjectTask,
@@ -8682,6 +8724,9 @@ export async function captureTaskEvidenceSubject(
     throw new TaskGitComparisonError(["baseline lineage"], new Error(afterLineageCheck));
   }
   await rejectHiddenStagedPath();
+  if (isGit && baseline?.repository === "git" && (task.state === "doing" || task.state === "review")) {
+    await rejectHiddenTaskInputs(rootDirectory, task, baseline, normalizedChangedFiles, options.diagnosticSnapshot);
+  }
   if (stagedSubjectSnapshot) {
     const finalStagedPaths: string[] = [];
     for (const batch of gitPathspecBatches([...candidateFiles, taskFile])) {

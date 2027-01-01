@@ -3411,3 +3411,15 @@ cannot use this rule. Raw callbacks retain single-invocation semantics.
 Verification commands and journal writes remain outside the retry. This
 amends the single-attempt rule in 0385 for this one cause. Status and
 attention retain their five-second deadline to start the second capture.
+
+## ADR-0174 - Reject ambiguous local inputs during active candidate capture
+
+Unchanged pre-claim dirt belongs to its previous owner. Ignored files carry
+no reliable ownership record. Either can supply an implementation to a
+passing check and disappear on checkout. For active claimed Git tasks,
+refuse to capture the candidate when either case overlaps allowed paths.
+Use Git's ignored path listing and the task matcher. Do not read ignored
+file contents or transfer ownership. A clean commit containing pre-claim
+bytes does not trigger the guard. Keep the existing candidate hash and
+historical completion rules. This check observes capture boundaries and
+does not isolate command execution.

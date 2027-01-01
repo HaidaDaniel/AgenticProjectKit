@@ -1,7 +1,7 @@
 # Task 0511 - Guard completion against uncommitted files hidden from task attribution
 
-State: todo
-Owner: none
+State: doing
+Owner: codex-0614-final
 Mode: maintenance
 Lane: maintenance
 Scope: tasks,completion
@@ -46,9 +46,9 @@ Prevent new completions from silently relying on in-scope pre-claim or Git-ignor
 
 ## Steps
 
-- Reproduce false confidence for unchanged pre-claim dirt and ignored implementation paths. Inspect gate and completion recapture.
-- Check for in-scope excluded files in active Git tasks without assigning ownership, reading ignored content, changing existing files or altering historical replay.
-- Test literal paths and patterns, unrelated files and committed recovery. Document tradeoffs and rebuild dist.
+1. - Reproduce false confidence for unchanged pre-claim dirt and ignored implementation paths. Inspect gate and completion recapture.
+2. - Check for in-scope excluded files in active Git tasks without assigning ownership, reading ignored content, changing existing files or altering historical replay.
+3. - Test literal paths and patterns, unrelated files and committed recovery. Document tradeoffs and rebuild dist.
 
 ## Acceptance criteria
 
