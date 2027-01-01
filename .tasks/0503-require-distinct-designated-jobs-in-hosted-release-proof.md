@@ -1,6 +1,6 @@
 # Task 0503 - Require distinct designated jobs in hosted release proof
 
-State: doing
+State: done
 Owner: codex-0614-fix
 Mode: maintenance
 Lane: maintenance
