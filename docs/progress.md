@@ -10,7 +10,9 @@ closed legacy dependencies. See the [handoff](handoff/v0613-corrections.md).
 The proof checker requires the exact workflow names, distinct positive job
 IDs and positive attempts. Both new focused tests failed before the fix and
 passed afterward. The CLI rejected similar names and missing or repeated IDs
-in local fixtures. No hosted job was launched.
+in local fixtures. Review extended the checks to conflicting job names on
+additional records, run aliases and inaccessible named selectors. No hosted
+job was launched.
 
 ### 0502 · Completion receipts
 

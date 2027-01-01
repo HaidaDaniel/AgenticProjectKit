@@ -336,7 +336,12 @@ test("0503 hosted proof requires the designated jobs, distinct IDs and positive 
   for (const patch of [
     { selector: BRANCH + " " }, { selectorAccessible: false },
     { selector: undefined, variable: { value: BRANCH, accessible: false } },
+    { selector: undefined, APK_RELEASE_CANDIDATE_BRANCH: { value: BRANCH, accessible: false } },
     { run: { ...proof.run, run_attempt: 0 } },
+    { run: { ...proof.run, head_ref: "other" } },
+    { run: { ...proof.run, head_repository: "other/fork" } },
+    { expectedRepository: "other/fork" },
+    { jobs: [...proof.jobs, { id: 32, name: "other", jobName: proof.jobs[1].name, conclusion: "failure" }] },
   ]) assert.equal(checkHostedReleaseProof({ ...proof, ...patch }).accepted, false);
 });
 

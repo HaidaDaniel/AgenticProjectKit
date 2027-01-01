@@ -36,6 +36,7 @@ export function preflightReleaseHead(input = {}) {
   if (!expected.ref) add("expected-ref-missing", "Supply the exact release branch name or refs/heads/<branch>.");
   if (!expected.sha || !SHA.test(expected.sha)) add("expected-sha-invalid", "Supply the exact 40-character reviewed head SHA.");
   if (!expected.repository || !expected.repository.includes("/")) add("repository-missing", "Supply the canonical owner/repository identity.");
+  if (!consistentSelectors(input)) add("selector-ambiguous", "Conflicting release selectors were supplied.");
   if (!observed.selectorAccessible) add("selector-inaccessible", "Confirm the repository variable APK_RELEASE_CANDIDATE_BRANCH is readable by the workflow before retrying.");
   if (!observed.selector) add("selector-unset", "Set repository variable APK_RELEASE_CANDIDATE_BRANCH to the exact release branch before opening or retrying the candidate PR.");
   else if (expected.ref && observed.selector !== expected.ref) add("selector-mismatch", `Update APK_RELEASE_CANDIDATE_BRANCH from ${JSON.stringify(observed.selector)} to ${JSON.stringify(expected.ref)} before retrying.`);
@@ -69,8 +70,14 @@ function selectorValue(raw) {
 }
 
 function selectorReadable(input) {
-  return [input.selector?.accessible, input.variable?.accessible, input.selectorAccessible, input.accessible]
+  return [input.selector?.accessible, input.variable?.accessible, input.APK_RELEASE_CANDIDATE_BRANCH?.accessible,
+    input.selectorAccessible, input.accessible]
     .every(value => value === undefined || value === true);
+}
+
+function consistentSelectors(input) {
+  return consistent(...[input.selector, input.variable, input.APK_RELEASE_CANDIDATE_BRANCH]
+    .filter(value => value !== undefined).map(selectorValue));
 }
 
 function validId(id) {
@@ -93,7 +100,7 @@ function checkJobIdentity(job, role, jobs, add) {
   else if (jobs.some(other => other !== job && validId(other?.id) && String(other.id) === String(job.id))) {
     add("job-id-ambiguous", "Each designated job must have its own unique job id.");
   }
-  if (!consistent(job.name, job.jobName) || !consistent(job.runId, job.run_id)
+  if (!consistent(job.runId, job.run_id)
     || !consistent(job.attempt, job.runAttempt, job.run_attempt)
     || !consistent(job.checkoutSha, job.checkout_sha, job.checkout?.sha)
     || !consistent(job.headRef, job.head_ref)) {
@@ -170,15 +177,25 @@ export function checkHostedReleaseProof(input = {}) {
   if (!SHA.test(expected.mergeSha)) add("expected-merge-sha-invalid", "Supply the expected 40-character merge payload SHA explicitly; the observed merge SHA cannot substitute for it.");
   if (!SHA.test(mergeSha)) add("merge-payload-unproven", "Observe the 40-character merge payload SHA of the selected run; the expected value cannot substitute for it.");
   else if (SHA.test(expected.mergeSha) && mergeSha !== expected.mergeSha) add("merge-payload-mismatch", "The observed merge payload differs from the expected merge payload.");
-  if (!consistent(run.id, run.runId, input.runId) || !consistent(run.attempt, run.run_attempt, input.attempt)
+  if (!consistent(input.expected?.sha, input.expectedSha) || !consistent(input.expected?.mergeSha, input.expectedMergeSha)
+    || !consistent(input.expected?.branch, input.expectedBranch, input.expectedRef)
+    || !consistent(input.expected?.repository, input.expectedRepository)) {
+    add("expectations-ambiguous", "Conflicting expectations were supplied.");
+  }
+  if (!consistent(run.repository, input.repository) || !consistent(run.headRepository, run.head_repository, input.headRepository)
+    || !consistent(run.headRef, run.head_ref, input.headRef)
+    || !consistent(run.id, run.runId, input.runId) || !consistent(run.attempt, run.run_attempt, input.attempt)
     || !consistent(run.mergeSha, run.merge_sha, input.mergeSha) || !consistent(run.headSha, run.head_sha, input.headSha)
     || !consistent(run.event, run.eventName, input.event)) add("run-fields-ambiguous", "Supply consistent run and attempt evidence.");
-  if (!consistent(input.selector?.value ?? input.selector, input.variable?.value ?? input.variable, input.APK_RELEASE_CANDIDATE_BRANCH)) {
+  if (!consistentSelectors(input)) {
     add("selector-ambiguous", "Conflicting release selectors were supplied.");
   }
   if (!validId(runId)) add("run-id-missing", "Observe the workflow run id explicitly.");
   if (!Number.isSafeInteger(attempt) || attempt < 1) add("attempt-invalid", "Observe the positive workflow run attempt explicitly.");
   const designated = { exact: "Exact release candidate Quality", ordinary: "Clean-checkout quality" };
+  if (jobs.some(job => !consistent(job?.name, job?.jobName))) {
+    add("job-name-ambiguous", "Job name fields disagree.");
+  }
   if (jobs.some(job => (job?.role === "exact" || job?.role === "ordinary") && jobName(job) !== designated[job.role])) {
     add("job-role-mismatch", "Job role contradicts the workflow name.");
   }
@@ -236,8 +253,8 @@ export function checkHostedReleaseProof(input = {}) {
     selector: { value: selector || null, accessible: selectorAccessible },
     expected,
     observations: {
-      exactJob: exact ? { name: exact.name ?? null, id: exact.id ?? null, attempt: exactAttempt ?? null, checkoutSha: jobSha(exact) || null, status: exact.status ?? null, conclusion: exact.conclusion ?? null } : null,
-      cleanCheckoutJob: ordinary ? { name: ordinary.name ?? null, id: ordinary.id ?? null, attempt: ordinaryAttempt ?? null, checkoutSha: jobSha(ordinary) || null, status: ordinary.status ?? null, conclusion: ordinary.conclusion ?? null } : null,
+      exactJob: exact ? { name: jobName(exact), id: exact.id ?? null, attempt: exactAttempt ?? null, checkoutSha: jobSha(exact) || null, status: exact.status ?? null, conclusion: exact.conclusion ?? null } : null,
+      cleanCheckoutJob: ordinary ? { name: jobName(ordinary), id: ordinary.id ?? null, attempt: ordinaryAttempt ?? null, checkoutSha: jobSha(ordinary) || null, status: ordinary.status ?? null, conclusion: ordinary.conclusion ?? null } : null,
       reusedSuccessfulJob,
       newAttempt: Number.isInteger(attempt) && Number.isInteger(exactAttempt) ? exactAttempt === attempt : null,
     },
