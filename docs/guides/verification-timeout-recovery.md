@@ -361,7 +361,9 @@ active task baseline and reservation, run only the following flags.
 apk task verify <task-id> --check-files-only --owner <agent-id> --recover-reboot <run-id>
 ```
 
-APK checks supervisor liveness and the complete guardian receipt. All
+Before appending, APK requires an intact canonical run journal with
+capacity for recovery. It checks supervisor liveness and the complete
+guardian receipt. All
 identities must agree on one prior boot and the initial PID namespace.
 The fixed local `/usr/bin/journalctl` must find root PID 1 systemd events
 in `/var/log/journal/<machine-id>` for both boots. The old event must

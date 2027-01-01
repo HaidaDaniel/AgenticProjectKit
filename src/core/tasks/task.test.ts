@@ -21162,6 +21162,27 @@ test("0532 only a proven prior host boot settles the selected dead run without c
   });
 });
 
+test("0532 recovery preserves a torn or ambiguous verification journal byte for byte", async () => {
+  await withTempDirectory(async directory => {
+    const input = {
+      taskId: "0007", owner: "agent-a", process: { pid: 2147483645, processStart: PROCESS_START },
+      agent: { id: "agent-a", developer: "alice", platform: "codex", model: "gpt-5" },
+      checkout: { repository: "git" as const, baselineId: "baseline:test" },
+    };
+    const rebootRunId = "verify-123-test";
+    await startVerificationRun(directory, { ...input, runId: rebootRunId, linuxGuarded: true });
+    const path = join(directory, VERIFICATION_RUNS_PATH);
+    const complete = await readFile(path, "utf8");
+    for (const broken of [complete.trimEnd(), complete.replace('"schema":1', '"schema":2,"schema":1')]) {
+      await writeFile(path, broken);
+      await assert.rejects(startVerificationRun(directory, {
+        ...input, rebootRunId, runId: "verify-124-next",
+      }), /complete canonical/);
+      assert.equal(await readFile(path, "utf8"), broken);
+    }
+  });
+});
+
 test("0532 a live or uncertain verification supervisor remains unsettled", async () => {
   await withTempDirectory(async directory => {
     const input = {

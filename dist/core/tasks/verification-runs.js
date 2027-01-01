@@ -504,19 +504,6 @@ export async function settleInterruptedVerificationRuns(rootDirectory, taskId, r
 export async function startVerificationRun(rootDirectory, input, runtime = {}) {
     return withVerificationRunJournalLock(rootDirectory, "task verify journal start", async () => {
         const history = await readVerificationRunRecords(rootDirectory);
-        if (input.rebootRunId !== undefined) {
-            const target = history.filter(row => row.runId === input.rebootRunId);
-            const prior = target[0];
-            if (target.length !== 1 || prior?.taskId !== input.taskId || prior.event !== "started" || !prior.linuxGuarded
-                || input.linuxGuarded || !input.owner || input.owner === "none" || prior.owner !== input.owner
-                || input.agent?.id !== input.owner || prior.agent?.id !== input.owner
-                || prior.agent.developer !== input.agent.developer || prior.agent.platform !== input.agent.platform
-                || prior.agent.model !== input.agent.model || !(Date.parse(prior.process.processStart) <= Date.parse(prior.time))
-                || prior.checkout?.repository !== "git" || input.checkout?.repository !== "git"
-                || !prior.checkout.baselineId || prior.checkout.baselineId !== input.checkout.baselineId) {
-                throw new Error("Reboot recovery requires a pending guarded run by this owner on this task baseline.");
-            }
-        }
         const record = normalizeVerificationRunRecord({
             schema: 1,
             event: "started",
@@ -529,6 +516,38 @@ export async function startVerificationRun(rootDirectory, input, runtime = {}) {
             ...(input.checkout ? { checkout: input.checkout } : {}),
             ...(input.linuxGuarded ? { linuxGuarded: true } : {}),
         });
+        if (input.rebootRunId !== undefined) {
+            const target = history.filter(row => row.runId === input.rebootRunId);
+            const prior = target[0];
+            if (target.length !== 1 || prior?.taskId !== input.taskId || prior.event !== "started" || !prior.linuxGuarded
+                || input.linuxGuarded || !input.owner || input.owner === "none" || prior.owner !== input.owner
+                || input.agent?.id !== input.owner || prior.agent?.id !== input.owner
+                || prior.agent.developer !== input.agent.developer || prior.agent.platform !== input.agent.platform
+                || prior.agent.model !== input.agent.model || !(Date.parse(prior.process.processStart) <= Date.parse(prior.time))
+                || prior.checkout?.repository !== "git" || input.checkout?.repository !== "git"
+                || !prior.checkout.baselineId || prior.checkout.baselineId !== input.checkout.baselineId) {
+                throw new Error("Reboot recovery requires a pending guarded run by this owner on this task baseline.");
+            }
+            // A crash can leave a parseable JSON value without its line ending.
+            // Appending there would corrupt the original observation. Refuse
+            // duplicate keys, noncanonical bytes and incomplete records up front.
+            const path = await resolveContainedAgenticPath(rootDirectory, VERIFICATION_RUNS_PATH, "file");
+            const bytes = await readVerificationRunJournalBytes(path);
+            const starts = history.filter(row => row.event === "started");
+            if (bytes !== history.map(row => JSON.stringify(row) + "\n").join("")
+                || bytes.includes("\uFFFD") || (await lstat(path)).nlink !== 1
+                || new Set(starts.map(row => row.runId)).size !== starts.length
+                || history.some(row => row.runId === record.runId)) {
+                throw new Error("Reboot recovery requires a complete canonical verification journal.");
+            }
+            // One new start, the previous interruption and the file-only terminal.
+            // Reserve extra space for bounded terminal metadata and escaped reasons.
+            const needed = 2 * Buffer.byteLength(JSON.stringify(record)) + Buffer.byteLength(JSON.stringify(prior)) + 8192;
+            if (history.length + 3 > MAX_VERIFICATION_RUN_RECORDS
+                || Buffer.byteLength(bytes) + needed > MAX_VERIFICATION_RUN_JOURNAL_BYTES) {
+                throw new Error("Insufficient verification journal capacity for reboot recovery.");
+            }
+        }
         await appendVerificationRunRecordUnlocked(rootDirectory, record, input.linuxGuarded);
         const settlement = await settleVerificationRunRecordsUnlocked(rootDirectory, input.taskId, input.runId, {
             now: runtime.now ?? (() => new Date()),
