@@ -640,7 +640,9 @@ Tag rules are additive and can be extended through the resolver API. Contradicto
 An optional review can block completion. For the same task, repository and
 claim baseline, a registered reviewer's gate-eligible `changes_requested`
 or `fail` requires repair. The reviewer must be the recorded agent and
-different from the owner. The latest current verdict by recorded time
+different from the owner at submission. A handoff to the objecting reviewer
+preserves the objection. The current owner cannot supply a resolving pass.
+The latest current verdict by recorded time
 applies to both gate and fixer. Equal latest times block completion.
 A worker report or a missing transport reply supplies no review verdict.
 In worker v1 a submitted review status of `failed` records an actual

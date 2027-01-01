@@ -144,7 +144,7 @@ import {
 } from "./index.js";
 import { createVerificationGuardianJournal, inspectVerificationGuardians, parseVerificationGuardianJournal, recordVerificationGuardian, VERIFICATION_PROCESS_RECEIPTS } from "./verification-processes.js";
 import { PROCESS_START, type ProcessLiveness } from "./lock.js";
-import { isGateEligibleEvidence } from "./gate.js";
+import { isGateEligibleEvidence, selectTaskReview } from "./gate.js";
 import {
   appendVerificationRunRecord,
   readVerificationRunRecords,
@@ -25787,5 +25787,37 @@ test("0519 optional review binds the repair to fresh verification and a new verd
     const receipt = await buildTaskCompletionReceipt(directory, ".tasks", "0007");
     assert.equal(receipt.review.status, "pass");
     assert.equal(receipt.status, "observed");
+  });
+});
+
+test("0519 a handoff to the objecting reviewer cannot erase a current rejection", { timeout: 60000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    await setupClaimedVerificationTask(directory, [{
+      id: "probe", type: "automated", required: true, environment: "local", profile: "report", command: "true",
+    }], { risk: "medium", tags: [], allowedFiles: ["sample.txt"] });
+    const options = { rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a" };
+    await writeFile(join(directory, "sample.txt"), "needs repair");
+    await execFileAsync("git", ["add", "sample.txt"], { cwd: directory });
+    await execFileAsync("git", ["commit", "-qm", "candidate"], { cwd: directory });
+    await verifyTask({ ...options, profile: "all" });
+    const objection = await recordTaskReview({ ...options, reviewer: "agent-b", outcome: "changes_requested",
+      findings: ["Fix sample."] });
+    const tied = selectTaskReview([
+      { ...objection.evidence, time: "2027-01-01T00:00:00Z" },
+      { ...objection.evidence, id: "tie", runId: "review-tie", result: "pass", time: "2027-01-01T00:00:00.000Z" },
+    ], objection.subject, options.owner);
+    assert.equal(tied.ambiguous, true);
+    assert.equal(tied.selected?.record.id, objection.evidence.id);
+    await releaseTask(options);
+    const successor = { ...options, owner: "agent-b" };
+    await claimTask(successor);
+    assert.ok((await verifyTask({ ...successor, profile: "all" })).passed);
+    const gate = await evaluateTaskCompletionGate(successor);
+    assert.deepEqual(gate.subject, objection.subject);
+    assert.equal(gate.review.evidenceId, objection.evidence.id);
+    assert.equal(gate.review.outcome, "changes_requested");
+    assert.equal(gate.passed, false);
+    await assert.rejects(() => doneTask(successor), /review is changes_requested/i);
+    await assert.rejects(() => recordTaskReview({ ...successor, reviewer: "agent-b", outcome: "pass" }), /owner/i);
   });
 });

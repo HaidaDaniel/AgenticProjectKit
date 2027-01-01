@@ -249,7 +249,9 @@ export function validForeignCompletionEvidence(task, completion, records) {
  * Content can return to an earlier revision, so an older pass on that
  * revision must not clear a subsequent objection on the same claim. */
 export function selectTaskReview(records, subject, owner) {
-    const lineage = records.filter(({ agent, reviewer, subject: other }) => reviewer === agent && reviewer !== owner && other.taskId === subject.taskId
+    // Admission checks who owned the task at submission. A later handoff
+    // must not erase an objection or let the new owner certify the repair.
+    const lineage = records.filter(({ agent, reviewer, result, subject: other }) => reviewer === agent && (result !== "pass" || reviewer !== owner) && other.taskId === subject.taskId
         && other.repository === subject.repository && other.baselineId === subject.baselineId
         && (other.candidateId !== subject.candidateId || other.worktreeId === subject.worktreeId));
     const assessments = assessTaskReviews(lineage, subject)
@@ -257,7 +259,9 @@ export function selectTaskReview(records, subject, owner) {
     const current = assessments.filter(item => item.freshness === "current");
     const last = current.at(-1);
     const objection = assessments.filter(item => item.record.result !== "pass").at(-1);
-    const ambiguous = last !== undefined && current.at(-2)?.record.time === last.record.time;
+    const previous = current.at(-2);
+    const ambiguous = last !== undefined && previous !== undefined
+        && Date.parse(previous.record.time) === Date.parse(last.record.time);
     const awaitingRepair = objection && (!last || (last.record.result === "pass"
         && Date.parse(last.record.time) <= Date.parse(objection.record.time)));
     const selected = awaitingRepair ? objection : last ?? assessments.at(-1);
@@ -1171,7 +1175,7 @@ async function evaluateCompletionGateForCandidate(options, candidate, historical
                 ? "current independent review passed"
                 : `independent review is ${selected.record.result}`;
             appendUnique(evidenceIds, selected.record.id);
-            if (selected.record.reviewer === task.owner) {
+            if (selected.record.result === "pass" && selected.record.reviewer === task.owner) {
                 blockers.push("Implementation owner cannot satisfy independent review.");
             }
             if (reconciliation && predatesReconciliation(selected.record.time)) {

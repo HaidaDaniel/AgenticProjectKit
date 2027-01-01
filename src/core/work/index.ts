@@ -650,7 +650,8 @@ async function resolveLatestHandoff(
     const classified = classifyHandoffEvidence(record);
     if (!classified) continue;
     if (classified.kind === "review") {
-      if (!isGateEligibleEvidence(record, agents) || record.reviewer !== record.agent || record.agent === task.owner) continue;
+      if (!isGateEligibleEvidence(record, agents) || record.reviewer !== record.agent
+        || (record.result === "pass" && record.agent === task.owner)) continue;
       const review = asTaskReviewRecord(record);
       if (review) reviews.push(review);
     }
