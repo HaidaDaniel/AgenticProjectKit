@@ -381,15 +381,19 @@ export async function checkTaskCompletionReceipt(rootDirectory, rawReceipt, opti
             || !["completion-subject", "review-evidence"].includes(receipt.candidate.source)) {
             issues.push("Receipt has no evidence-bound candidate SHA.");
         }
-        if (receipt.epoch.status !== "observed" || !receipt.epoch.baselineId
-            || receipt.lifecycleTip.status !== "observed" || !FULL_COMMIT.test(receipt.lifecycleTip.sha ?? "")
+        if (receipt.epoch.status !== "observed" || typeof receipt.epoch.baselineId !== "string" || !receipt.epoch.baselineId.trim()
+            || (receipt.epoch.id !== null && (typeof receipt.epoch.id !== "string" || !receipt.epoch.id.trim()))
+            || receipt.lifecycleTip.status !== "observed" || typeof receipt.lifecycleTip.sha !== "string" || !FULL_COMMIT.test(receipt.lifecycleTip.sha)
             || receipt.build.basis !== "verification-evidence") {
             issues.push("Completion baseline, lifecycle tip or verification evidence is missing.");
         }
     }
     let candidateRelation = "unknown";
     if (typeof receipt?.candidate.reviewedSha === "string" && FULL_COMMIT.test(receipt.candidate.reviewedSha) && revision.sha) {
-        if (receipt.candidate.reviewedSha === revision.sha)
+        if (!resolveReceiptRevision(git, receipt.candidate.reviewedSha).sha) {
+            issues.push("The recorded candidate is missing or is not a commit.");
+        }
+        else if (receipt.candidate.reviewedSha === revision.sha)
             candidateRelation = "current";
         else {
             try {

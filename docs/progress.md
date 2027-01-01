@@ -11,6 +11,9 @@ The checker requires observed completion, the contract's required checks and
 consistent review evidence. A second ref must resolve to the requested commit.
 The focused core and CLI identity tests passed with the new pre-completion
 and mismatched-ref controls. The original 0493 receipt verified at v0.6.13.
+Review found that empty option values could silently remove an assertion.
+The CLI now rejects those values and multiple receipt paths. The checker also
+requires typed baseline and lifecycle fields and a commit object for the candidate.
 
 ## Audit fixes for v0.6.13
 

@@ -8895,6 +8895,15 @@ test("0613-0496 CLI binds receipt identity to build content and resolves annotat
       assert.equal(mismatch.exitCode, 1, mismatch.stdout);
       assert.equal(JSON.parse(mismatch.stdout).revision.resolvedSha, rev === candidate ? candidate : null);
     }
+    for (const args of [
+      ["0001", "--candidate", ""],
+      ["check", receiptPath, "--rev", tip, "--branch", "", "--identity", identity],
+      ["check", receiptPath, receiptPath, "--rev", tip, "--identity", identity],
+    ]) {
+      const invalid = await runCli(["task", "receipt", ...args], directory);
+      assert.equal(invalid.exitCode, 1, invalid.stdout);
+      assert.match(invalid.stderr, /requires a value|only one receipt file/);
+    }
     const aliases = await runCli(["task", "receipt", "check", receiptPath, "--rev", tip, "--revision", candidate, "--identity", identity], directory);
     assert.equal(aliases.exitCode, 1);
     assert.match(aliases.stderr, /only one revision/);

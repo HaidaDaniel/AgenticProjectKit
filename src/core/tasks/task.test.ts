@@ -25170,8 +25170,13 @@ test("0613-0496 APK identities bind package content and receipts reject legacy o
       return `{${Object.entries(value).sort(([a], [b]) => a < b ? -1 : 1)
         .map(([key, item]) => JSON.stringify(key) + ":" + canonical(item)).join(",")}}`;
     };
+    await git("tag", "-a", "candidate-tag", "-m", "candidate", candidate);
+    const tagObject = await sha("refs/tags/candidate-tag");
     const { digest, ...payload } = receipt;
     for (const patch of [
+      { epoch: { ...receipt.epoch, baselineId: [] } },
+      { lifecycleTip: { ...receipt.lifecycleTip, sha: [tip] } },
+      { candidate: { ...receipt.candidate, reviewedSha: tagObject } },
       { status: "unverified" }, { checks: [] }, { checks: [...receipt.checks, ...receipt.checks] },
       { checks: [{ ...receipt.checks[0], required: false }] }, { gate: { ...receipt.gate, blockers: 1 } },
       { review: { ...receipt.review, status: "pass", reviewedSha: null } },
