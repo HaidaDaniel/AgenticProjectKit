@@ -1,6 +1,6 @@
 # Task 0515 - Freeze the local v0.6.14 candidate with completion warnings
 
-State: doing
+State: done
 Owner: claude-freeze-0515
 Mode: maintenance
 Lane: maintenance
