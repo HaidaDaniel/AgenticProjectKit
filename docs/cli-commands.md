@@ -317,6 +317,13 @@ read. It never fetches, checks out, claims or changes the active build.
 
 `apkit task verify` records the loaded APK package identity on executed shell checks as well as builtin APK operations, and completion receipts derive build identity only from recorded evidence; historical records without an identity or with the old version-only `:current-process` identity stay unavailable/unverified. The content-bound identity has the form `<name>@<version>:content-<digest>` (<=120 characters) over the package manifest and `dist/**` bytes; a checker computes the expected value from trusted installed package bytes. `apkit task receipt check --rev` accepts an exact full commit, `HEAD`, an unambiguous abbreviated commit, or an existing local branch, remote or tag ref (annotated tags peel to their commit), rejecting ambiguous prefixes, non-commit tags and unsupported expressions with the accepted forms.
 
+A passing gate before `done` cannot verify completion. An explicit
+`--candidate` must agree with recorded evidence to verify. Export again
+without the override if an older receipt lists only an explicit revision.
+Use one revision option (`--rev` or `--revision`). When supplied, `--branch`
+must resolve to the same commit. The checker compares the required checks
+and review policy with the card at the requested revision.
+
 `apkit task create` uses the task lock while allocating ids and writing files so concurrent creates cannot leave duplicate task ids. It preflights allowed/forbidden path overlap before writing; the positive allowlist remains the edit boundary, so a broad forbidden parent must be removed or narrowed when a child is allowed. Overlap remains an error and never becomes allowed-wins semantics.
 `apkit task lock status [--kind task|evidence] [--json]` classifies task/evidence locks as absent, live, dead, malformed, or uncertain using the shared local ownership rules. Old age is diagnostic only. `apkit task lock recover --kind <task|evidence>` recovers a confirmed-dead owner; `--force` is required for malformed/uncertain metadata and still refuses a confirmed-live local owner. Normal mutations automatically recover confirmed-dead owners without manual file deletion.
 `apkit task create --type` supports `feature`, `bugfix`, `refactor`, `migration`, `async-worker`, `provider-integration`, `deployment`, `benchmark`, `security`, and `release`, plus the existing `docs`, `audit`, and `test` templates. `--template` is an equivalent alias; `provider`/`integration` and `async` are accepted aliases. Typed defaults persist `Type`, structured verification, domain guardrails, and policy tags. Explicit flags override defaults, and generated task files remain editable.

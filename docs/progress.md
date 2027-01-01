@@ -5,6 +5,13 @@
 Tasks 0502–0504 cover receipt verification, hosted job identity and reading
 closed legacy dependencies. See the [handoff](handoff/v0613-corrections.md).
 
+### 0502 · Completion receipts
+
+The checker requires observed completion, the contract's required checks and
+consistent review evidence. A second ref must resolve to the requested commit.
+The focused core and CLI identity tests passed with the new pre-completion
+and mismatched-ref controls. The original 0493 receipt verified at v0.6.13.
+
 ## Audit fixes for v0.6.13
 
 The [implementation handoff](handoff/v0.6.13.md) covers 0458–0483.

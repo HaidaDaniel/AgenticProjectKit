@@ -25147,6 +25147,43 @@ test("0613-0496 APK identities bind package content and receipts reject legacy o
     const checked = await checkTaskCompletionReceipt(directory, receipt, { revision: tip, identity });
     assert.equal(checked.verified, true, checked.issues.join("; "));
 
+    const candidate = receipt.candidate.reviewedSha!;
+    const explicit = await buildTaskCompletionReceipt(directory, ".tasks", "0007", { candidate });
+    assert.equal((await checkTaskCompletionReceipt(directory, explicit, { revision: candidate, identity })).verified, true);
+    const unrelated = await buildTaskCompletionReceipt(directory, ".tasks", "0007", { candidate: tip });
+    assert.equal((await checkTaskCompletionReceipt(directory, unrelated, { revision: tip, identity })).verified, false);
+    await git("branch", "nested/only-child", tip);
+    for (const revision of ["nested", "refs/heads/nested", "missing-ref"]) {
+      const result = await checkTaskCompletionReceipt(directory, receipt, { revision, identity, branch: "HEAD" });
+      assert.equal(result.verified, false);
+      assert.equal(result.revision.resolvedSha, null);
+    }
+    const conflict = await checkTaskCompletionReceipt(directory, receipt, { revision: candidate, identity, branch: "HEAD" });
+    assert.equal(conflict.verified, false);
+    assert.equal(conflict.revision.resolvedSha, candidate);
+    assert.match(conflict.issues.join(" "), /different commits/);
+
+    // A consistent digest alone cannot prove that all required observations exist.
+    const canonical = (value: unknown): string => {
+      if (value === null || typeof value !== "object") return JSON.stringify(value);
+      if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
+      return `{${Object.entries(value).sort(([a], [b]) => a < b ? -1 : 1)
+        .map(([key, item]) => JSON.stringify(key) + ":" + canonical(item)).join(",")}}`;
+    };
+    const { digest, ...payload } = receipt;
+    for (const patch of [
+      { status: "unverified" }, { checks: [] }, { checks: [...receipt.checks, ...receipt.checks] },
+      { checks: [{ ...receipt.checks[0], required: false }] }, { gate: { ...receipt.gate, blockers: 1 } },
+      { review: { ...receipt.review, status: "pass", reviewedSha: null } },
+    ]) {
+      const changed = { ...payload, ...patch };
+      const checkedChange = await checkTaskCompletionReceipt(directory, {
+        ...changed, digest: createHash("sha256").update(canonical(changed)).digest("hex"),
+      }, { revision: tip, identity });
+      assert.equal(checkedChange.digest, "ok", digest);
+      assert.equal(checkedChange.verified, false);
+    }
+
     const otherSameVersion = identity.replace(/content-[a-f0-9]+$/, `content-${"0".repeat(32)}`);
     assert.notEqual(otherSameVersion, identity);
     const mismatched = await checkTaskCompletionReceipt(directory, receipt, { revision: tip, identity: otherSameVersion });

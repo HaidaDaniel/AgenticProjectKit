@@ -140,7 +140,11 @@ export async function buildTaskCompletionReceipt(
 
   let reviewedSha: string | null = null;
   let candidateSource: TaskCompletionReceipt["candidate"]["source"] = "unavailable";
-  if (options.candidate && /^[0-9a-f]{40}$/.test(options.candidate)) {
+  if (options.candidate !== undefined && !FULL_COMMIT.test(options.candidate)) {
+    throw new Error("Supply a full commit SHA for --candidate.");
+  }
+  const recordedSha = review?.subject.headSha ?? completion?.subject.headSha;
+  if (options.candidate && options.candidate !== recordedSha) {
     reviewedSha = options.candidate;
     candidateSource = "explicit-revision";
   } else if (review?.subject.headSha) {
@@ -208,7 +212,8 @@ export async function buildTaskCompletionReceipt(
   const lifecycleSha = headSha(rootDirectory);
   const lifecycleTip = { sha: lifecycleSha, status: (lifecycleSha ? "observed" : "unavailable") as ReceiptFieldStatus };
   const checksObserved = checks.every((check) => check.status === "observed" && check.result === "pass" && check.freshness === "current");
-  const status: ReceiptFieldStatus = task.state === "done" && gate.passed && checksObserved
+  const status: ReceiptFieldStatus = task.state === "done" && completion && gate.passed && checksObserved
+    && candidateSource !== "explicit-revision"
     && (reviewStatus === "pass" || reviewStatus === "not-required")
     && candidateStatus === "observed"
     ? "observed"
@@ -304,31 +309,6 @@ function resolveReceiptRevision(git: ReturnType<typeof localGit>, input: string)
       return { sha: null, ambiguous: false };
     }
   }
-  const candidates = new Map<string, string>();
-  const refs = input.startsWith("refs/")
-    ? [input]
-    : [`refs/heads/${input}`, `refs/remotes/${input}`, `refs/tags/${input}`];
-  for (const ref of refs) {
-    try {
-      const fields = git(["for-each-ref", "--format=%(objectname)%00%(objecttype)", ref]).toString("utf8").trim().split("\0");
-      if (fields.length !== 2 || !FULL_COMMIT.test(fields[0]!)) continue;
-      if (fields[1] === "commit") {
-        candidates.set(ref, fields[0]!);
-      } else if (fields[1] === "tag") {
-        try {
-          const resolved = git(["rev-parse", "--verify", "--end-of-options", `${ref}^{commit}`]).toString("utf8").trim();
-          if (FULL_COMMIT.test(resolved)) candidates.set(ref, resolved);
-        } catch {
-          // An annotated tag that does not peel to a commit is not a usable revision.
-        }
-      }
-    } catch {
-      // Missing local ref is not an error for this candidate.
-    }
-  }
-  const unique = new Set(candidates.values());
-  if (unique.size > 1) return { sha: null, ambiguous: true };
-  if (unique.size === 1) return { sha: [...unique][0]!, ambiguous: false };
   if (input === "HEAD") {
     try {
       const resolved = git(["rev-parse", "--verify", "--end-of-options", "HEAD^{commit}"]).toString("utf8").trim();
@@ -337,6 +317,22 @@ function resolveReceiptRevision(git: ReturnType<typeof localGit>, input: string)
       return { sha: null, ambiguous: false };
     }
   }
+  const refs = input.startsWith("refs/")
+    ? [input]
+    : [`refs/heads/${input}`, `refs/remotes/${input}`, `refs/tags/${input}`];
+  const candidates = new Set<string>();
+  for (const ref of refs) {
+    try {
+      // Only exact refs count. A directory prefix may have a single child.
+      const oid = git(["show-ref", "--verify", "--hash", ref]).toString("utf8").trim();
+      const commit = git(["rev-parse", "--verify", "--end-of-options", `${oid}^{commit}`]).toString("utf8").trim();
+      if (FULL_COMMIT.test(commit)) candidates.add(commit);
+    } catch {
+      // Missing refs and tags on non-commit objects cannot supply a revision.
+    }
+  }
+  if (candidates.size > 1) return { sha: null, ambiguous: true };
+  if (candidates.size === 1) return { sha: [...candidates][0]!, ambiguous: false };
   if (ABBREVIATED_COMMIT.test(input)) {
     try {
       const matches = git(["rev-parse", `--disambiguate=${input}`], undefined, 64 * 1024)
@@ -422,14 +418,13 @@ export async function checkTaskCompletionReceipt(
       warnings: [],
     };
   }
-  let requested = options.revision;
-  if (options.branch) {
+  const revision = resolveReceiptRevision(git, options.revision);
+  if (options.branch !== undefined) {
     const branch = resolveReceiptRevision(git, options.branch);
     if (branch.ambiguous) issues.push("Branch selection is ambiguous; supply an exact full commit, HEAD, an unambiguous abbreviated commit, or a local branch, remote, or tag ref.");
     else if (!branch.sha) issues.push("Branch source is missing or unsupported; supply HEAD, an exact full commit, an abbreviated commit with a unique prefix, or a local branch, remote, or tag ref.");
-    else requested = branch.sha;
+    else if (revision.sha && branch.sha !== revision.sha) issues.push("Branch and requested revision resolve to different commits.");
   }
-  const revision = resolveReceiptRevision(git, requested);
   if (revision.ambiguous) issues.push("Local revision is ambiguous; supply an exact full commit, HEAD, an unambiguous abbreviated commit, or a local branch, remote, or tag ref.");
   else if (!revision.sha) issues.push("Local revision or source object is missing or unsupported; supply an exact full commit, HEAD, an abbreviated commit with a unique prefix, or a local branch, remote, or tag ref.");
   const warnings: string[] = [];
@@ -447,21 +442,21 @@ export async function checkTaskCompletionReceipt(
   const localHash = localTask.task ? taskContractHash(localTask.task) : null;
   const contractMatches = Boolean(receipt && localHash && receipt.contract.hash === localHash && receipt.contract.status === "observed");
   if (receipt && !contractMatches) issues.push("Task contract hash does not match the selected local revision or is unproven.");
-  if (receipt && receipt.candidate.reviewedSha && revision.sha) {
-    if (receipt.candidate.reviewedSha === revision.sha) {
-      // current
-    } else {
-      try {
-        git(["merge-base", "--is-ancestor", receipt.candidate.reviewedSha, revision.sha]);
-      } catch {
-        issues.push("Reviewed SHA is not retained as an ancestor of the selected revision.");
-      }
+  if (receipt) {
+    if (receipt.status !== "observed") issues.push("Task completion is not observed.");
+    if (receipt.candidate.status !== "observed" || typeof receipt.candidate.reviewedSha !== "string"
+      || !FULL_COMMIT.test(receipt.candidate.reviewedSha)
+      || !["completion-subject", "review-evidence"].includes(receipt.candidate.source)) {
+      issues.push("Receipt has no evidence-bound candidate SHA.");
     }
-  } else if (receipt && !receipt.candidate.reviewedSha) {
-    issues.push("Receipt has no observed reviewed SHA.");
+    if (receipt.epoch.status !== "observed" || !receipt.epoch.baselineId
+      || receipt.lifecycleTip.status !== "observed" || !FULL_COMMIT.test(receipt.lifecycleTip.sha ?? "")
+      || receipt.build.basis !== "verification-evidence") {
+      issues.push("Completion baseline, lifecycle tip or verification evidence is missing.");
+    }
   }
   let candidateRelation: ReceiptCheckResult["candidate"]["relation"] = "unknown";
-  if (receipt?.candidate.reviewedSha && revision.sha) {
+  if (typeof receipt?.candidate.reviewedSha === "string" && FULL_COMMIT.test(receipt.candidate.reviewedSha) && revision.sha) {
     if (receipt.candidate.reviewedSha === revision.sha) candidateRelation = "current";
     else {
       try {
@@ -469,20 +464,33 @@ export async function checkTaskCompletionReceipt(
         candidateRelation = "ancestor";
       } catch {
         candidateRelation = "unrelated";
+        issues.push("Reviewed SHA is not retained as an ancestor of the selected revision.");
       }
     }
   }
+  const requirements = localTask.task && resolveTaskPolicy(localTask.task).requirements;
   const reviewStale = Boolean(receipt && (
-    (receipt.review.status !== "pass" && receipt.review.status !== "not-required")
+    receipt.review.statusKind !== "observed"
+    || (requirements && (receipt.review.level !== requirements.reviewLevel
+      || (requirements.independentReview && receipt.review.status !== "pass")))
+    || (receipt.review.status === "pass" && !receipt.review.reviewedSha)
+    || (receipt.candidate.source === "review-evidence" && !receipt.review.reviewedSha)
+    || (receipt.review.status !== "pass" && receipt.review.status !== "not-required")
     || (receipt.review.reviewedSha && receipt.candidate.reviewedSha && receipt.review.reviewedSha !== receipt.candidate.reviewedSha)
   ));
   if (receipt && reviewStale) {
     const mismatch = Boolean(receipt.review.reviewedSha && receipt.candidate.reviewedSha && receipt.review.reviewedSha !== receipt.candidate.reviewedSha);
     issues.push(receipt.review.status === "stale" || mismatch ? "Receipt review is stale." : "Receipt review is not proven.");
   }
-  if (receipt && receipt.gate.status !== "pass") issues.push("Receipt gate did not pass.");
-  if (receipt && receipt.checks.some((check) => check.required && (check.status !== "observed" || check.result !== "pass" || check.freshness !== "current"))) {
-    issues.push("Required check proof is missing or not current.");
+  if (receipt && (receipt.gate.status !== "pass" || receipt.gate.statusKind !== "observed" || receipt.gate.blockers !== 0)) issues.push("Receipt gate did not pass.");
+  if (receipt && localTask.task) {
+    const required = getTaskVerification(localTask.task).filter(check => check.required);
+    const rows = new Map(receipt.checks.map(row => [row.id, row]));
+    if (rows.size !== receipt.checks.length || rows.size !== required.length || required.some(check => {
+      const row = rows.get(check.id);
+      return row?.required !== true || row.type !== check.type || row.environment !== check.environment
+        || row.profile !== check.profile || row.status !== "observed" || row.result !== "pass" || row.freshness !== "current";
+    })) issues.push("Required check proof is missing or not current.");
   }
   const identitySupplied = options.identity !== undefined;
   const buildObserved = receipt?.build.status === "observed" && typeof receipt.build.identity === "string";

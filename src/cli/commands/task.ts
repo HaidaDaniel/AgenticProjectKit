@@ -1688,6 +1688,7 @@ async function runReceiptSubcommand(argv: string[]): Promise<number> {
         positional.push(arg);
       }
       const file = positional[0] ?? options.get("--check") ?? options.get("--receipt");
+      if (options.has("--rev") && options.has("--revision")) throw new Error("Supply only one revision option.");
       const rev = options.get("--rev") ?? options.get("--revision");
       const identity = options.get("--identity");
       if (!file || !rev || !identity) throw new Error("Usage: apk task receipt check <file> --rev <revision> --identity <identity> [--branch <local-ref>] [--json]");

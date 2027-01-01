@@ -8845,6 +8845,18 @@ test("0613-0496 CLI binds receipt identity to build content and resolves annotat
     await git("commit", "--quiet", "-m", "candidate");
     const verified = await runCli(["task", "verify", "0001", "--owner", "owner-a", "--profile", "all"], directory);
     assert.equal(verified.exitCode, 0, verified.stderr + verified.stdout);
+    const candidate = await sha();
+    const open = await runCli(["task", "receipt", "0001", "--candidate", candidate], directory);
+    assert.equal(open.exitCode, 0, open.stderr);
+    const pending = JSON.parse(open.stdout);
+    assert.equal(pending.status, "unverified");
+    assert.equal(pending.gate.status, "pass");
+    const openPath = join(directory, "tmp-open-receipt.json");
+    await writeFile(openPath, open.stdout);
+    const premature = await runCli(["task", "receipt", "check", openPath, "--rev", "HEAD", "--identity", pending.build.identity, "--json"], directory);
+    assert.equal(premature.exitCode, 1, premature.stdout);
+    assert.match(JSON.parse(premature.stdout).issues.join(" "), /completion is not observed/);
+    await rm(openPath);
     const done = await runCli(["done", "0001", "--owner", "owner-a"], directory);
     assert.equal(done.exitCode, 0, done.stderr + done.stdout);
     await git("add", ".tasks/0001-identity.md");
@@ -8877,6 +8889,15 @@ test("0613-0496 CLI binds receipt identity to build content and resolves annotat
     const branchJson = JSON.parse(branchTag.stdout) as { verified: boolean; revision: { resolvedSha: string } };
     assert.equal(branchJson.verified, true);
     assert.equal(branchJson.revision.resolvedSha, tip);
+
+    for (const rev of [candidate, "missing-ref"]) {
+      const mismatch = await runCli(["task", "receipt", "check", receiptPath, "--rev", rev, "--branch", "v-annotated", "--identity", identity, "--json"], directory);
+      assert.equal(mismatch.exitCode, 1, mismatch.stdout);
+      assert.equal(JSON.parse(mismatch.stdout).revision.resolvedSha, rev === candidate ? candidate : null);
+    }
+    const aliases = await runCli(["task", "receipt", "check", receiptPath, "--rev", tip, "--revision", candidate, "--identity", identity], directory);
+    assert.equal(aliases.exitCode, 1);
+    assert.match(aliases.stderr, /only one revision/);
 
     await writeFile(join(directory, "blob.txt"), "blob\n");
     const blobSha = (await execFileAsync("git", ["hash-object", "-w", "blob.txt"], { cwd: directory })).stdout.trim();
