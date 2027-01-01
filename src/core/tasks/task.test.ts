@@ -25166,7 +25166,10 @@ test("0613-0496 APK identities bind package content and receipts reject legacy o
     const verified = await verifyTask(options);
     assert.equal(verified.passed, true, verified.diagnostics.join("; "));
     const identity = await currentApkIdentity();
-    assert.match(identity, /^agentic-project-kit@0\.6\.13:content-[a-f0-9]{32}$/);
+    const manifest = JSON.parse(await readFile(join(process.cwd(), "package.json"), "utf8")) as { version: string };
+    const prefix = `agentic-project-kit@${manifest.version}:content-`;
+    assert.ok(identity.startsWith(prefix));
+    assert.match(identity.slice(prefix.length), /^[a-f0-9]{32}$/);
     assert.ok(identity.length <= 120);
     const evidence = await readTaskEvidence(directory, "0007");
     assert.equal(evidence.find((record) => record.checkId === "shell-check")?.resolvedApkIdentity, identity);

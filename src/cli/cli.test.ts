@@ -8869,7 +8869,10 @@ test("0613-0496 CLI binds receipt identity to build content and resolves annotat
     const receipt = JSON.parse(exported.stdout) as { status: string; build: { status: string; identity: string | null } };
     assert.equal(receipt.status, "observed");
     assert.equal(receipt.build.status, "observed");
-    assert.match(receipt.build.identity ?? "", /^agentic-project-kit@0\.6\.13:content-[a-f0-9]{32}$/);
+    const manifest = JSON.parse(await readFile(join(process.cwd(), "package.json"), "utf8")) as { version: string };
+    const prefix = `agentic-project-kit@${manifest.version}:content-`;
+    assert.ok((receipt.build.identity ?? "").startsWith(prefix));
+    assert.match((receipt.build.identity ?? "").slice(prefix.length), /^[a-f0-9]{32}$/);
     assert.ok((receipt.build.identity ?? "").length <= 120);
     const identity = receipt.build.identity!;
     const receiptPath = join(directory, "tmp-identity-receipt.json");

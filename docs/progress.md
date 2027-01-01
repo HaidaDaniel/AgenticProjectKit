@@ -2,8 +2,11 @@
 
 ## Local v0.6.14 freeze
 
-Task 0505 covers the local package, release checks and independent review.
-Keep v0.6.13 as the installation reference throughout this work.
+Task 0505 prepares the [local candidate](releases/v0.6.14.md) from 0502–0504.
+The two focused receipt tests and documentation consistency check passed
+with package version 0.6.14. The full verification and review records belong
+to the exact candidate outside the package. Keep v0.6.13 as the installation
+reference pending separate publication and post-tag validation.
 
 ## Post-release corrections
 
