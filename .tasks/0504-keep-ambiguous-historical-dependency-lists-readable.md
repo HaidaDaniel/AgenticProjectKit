@@ -1,6 +1,6 @@
 # Task 0504 - Keep ambiguous historical dependency lists readable
 
-State: doing
+State: done
 Owner: codex-0614-fix
 Mode: maintenance
 Lane: maintenance
