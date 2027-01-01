@@ -143,6 +143,12 @@ optional review. Re-export older receipts with `candidate.source` equal to
 original journals. Omit the candidate override. An open task cannot
 produce verified completion proof.
 
+After an objection on a self-check task, verify the repaired content and
+obtain a newer independent pass before exporting proof. The completion
+pins this pass. The receipt reports it even when the original policy
+allowed self-check. Earlier completed tasks retain their original
+selection.
+
 Select one local revision. If you supply `--branch`, it must resolve to the
 same commit as `--rev`. A descendant can verify the historical completion
 even after a revert. To confirm the implementation is still present, inspect

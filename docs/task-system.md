@@ -637,6 +637,23 @@ Tag rules are additive and can be extended through the resolver API. Contradicto
 
 ## Independent review
 
+An optional review can block completion. For the same task, repository and
+claim baseline, a registered reviewer's gate-eligible `changes_requested`
+or `fail` requires repair. The reviewer must be the recorded agent and
+different from the owner. The latest current verdict by recorded time
+applies to both gate and fixer. Equal latest times block completion.
+A worker report or a missing transport reply supplies no review verdict.
+In worker v1 a submitted review status of `failed` records an actual
+negative verdict. Do not submit it for a lost connection.
+
+Unchanged candidate and worktree hashes keep the verdict across a restart
+or a new HEAD. Changed content needs current verification and a fresh
+independent pass after the objection, even when restoring a previously
+approved version. A stale objection routes to review after verification
+and supplies no current fix findings. Without an objection a self-check
+task still permits an absent or superseded optional pass. Replay uses
+the evidence selected at completion.
+
 The existing `apk review <task-id> --owner <agent-id>` transition moves an implementation task to `review`. A separate reviewer can prepare a review prompt or append review evidence without changing lifecycle state:
 
 ```bash

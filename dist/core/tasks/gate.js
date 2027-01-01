@@ -230,8 +230,8 @@ export function validForeignCompletionEvidence(task, completion, records) {
             return false;
         appendUnique(expected, currentCategory.id);
     }
-    if (policy.requirements.independentReview) {
-        const reviews = rows.filter(row => row.type === "review");
+    const reviews = rows.filter(row => row.type === "review");
+    if (policy.requirements.independentReview || reviews.length) {
         if (!reviews.length || reviews.some(row => row.reviewer !== row.agent || row.reviewer === task.owner))
             return false;
         appendUnique(expected, reviews.at(-1)?.id);
@@ -245,13 +245,23 @@ export function validForeignCompletionEvidence(task, completion, records) {
     }
     return sameEvidenceOrder(ids, expected);
 }
-function reviewAssessment(assessments, subject) {
-    const current = assessments.filter((assessment) => assessment.freshness === "current");
-    if (current.length > 0) {
-        return current[current.length - 1];
-    }
-    const otherCandidate = assessments.find((assessment) => isOtherCandidate(assessment.record, subject));
-    return otherCandidate;
+/** Only a verdict from this claim can open or settle a repair obligation.
+ * Content can return to an earlier revision, so an older pass on that
+ * revision must not clear a subsequent objection on the same claim. */
+export function selectTaskReview(records, subject, owner) {
+    const lineage = records.filter(({ agent, reviewer, subject: other }) => reviewer === agent && reviewer !== owner && other.taskId === subject.taskId
+        && other.repository === subject.repository && other.baselineId === subject.baselineId
+        && (other.candidateId !== subject.candidateId || other.worktreeId === subject.worktreeId));
+    const assessments = assessTaskReviews(lineage, subject)
+        .sort((a, b) => Date.parse(a.record.time) - Date.parse(b.record.time));
+    const current = assessments.filter(item => item.freshness === "current");
+    const last = current.at(-1);
+    const objection = assessments.filter(item => item.record.result !== "pass").at(-1);
+    const ambiguous = last !== undefined && current.at(-2)?.record.time === last.record.time;
+    const awaitingRepair = objection && (!last || (last.record.result === "pass"
+        && Date.parse(last.record.time) <= Date.parse(objection.record.time)));
+    const selected = awaitingRepair ? objection : last ?? assessments.at(-1);
+    return { selected, repair: Boolean(objection), ambiguous };
 }
 // 0368 H5: every currently-passing review with a resource family bound to the
 // candidate contributes diverse-assurance evidence; the done-time gate must
@@ -1015,12 +1025,27 @@ async function evaluateCompletionGateForCandidate(options, candidate, historical
     for (const diagnostic of frontierUsage.diagnostics) {
         diagnostics.push(diagnostic);
     }
-    if (reviewBudget && !policy.requirements.independentReview
+    // Historical selection sees only pinned evidence, including an optional
+    // repair pass when it was actually used to close the task.
+    const reviewSelectionRecords = reviewRecords.filter(record => inEvidenceSet(record.id));
+    const { selected, repair, ambiguous } = selectTaskReview(reviewSelectionRecords, subject, task.owner);
+    const reviewRequired = policy.requirements.independentReview || repair
+        || (evidenceConstraint !== undefined && selected !== undefined);
+    if (ambiguous)
+        blockers.push("Current reviews have ambiguous ordering. Obtain a fresh independent verdict.");
+    if (reviewBudget && !reviewRequired
         && frontierUsage.frontierRuns > reviewBudget.maxFrontierRuns) {
         blockers.push(`Frontier run budget overrun: ${frontierUsage.frontierRuns} scarce-frontier worker runs recorded against a maximum of ${reviewBudget.maxFrontierRuns}; more frontier work requires an explicit policy change.`);
     }
     const review = { freshness: "missing", reason: "independent review is not required" };
-    if (policy.requirements.independentReview) {
+    if (!reviewRequired && selected?.freshness === "current") {
+        review.freshness = "current";
+        review.evidenceId = selected.record.id;
+        review.reviewer = selected.record.reviewer;
+        review.outcome = selected.record.result;
+        review.reason = "optional independent review passed";
+    }
+    if (reviewRequired) {
         const allDecisionRecords = await listTaskHumanDecisions(options.rootDirectory, task.id, options.diagnosticSnapshot);
         // 0363: Only decisions that existed at completion are assessed. Later
         // decisions are diagnostics only; reopening stays an explicit operator path.
@@ -1094,11 +1119,6 @@ async function evaluateCompletionGateForCandidate(options, candidate, historical
         // Selection is bounded to the persisted set; budget and frontier usage
         // accounting above intentionally remain over all gate-eligible reviews
         // because resource spend is a historical fact, not completion proof.
-        const reviewSelectionRecords = evidenceConstraint === undefined
-            ? reviewRecords
-            : reviewRecords.filter((record) => evidenceConstraint.has(record.id));
-        const assessments = assessTaskReviews(reviewSelectionRecords, subject);
-        const selected = reviewAssessment(assessments, subject);
         const currentPassingReview = selected?.freshness === "current" && selected.record.result === "pass";
         if (reviewBudget && budgetOverrun) {
             blockers.push(`Review budget overrun: ${passesUsed} review passes recorded against an effective maximum of ${effectiveMaxReviewPasses}; an explicit policy change is required.`);
@@ -1229,7 +1249,7 @@ async function evaluateCompletionGateForCandidate(options, candidate, historical
     }
     const evidenceRequiredAtDone = getTaskVerification(task).some((check) => check.required)
         || requiredCategories.length > 0
-        || policy.requirements.independentReview
+        || reviewRequired
         || Boolean(task.outcome);
     return {
         taskId: task.id,

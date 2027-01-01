@@ -2,16 +2,16 @@ import { withLifecycleAdmission, withLifecyclePublication } from "../repository/
 import { createHash, randomUUID } from "node:crypto";
 import { link, mkdir, open, readFile, readdir, realpath, rename, rm, stat, unlink, writeFile } from "node:fs/promises";
 import { join, relative } from "node:path";
-import { appendRunLog, requireAgent } from "../agents/index.js";
+import { appendRunLog, listAgents, requireAgent } from "../agents/index.js";
 import { readAgenticConfigFile } from "../config/index.js";
 import { resolveContainedAgenticPath } from "../config/paths.js";
 import { buildTaskPromptInput, parsePromptAgent, renderTaskPrompt } from "../docs/prompt.js";
 import { readDiagnosticSnapshot } from "../tasks/diagnostics.js";
 import { workerContextInputs } from "../docs/context.js";
 import { appendTaskEvidence, compareTaskEvidenceFreshness, readTaskEvidence, readTaskEvidenceWithSources, TASK_EVIDENCE_PATH, } from "../tasks/evidence.js";
-import { captureTaskCompletionCandidate, evaluateTaskCompletionGate, readTaskFrontierUsage, } from "../tasks/gate.js";
+import { captureTaskCompletionCandidate, evaluateTaskCompletionGate, isGateEligibleEvidence, selectTaskReview, readTaskFrontierUsage, } from "../tasks/gate.js";
 import { resolveTaskPolicy } from "../tasks/policy.js";
-import { cleanupPreparedWorkerReview, prepareTaskReview, recordTaskReview, withTaskReviewBudgetLock, } from "../tasks/review.js";
+import { asTaskReviewRecord, cleanupPreparedWorkerReview, prepareTaskReview, recordTaskReview, withTaskReviewBudgetLock, } from "../tasks/review.js";
 import { directBranchAdmission, recheckBranchPlan } from "../workspaces/branch-plan.js";
 import { withCommonTaskLock } from "../tasks/common-lock.js";
 import { claimTask, requireTaskActor, reviewTask } from "../tasks/workflow.js";
@@ -286,7 +286,7 @@ export function resolveWorkerRoleFromGate(task, gate) {
     if (gate.verification.some((check) => check.result !== "pass" || check.freshness !== "current")) {
         return "verify";
     }
-    if (gate.policy.requirements.independentReview) {
+    if (gate.policy.requirements.independentReview || gate.review.freshness === "stale") {
         const currentIndependentPass = gate.review.freshness === "current"
             && gate.review.outcome === "pass"
             && gate.review.reviewer !== task.owner;
@@ -444,19 +444,28 @@ function handoffFromReviewRecord(record) {
         ...(record.summary ? { reason: record.summary } : {}),
     });
 }
-async function resolveLatestHandoff(rootDirectory, taskId, currentSubject) {
+async function resolveLatestHandoff(rootDirectory, task, currentSubject) {
     if (!hasCompleteCandidateProvenance(currentSubject)) {
         throw new Error("Cannot resolve fix handoff: the current candidate provenance is incomplete.");
     }
-    const evidence = await readTaskEvidenceWithSources(rootDirectory, taskId);
+    const evidence = await readTaskEvidenceWithSources(rootDirectory, task.id);
     if (!evidence.complete) {
         throw new Error(`Cannot resolve fix handoff: task evidence sources are incomplete.${evidence.diagnostics.length > 0 ? ` ${evidence.diagnostics.join(" ")}` : ""}`);
     }
+    const agents = new Set((await listAgents(rootDirectory)).map(agent => agent.id));
+    const reviews = [];
     const current = [];
     for (const record of evidence.records) {
         const classified = classifyHandoffEvidence(record);
         if (!classified)
             continue;
+        if (classified.kind === "review") {
+            if (!isGateEligibleEvidence(record, agents) || record.reviewer !== record.agent || record.agent === task.owner)
+                continue;
+            const review = asTaskReviewRecord(record);
+            if (review)
+                reviews.push(review);
+        }
         const freshness = compareTaskEvidenceFreshness(record, currentSubject);
         if (freshness.freshness === "stale")
             continue;
@@ -476,6 +485,11 @@ async function resolveLatestHandoff(rootDirectory, taskId, currentSubject) {
         if (current[index].time === current[index - 1].time) {
             throw new Error(`Cannot resolve fix handoff: current evidence ${current[index - 1].evidence.record.id} and ${current[index].evidence.record.id} have ambiguous ordering (identical timestamps).`);
         }
+    }
+    // An unrelated worker failure cannot replace the gate's current objection.
+    const { selected } = selectTaskReview(reviews, currentSubject, task.owner);
+    if (selected?.freshness === "current" && selected.record.result !== "pass") {
+        return handoffFromReviewRecord(selected.record);
     }
     const latest = current[current.length - 1].evidence;
     if (latest.kind === "review" && latest.outcome === "pass")
@@ -662,7 +676,7 @@ async function projectWorkerInputs(options) {
         const candidate = role === "fix" || role === "review"
             ? await captureTaskCompletionCandidate(subjectOptions) : undefined;
         const handoff = role === "fix" && candidate
-            ? await resolveLatestHandoff(root, taskId, candidate.subject) : undefined;
+            ? await resolveLatestHandoff(root, task, candidate.subject) : undefined;
         const level = resolveLevel(task, options.level);
         const claimed = task.state === "todo";
         const reviewing = role === "review" && task.state === "doing";
@@ -882,7 +896,7 @@ async function issueCoordinatedWork(options, budgetHeld, branchPlan, plan) {
             throw new Error(pin.mismatch);
         await rejectDuplicateIssuance(options, role, candidate.subject);
         const handoff = role === "fix"
-            ? await resolveLatestHandoff(options.rootDirectory, task.id, candidate.subject)
+            ? await resolveLatestHandoff(options.rootDirectory, task, candidate.subject)
             : undefined;
         const recheckInputs = plan ? () => recheckWorkerInputs(options, plan, claimMarker) : undefined;
         if (plan && JSON.stringify(handoff) !== JSON.stringify(plan.handoff))

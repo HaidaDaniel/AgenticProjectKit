@@ -3457,3 +3457,18 @@ Keep a single numeric candidate. Qualify pre-tag and post-tag installations
 on the exact reviewed commit. Only then change stable guidance. Historical
 writer profiles remain available for settlement. No client enrollment,
 operational access or publication authority follows from this decision.
+
+## ADR-0177 - Bind a repair to its review history
+
+A self-check policy permits completion without a reviewer. Once a separate
+registered reviewer objects, retain that obligation for the claim. Select
+eligible reviews by task, repository and baseline. Candidate and worktree
+hashes both cover content and can both change during repair. Require both
+hashes for a current verdict. A pass must be newer than the objection,
+including when the owner restores previously approved content.
+
+Keep policy and v1 payload shapes unchanged. Pin the resolving review in
+the completion evidence set, including for foreign-task attribution.
+Replay completed tasks from their pinned set so a later review cannot
+change the original decision. Prior self-check completions without a
+pinned review keep their original semantics.

@@ -56,10 +56,12 @@ export async function buildTaskCompletionReceipt(rootDirectory, taskDirectory, t
     // Name the review that covers the completed content. A newer review may cover
     // other content that was later removed. Without a match, an optional review is
     // ignored and a required one stays visible as stale.
-    const review = completion
+    const pinnedReview = gate.review.evidenceId && completion?.evidenceSet?.includes(gate.review.evidenceId)
+        ? records.find(record => record.id === gate.review.evidenceId && record.type === "review") : undefined;
+    const review = pinnedReview ?? (completion
         ? reviewRecord(records, task.id, (record) => compareTaskEvidenceFreshness(record, completion.subject).freshness === "current")
             ?? (policy.requirements.independentReview ? reviewRecord(records, task.id) : undefined)
-        : reviewRecord(records, task.id);
+        : reviewRecord(records, task.id));
     const baselineHistory = await readTaskBaselineHistory(rootDirectory, task.id);
     const authoritativeBaseline = completion
         ? baselineHistory.find((record) => record.baselineId === completion.subject.baselineId)
@@ -115,7 +117,8 @@ export async function buildTaskCompletionReceipt(rootDirectory, taskDirectory, t
             status: (row ? "observed" : "unavailable"),
         };
     });
-    const requiresReview = policy.requirements.independentReview;
+    const requiresReview = policy.requirements.independentReview || Boolean(pinnedReview)
+        || gate.review.freshness === "stale" || (gate.review.freshness === "current" && gate.review.outcome !== "pass");
     const reviewFreshness = review && completion
         ? compareTaskEvidenceFreshness(review, completion.subject).freshness
         : review && gate.subject ? compareTaskEvidenceFreshness(review, gate.subject).freshness : "missing";

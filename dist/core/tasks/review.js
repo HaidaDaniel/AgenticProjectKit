@@ -337,7 +337,7 @@ async function prepareTaskReviewAdmitted(options) {
         preparedAt,
     };
 }
-function asTaskReviewRecord(record) {
+export function asTaskReviewRecord(record) {
     if (record.type !== "review" ||
         !TASK_REVIEW_OUTCOMES.includes(record.result) ||
         !record.reviewer) {

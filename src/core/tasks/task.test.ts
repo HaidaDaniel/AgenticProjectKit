@@ -25731,3 +25731,61 @@ test("0514 local input warnings are bounded, path-accurate and survive a listing
     assert.match((await warn("src/**", join(directory, "missing"))).join(" "), /could not be listed/);
   });
 });
+
+test("0519 optional review binds the repair to fresh verification and a new verdict", { timeout: 90000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    const git = async (...args: string[]) => execFileAsync("git", args, { cwd: directory });
+    await setupClaimedVerificationTask(directory, [{
+      id: "probe", type: "automated", required: true, environment: "local", profile: "report", command: "true",
+    }], { risk: "medium", tags: [], allowedFiles: ["sample.txt"] });
+    const options = { rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a" };
+    const gate = () => evaluateTaskCompletionGate(options);
+    const verdict = (outcome: "fail" | "pass" | "changes_requested") => recordTaskReview({
+      ...options, reviewer: "agent-b", outcome, findings: [outcome === "pass" ? "advisory: tested" : "Fix sample."],
+    });
+    const commit = async (content: string) => {
+      await writeFile(join(directory, "sample.txt"), content);
+      await git("add", "sample.txt");
+      await git("commit", "-qm", content);
+    };
+    await commit("before");
+    await verifyTask({ ...options, profile: "all" });
+    await reviewTask(options);
+    const first = await verdict("pass");
+    assert.equal((await gate()).passed, true);
+    await commit("broken");
+    await verifyTask({ ...options, profile: "all" });
+    const objection = await verdict("fail");
+    await git("commit", "--allow-empty", "-qm", "same content");
+    const rejected = await gate();
+    assert.equal(rejected.review.outcome, "fail");
+    assert.equal(rejected.review.evidenceId, objection.evidence.id);
+    assert.equal(rejected.passed, false);
+    await assert.rejects(() => doneTask(options), /review is fail/i);
+    assert.equal((await buildTaskCompletionReceipt(directory, ".tasks", "0007")).status, "unverified");
+    assert.equal((await readTaskEvidence(directory, "0007")).some(row => row.type === "completion"), false);
+    await commit("before");
+    const returned = await gate();
+    assert.equal(returned.subject.candidateId, first.subject.candidateId);
+    assert.equal(returned.passed, false);
+    assert.equal(returned.review.freshness, "stale");
+    await commit("repaired");
+    assert.notEqual((await gate()).verification[0]?.freshness, "current");
+    await verifyTask({ ...options, profile: "all" });
+    assert.equal((await gate()).passed, false);
+    await verdict("changes_requested");
+    const pass = await verdict("pass");
+    const accepted = await gate();
+    assert.ok(accepted.passed, accepted.blockers.join(", "));
+    assert.ok(accepted.evidenceIds.includes(pass.evidence.id));
+    await doneTask(options);
+    await git("add", ".tasks/0007-integrity.md");
+    await git("commit", "-qm", "lifecycle");
+    const replay = await gate();
+    assert.ok(replay.passed, replay.blockers.join(", "));
+    assert.deepEqual(replay.evidenceIds, accepted.evidenceIds);
+    const receipt = await buildTaskCompletionReceipt(directory, ".tasks", "0007");
+    assert.equal(receipt.review.status, "pass");
+    assert.equal(receipt.status, "observed");
+  });
+});

@@ -1,8 +1,8 @@
 # Progress
 
-## Planned review and recovery work
+## Review and recovery for v0.6.15
 
-[The v0.6.15 plan](delivery/v0.6.15.md) starts at 0519. A disposable test on v0.6.14 and v0.6.9 reproduced a current optional objection followed by a passing gate and successful completion. The required-review control refused completion. The correction, downstream adoption and release remain pending. ADR-0176 supersedes the former external W3 prerequisite.
+[The v0.6.15 plan](delivery/v0.6.15.md) starts at 0519. A disposable test on v0.6.14 and v0.6.9 reproduced a current optional objection followed by a passing gate and successful completion. The required-review control refused completion. 0519 reproduced exit 1 on the unchanged v0.6.14 CLI at integration commit `580edae`. The self-check gate passed with a null verdict and done exited 0. The required control returned fix and done exited 1. Both now refuse completion in the unchanged regression. See [the repair rule](task-system.md#independent-review). ADR-0176 supersedes the former external W3 prerequisite.
 
 ## P1 · Repository relocation after v0.6.14
 

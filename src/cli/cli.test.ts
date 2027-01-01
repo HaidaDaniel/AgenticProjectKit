@@ -8946,3 +8946,49 @@ test("0613-0496 CLI binds receipt identity to build content and resolves annotat
     await rm(receiptPath);
   });
 });
+
+test("0519 optional worker objection survives restart and routes repair to verification then review", { timeout: 90000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    const git = async (...args: string[]) => execFileAsync("git", args, { cwd: directory });
+    const cli = (...args: string[]) => runCli(args, directory);
+    const json = async (...args: string[]) => JSON.parse((await cli(...args, "--json")).stdout);
+    await git("init", "-q");
+    await git("config", "user.email", "test@example.invalid");
+    await git("config", "user.name", "Fixture");
+    await mkdir(join(directory, ".tasks"), { recursive: true });
+    const card = join(directory, ".tasks/0001-review.md");
+    await writeFile(card, buildTaskMarkdown("0001", "Optional", "todo")
+      .replace("Risk: low", "Risk: medium").replace("- .tasks/0001-task.md", "- file.txt").replace("- pnpm test", "- true"));
+    await git("add", ".tasks/0001-review.md");
+    await git("commit", "-qm", "init");
+    for (const id of ["writer", "reviewer"]) {
+      assert.equal((await cli("agent", "register", "--id", id, "--platform", "codex", "--model", "fixture")).exitCode, 0);
+    }
+    assert.equal((await cli("claim", "0001", "--owner", "writer")).exitCode, 0);
+    await writeFile(join(directory, "file.txt"), "broken");
+    const verify = () => cli("task", "verify", "0001", "--owner", "writer", "--profile", "all");
+    const gate = () => json("task", "gate", "0001");
+    assert.equal((await verify()).exitCode, 0);
+    assert.equal((await gate()).passed, true);
+    const review = await json("work", "0001", "--owner", "reviewer", "--role", "review", "--target", "codex");
+    assert.equal((await gate()).passed, true); // Issuance or a lost reply alone supplies no verdict.
+    const result = await json("work", "result", "0001", "--owner", "reviewer", "--run-id", review.runId,
+      "--role", "review", "--status", "changes_requested", "--reason", "Fix file.", "--finding", "Fix file.");
+    assert.equal(result.nextRole, "fix");
+    const blocked = await gate();
+    assert.equal(blocked.reviewVerdict, "changes_requested");
+    assert.equal(blocked.nextRole, "fix");
+    assert.equal(blocked.passed, false);
+    assert.equal((await cli("done", "0001", "--owner", "writer")).exitCode, 1);
+    assert.match(await readFile(card, "utf8"), /State: review/);
+    const fix = await json("work", "0001", "--owner", "writer", "--target", "codex");
+    assert.equal(fix.workerPackage.handoff.fromRunId, review.runId);
+    await writeFile(join(directory, "file.txt"), "fixed");
+    const fixed = await json("work", "result", "0001", "--owner", "writer", "--run-id", fix.runId,
+      "--role", "fix", "--status", "completed");
+    assert.equal(fixed.nextRole, "verify");
+    assert.equal((await verify()).exitCode, 0);
+    assert.equal((await gate()).nextRole, "review");
+    assert.equal((await cli("done", "0001", "--owner", "writer")).exitCode, 1);
+  });
+});

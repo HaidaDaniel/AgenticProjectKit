@@ -515,7 +515,7 @@ async function prepareTaskReviewAdmitted(options: Parameters<typeof prepareTaskR
   };
 }
 
-function asTaskReviewRecord(record: TaskEvidenceRecord): TaskReviewRecord | undefined {
+export function asTaskReviewRecord(record: TaskEvidenceRecord): TaskReviewRecord | undefined {
   if (
     record.type !== "review" ||
     !TASK_REVIEW_OUTCOMES.includes(record.result as TaskReviewOutcome) ||
