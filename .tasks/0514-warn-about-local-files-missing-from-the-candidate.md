@@ -1,6 +1,6 @@
 # Task 0514 - Warn about local files missing from the candidate instead of refusing
 
-State: doing
+State: done
 Owner: claude-0614-warn
 Mode: maintenance
 Lane: maintenance
