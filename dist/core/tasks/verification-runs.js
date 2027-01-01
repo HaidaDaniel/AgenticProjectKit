@@ -463,7 +463,7 @@ async function settleVerificationRunRecordsUnlocked(rootDirectory, taskId, recov
             }
         }
         const guarded = options.rebootRunId
-            ? await inspectVerificationReboot(rootDirectory, record.runId, record.time)
+            ? await inspectVerificationReboot(rootDirectory, record.runId, record.time, record.process)
             : await inspectVerificationGuardians(rootDirectory, record.runId, record.linuxGuarded);
         if (guarded) {
             unsettled.push({ runId: record.runId, reason: guarded, linuxContainmentUnresolved: true });
@@ -523,7 +523,9 @@ export async function startVerificationRun(rootDirectory, input, runtime = {}) {
                 || input.linuxGuarded || !input.owner || input.owner === "none" || prior.owner !== input.owner
                 || input.agent?.id !== input.owner || prior.agent?.id !== input.owner
                 || prior.agent.developer !== input.agent.developer || prior.agent.platform !== input.agent.platform
-                || prior.agent.model !== input.agent.model || !(Date.parse(prior.process.processStart) <= Date.parse(prior.time))
+                || prior.agent.model !== input.agent.model || prior.process.pid < 2 || prior.process.pid >= 4194304
+                || [prior.time, prior.process.processStart].some(value => new Date(value).toISOString() !== value)
+                || prior.process.processStart > prior.time
                 || prior.checkout?.repository !== "git" || input.checkout?.repository !== "git"
                 || !prior.checkout.baselineId || prior.checkout.baselineId !== input.checkout.baselineId) {
                 throw new Error("Reboot recovery requires a pending guarded run by this owner on this task baseline.");

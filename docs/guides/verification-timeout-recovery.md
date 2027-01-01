@@ -368,7 +368,11 @@ identities must agree on one prior boot and the initial PID namespace.
 The fixed local `/usr/bin/journalctl` must find root PID 1 systemd events
 in `/var/log/journal/<machine-id>` for both boots. The old event must
 cover the run start and precede the current boot estimated from uptime.
-The current event must follow it. Missing access, uncertain chronology,
+The current event must follow it. APK compares monotonic and wall times
+and uses `/usr/bin/getconf CLK_TCK` to place ordered guardian starts
+between the verification start and the prior event. Use only continuous
+clocks, with no suspension or change of kernel tick units across boots.
+Missing access, uncertain chronology,
 a changed receipt or a running supervisor leaves the old run pending.
 Do not alter a journal, clear a lock or signal a recorded PID.
 

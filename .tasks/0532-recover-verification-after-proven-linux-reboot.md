@@ -1,6 +1,6 @@
 # Task 0532 - Recover verification after a proven Linux reboot
 
-State: doing
+State: review
 Owner: codex-615-owner
 Mode: maintenance
 Lane: maintenance

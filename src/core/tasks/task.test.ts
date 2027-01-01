@@ -21063,7 +21063,7 @@ test("0532 only a proven prior host boot settles the selected dead run without c
       taskId, runId, owner, time, linuxGuarded: true as const,
       agent: { id: owner, developer: "alice", platform: "codex", model: "gpt-5" },
       checkout: { repository: "git" as const, baselineId: baseline!.baselineId },
-      process: { pid: 2147483645, processStart: time },
+      process: { pid: 4194303, processStart: time },
     };
     await startVerificationRun(directory, start);
     const receipt = join(directory, VERIFICATION_PROCESS_RECEIPTS, createHash("sha256").update(runId).digest("hex") + ".jsonl");
@@ -21094,6 +21094,7 @@ test("0532 only a proven prior host boot settles the selected dead run without c
     let queries = 0;
     const fake = Object.defineProperty(function () {}, promisify.custom, {
       value: async (file: string, args: string[], opts: object) => {
+        if (file === "/usr/bin/getconf") return { stdout: "100\n", stderr: "" };
         if (file !== "/usr/bin/journalctl") return execFileAsync(file, args, opts);
         queries++;
         assert.ok(args.includes("--directory=/var/log/journal/" + machine));
@@ -21104,6 +21105,7 @@ test("0532 only a proven prior host boot settles the selected dead run without c
           _MACHINE_ID: mode === "foreign" ? "other" : machine, _TRANSPORT: "journal", _COMM: "systemd",
           _PID: "1", _UID: "0", _BOOT_ID: (prior ? previous : current).replaceAll("-", ""),
           __REALTIME_TIMESTAMP: String(Math.round(stamp * 1000)),
+          __MONOTONIC_TIMESTAMP: String(Math.round((stamp - bootTime + (prior ? 150000 : 0)) * 1000)),
         };
         if (mode === "changed") await writeFile(receipt, header);
         return { stdout: mode === "malformed" ? "{" : JSON.stringify(row), stderr: "" };
@@ -21117,7 +21119,10 @@ test("0532 only a proven prior host boot settles the selected dead run without c
         args[0] === "/proc/self/ns/pid" ? guardian.namespace : originalLink(...args)) as typeof originalLink;
       syncBuiltinESMExports();
       for (const content of [
-        header, valid.trim(), valid + JSON.stringify({ ...guardian, pid: 101, boot: current }) + "\n",
+        header, valid.trim(), valid.replace('"pid":100', '"pid":4194303'),
+        valid.replace('"12345"', '"18446744073709551617"'),
+        valid + JSON.stringify({ ...guardian, pid: 101, ticks: "12344" }) + "\n",
+        valid + JSON.stringify({ ...guardian, pid: 101, boot: current }) + "\n",
         valid.replace(previous, current), valid.replace(guardian.namespace, "pid:[12]"), valid.replace('"pid":100', '"pid":99,"pid":100'),
       ]) {
         await writeFile(receipt, content);
@@ -21133,6 +21138,10 @@ test("0532 only a proven prior host boot settles the selected dead run without c
         assert.equal(result.evidenceWritten, 0);
       }
       mode = "good";
+      for (const ticks of ["1", "9999999"]) {
+        await writeFile(receipt, valid.replace('"12345"', JSON.stringify(ticks)));
+        assert.equal((await verifyTask(recovery)).passed, false);
+      }
       await writeFile(receipt, valid);
       await appendVerificationRunRecord(directory, { owner, taskId, process: start.process, event: "started", runId: "verify-999-other" });
       const result = await verifyTask(recovery);
@@ -21165,7 +21174,7 @@ test("0532 only a proven prior host boot settles the selected dead run without c
 test("0532 recovery preserves a torn or ambiguous verification journal byte for byte", async () => {
   await withTempDirectory(async directory => {
     const input = {
-      taskId: "0007", owner: "agent-a", process: { pid: 2147483645, processStart: PROCESS_START },
+      taskId: "0007", owner: "agent-a", process: { pid: 4194303, processStart: PROCESS_START },
       agent: { id: "agent-a", developer: "alice", platform: "codex", model: "gpt-5" },
       checkout: { repository: "git" as const, baselineId: "baseline:test" },
     };
@@ -21173,6 +21182,10 @@ test("0532 recovery preserves a torn or ambiguous verification journal byte for 
     await startVerificationRun(directory, { ...input, runId: rebootRunId, linuxGuarded: true });
     const path = join(directory, VERIFICATION_RUNS_PATH);
     const complete = await readFile(path, "utf8");
+    await writeFile(path, complete.replace(/"(time|processStart)":"[^"]+"/g, '"$1":"2026-02-31"'));
+    await assert.rejects(startVerificationRun(directory, {
+      ...input, rebootRunId, runId: "verify-124-next",
+    }), /pending guarded/);
     for (const broken of [complete.trimEnd(), complete.replace('"schema":1', '"schema":2,"schema":1')]) {
       await writeFile(path, broken);
       await assert.rejects(startVerificationRun(directory, {

@@ -182,17 +182,24 @@ async function readReceipt(rootDirectory: string, runId: string, expected: boole
 }
 
 /** Mismatched boots stay unresolved on ordinary retry and during workspace cleanup. */
-export async function inspectVerificationReboot(rootDirectory: string, runId: string, started: string): Promise<string | undefined> {
+export async function inspectVerificationReboot(
+  rootDirectory: string, runId: string, started: string, supervisor: { pid: number; processStart: string },
+): Promise<string | undefined> {
   try {
     const host = await linuxHost();
     const records = await readReceipt(rootDirectory, runId, true, true);
     const prior = records[0]?.boot;
     if (!prior || host.namespace !== "pid:[4026531836]"
       || new Set(records.map(entry => entry.pid)).size !== records.length
-      || records.some(entry => entry.namespace !== host.namespace || entry.boot !== prior || !/^[1-9]\d*$/.test(entry.ticks))) {
+      || records.some((entry, index) => entry.namespace !== host.namespace || entry.boot !== prior
+        || entry.pid === supervisor.pid || entry.pid >= 4194304
+        || !/^[1-9]\d{0,15}$/.test(entry.ticks) || !Number.isSafeInteger(Number(entry.ticks))
+        || (index > 0 && Number(records[index - 1].ticks) > Number(entry.ticks)))) {
       return "missing or mixed verification guardian identities or unsupported PID namespace";
     }
-    if (!await confirmLocalReboot(prior, host.boot, started)) return "local system journal does not prove a reboot";
+    if (!await confirmLocalReboot(prior, host.boot, started, supervisor.processStart, records.map(row => Number(row.ticks)))) {
+      return "local system journal does not prove a reboot";
+    }
     const current = await linuxHost();
     if (current.boot !== host.boot || current.namespace !== host.namespace
       || JSON.stringify(await readReceipt(rootDirectory, runId, true, true)) !== JSON.stringify(records)) {
