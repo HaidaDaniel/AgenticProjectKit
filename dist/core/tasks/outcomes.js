@@ -21,6 +21,9 @@ function isLegacyDependencyText(token, mode) {
         || (suffixes.length === 1 && /^[A-Za-z][A-Za-z0-9_-]*$/.test(suffixes[0]));
     return !mayBeOutcome;
 }
+// Keep formatting local to parsed Markdown. A symbol cannot collide with an
+// id or become a dependency in the public JSON projection.
+const originalSpelling = Symbol("legacy dependency spelling");
 // Closed cards may predate outcome syntax. Count only plain ids and valid
 // annotations, so a legacy note such as "0001:maybe" cannot hide a separate
 // valid edge. Decide before consuming the first token to preserve both orders.
@@ -49,6 +52,8 @@ export function parseDependencySpecs(tokens, options = {}) {
         ? repeatedTerminalIds(tokens) : undefined;
     const issues = [];
     const annotated = new Map();
+    let ambiguous = false;
+    const spellings = repeated?.size ? new Map() : undefined;
     for (const token of tokens) {
         if (!token)
             continue;
@@ -67,6 +72,8 @@ export function parseDependencySpecs(tokens, options = {}) {
             continue;
         }
         if (repeated?.has(id)) {
+            if (parts.length === 2)
+                ambiguous = true;
             dependsOn.push(token);
             continue;
         }
@@ -87,18 +94,26 @@ export function parseDependencySpecs(tokens, options = {}) {
             issues.push(`Dependency ${id} has a duplicate or incompatible outcome requirement; keep one edge per task.`);
             continue;
         }
+        if (spellings && token !== `${id}:${rawOutcome}`)
+            spellings.set(id, { token, outcome: rawOutcome });
         annotated.set(id, rawOutcome);
         dependsOn.push(id);
     }
-    return {
-        dependsOn,
-        ...(annotated.size > 0 ? { dependencyOutcomes: Object.fromEntries(annotated) } : {}),
-        issues,
-    };
+    if (!annotated.size)
+        return { dependsOn, issues };
+    const dependencyOutcomes = Object.fromEntries(annotated);
+    // Only newly readable lists need legacy spelling. Keep the canonical
+    // rendering and contract hashes of already readable v0.6.13 cards.
+    if (ambiguous && spellings?.size)
+        Object.defineProperty(dependencyOutcomes, originalSpelling, { value: spellings });
+    return { dependsOn, dependencyOutcomes, issues };
 }
 export function renderDependencySpecs(dependsOn, dependencyOutcomes) {
     return dependsOn.map((id) => {
         const outcome = dependencyOutcomeRequirement({ dependsOn, dependencyOutcomes }, id);
+        const original = dependencyOutcomes?.[originalSpelling]?.get(id);
+        if (original && original.outcome === outcome)
+            return original.token;
         return outcome ? `${id}:${outcome}` : id;
     });
 }

@@ -11,6 +11,12 @@ The reader preserves repeated annotated ids on done and canceled cards.
 All ten comparisons against the v0.6.12 reader matched the original contract
 hashes. The focused CLI and parser tests passed with legacy archive entries,
 strict active-card validation and a separate valid outcome on the same card.
+Review added two more hash comparisons for a spaced, unique edge beside a
+repeated annotation. Markdown rendering retains its spelling on the parsed
+card. The JSON graph carries the semantic requirement only.
+The first combined regression command on `59a7b75` exited 1 without a
+per-test log. All 31 tests passed on the unchanged diagnostic rerun.
+The cause of that first failure is unknown.
 
 ### 0503 · Hosted job identity
 

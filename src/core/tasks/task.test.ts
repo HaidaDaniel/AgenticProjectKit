@@ -24988,6 +24988,16 @@ Read legacy dependency text.
     }
     assert.ok(parseDependencySpecs(depends.split(",")).issues.length > 0);
   }
+  for (const state of ["done", "canceled"]) {
+    const spaced = parseTaskMarkdown(card("0001:qualified,0001,0002 : inconclusive", state));
+    assert.equal(taskContractHash(spaced), "c1c5469ecc9bc9317dac7c6a33cb53ae4bd74693b4016da93acfc1c13ffa94e4");
+    assert.deepEqual(spaced.dependencyOutcomes, { "0002": "inconclusive" });
+    assert.deepEqual(parseTaskMarkdown(renderTaskMarkdown(spaced)), spaced);
+    spaced.dependencyOutcomes!["0002"] = "qualified";
+    assert.match(renderTaskMarkdown(spaced), /0001:qualified,0001,0002:qualified/);
+  }
+  const canonical = parseTaskMarkdown(card("0001,0001,0002 : inconclusive"));
+  assert.match(renderTaskMarkdown(canonical), /0001,0001,0002:inconclusive/);
   const named = parseTaskMarkdown(card("constructor:qualified,constructor,0002:rejected"));
   assert.deepEqual(parseTaskMarkdown(renderTaskMarkdown(named)), named);
   const mixed = parseTaskMarkdown(card("0001:maybe,0001:qualified,0002,0002"));
