@@ -1,5 +1,11 @@
 # Progress
 
+## Corrections before v0.6.14
+
+Tasks 0506 and 0507 cover superseded optional reviews in receipts and APK pin
+noise in branch comparison. See the [handoff](handoff/v0614-corrections.md).
+The earlier local freeze does not contain these fixes.
+
 ## Local v0.6.14 freeze
 
 Task 0505 prepares the [local candidate](releases/v0.6.14.md) from 0502–0504.
