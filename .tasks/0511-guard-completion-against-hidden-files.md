@@ -7,7 +7,7 @@ Lane: maintenance
 Scope: tasks,completion
 Risk: high
 Parallel: false
-Depends on: 0510
+Depends on: 0513
 Tags: corrective
 
 ## Goal
@@ -19,6 +19,7 @@ Prevent new completions from silently relying on in-scope pre-claim or Git-ignor
 - AGENTS.md
 - docs/task-system.md
 - docs/handoff/v0614-final.md
+- docs/handoff/v0614-capture.md
 - docs/releases/v0.6.14.md
 - src/core/tasks/index.ts
 - src/core/tasks/gate.ts
@@ -59,7 +60,7 @@ Prevent new completions from silently relying on in-scope pre-claim or Git-ignor
 - `{"id":"regression","type":"automated","required":true,"environment":"local","profile":"report","command":"node --import tsx --test --test-name-pattern='^0511|^claim baseline attributes|^release and reclaim keeps|^done task gate fails closed when the committed tree|^050[68]|^0613-04(75|87|88|96)' src/core/tasks/task.test.ts","evidenceRef":"docs/progress.md"}`
 - `{"id":"static","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"pnpm quality:static"}`
 - `{"id":"contracts","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"node dist/cli/index.js lint --json >/dev/null && node dist/cli/index.js sync && git diff --check HEAD^ HEAD"}`
-- `{"id":"build-current","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"pnpm build && test -z \"$(git status --porcelain --untracked-files=all --ignored=matching -- dist)\""}`
+- `{"id":"build-current","type":"automated","required":true,"environment":"local","profile":"deterministic","command":"rm -rf dist && pnpm build && dist_status=$(git status --porcelain --untracked-files=all --ignored=matching -- dist) && test -z \"$dist_status\""}`
 
 ## Documentation updates
 

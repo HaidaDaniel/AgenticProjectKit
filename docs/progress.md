@@ -2,10 +2,14 @@
 
 ## Final local review of v0.6.14
 
-The [plan](handoff/v0614-final.md) covers diagnostic recapture (0510),
+The [updated plan](handoff/v0614-capture.md) covers diagnostic recapture (0513),
 completion scope (0511), receipt guidance and renewed local qualification (0512).
 The four 0506–0509 receipts verified on stage at `8e7378b`. All four
 0506–0508 regression tests passed again on that checkout.
+
+0510 was canceled after contract lint rejected the shortened build command
+on `aba16a0`. Its draft is outside stage. Task 0513 repeats the work with
+the full clean build and the status deadline check from preliminary review.
 
 ## Corrections before v0.6.14
 

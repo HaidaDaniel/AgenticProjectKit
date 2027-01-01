@@ -7,12 +7,12 @@ Lane: maintenance
 Scope: packaging,qualification
 Risk: high
 Parallel: false
-Depends on: 0510,0511
+Depends on: 0513,0511
 Tags: v0614,provenance
 
 ## Goal
 
-Replace the superseded local v0.6.14 freeze with a qualified candidate that contains 0510–0511.
+Replace the superseded local v0.6.14 freeze with a qualified candidate that contains 0513 and 0511.
 
 ## Context files
 
@@ -21,6 +21,7 @@ Replace the superseded local v0.6.14 freeze with a qualified candidate that cont
 - docs/handoff/v0613-corrections.md
 - docs/handoff/v0614-corrections.md
 - docs/handoff/v0614-final.md
+- docs/handoff/v0614-capture.md
 - docs/cli-commands.md
 - docs/guides/collaboration.md
 - docs/releases/index.md
@@ -55,13 +56,13 @@ Replace the superseded local v0.6.14 freeze with a qualified candidate that cont
 ## Steps
 
 1. Confirm 0502–0511 and their gates at integrated stage. Keep version 0.6.14, the v0.6.13 validated marker and installation instructions.
-2. Add 0510–0511 to the candidate note. Correct the candidate source and old receipt migration guidance in the collaboration guide.
+2. Add 0513 and 0511 to the candidate note. Correct the candidate source and old receipt migration guidance in the collaboration guide.
 3. Use Node 22.24.0 and pnpm 12.31.0 on the clean committed candidate. Run all checks with a sufficient timeout. Keep candidate-bound qualification evidence in the Git common directory.
 4. Obtain independent review and owner gate. Fast-forward local release/v0.6.14 from `da77e8241b02b3c2c36fa5f834421f3bd6f4afcf` to the exact reviewed candidate. Keep the separate completion commit on stage. Return the full SHA and evidence for further local review.
 
 ## Acceptance criteria
 
-- The frozen candidate includes 0502–0504 and 0510–0511. Coverage, build parity, standalone installation, upgrade and rollback with v0.6.13, collaboration and consumer qualification pass on that SHA.
+- The frozen candidate includes 0502–0504 and 0513 and 0511. Coverage, build parity, standalone installation, upgrade and rollback with v0.6.13, collaboration and consumer qualification pass on that SHA.
 - The old consumer matrix keeps its historical v0.6.12 control. No tag, push, GitHub mutation, promotion or downstream change.
 
 ## Verification

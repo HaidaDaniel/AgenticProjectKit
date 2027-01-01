@@ -1,6 +1,6 @@
 # Task 0510 - Recapture read-only diagnostics after incidental home directory activity
 
-State: todo
+State: canceled
 Owner: none
 Mode: maintenance
 Lane: maintenance
@@ -51,9 +51,9 @@ Recover from the intermittent diagnostic failure in 0509 without trusting a chan
 
 ## Steps
 
-- Reproduce an unrelated write with a disposable HOME outside the checkout.
-- Allow one fresh capture of built-in read-only projections after isolated ordinary home directory metadata churn. Preserve raw snapshot semantics and Git configuration witnesses.
-- Exercise simultaneous real changes and repeated churn. Rebuild dist.
+1. - Reproduce an unrelated write with a disposable HOME outside the checkout.
+2. - Allow one fresh capture of built-in read-only projections after isolated ordinary home directory metadata churn. Preserve raw snapshot semantics and Git configuration witnesses.
+3. - Exercise simultaneous real changes and repeated churn. Rebuild dist.
 
 ## Acceptance criteria
 
@@ -76,3 +76,4 @@ Recover from the intermittent diagnostic failure in 0509 without trusting a chan
 ## Notes
 
 - Use independent review and a separate lifecycle commit. Preserve existing evidence.
+- cancel: Superseded by 0513. The draft omitted the exact mandatory clean build command. Retain failed evidence and reverify the entire correction with that command.
