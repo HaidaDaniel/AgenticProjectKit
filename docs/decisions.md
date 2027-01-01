@@ -3490,3 +3490,18 @@ cloned, restored or shared histories. Refuse incomplete observations.
 Keep receipts intact and append the interrupted outcome under the
 verification journal lock. The owner must still verify the candidate
 and obtain the required review.
+
+## ADR-0180 - Settle one prior verification after conservative epoch recovery
+
+A progress note between block and reclaim can leave a permanent mismatch
+in the handoff history. A native epoch carries the predecessor changes
+forward for fresh verification. Allow the original owner to use ADR-0179
+at the first such epoch when the local history proves the prior run
+belongs to the initial claim. Require the same material contract, one
+owner and a bounded linear Git history. Check the carried files and the
+epoch publication digest against the current checkout before settlement.
+
+Preserve both baseline identities. Only the interrupted outcome belongs
+to the old run. The new epoch needs its own checks and review. A second
+epoch, amendment, transfer, merge or change to the published candidate
+requires investigation. Workspace recovery stays separate.

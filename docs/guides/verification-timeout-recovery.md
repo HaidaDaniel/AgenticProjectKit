@@ -356,6 +356,8 @@ of these assumptions is uncertain, preserve the checkout and investigate.
 When a guarded run is still pending after ordinary inspection, identify
 its exact started record. As the same registered owner with the same
 active task baseline and reservation, run only the following flags.
+For an ambiguous handoff, read the [first epoch procedure](#first-epoch-after-handoff-drift)
+before creating an epoch.
 
 ```sh
 apk task verify <task-id> --check-files-only --owner <agent-id> --recover-reboot <run-id>
@@ -381,6 +383,28 @@ selected run. It runs no checks and grants no evidence or review credit.
 Repeat requests for a settled run fail. Inspect the result, then run
 `apk task verify <task-id> --owner <agent-id> --profile all` on the committed
 candidate. This procedure grants no authority for workspace cleanup.
+
+### First epoch after handoff drift
+
+A note written while a task is blocked can invalidate the recorded
+handoff even after restoring the file. Inspect the claim, timeline,
+provenance and diff, including each committed path and local edit.
+Keep the registered owner, contract and original checkout. When the
+history is linear and every material path belongs to this task, the
+owner can use `apk task epoch <task-id> --owner <agent-id> --reason "<explanation>"`
+to carry the complete delta into a fresh verification baseline.
+
+Confirm the epoch links directly to the original claim and carries every
+material path. Before editing, staging, releasing or committing, run the
+[file-only reboot procedure](#confirm-a-local-linux-reboot) for the original
+run. APK checks the owner throughout the local history, the material
+contract, original run commit, current HEAD, index and carried contents.
+A transfer, amendment, merge, missing path, later handoff or second epoch
+cannot use this route. Stop and preserve the checkout on ambiguity.
+
+Confirm a single interruption on the old baseline. Check the new scope,
+commit the candidate and run all required verification and fresh review.
+Evidence from before the epoch remains stale.
 
 This applies to Linux with accessible procfs and a filesystem that supports
 the durable receipt writes. Linux PIDs in a container can remain visible as

@@ -3,9 +3,12 @@
 ## Local recovery for 0520
 
 0532 adds [explicit settlement after a proven Linux reboot](guides/verification-timeout-recovery.md#confirm-a-local-linux-reboot)
-for the original owner. The interrupted 0520 run remains pending until
-independent review and completion of 0532. The reviewed build must settle
-that run before fresh verification of 0520.
+for the original owner. Independent review and completion reached stage
+at `74c1dba`. A progress note restored before reclaim changed a recorded
+handoff fingerprint for 0520. APK refused recovery on that lineage.
+0533 tests the [first epoch procedure](guides/verification-timeout-recovery.md#first-epoch-after-handoff-drift)
+with a conservative carry of the original changes. The actual run remains
+pending until independent review and completion of 0533.
 
 ## Review and recovery for v0.6.15
 

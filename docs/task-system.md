@@ -517,7 +517,9 @@ Automated verification evidence is gate-eligible only when the emitting agent is
 For a guarded run interrupted by a confirmed reboot, follow the
 [local Linux procedure](guides/verification-timeout-recovery.md#confirm-a-local-linux-reboot).
 An explicit file-only request can settle one pending run by the original
-registered owner on the same baseline. It cannot produce check evidence
+registered owner on the same baseline or from the initial claim at its
+[proven first epoch](guides/verification-timeout-recovery.md#first-epoch-after-handoff-drift).
+It cannot produce check evidence
 or authorize workspace cleanup.
 
 `apk task verify --resume` may reuse an existing gate-eligible PASS without rerunning an expensive check only when run by the registered task owner and the material contract, candidate subject, check id, exact command, artifact reference, freshness, and reconciliation ordering all still match. Builtin `apkOperation` checks always rerun because their current tool identity is not reused. A reused check does not append fabricated PASS evidence and reports the source evidence id. A changed candidate, material contract, baseline or epoch, owner, command, artifact, newer current failure, or newer reconciliation forces a normal rerun; the gate independently rechecks dependency completion. Partial `--profile` and `--check-files-only` runs do not append `not-run` records for intentionally unselected checks, so they cannot shadow a current pass. A partial `--profile` run still fails on its own when a required check was not selected; a `--check-files-only` run reports only its file-scope result and never satisfies required checks or the gate. See [verification timeout and interrupted-run recovery](guides/verification-timeout-recovery.md) for the supported downstream recovery and migration sequence.

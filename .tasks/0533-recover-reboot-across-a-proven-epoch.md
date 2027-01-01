@@ -1,7 +1,7 @@
 # Task 0533 - Recover a rebooted verification through a proven predecessor epoch
 
-State: todo
-Owner: none
+State: doing
+Owner: codex-615-owner
 Mode: maintenance
 Lane: maintenance
 Scope: verification,recovery

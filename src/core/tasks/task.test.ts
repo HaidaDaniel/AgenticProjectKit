@@ -21043,26 +21043,42 @@ test("CLI SIGTERM preserves the graceful verification outcome instead of an inte
   });
 });
 
-test("0532 only a proven prior host boot settles the selected dead run without check credit", {
-  skip: process.platform !== "linux",
-}, async () => {
+for (const acrossEpoch of [false, true]) {
+  test(acrossEpoch ? "0533 recover through a conservative epoch after handoff drift"
+    : "0532 only a proven prior host boot settles the selected dead run without check credit",
+  { skip: process.platform !== "linux" }, async context => {
+    await exerciseRebootRecovery(context, acrossEpoch);
+  });
+}
+
+async function exerciseRebootRecovery(context: import("node:test").TestContext, acrossEpoch: boolean): Promise<void> {
   await withTempDirectory(async (directory) => {
     const command = 'node -e "process.exit(0)"';
+    const bootTime = Date.now() - uptime() * 1000;
+    if (acrossEpoch) context.mock.timers.enable({ apis: ["Date"], now: bootTime - 120000 });
     await setupClaimedVerificationTask(directory, [
       { id: "real", type: "automated", required: true, environment: "local", profile: "deterministic", command },
-    ]);
+    ], acrossEpoch ? { allowedFiles: ["src/core/tasks/**", "docs/progress.md"] } : {});
+    if (acrossEpoch) context.mock.timers.reset();
     const baseline = await readTaskBaseline(directory, "0007");
     const current = (await readFile("/proc/sys/kernel/random/boot_id", "utf8")).trim();
     const previous = "1258938a-c5ee-4aac-a76e-2edf35194f86";
-    const bootTime = Date.now() - uptime() * 1000;
     const time = new Date(bootTime - 60000).toISOString();
     const runId = `verify-${Date.parse(time)}-abcdef`;
     const owner = "agent-a";
     const taskId = "0007";
+    const commitNote = async (note: string) => {
+      await mkdir(join(directory, "docs"), { recursive: true });
+      await writeFile(join(directory, "docs/progress.md"), note);
+      await execFileAsync("git", ["add", "docs/progress.md"], { cwd: directory });
+      await execFileAsync("git", ["commit", "-qm", note], { cwd: directory });
+    };
+    if (acrossEpoch) await commitNote("candidate");
+    const headSha = (await execFileAsync("git", ["rev-parse", "HEAD"], { cwd: directory })).stdout.trim();
     const start = {
       taskId, runId, owner, time, linuxGuarded: true as const,
       agent: { id: owner, developer: "alice", platform: "codex", model: "gpt-5" },
-      checkout: { repository: "git" as const, baselineId: baseline!.baselineId },
+      checkout: { repository: "git" as const, headSha, baselineId: baseline!.baselineId },
       process: { pid: 4194303, processStart: time },
     };
     await startVerificationRun(directory, start);
@@ -21084,6 +21100,31 @@ test("0532 only a proven prior host boot settles the selected dead run without c
     const ordinary = await verifyTask(base);
     assert.equal(ordinary.passed, false);
     assert.equal(ordinary.commandsRun.length, 0);
+
+    if (acrossEpoch) {
+      await commitNote("repair");
+      await blockTask({ ...base, reason: "prior boot" });
+      await writeFile(join(directory, "docs/progress.md"), "handoff note");
+      await releaseTask(base);
+      await claimTask(base);
+      assert.equal((await readTaskBaseline(directory, taskId))?.lineageStatus, "intervening");
+      await assert.rejects(verifyTask(recovery), /file-only verification/);
+      await blockTask({ ...base, reason: "await reviewed recovery" });
+      await releaseTask(base);
+      await claimTask(base);
+      const epoch = await startTaskEpoch({ ...base, reason: "Carry the original candidate through handoff drift." });
+      assert.equal(epoch.predecessorBaselineId, baseline!.baselineId);
+      assert.deepEqual(epoch.carriedForwardFiles?.map(row => row.path), ["docs/progress.md"]);
+      const before = await readFile(join(directory, VERIFICATION_RUNS_PATH));
+      await writeFile(join(directory, "docs/progress.md"), "changed after epoch");
+      await assert.rejects(verifyTask(recovery), /proven direct predecessor/);
+      assert.deepEqual(await readFile(join(directory, VERIFICATION_RUNS_PATH)), before);
+      await execFileAsync("git", ["add", "docs/progress.md"], { cwd: directory });
+      await writeFile(join(directory, "docs/progress.md"), "handoff note");
+      await assert.rejects(verifyTask(recovery), /file-only verification/);
+      await execFileAsync("git", ["restore", "--staged", "docs/progress.md"], { cwd: directory });
+      assert.deepEqual(await readFile(join(directory, VERIFICATION_RUNS_PATH)), before);
+    }
 
     // Isolate journalctl and host readings in this disposable fixture. Keep the
     // real Git, reservation, journal, process liveness and gate code.
@@ -21118,7 +21159,7 @@ test("0532 only a proven prior host boot settles the selected dead run without c
       fsPromises.readlink = (async (...args: Parameters<typeof originalLink>) =>
         args[0] === "/proc/self/ns/pid" ? guardian.namespace : originalLink(...args)) as typeof originalLink;
       syncBuiltinESMExports();
-      for (const content of [
+      if (!acrossEpoch) for (const content of [
         header, valid.trim(), valid.replace('"pid":100', '"pid":4194303'),
         valid.replace('"12345"', '"18446744073709551617"'),
         valid + JSON.stringify({ ...guardian, pid: 101, ticks: "12344" }) + "\n",
@@ -21131,14 +21172,14 @@ test("0532 only a proven prior host boot settles the selected dead run without c
         assert.equal(result.evidenceWritten, 0);
       }
       assert.equal(queries, 0);
-      for (mode of ["missing", "foreign", "malformed", "stale", "overlap", "changed"]) {
+      if (!acrossEpoch) for (mode of ["missing", "foreign", "malformed", "stale", "overlap", "changed"]) {
         await writeFile(receipt, valid);
         const result = await verifyTask(recovery);
         assert.equal(result.passed, false, mode);
         assert.equal(result.evidenceWritten, 0);
       }
       mode = "good";
-      for (const ticks of ["1", "9999999"]) {
+      if (!acrossEpoch) for (const ticks of ["1", "9999999"]) {
         await writeFile(receipt, valid.replace('"12345"', JSON.stringify(ticks)));
         assert.equal((await verifyTask(recovery)).passed, false);
       }
@@ -21155,6 +21196,8 @@ test("0532 only a proven prior host boot settles the selected dead run without c
       const records = journal.filter(entry => entry.runId === runId);
       assert.deepEqual(records.map(entry => entry.outcome), [undefined, "interrupted"]);
       assert.equal(records[1].settledByRunId, result.runId);
+      assert.equal(records[1].checkout?.baselineId, baseline!.baselineId);
+      if (acrossEpoch) assert.notEqual(result.subject.baselineId, baseline!.baselineId);
       assert.match(records[1].reason!, /system journal/);
       assert.equal(journal.filter(entry => entry.runId === "verify-999-other").length, 1);
       assert.deepEqual(await readTaskEvidence(directory, taskId), []);
@@ -21169,6 +21212,38 @@ test("0532 only a proven prior host boot settles the selected dead run without c
     assert.equal(checked.commandsRun.length, 1);
     assert.equal(checked.evidenceWritten, 1);
   });
+}
+
+test("0533 a different owner in the handoff or a second epoch cannot settle the original run", async () => {
+  for (const transfer of [true, false]) {
+    await withTempDirectory(async directory => {
+      await setupClaimedVerificationTask(directory, [
+        { id: "real", type: "automated", required: true, environment: "local", profile: "deterministic", command: "true" },
+      ]);
+      const base = { rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a" };
+      const baseline = (await readTaskBaseline(directory, base.taskId))!;
+      const time = new Date().toISOString();
+      const rebootRunId = `verify-${Date.parse(time)}-abcd`;
+      await startVerificationRun(directory, {
+        taskId: base.taskId, owner: base.owner, time, runId: rebootRunId, linuxGuarded: true,
+        agent: { id: base.owner, developer: "alice", platform: "codex", model: "gpt-5" },
+        checkout: { repository: "git", baselineId: baseline.baselineId, headSha: baseline.headSha },
+        process: { pid: 4194303, processStart: time },
+      });
+      if (transfer) {
+        await releaseTask(base);
+        await claimTask({ ...base, owner: "agent-b" });
+        await releaseTask({ ...base, owner: "agent-b" });
+        await claimTask(base);
+      } else {
+        await startTaskEpoch({ ...base, reason: "First anchor." });
+      }
+      await startTaskEpoch({ ...base, reason: "Current anchor." });
+      await assert.rejects(verifyTask({ ...base, checkFilesOnly: true, rebootRunId }), /proven direct predecessor/);
+      assert.equal((await readVerificationRunRecords(directory)).length, 1);
+      assert.deepEqual(await readTaskEvidence(directory, base.taskId), []);
+    });
+  }
 });
 
 test("0532 recovery preserves a torn or ambiguous verification journal byte for byte", async () => {

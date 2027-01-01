@@ -546,6 +546,7 @@ interface SettleVerificationRunOptions {
   identityOf: (pid: number) => Promise<string | undefined>;
   excludeRunId?: string;
   rebootRunId?: string;
+  epochRecovery?: VerificationRunRecord;
 }
 
 async function settleVerificationRunRecordsUnlocked(
@@ -640,6 +641,9 @@ async function settleVerificationRunRecordsUnlocked(
       diagnostics.push(`Verification run ${record.runId} left unsettled: ${guarded}.`);
       continue;
     }
+    if (options.epochRecovery && !await (await import("./index.js")).provesRebootPredecessor(rootDirectory, record, options.epochRecovery)) {
+      throw new Error("Reboot recovery epoch changed during inspection.");
+    }
     if (options.rebootRunId) reason += "; local reboot confirmed by system journal";
     const terminalTime = now().toISOString();
     const terminal = normalizeVerificationRunRecord({
@@ -713,6 +717,7 @@ export async function startVerificationRun(
       ...(input.checkout ? { checkout: input.checkout } : {}),
       ...(input.linuxGuarded ? { linuxGuarded: true } : {}),
     });
+    let epochRecovery: VerificationRunRecord | undefined;
     if (input.rebootRunId !== undefined) {
       const target = history.filter(row => row.runId === input.rebootRunId);
       const prior = target[0];
@@ -725,8 +730,15 @@ export async function startVerificationRun(
         || [prior.time, prior.process.processStart].some(value => value.length !== 24 || new Date(value).toISOString() !== value)
         || !(Date.parse(prior.process.processStart) <= issued && issued <= Date.parse(prior.time))
         || prior.checkout?.repository !== "git" || input.checkout?.repository !== "git"
-        || !prior.checkout.baselineId || prior.checkout.baselineId !== input.checkout.baselineId) {
+        || !prior.checkout.baselineId || !input.checkout.baselineId) {
         throw new Error("Reboot recovery requires a pending guarded run by this owner on this task baseline.");
+      }
+      if (prior.checkout.baselineId !== input.checkout.baselineId) {
+        const { provesRebootPredecessor } = await import("./index.js");
+        if (!await provesRebootPredecessor(rootDirectory, prior, record)) {
+          throw new Error("Reboot recovery requires a pending guarded run on this baseline or its proven direct predecessor.");
+        }
+        epochRecovery = record;
       }
       // A crash can leave a parseable JSON value without its line ending.
       // Appending there would corrupt the original observation. Refuse
@@ -754,7 +766,7 @@ export async function startVerificationRun(
       livenessOf: runtime.processLiveness ?? defaultProcessLiveness,
       identityOf: runtime.processStartIdentity ?? defaultProcessStartIdentity,
       excludeRunId: input.runId,
-      rebootRunId: input.rebootRunId,
+      rebootRunId: input.rebootRunId, epochRecovery,
     });
     return { record, ...settlement };
   });

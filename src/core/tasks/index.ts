@@ -53,6 +53,7 @@ import {
   VERIFICATION_RUNS_LOCK_PATH,
   VERIFICATION_RUNS_PATH,
   type VerificationRunCheckout,
+  type VerificationRunRecord,
 } from "./verification-runs.js";
 import { inspectVerificationGuardians, recordVerificationGuardian, spawnVerificationGuardian } from "./verification-processes.js";
 import { withCommonTaskLock } from "./common-lock.js";
@@ -4869,6 +4870,20 @@ export interface TaskContractAmendmentPreview {
   approvalDigest: string;
 }
 
+function epochPublicationDigest(
+  predecessor: TaskClaimBaseline, contractHash: string, headSha: string,
+  dirty: Record<string, string>, entries: readonly GitIndexEntry[], flags: readonly string[],
+): string {
+  const effective = (path: string): boolean => !isBookkeepingPath(path, predecessor);
+  return hashCandidatePart({
+    headSha,
+    contractHash,
+    dirty: Object.entries(dirty).filter(([path]) => effective(path)).sort(),
+    index: entries.filter(({ path }) => effective(path) || path === predecessor.taskFile),
+    flags: flags.filter((flag) => effective(flag.slice(2)) || flag.slice(2) === predecessor.taskFile),
+  });
+}
+
 /**
  * Append a fresh scope anchor without replacing the original claim history.
  *
@@ -4915,16 +4930,6 @@ export async function startTaskVerificationEpoch(
     }
   };
   const latest = taskRecords.at(-1);
-  const publicationDigest = (headSha: string, dirty: Record<string, string>, entries: readonly GitIndexEntry[], flags: readonly string[]): string => {
-    const effective = (path: string): boolean => !isBookkeepingPath(path, predecessor);
-    return hashCandidatePart({
-      headSha,
-      contractHash,
-      dirty: Object.entries(dirty).filter(([path]) => effective(path)).sort(),
-      index: entries.filter(({ path }) => effective(path) || path === predecessor.taskFile),
-      flags: flags.filter((flag) => effective(flag.slice(2)) || flag.slice(2) === predecessor.taskFile),
-    });
-  };
   if (latest?.epochPublicationDigest && latest.owner === options.owner && latest.epochReason === reason
     && latest.taskContractHash === contractHash
     && latest.contractAmendment?.approvalDigest === options.contractAmendment?.approvalDigest
@@ -4937,7 +4942,7 @@ export async function startTaskVerificationEpoch(
       const entries = await gitIndexEntries(options.rootDirectory, paths);
       const flags = await gitIndexFlags(options.rootDirectory, paths);
       await assertStagedContract(await stagedPathsForAttribution(options.rootDirectory));
-      if (latest.epochPublicationDigest !== publicationDigest(head, dirty, entries, flags)) return false;
+      if (latest.epochPublicationDigest !== epochPublicationDigest(predecessor, contractHash, head, dirty, entries, flags)) return false;
       await syncEpochJournalDirectory(options.rootDirectory);
       return true;
     });
@@ -5153,7 +5158,7 @@ export async function startTaskVerificationEpoch(
     time,
     headSha: currentHeadSha,
     carriedForwardFiles: carriedFingerprints,
-    epochPublicationDigest: publicationDigest(currentHeadSha, validationDirtyFiles, validationIndexEntries, validationIndexFlags),
+    epochPublicationDigest: epochPublicationDigest(predecessor, contractHash, currentHeadSha, validationDirtyFiles, validationIndexEntries, validationIndexFlags),
     ...(mergedProof ? { mergedPredecessorDigest: mergedProof.digest } : {}),
     ...(amendmentPreview ? { contractAmendment: { approvalDigest: amendmentPreview.approvalDigest } } : {}),
   });
@@ -5173,7 +5178,7 @@ export async function startTaskVerificationEpoch(
       predecessorBaselineId: predecessor.baselineId,
       ...(predecessor.epochId ? { predecessorEpochId: predecessor.epochId } : {}),
       epochReason: reason,
-      epochPublicationDigest: publicationDigest(currentHeadSha, validationDirtyFiles, validationIndexEntries, validationIndexFlags),
+      epochPublicationDigest: epochPublicationDigest(predecessor, contractHash, currentHeadSha, validationDirtyFiles, validationIndexEntries, validationIndexFlags),
       ...(mergedProof ? { mergedPredecessorDigest: mergedProof.digest } : {}),
       carriedForwardFiles: carriedFingerprints,
       carriedForwardCandidateId,
@@ -8036,6 +8041,87 @@ async function listTaskEpochChangedFilesSinceBaseline(
     historical: [...historicalPaths].sort(),
     workingTree,
   };
+}
+
+/** Check the first native linear epoch while the task and run locks are held.
+ * This authorizes only interruption of a prior run, never reuse of its evidence.
+ */
+export async function provesRebootPredecessor(
+  rootDirectory: string, prior: VerificationRunRecord, recovery: VerificationRunRecord,
+): Promise<boolean> {
+  const rows = await readTaskBaselineHistory(rootDirectory, prior.taskId);
+  const claim = rows[0];
+  const epoch = rows.at(-1);
+  if (claim?.phase !== "claim" || epoch?.phase !== "epoch" || !claim.taskContractSnapshot
+    || !epoch.epochPublicationDigest || epoch.predecessorEpochId || epoch.mergedPredecessorDigest
+    || epoch.predecessorBaselineId !== claim.baselineId || prior.checkout?.baselineId !== claim.baselineId
+    || recovery.checkout?.baselineId !== epoch.baselineId || recovery.checkout.headSha !== epoch.headSha
+    || !claim.headSha || !epoch.headSha || !prior.checkout.headSha
+    || !claim.taskContractHash || epoch.taskContractSnapshot !== claim.taskContractSnapshot
+    || !epoch.carriedForwardFiles || !epoch.epochId || epoch.epochId !== taskEpochIdentity(epoch)) return false;
+
+  const taskPath = await findTaskFile(rootDirectory, prior.taskId, (await readAgenticConfigFile(rootDirectory)).taskDirectory);
+  const { task } = await loadTaskFile(taskPath);
+  if (task.owner !== prior.owner || !["doing", "review"].includes(task.state)
+    || normalizeRepoPath(relative(rootDirectory, taskPath)) !== claim.taskFile
+    || taskContractHash(task) !== claim.taskContractHash) return false;
+
+  // Recompute native IDs and require one uninterrupted owner and contract.
+  const seen = new Set<string>();
+  let active = false;
+  let previousTime = -Infinity;
+  let activeAtStart = false;
+  let previousPhase: TaskBaselinePhase | undefined;
+  for (const row of rows) {
+    const { taskId, owner, time, headSha, phase } = row;
+    const timestamp = Date.parse(time);
+    if (row.repository !== "git" || !headSha || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(headSha)
+      || owner !== prior.owner || row.taskFile !== claim.taskFile || row.taskContractHash !== claim.taskContractHash
+      || row.contractAmendment || row.mergedPredecessorDigest || !phase || seen.has(row.baselineId)
+      || !Number.isFinite(timestamp) || new Date(timestamp).toISOString() !== time || timestamp <= previousTime
+      || row.baselineId !== `baseline:${hashCandidatePart({
+        taskId, owner, time, headSha, changedFiles: Object.keys(row.dirtyFiles).sort(), phase,
+      })}`) return false;
+    seen.add(row.baselineId);
+    previousTime = timestamp;
+    if (phase === "epoch") {
+      if (!active || row !== epoch || timestamp <= Date.parse(prior.time)) return false;
+    } else {
+      if (phase === "claim" && (active || (row !== claim && previousPhase !== "release")
+        || row.taskContractSnapshot !== claim.taskContractSnapshot)) return false;
+      if (phase === "block" && !active) return false;
+      if (phase === "release" && !active && previousPhase !== "block") return false;
+      active = phase === "claim";
+      if (timestamp <= Date.parse(prior.time)) activeAtStart = active;
+    }
+    previousPhase = phase;
+  }
+  if (!activeAtStart || previousTime > Date.parse(recovery.time)) return false;
+  await requireCompleteGitHistory(rootDirectory);
+  const { commits } = await listGitDagCommits(rootDirectory, claim.headSha, epoch.headSha);
+  if (!commits || commits.some(commit => commit.parents.length !== 1)
+    || await materialContractChangeInInterval(rootDirectory, claim, commits)) return false;
+  const heads = [claim.headSha, ...commits.map(commit => commit.sha)];
+  const runIndex = heads.indexOf(prior.checkout.headSha);
+  if (runIndex < 0 || rows.some((row, index) => {
+    const position = heads.indexOf(row.headSha!);
+    return position < 0 || (index > 0 && position < heads.indexOf(rows[index - 1].headSha!))
+      || (Date.parse(row.time) <= Date.parse(prior.time) ? position > runIndex : position < runIndex);
+  })) return false;
+
+  // Every committed touch, including a subsequent revert, and every live
+  // material edit must be present with its current fingerprint at this epoch.
+  const carried = epoch.carriedForwardFiles;
+  const paths = new Set(carried.map(entry => entry.path));
+  const changed = (await listGitChangedFiles(rootDirectory)).filter(path => path !== TASK_BASELINE_JOURNAL_LOCK);
+  const dirty = Object.fromEntries((await fingerprintChangedFiles(rootDirectory, changed)).map(row => [row.path, row.sha256]));
+  if (epoch.epochPublicationDigest !== epochPublicationDigest(claim, claim.taskContractHash, epoch.headSha, dirty,
+    await gitIndexEntries(rootDirectory, changed), await gitIndexFlags(rootDirectory, changed))) return false;
+  const required = [...commits.flatMap(commit => commit.files), ...Object.keys(epoch.dirtyFiles), ...changed];
+  if (paths.size !== carried.length || required.some(path => !isDefaultBookkeepingPath(path, claim.taskFile) && !paths.has(path))) return false;
+  const fingerprints = await fingerprintChangedFiles(rootDirectory, [...paths]);
+  return fingerprints.every((entry, i) => entry.sha256 === carried[i].sha256)
+    && (await gitOutput(rootDirectory, ["rev-parse", "HEAD"])).trim() === epoch.headSha;
 }
 
 async function taskBaselineSnapshotDiagnostic(
