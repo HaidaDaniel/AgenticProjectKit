@@ -1,6 +1,6 @@
 # Task 0519 - Honor current reviewer objections through completion
 
-State: review
+State: done
 Owner: codex-615-owner
 Mode: maintenance
 Lane: maintenance
