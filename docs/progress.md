@@ -2,6 +2,10 @@
 
 ## Final local review of v0.6.14
 
+Task 0515 prepares the [local candidate](releases/v0.6.14.md) with 0514. It
+replaces the unpublished 0512 candidate `d7b49e8`, whose records stay in the
+Git common directory.
+
 The [updated plan](handoff/v0614-capture.md) covers diagnostic recapture (0513),
 completion scope (0511), receipt guidance and renewed local qualification (0512).
 The four 0506–0509 receipts verified on stage at `8e7378b`. All four
@@ -22,7 +26,7 @@ Status and attention stop at the existing five-second retry deadline.
 
 Two fixtures verified a receipt even though the implementation existed
 only in the checkout. One file was dirty at claim and the other ignored.
-Active candidate capture now rejects both cases within allowed scope.
+Active candidate capture rejected both cases within allowed scope (replaced by 0514).
 The regression covers pre-existing edits, deletions and new files, ignored
 files, recovery after commit and historical replay. Independent review also
 found a collapsed ignored repository and false positives for progress notes

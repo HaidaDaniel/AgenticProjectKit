@@ -565,7 +565,9 @@ block or change ownership. An ignored directory such as `node_modules/` is
 named once and its contents are not inspected. Commit any deliverable and
 verify again. Use a clean checkout when the result must not depend on local
 files. Paths outside the allowed files, bookkeeping and files that a command
-creates and removes are not reported. Receipts do not carry the warning.
+creates and removes are not reported. Neither are ignored files inside
+submodules. Staged files count as changes of the task and appear in its
+changed files instead. Receipts do not carry the warning.
 See ADR-0175.
 
 When a long-lived task's bounded lineage becomes unusable, its owner may run `apk task epoch <task-id> --owner <agent-id> --reason <text>`. This writes a new `phase: epoch` record with a stable epoch ID, predecessor baseline and epoch links, contract hash, and carried-forward candidate identity. Verify, gate, review, status, and provenance select the new anchor. Older evidence remains in the append-only history and becomes stale because its baseline subject differs. Linear recovery carries every historically touched path and newly owned worktree path, including paths later restored or deleted. Carried files stay attributed at the new anchor and still have to fit the task contract. Active ownership, an explicit reason, a stable Git and index snapshot, and the pinned contract or an exact approved amendment are required. Tasks without epochs continue to use earliest-claim behavior.
