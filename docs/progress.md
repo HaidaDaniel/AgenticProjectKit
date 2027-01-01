@@ -13,6 +13,9 @@ Verification and review before the commit let a receipt verify an earlier
 commit without the implementation, also for high-risk tasks. The candidate now
 comes from the completion record only. The new regression failed before the fix
 and passed afterward. Receipts bound to review evidence need a new export.
+The first review requested changes: after a detour through other content, the
+receipt named the newer review of that content. It now names the review that
+matches the completion, with a regression test.
 
 The core test "0613-0475 completion receipts" failed once on integrated stage
 `ae4b853` without a saved error. It then passed 36 repeats there. Twenty runs of

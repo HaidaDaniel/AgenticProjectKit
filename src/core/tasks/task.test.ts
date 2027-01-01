@@ -25486,3 +25486,58 @@ test("0508 receipts bind the completion commit when verification and review prec
     });
   }
 });
+
+test("0508 receipts name the review of the completed content after a detour", { timeout: 120_000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    const git = async (...args: string[]) => (await execFileAsync("git", args, { cwd: directory })).stdout.trim();
+    await git("init", "--quiet");
+    await git("config", "user.email", "codex@example.test");
+    await git("config", "user.name", "Codex");
+    await mkdir(join(directory, ".agentic"), { recursive: true });
+    await mkdir(join(directory, ".tasks"), { recursive: true });
+    await mkdir(join(directory, "src"), { recursive: true });
+    await writeFile(join(directory, ".agentic/config.json"), JSON.stringify({ schemaVersion: 2, projectName: "Detour", taskDirectory: ".tasks" }));
+    await writeFile(join(directory, ".gitignore"), ".agentic/\n.tasks/.apk.lock\n");
+    await writeTaskFile(join(directory, ".tasks/0007-detour.md"), {
+      ...TASK, id: "0007", title: "Detour fixture", state: "todo", owner: "none", risk: "high", tags: [],
+      dependsOn: [], allowedFiles: ["src/**"], forbiddenFiles: [], verificationCommands: [],
+      verification: [{ id: "shell-check", type: "automated", required: true, environment: "local", profile: "report", command: "true", evidenceRef: "src/a.ts" }],
+    });
+    await git("add", ".gitignore", ".tasks/0007-detour.md");
+    await git("add", "-f", ".agentic/config.json");
+    await git("commit", "--quiet", "-m", "initial");
+    for (const id of ["owner-a", "reviewer-a"]) await registerAgent(directory, { id, developer: "alice", platform: "opencode", model: "m1" });
+    const options = { rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "owner-a" };
+    await claimTask(options);
+    const commit = async (message: string) => {
+      await git("add", "-A", "src");
+      await git("commit", "--quiet", "-m", message);
+      assert.equal((await verifyTask({ ...options, profile: "all" })).passed, true);
+      return git("rev-parse", "HEAD");
+    };
+    const review = async () => {
+      const prepared = await prepareTaskReview({ ...options, reviewer: "reviewer-a" });
+      await recordTaskReview({ ...options, reviewer: "reviewer-a", reviewRunId: prepared.reviewRunId, outcome: "pass" });
+    };
+    await writeFile(join(directory, "src/a.ts"), "export const a = 1;\n");
+    const first = await commit("first");
+    await review();
+    await writeFile(join(directory, "src/b.ts"), "export const b = 1;\n");
+    const detour = await commit("detour");
+    await review();
+    await rm(join(directory, "src/b.ts"));
+    const completed = await commit("back to the first content");
+    await doneTask(options);
+
+    const identity = await currentApkIdentity();
+    const receipt = await buildTaskCompletionReceipt(directory, ".tasks", "0007");
+    assert.equal(receipt.status, "observed");
+    assert.equal(receipt.candidate.reviewedSha, completed);
+    assert.equal(receipt.review.status, "pass");
+    assert.equal(receipt.review.reviewedSha, first);
+    const checked = await checkTaskCompletionReceipt(directory, receipt, { revision: completed, identity });
+    assert.equal(checked.verified, true, checked.issues.join("; "));
+    assert.ok(checked.warnings.some((warning) => warning.includes(first)));
+    assert.equal((await checkTaskCompletionReceipt(directory, receipt, { revision: detour, identity })).verified, false);
+  });
+});

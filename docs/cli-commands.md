@@ -328,11 +328,13 @@ When policy does not require independent review, a review of an earlier
 candidate is ignored and the completion record identifies the candidate.
 Export again if an older receipt reports such a review as stale.
 
-The completion record always identifies the candidate commit. A review of the
+After `done`, the completion record identifies the candidate commit. A review of the
 same content may name an earlier commit, for example when the work was not
 committed yet. The checker accepts it beside the completion commit and prints
 a warning. Receipts exported by v0.6.13 from a reviewed task took the commit
-from the review. They no longer verify; export them again.
+from the review. They no longer verify; export them again from the
+repository that holds the task journals. A receipt verifies at descendants of
+the candidate even if a later commit reverts the work.
 
 `apkit task create` uses the task lock while allocating ids and writing files so concurrent creates cannot leave duplicate task ids. It preflights allowed/forbidden path overlap before writing; the positive allowlist remains the edit boundary, so a broad forbidden parent must be removed or narrowed when a child is allowed. Overlap remains an error and never becomes allowed-wins semantics.
 `apkit task lock status [--kind task|evidence] [--json]` classifies task/evidence locks as absent, live, dead, malformed, or uncertain using the shared local ownership rules. Old age is diagnostic only. `apkit task lock recover --kind <task|evidence>` recovers a confirmed-dead owner; `--force` is required for malformed/uncertain metadata and still refuses a confirmed-live local owner. Normal mutations automatically recover confirmed-dead owners without manual file deletion.

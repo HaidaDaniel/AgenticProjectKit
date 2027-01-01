@@ -96,9 +96,14 @@ function completionRecord(records: readonly TaskEvidenceRecord[], taskId: string
   ));
 }
 
-function reviewRecord(records: readonly TaskEvidenceRecord[], taskId: string): TaskEvidenceRecord | undefined {
+function reviewRecord(
+  records: readonly TaskEvidenceRecord[],
+  taskId: string,
+  matches: (record: TaskEvidenceRecord) => boolean = () => true,
+): TaskEvidenceRecord | undefined {
   return [...records].reverse().find((record) => (
     record.type === "review" && record.subject.taskId === taskId && record.result === "pass" && record.gateEligible === true
+    && matches(record)
   ));
 }
 
@@ -125,12 +130,13 @@ export async function buildTaskCompletionReceipt(
   const records = evidenceRead.records;
   const completion = completionRecord(records, task.id);
   const policy = resolveTaskPolicy(task);
-  const latestReview = reviewRecord(records, task.id);
-  // An optional review of an earlier candidate cannot identify or block the
-  // completed one. A required review always stays visible, even when stale.
-  const review = latestReview && completion && !policy.requirements.independentReview
-    && compareTaskEvidenceFreshness(latestReview, completion.subject).freshness !== "current"
-    ? undefined : latestReview;
+  // Name the review that covers the completed content. A newer review may cover
+  // other content that was later removed. Without a match, an optional review is
+  // ignored and a required one stays visible as stale.
+  const review = completion
+    ? reviewRecord(records, task.id, (record) => compareTaskEvidenceFreshness(record, completion.subject).freshness === "current")
+      ?? (policy.requirements.independentReview ? reviewRecord(records, task.id) : undefined)
+    : reviewRecord(records, task.id);
   const baselineHistory = await readTaskBaselineHistory(rootDirectory, task.id);
   const authoritativeBaseline = completion
     ? baselineHistory.find((record) => record.baselineId === completion.subject.baselineId)
