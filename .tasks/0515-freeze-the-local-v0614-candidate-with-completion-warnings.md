@@ -37,7 +37,8 @@ Replace the superseded local v0.6.14 freeze with a qualified candidate that cont
 ## Files allowed to edit
 
 - docs/releases/v0.6.14.md
-- docs/guides/collaboration.md
+- docs/task-system.md
+- docs/decisions.md
 - docs/progress.md
 
 ## Files forbidden to edit
@@ -56,7 +57,7 @@ Replace the superseded local v0.6.14 freeze with a qualified candidate that cont
 ## Steps
 
 1. Confirm the 0514 gate at integrated stage. Keep version 0.6.14, the v0.6.13 validated marker and installation instructions.
-2. Describe the 0514 warning in the candidate note in place of the 0511 refusal.
+2. Describe the 0514 warning in the candidate note in place of the 0511 refusal. Document the staged and submodule limits and mark ADR-0174 as replaced.
 3. Use Node 22.24.0 and pnpm 12.31.0 on the clean committed candidate. Run all checks with a sufficient timeout. Keep candidate-bound qualification evidence in the Git common directory.
 4. Obtain independent review and owner gate. Fast-forward local release/v0.6.14 from `d7b49e8c63904d6b91ded1751fc8d8fafa293a58` to the exact reviewed candidate. Keep the separate completion commit on stage.
 
@@ -78,7 +79,8 @@ Replace the superseded local v0.6.14 freeze with a qualified candidate that cont
 ## Documentation updates
 
 - docs/releases/v0.6.14.md
-- docs/guides/collaboration.md
+- docs/task-system.md
+- docs/decisions.md
 - docs/progress.md
 
 ## Notes
