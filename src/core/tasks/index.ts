@@ -7040,6 +7040,20 @@ async function resolveTaskBaselineLineage(
   }
 }
 
+/** Validate source-local transitions for both attribution and review.
+ * Block clears the owner. A registered actor may release a blocked task. */
+export function validLinkedClaimTransition(
+  previous: TaskClaimBaseline | undefined, row: TaskClaimBaseline,
+): boolean {
+  const active = previous?.phase === "claim" || previous?.phase === "epoch";
+  if (active && previous.owner !== row.owner) return false;
+  const todo = !previous || previous.phase === "release";
+  if (row.phase === "claim") return todo;
+  if (row.phase === "epoch") return active;
+  if (row.phase === "block") return todo || active;
+  return row.phase === "release" && (active || previous?.phase === "block");
+}
+
 /** A release on a divergent branch is not an interval in the current
  * checkout. Limit this proof to complete, disjoint source histories which
  * finished before the destination opened. Do not infer foreign exclusions. */
@@ -7055,10 +7069,9 @@ function priorReleasedSources(
   const ids = new Set<string>();
   return histories.every(chain => {
     const destination = chain === local[0];
-    let owner: string | undefined;
-    let blocked = false;
     let time = -Infinity;
-    for (const row of chain) {
+    for (const [index, row] of chain.entries()) {
+      if (!validLinkedClaimTransition(chain[index - 1], row)) return false;
       const stamp = Date.parse(row.time);
       if (ids.has(row.baselineId) || row.repository !== "git" || !row.headSha
         || row.taskFile !== authoritative.taskFile || !row.taskContractHash
@@ -7066,21 +7079,9 @@ function priorReleasedSources(
         || !(time <= stamp && (destination || stamp < opened))) return false;
       ids.add(row.baselineId);
       time = stamp;
-      // Both todo and active tasks may be blocked. Block clears the
-      // owner and only release may return a blocked task to todo.
-      if (owner && row.owner !== owner) return false;
-      if (row.phase === "release") {
-        if (!owner && !blocked) return false;
-        owner = undefined;
-        blocked = false;
-      } else if (blocked) return false;
-      else if (row.phase === "block") {
-        owner = undefined;
-        blocked = true;
-      } else if (row.phase === "claim" && !owner) owner = row.owner;
-      else if (row.phase !== "epoch" || !owner) return false;
     }
-    return !blocked && (destination ? Boolean(owner) : !owner);
+    const last = chain.at(-1)?.phase;
+    return destination ? last === "claim" || last === "epoch" : last === "release";
   });
 }
 

@@ -22,6 +22,9 @@ release now permits verification of the committed divergent repair.
 A further review exposed a valid pause before the first claim and
 mislabeled evidence and audit events. The CLI regression covers the
 unowned pause, conflicting worker role and incomplete verdict markers.
+Both checks now use the same lifecycle transitions across repeated
+claims. Worker issuance can identify a result missing its task ID.
+A block reason that quotes a verdict leaves self-check behavior intact.
 
 ## Workspace capacity before v0.6.15
 

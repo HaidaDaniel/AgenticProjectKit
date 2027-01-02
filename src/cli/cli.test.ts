@@ -9151,6 +9151,12 @@ for (const epoch of [false, true]) {
         await cli("release", id, "--owner", "inspector");
       }
       await claim();
+      if (!epoch) {
+        await cli("release", id, "--owner", "writer");
+        await cli("block", id, "--owner", "writer", "--reason", "independent review fail (test issue)");
+        await cli("release", id, "--owner", "writer");
+        await claim();
+      }
       await writeFile(join(cwd, "sample.txt"), "original");
       await git("add", "sample.txt");
       await git("commit", "-qm", "candidate");
@@ -9223,7 +9229,7 @@ for (const epoch of [false, true]) {
         assert.equal((await runCli(["done", id, "--owner", "writer"], cwd)).exitCode, 1);
       }
       for (const file of lost) await rm(file);
-      for (const damage of [{ runId: undefined }, { event: undefined }, { event: "unknown" }, { outcome: "error" }]) {
+      for (const damage of [{ runId: undefined }, { event: undefined }, { event: "unknown" }, { outcome: "error" }, { task: undefined }]) {
         await writeFile(auditPath, events.map(event =>
           JSON.stringify(event.event === "review" ? { ...event, ...damage } : event)).join("\n") + "\n");
         const partial = JSON.parse((await runCli(["task", "gate", id, "--json"], cwd)).stdout);

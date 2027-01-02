@@ -26332,6 +26332,7 @@ for (const [owner, epoch, objected] of [
         ...original, reviewer: "agent-b", outcome: "changes_requested", findings: ["Fix the output."],
       }) : undefined;
       assert.equal((await evaluateTaskCompletionGate(original)).passed, !objected);
+      if (!objected) await blockTask({ ...original, reason: "independent review fail (test issue)" });
       await releaseTask(original);
       const card = ".tasks/0007-integrity.md";
       const root = epoch ? join(directory, ".apk-workspaces", "moved")

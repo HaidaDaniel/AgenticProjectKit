@@ -2,7 +2,7 @@ import { renderScopeAttribution } from "./attribution.js";
 import { readDiagnosticSnapshot } from "./diagnostics.js";
 import { relative } from "node:path";
 import { listAgents, readAuthoritativeRunLog, } from "../agents/index.js";
-import { allTaskFiles, assessCompletionGitTree, assessTaskContractPin, captureTaskScope, captureTaskEvidenceSubject, localTaskInputWarnings, currentTaskAttributionApproval, evaluateTaskDependencyAdmission, findTaskFile, getTaskVerification, loadTaskFile, normalizeRepoPath, proveTaskCompletionOwner, readTaskBaseline, readTaskBaselineHistory, readMergedTaskBaselineHistory, readTaskBaselineLocations, sameEvidenceCandidate, validatePinnedCommitProvenance, verifyTaskFileScope, } from "./index.js";
+import { allTaskFiles, assessCompletionGitTree, assessTaskContractPin, captureTaskScope, captureTaskEvidenceSubject, localTaskInputWarnings, currentTaskAttributionApproval, evaluateTaskDependencyAdmission, findTaskFile, getTaskVerification, loadTaskFile, normalizeRepoPath, proveTaskCompletionOwner, readTaskBaseline, readTaskBaselineHistory, readMergedTaskBaselineHistory, readTaskBaselineLocations, sameEvidenceCandidate, validLinkedClaimTransition, validatePinnedCommitProvenance, verifyTaskFileScope, } from "./index.js";
 import { compareTaskEvidenceFreshness, validCompletionExclusions, readTaskEvidenceWithSources, } from "./evidence.js";
 import { assessTaskHumanDecisions, assessTaskReviews, listTaskHumanDecisions, asTaskReviewRecord, listTaskReviews, MAX_HUMAN_REVIEW_GRANT_PASSES, TASK_DECISION_RESOLVED_BLOCKER, } from "./review.js";
 import { INDEPENDENT_REVIEW_TAG, reviewMeetsExplicitFloor, MAX_EFFECTIVE_REVIEW_PASSES, resolveTaskPolicy, } from "./policy.js";
@@ -270,17 +270,28 @@ function linkedReviewHistoryComplete(subject, records, registeredAgents, audits)
             || (review.workerStatus !== undefined && review.workerStatus !== status))
             return false;
     }
+    // A worker issuance can identify a damaged result event. Issuance on
+    // its own says nothing about whether a verdict was submitted.
+    const issued = new Map();
+    for (const event of audits) {
+        if (event.task === subject.taskId && event.event === "work" && event.runId
+            && event.reason?.startsWith("worker package "))
+            issued.set(event.runId, event.agent);
+    }
     return audits.every(event => {
-        if (event.task !== subject.taskId)
+        const { runId } = event;
+        if (event.task !== subject.taskId && (!runId || issued.get(runId) !== event.agent))
             return true;
-        // A state transition has no result run. A damaged event may retain
-        // only the distinctive verdict marker from the review writer.
+        // Lifecycle reasons are free text. Check a surviving result marker
+        // only on a review transition or an event carrying a run identity.
+        if (event.event !== "review" && !runId)
+            return true;
         const marker = /^(?:independent review (?:pass|changes_requested|fail) \(|human decision \S+ actor=)/.test(event.reason ?? "");
-        if (event.event !== "review" || !event.runId)
+        if (event.event !== "review" || !runId)
             return !marker;
-        if (event.outcome !== "ok")
+        if (event.task !== subject.taskId || event.outcome !== "ok")
             return false;
-        const row = results.get(event.runId);
+        const row = results.get(runId);
         if (!row || row.agent !== event.agent)
             return false;
         if (row.type === "human-decision") {
@@ -306,32 +317,17 @@ function releasedObjection(record, claim, chains) {
         || Date.parse(original.time) > reviewed
         || trails.some(other => other.some((row, i) => row.baselineId !== trail[i].baselineId)))
         return false;
-    let owner = original.owner;
-    let active = true;
     for (const [index, row] of trail.entries()) {
+        const previous = trail[index - 1];
         if (row.repository !== claim.repository || row.taskId !== claim.taskId || row.taskFile !== original.taskFile
-            || !row.headSha || Date.parse(row.time) < Date.parse(trail[index - 1]?.time ?? row.time))
+            || !row.headSha || Date.parse(row.time) < Date.parse(previous?.time ?? row.time))
             return false;
-        if (!index)
+        if (!previous)
             continue;
-        if (row.phase === "claim") {
-            if (active)
-                return false;
-            owner = row.owner;
-            active = true;
-        }
-        else if (row.phase === "epoch") {
-            if (!active || row.owner !== owner)
-                return false;
-        }
-        else {
-            // Block clears the owner. Any registered actor may release a blocked task.
-            if (active ? row.owner !== owner : trail[index - 1]?.phase !== "block" || row.phase !== "release")
-                return false;
-            active = false;
-            if (row.phase === "release" && reviewed <= Date.parse(row.time)) {
-                return Date.parse(row.time) < Date.parse(claim.time);
-            }
+        if (!validLinkedClaimTransition(previous, row))
+            return false;
+        if (row.phase === "release" && reviewed <= Date.parse(row.time)) {
+            return Date.parse(row.time) < Date.parse(claim.time);
         }
     }
     return false;
