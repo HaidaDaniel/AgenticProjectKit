@@ -1,5 +1,12 @@
 # Progress
 
+## Review continuation before the v0.6.15 freeze
+
+0521 passed independent review and gate at `f577921` and reached stage
+at `ec0f0e3`. The owner approved [0538](handoff/review-continuation.md)
+on the main development line with synthetic qualification at the exact
+0392 pin. Live consumer operations remain outside this task.
+
 ## Public worker cycle for v0.6.15
 
 0536 passed at `e32c9e3` and reached stage at `00e07d3`. The 0521
