@@ -26405,6 +26405,15 @@ for (const [owner, epoch, objected] of [
           await writeFile(path, bytes);
           const evidencePath = join(directory, TASK_EVIDENCE_PATH);
           const evidence = await readFile(evidencePath);
+          for (const damage of [{ reviewer: undefined }, { gateEligible: undefined },
+            { reviewer: owner }, { result: "pass" }, { gateEligible: false }]) {
+            const rows = evidence.toString().trim().split("\n").map(line => {
+              const row = JSON.parse(line);
+              return row.id === objection.evidence.id ? JSON.stringify({ ...row, ...damage }) : line;
+            });
+            await writeFile(evidencePath, rows.join("\n") + "\n");
+            assert.match((await gate()).blockers.join(" "), /linked review history is incomplete/i);
+          }
           await rm(evidencePath);
           assert.match((await gate()).blockers.join(" "), /linked review history is incomplete/i);
           await writeFile(evidencePath, evidence);

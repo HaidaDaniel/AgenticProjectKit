@@ -12,6 +12,9 @@ interval. Its regression checks the original release and the new scope.
 Independent review found a missing audit check when both source journals
 disappeared. The gate now checks recorded review results across registered
 sources even when the baseline and evidence files are both missing.
+A second review reproduced the loss with only the reviewer or eligibility
+field missing. Each audited verdict now requires one eligible matching
+review. Both CLI fixtures exercise these omissions before completion.
 
 ## Workspace capacity before v0.6.15
 

@@ -9180,6 +9180,18 @@ for (const epoch of [false, true]) {
       // The independent result audit survives even if both source journals disappear.
       const lost = [".agentic/evidence.jsonl", ".agentic/task-baselines.jsonl"].map(file => join(directory, file));
       const saved = await Promise.all(lost.map(file => readFile(file)));
+      for (const key of ["reviewer", "gateEligible"]) {
+        const damaged = saved[0].toString().trim().split("\n").map(line => {
+          const row = JSON.parse(line);
+          if (row.type === "review") delete row[key];
+          return JSON.stringify(row);
+        });
+        await writeFile(lost[0], damaged.join("\n") + "\n");
+        const invalid = JSON.parse((await runCli(["task", "gate", id, "--json"], cwd)).stdout);
+        assert.equal(invalid.passed, false);
+        assert.match(invalid.blockers.join(" "), /linked review history is incomplete/i);
+        assert.equal((await runCli(["done", id, "--owner", "writer"], cwd)).exitCode, 1);
+      }
       for (const file of lost) await rm(file);
       const incomplete = JSON.parse((await runCli(["task", "gate", id, "--json"], cwd)).stdout);
       assert.equal(incomplete.passed, false);

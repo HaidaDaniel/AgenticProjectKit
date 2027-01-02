@@ -49,6 +49,7 @@ import {
   assessTaskHumanDecisions,
   assessTaskReviews,
   listTaskHumanDecisions,
+  asTaskReviewRecord,
   listTaskReviews,
   MAX_HUMAN_REVIEW_GRANT_PASSES,
   TASK_DECISION_RESOLVED_BLOCKER,
@@ -1459,10 +1460,25 @@ async function evaluateCompletionGateForCandidate(
         await options.diagnosticSnapshot?.lifecycleSources(options.rootDirectory));
       const audits = await (options.diagnosticSnapshot?.memo(options.rootDirectory, "linked-review-audits", readAudits)
         ?? readAudits());
-      const results = new Set(records.filter(row => row.type === "review" || row.type === "human-decision")
-        .map(row => JSON.stringify([row.agent, row.runId])));
-      if (audits.some(event => event.task === task.id && event.event === "review" && event.outcome === "ok"
-        && event.runId && !results.has(JSON.stringify([event.agent, event.runId])))) {
+      // A raw run id alone cannot account for a verdict. Selection drops
+      // malformed or ineligible rows. Use the audit only to detect loss or
+      // disagreement, never to grant review credit or reconstruct a result.
+      const results = new Map<string, TaskEvidenceRecord | null>();
+      for (const row of records) {
+        if (row.type !== "review" && row.type !== "human-decision") continue;
+        results.set(row.runId, results.has(row.runId) ? null : row);
+      }
+      if (audits.some(event => {
+        if (event.task !== task.id || event.event !== "review" || event.outcome !== "ok" || !event.runId) return false;
+        const row = results.get(event.runId);
+        if (!row || row.agent !== event.agent || row.subject.repository !== subject.repository) return true;
+        if (row.type === "human-decision") {
+          return !row.decision || !event.reason?.startsWith(`human decision ${row.decision} actor=`);
+        }
+        const review = asTaskReviewRecord(row);
+        return !review || review.reviewer !== review.agent || !isGateEligibleEvidence(review, registeredAgents)
+          || event.reason !== `independent review ${review.result} (${review.runId})`;
+      })) {
         blockers.push("Linked review history is incomplete. Restore the missing review evidence.");
       }
     }
