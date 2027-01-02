@@ -56,6 +56,8 @@ import {
   type TaskReviewRecord,
 } from "./review.js";
 import {
+  INDEPENDENT_REVIEW_TAG,
+  reviewMeetsExplicitFloor,
   MAX_EFFECTIVE_REVIEW_PASSES,
   resolveTaskPolicy,
   type EffectiveTaskPolicy,
@@ -446,7 +448,8 @@ export function validForeignCompletionEvidence(
   }
   const reviews = rows.filter(row => row.type === "review");
   if (policy.requirements.independentReview || reviews.length) {
-    if (!reviews.length || reviews.some(row => row.reviewer !== row.agent || row.reviewer === task.owner)) return false;
+    if (!reviews.length || reviews.some(row => row.reviewer !== row.agent || row.reviewer === task.owner
+      || !reviewMeetsExplicitFloor(task, row.assuranceLevel))) return false;
     appendUnique(expected, reviews.at(-1)?.id);
     if (policy.requirements.assurance === "diverse") {
       const contributing = reviews.filter(row => row.resourceFamily);
@@ -1400,7 +1403,8 @@ async function evaluateCompletionGateForCandidate(
   }
   // Historical selection sees only pinned evidence, including an optional
   // repair pass when it was actually used to close the task.
-  const reviewSelectionRecords = reviewRecords.filter(record => inEvidenceSet(record.id));
+  const reviewSelectionRecords = reviewRecords.filter(record => inEvidenceSet(record.id)
+    && (record.result !== "pass" || reviewMeetsExplicitFloor(task, record.assuranceLevel)));
   // A new epoch invalidates old evidence, but cannot remove the need for
   // review. The local reader validates each link back to the first claim.
   // Never borrow a different checkout's chain or replay later objections.
@@ -1520,6 +1524,10 @@ async function evaluateCompletionGateForCandidate(
     // accounting above intentionally remain over all gate-eligible reviews
     // because resource spend is a historical fact, not completion proof.
     const currentPassingReview = selected?.freshness === "current" && selected.record.result === "pass";
+    // An exhausted-budget decision cannot supply the explicit independent pass.
+    if (task.tags.includes(INDEPENDENT_REVIEW_TAG) && !currentPassingReview) {
+      blockers.push("The review-independent tag requires a current independent review pass.");
+    }
     if (reviewBudget && budgetOverrun) {
       blockers.push(
         `Review budget overrun: ${passesUsed} review passes recorded against an effective maximum of ${effectiveMaxReviewPasses}; an explicit policy change is required.`,

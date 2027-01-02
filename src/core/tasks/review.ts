@@ -31,7 +31,7 @@ import {
   type TaskHumanDecisionKind,
 } from "./evidence.js";
 import { assertAdvisoryNotes, isSafeRunId } from "../work/contract.js";
-import { resolveTaskPolicy, type AssuranceLevel } from "./policy.js";
+import { resolveTaskPolicy, reviewMeetsExplicitFloor, type AssuranceLevel } from "./policy.js";
 import type { ResourceCostClass } from "../resources/index.js";
 import {
   readActiveWorkerSession,
@@ -351,6 +351,7 @@ export function renderTaskReviewPrompt(input: TaskReviewPromptInput): string {
     `Reviewer: ${input.reviewer}`,
     `Review run: ${input.reviewRunId ?? "pending"}`,
     `Task: ${input.task.id} - ${input.task.title}`,
+    `Review assurance: ${resolveTaskPolicy(input.task).requirements.assurance}`,
     `Evaluated HEAD: ${current}`,
     `Baseline: ${input.subject.baselineId}`,
     `Candidate: ${input.subject.candidateId}`,
@@ -667,6 +668,10 @@ async function recordTaskReviewAdmitted(options: Parameters<typeof recordTaskRev
     taskId: prepared.task.id,
     resourceCostClass,
   });
+  const assuranceLevel = options.assuranceLevel ?? resolveTaskPolicy(prepared.task).requirements.assurance;
+  if (options.outcome === "pass" && !reviewMeetsExplicitFloor(prepared.task, assuranceLevel)) {
+    throw new Error("The review-independent tag requires independent or diverse assurance.");
+  }
   const evidence = await appendTaskEvidence(options.rootDirectory, {
     taskId: prepared.task.id,
     runId,
@@ -680,7 +685,7 @@ async function recordTaskReviewAdmitted(options: Parameters<typeof recordTaskRev
     workerProtocol: options.workerProtocol,
     workerRole: options.workerRole,
     workerStatus: options.workerStatus,
-    assuranceLevel: options.assuranceLevel ?? resolveTaskPolicy(prepared.task).requirements.assurance,
+    assuranceLevel,
     resourceId,
     resourceCostClass,
     resourceFamily,

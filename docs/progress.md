@@ -11,15 +11,38 @@ with a conservative carry of the original changes. Independent review and gate p
 `c6b834f`. Completion reached stage at `3a8910f`. All 14 paths were
 carried forward and the original run was settled as interrupted.
 
-The 0520 candidate `5ae23f1` passed verification and independent review.
-Gate refused completion because the first block lacked the note restored
-before release. 0534 tests [committed progress evidence](guides/restart-inspection.md#prove-a-restored-progress-note-at-completion)
-for that single discrepancy. The 0520 owner must still preserve the note
-in the candidate history, verify again and obtain fresh review.
+The original 0520 candidate `5ae23f1` passed verification and independent
+review. Gate required proof of the restored progress note. Task 0534
+added [committed progress evidence](guides/restart-inspection.md#prove-a-restored-progress-note-at-completion).
+After separate review and completion of 0534, the 0520 owner committed
+the exact note, restored current progress and ran every check again.
+Fresh independent review and owner completion passed on that candidate.
 
 ## Review and recovery for v0.6.15
 
 [The v0.6.15 plan](delivery/v0.6.15.md) starts at 0519. A disposable test on v0.6.14 and v0.6.9 reproduced a current optional objection followed by a passing gate and successful completion. The required-review control refused completion. 0519 reproduced exit 1 on the unchanged v0.6.14 CLI at integration commit `580edae`. The self-check gate passed with a null verdict and done exited 0. The required control returned fix and done exited 1. Both now refuse completion in the unchanged regression. Independent review also reproduced a lost objection when its author took ownership. The correction retains that objection across release and reclaim. A second counterexample with unchanged content across verification epochs now requires a fresh pass. See [the repair rule](task-system.md#independent-review). ADR-0176 supersedes the former external W3 prerequisite.
+
+0519 passed independent review and the owner gate at `d1ada80`, followed
+by lifecycle commit `2b1d84d`. 0520 adds the explicit
+[`review-independent` requirement](task-system.md#independent-review)
+and a medium-risk worker cycle with an untagged control. The compatibility
+check requires the exact trigger even when `provenance` already raises
+assurance on an older build.
+
+0520 resumed on its original branch with the same owner. The local
+reboot interrupted `verify-1798842784294-faevc0`. A progress note restored
+before reclaim invalidated the handoff comparison. The first native epoch
+carried all 14 implementation paths. After 0532 and 0533 passed independent
+review and reached stage, the reviewed `c6b834f` build recorded exactly one
+interrupted outcome in `verify-1798847402107-52bss7`. The original journal
+prefix, process receipts and prior evidence were unchanged. Recovery ran
+no checks and provided no review credit. All checks and independent review
+must bind the new candidate.
+
+The checks and independent review of `5ae23f1` passed, but completion
+required proof of the progress note restored between block and release.
+The exact note is retained in a separate commit for ownership replay.
+The final candidate passed fresh checks and independent review.
 
 ## P1 · Repository relocation after v0.6.14
 

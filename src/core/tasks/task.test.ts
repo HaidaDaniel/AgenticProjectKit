@@ -26234,3 +26234,59 @@ test("0519 predecessor objections require fresh review across verification epoch
     assert.equal(replay.review.evidenceId, pass.evidence.id);
   });
 });
+
+test("0520 exact independent review tag raises only the assurance floor", () => {
+  const medium = { ...TASK, tags: ["INTERACTIVE"] };
+  const control = resolveTaskPolicy(medium);
+  assert.equal(control.requirements.assurance, "self-check");
+  for (const tag of ["Review-Independent", "review-independent-extra", "independent-review"]) {
+    assert.deepEqual(resolveTaskPolicy({ ...medium, tags: [tag] }).requirements, control.requirements);
+  }
+  const explicit = { ...medium, tags: ["INTERACTIVE", "review-independent"] };
+  const policy = resolveTaskPolicy(explicit);
+  assert.equal(policy.risk, "medium");
+  assert.deepEqual(policy.requirements, {
+    ...control.requirements, assurance: "independent", independentReview: true, reviewLevel: "independent",
+    assuranceTriggers: [{ id: "review-independent", reason: "The task explicitly requires a current independent review pass.",
+      raisesTo: "independent" }],
+  });
+  const legacy = resolveTaskPolicy({ ...medium, tags: ["INTERACTIVE", "provenance"] });
+  const mixed = resolveTaskPolicy({ ...explicit, tags: [...explicit.tags, "provenance"] });
+  assert.equal(legacy.requirements.assurance, mixed.requirements.assurance);
+  const supportsTag = (projection: typeof mixed) => projection.requirements.assuranceTriggers?.some(
+    trigger => trigger.id === "review-independent" && trigger.raisesTo === "independent");
+  assert.equal(supportsTag(legacy), false);
+  assert.equal(supportsTag(mixed), true);
+  const combined = resolveTaskPolicy({ ...explicit, tags: [...explicit.tags, "migration", "no-review"] });
+  assert.equal(combined.requirements.assurance, "independent");
+  assert.ok(combined.requirements.evidenceCategories.includes("report"));
+  assert.ok(combined.blockers.some(message => message.includes("no-review")));
+  const critical = { ...explicit, risk: "critical" as const };
+  assert.deepEqual(resolveTaskPolicy(critical).requirements.reviewBudget,
+    resolveTaskPolicy({ ...critical, tags: [] }).requirements.reviewBudget);
+});
+
+test("0520 missing and weaker review levels cannot satisfy explicit review", { timeout: 60000 }, async () => {
+  await withTempDirectory(async (directory) => {
+    await setupClaimedVerificationTask(directory, [{
+      id: "check", type: "automated", required: true, environment: "local", profile: "report", command: "true",
+    }], { risk: "medium", tags: ["INTERACTIVE", "review-independent"], allowedFiles: ["sample.txt"] });
+    const options = { rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a" };
+    await writeFile(join(directory, "sample.txt"), "candidate");
+    await verifyTask({ ...options, profile: "all" });
+    const review = { ...options, reviewer: "agent-b", outcome: "pass" as const };
+    await assert.rejects(() => recordTaskReview({ ...review, assuranceLevel: "self-check" }), /review-independent/);
+    const { subject } = await evaluateTaskCompletionGate(options);
+    for (const [index, assuranceLevel] of [undefined, "self-check", "fresh-context", "other"].entries()) {
+      await appendTaskEvidence(directory, { taskId: options.taskId, runId: "review-legacy-" + index, agent: review.reviewer,
+        reviewer: review.reviewer, type: "review", gateEligible: true, result: "pass", subject, assuranceLevel });
+    }
+    const gate = await evaluateTaskCompletionGate(options);
+    assert.equal(gate.review.freshness, "missing");
+    assert.equal(gate.review.budget?.passesUsed, 4);
+    await assert.rejects(() => doneTask(options), /review-independent/);
+    const pass = await recordTaskReview(review);
+    assert.equal(pass.evidence.assuranceLevel, "independent");
+    assert.equal((await evaluateTaskCompletionGate(options)).passed, true);
+  });
+});
