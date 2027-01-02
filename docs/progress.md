@@ -1,5 +1,15 @@
 # Progress
 
+## Linked review history for v0.6.15
+
+On stage `bdbf0a6`, both audit cases lost an objection after release.
+A prepared checkout and a cherry-pick followed by a new epoch both
+returned a null verdict and allowed completion. The 0535 correction
+[retains the review obligation](guides/collaboration.md) and tests the
+resolving pass through completion replay and receipt export. A committed
+repair on the divergent branch also exposed an ambiguous ownership
+interval. Its regression checks the original release and the new scope.
+
 ## Workspace capacity before v0.6.15
 
 0520 passed independent review at `670425f` and reached stage through
@@ -10,8 +20,11 @@ after an extra planning checkout took the live count above 32. A disposable
 33-worktree test retained a dirty checkout and replayed both completed
 tasks after removal. Review of `d9cf64e` found a guardian timestamp later
 than the run end and valid publication delays excluded by strict equality.
-Regression cases now check both boundaries. Live use awaits fresh review
-and integration.
+Regression cases check both boundaries. Fresh review and completion
+passed at `81b4bcb` and `bdbf0a6`. The authorized batch retired 0380
+and 0492, reducing live worktrees from 32 to 30. Both retained branches,
+candidate identities and historical evidence sets matched after replay.
+Other checkouts were held, including those with ignored artifacts.
 
 ## Local recovery for 0520
 

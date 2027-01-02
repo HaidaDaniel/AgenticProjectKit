@@ -5887,6 +5887,45 @@ async function resolveTaskBaselineLineage(rootDirectory, authoritative, taskReco
         }
     }
 }
+/** A release on a divergent branch is not an interval in the current
+ * checkout. Limit this proof to complete, disjoint source histories which
+ * finished before the destination opened. Do not infer foreign exclusions. */
+function priorReleasedSources(chains, authoritative) {
+    const histories = chains.map(chain => chain.filter(row => row.taskId === authoritative.taskId)).filter(chain => chain.length);
+    const local = histories.filter(chain => chain.some(row => row.baselineId === authoritative.baselineId));
+    if (local.length !== 1 || local[0][0].phase !== "claim")
+        return false;
+    const opened = Date.parse(local[0][0].time);
+    const ids = new Set(local[0].map(row => row.baselineId));
+    const others = histories.filter(chain => chain !== local[0]);
+    return others.length > 0 && others.every(chain => {
+        if (chain[0].phase !== "claim" || chain.at(-1)?.phase !== "release")
+            return false;
+        let owner;
+        let time = -Infinity;
+        for (const row of chain) {
+            const stamp = Date.parse(row.time);
+            if (ids.has(row.baselineId) || row.repository !== "git" || !row.headSha
+                || row.taskFile !== authoritative.taskFile || !row.taskContractHash
+                || row.taskContractHash !== authoritative.taskContractHash || !(time <= stamp && stamp < opened))
+                return false;
+            ids.add(row.baselineId);
+            time = stamp;
+            if (row.phase === "claim") {
+                if (owner)
+                    return false;
+                owner = row.owner;
+            }
+            else if (!owner || row.owner !== owner)
+                return false;
+            else if (row.phase === "release")
+                owner = undefined;
+            else if (row.phase !== "epoch")
+                return false;
+        }
+        return !owner;
+    });
+}
 async function resolveTaskBaselineLineageOnce(rootDirectory, authoritative, taskRecords, diagnosticSnapshot, historical) {
     if (authoritative.repository !== "git" || !authoritative.headSha) {
         return {
@@ -5912,6 +5951,7 @@ async function resolveTaskBaselineLineageOnce(rootDirectory, authoritative, task
         return lineageFailure(range.diagnostic ?? "Git lineage cannot be established.");
     const dagCommits = range.commits;
     let baselineRecords;
+    let baselineChains;
     let taskFiles;
     let evidenceRecords;
     let runEvents;
@@ -5928,13 +5968,14 @@ async function resolveTaskBaselineLineageOnce(rootDirectory, authoritative, task
             if (inventory && !evidence.complete)
                 throw new Error(`Incomplete lifecycle evidence discovery: ${evidence.diagnostics.join(" ")}`);
             const runs = inventory ? await readAuthoritativeRunLog(rootDirectory, inventory) : [];
-            return { inventory, baselines: baselines.records, evidence: evidence.records, runs };
+            return { inventory, baselines: baselines.records, chains: baselines.chains, evidence: evidence.records, runs };
         };
         const authority = diagnosticSnapshot && dagCommits.length > 0
             ? await diagnosticSnapshot.memo(rootDirectory, "canonical-task-ownership-evidence", loadAuthority)
             : await loadAuthority();
         discovery = authority.inventory;
         baselineRecords = authority.baselines;
+        baselineChains = authority.chains;
         evidenceRecords = authority.evidence;
         runEvents = authority.runs;
         taskFiles = await allTaskFiles(rootDirectory, dirname(authoritative.taskFile), diagnosticSnapshot);
@@ -6005,6 +6046,7 @@ async function resolveTaskBaselineLineageOnce(rootDirectory, authoritative, task
     ]));
     if (historical)
         activeTaskRecords.set(authoritative.taskId, [...taskRecords]);
+    let releasedSources;
     const activeCompatibilityCache = new Map();
     const activeTaskCompatibleWith = (commit, includeAuthoritativeTask = false) => {
         const cacheKey = `${commit.sha}:${includeAuthoritativeTask ? "all" : "foreign"}`;
@@ -6018,6 +6060,14 @@ async function resolveTaskBaselineLineageOnce(rootDirectory, authoritative, task
                 const records = activeTaskRecords.get(task.id) ?? [];
                 const activity = await taskActivityAtCommit(rootDirectory, records, commit.sha);
                 if (activity.status === "ambiguous") {
+                    // A cherry-picked repair may descend from the original claim
+                    // without descending from its release. Positive local activity
+                    // still counts *against* any attempt to exclude this commit.
+                    if (!historical && task.id === authoritative.taskId
+                        && (releasedSources ??= priorReleasedSources(baselineChains, authoritative))
+                        && (await taskActivityAtCommit(rootDirectory, taskRecords, commit.sha)).status === "active") {
+                        return { task };
+                    }
                     return {
                         diagnostic: `Active task ${task.id} has ambiguous lifecycle evidence for commit ${shortenSha(commit.sha)}; ownership fails closed.`,
                     };

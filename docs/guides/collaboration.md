@@ -149,6 +149,15 @@ pins this pass. The receipt reports it even when the original policy
 allowed self-check. Earlier completed tasks retain their original
 selection.
 
+When moving work, release the original claim before claiming in a linked
+checkout. Keep the original registration and journals available. A
+prepared workspace can report zero changed files while the earlier
+objection still blocks completion. The same applies after a cherry-pick
+and verification epoch. Verify the current candidate and request a fresh
+independent review. The current owner cannot provide the resolving pass,
+even if they wrote the original objection. Inspect the source and restore
+missing history before continuing on an incomplete handoff.
+
 Select one local revision. If you supply `--branch`, it must resolve to the
 same commit as `--rev`. A descendant can verify the historical completion
 even after a revert. To confirm the implementation is still present, inspect

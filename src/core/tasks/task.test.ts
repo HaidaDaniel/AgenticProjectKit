@@ -26309,3 +26309,121 @@ test("0520 missing and weaker review levels cannot satisfy explicit review", { t
     assert.equal((await evaluateTaskCompletionGate(options)).passed, true);
   });
 });
+
+for (const [owner, epoch, objected] of [
+  ["agent-a", false, true], ["agent-b", true, true], ["agent-c", false, true], ["agent-c", false, false],
+] as const) {
+  test(`0535 linked claim by ${owner} epoch=${epoch} objection=${objected} preserves the review obligation`, { timeout: 120000 }, async () => {
+    await withTempDirectory(async directory => {
+      await setupClaimedVerificationTask(directory, [{
+        id: "probe", type: "automated", required: true, environment: "local", profile: "report", command: "true",
+      }], { risk: "medium", tags: [], allowedFiles: ["sample.txt"] });
+      await registerAgent(directory, { id: "agent-c", developer: "carol", platform: "codex", model: "mock" });
+      const original = { rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a" };
+      const git = async (cwd: string, ...args: string[]) => (await execFileAsync("git", args, { cwd })).stdout.trim();
+      const base = await git(directory, "rev-parse", "HEAD");
+      await writeFile(join(directory, "sample.txt"), "original");
+      await git(directory, "add", "sample.txt");
+      await git(directory, "commit", "-qm", "candidate");
+      const candidate = await git(directory, "rev-parse", "HEAD");
+      await verifyTask({ ...original, profile: "all" });
+      const old = await recordTaskReview({ ...original, reviewer: "agent-b", outcome: "pass" });
+      const objection = objected ? await recordTaskReview({
+        ...original, reviewer: "agent-b", outcome: "changes_requested", findings: ["Fix the output."],
+      }) : undefined;
+      assert.equal((await evaluateTaskCompletionGate(original)).passed, !objected);
+      await releaseTask(original);
+      const card = ".tasks/0007-integrity.md";
+      const root = epoch ? join(directory, ".apk-workspaces", "moved")
+        : (await prepareWorkspace({ rootDirectory: directory, taskId: "0007", owner })).checkoutPath;
+      const moved = { ...original, owner, rootDirectory: root };
+      const gate = () => evaluateTaskCompletionGate(moved);
+      if (epoch) {
+        await git(directory, "worktree", "add", "-qb", "moved", root, base);
+        await claimTask(moved);
+        await git(root, "add", card);
+        await git(root, "commit", "-qm", "claim");
+        await git(root, "cherry-pick", candidate);
+        await startTaskEpoch({ ...moved, reason: "Carry the cherry-picked candidate." });
+      }
+      assert.ok((await verifyTask({ ...moved, profile: "all" })).passed);
+      const next = await gate();
+      assert.equal(next.passed, !objected, next.blockers.join(", "));
+      assert.ok(!next.evidenceIds.includes(old.evidence.id));
+      if (objection) {
+        assert.equal(next.review.evidenceId, objection.evidence.id);
+        const foreign = ["0008", "0007"].map(taskId => ({
+          ...objection.evidence, taskId,
+          subject: { ...objection.evidence.subject, taskId, repository: taskId === "0008" ? "git" as const : "none" as const },
+        }));
+        assert.equal(selectTaskReview(foreign, next.subject, owner, new Set([objection.subject.baselineId])).repair, false);
+        assert.equal(next.review.freshness, "stale");
+        assert.ok(!next.evidenceIds.includes(objection.evidence.id));
+        assert.match(next.blockers.join(" "), /unresolved review objection/i);
+        await assert.rejects(doneTask(moved), /objection/i);
+        assert.ok(!(await readTaskEvidence(root, "0007")).some(row => row.type === "completion"));
+        await assert.rejects(recordTaskReview({ ...moved, reviewer: owner, outcome: "pass" }), /owner/i);
+        if (epoch) {
+          const journal = join(directory, TASK_BASELINES_PATH);
+          const bytes = await readFile(journal, "utf8");
+          const [claim, release] = bytes.split("\n");
+          await writeFile(join(root, "sample.txt"), "repaired");
+          await git(root, "add", "sample.txt");
+          await git(root, "commit", "-qm", "divergent repair");
+          await writeFile(journal, claim + "\n");
+          // Running a check does not authorize completion across a missing release.
+          await verifyTask({ ...moved, profile: "all" });
+          assert.match((await gate()).blockers.join(" "), /cannot prove linked review history/i);
+          await assert.rejects(doneTask(moved), /linked review history/i);
+          const conflict = JSON.stringify({ ...JSON.parse(release), owner: "agent-c" });
+          await writeFile(journal, [claim, conflict, ""].join("\n"));
+          assert.equal((await verifyTask({ ...moved, profile: "all" })).passed, false);
+          await writeFile(journal, bytes);
+          assert.ok((await verifyTask({ ...moved, profile: "all" })).passed);
+          assert.equal((await gate()).passed, false);
+        }
+        if (owner === "agent-c") {
+          await writeFile(join(root, "sample.txt"), "repaired");
+          await git(root, "add", "sample.txt");
+          await git(root, "commit", "-qm", "repair");
+          assert.ok((await verifyTask({ ...moved, profile: "all" })).passed);
+          assert.equal((await gate()).passed, false);
+        }
+        const pass = await recordTaskReview({ ...moved, reviewer: owner === "agent-b" ? "agent-a" : "agent-b", outcome: "pass" });
+        const proved = await gate();
+        assert.ok(proved.passed, proved.blockers.join(", "));
+        assert.ok(proved.evidenceIds.includes(pass.evidence.id));
+        if (owner === "agent-a") {
+          // Keep the objection visible and remove only the release in this fixture.
+          const path = join(directory, TASK_BASELINES_PATH);
+          const bytes = await readFile(path, "utf8");
+          const rows = bytes.trim().split("\n");
+          assert.equal(JSON.parse(rows.at(-1)!).phase, "release");
+          await writeFile(path, rows.slice(0, -1).join("\n") + "\n");
+          assert.match((await gate()).blockers.join(" "), /cannot prove linked review history/i);
+          await assert.rejects(doneTask(moved), /linked review history/i);
+          await writeFile(path, bytes);
+          const evidencePath = join(directory, TASK_EVIDENCE_PATH);
+          const evidence = await readFile(evidencePath);
+          await rm(evidencePath);
+          assert.match((await gate()).blockers.join(" "), /linked review history is incomplete/i);
+          await writeFile(evidencePath, evidence);
+        }
+      }
+      const accepted = await gate();
+      assert.equal((await doneTask(moved)).state, "done");
+      await git(root, "add", card);
+      await git(root, "commit", "-qm", "lifecycle");
+      const replay = await gate();
+      assert.ok(replay.passed, replay.blockers.join(", "));
+      assert.deepEqual(replay.evidenceIds, accepted.evidenceIds);
+      if (objection) {
+        const receipt = await buildTaskCompletionReceipt(root, ".tasks", "0007");
+        assert.equal(receipt.status, "observed");
+        assert.equal(receipt.review.status, "pass");
+        assert.equal(receipt.review.reviewedSha, accepted.subject.headSha);
+        assert.equal(replay.review.evidenceId, accepted.review.evidenceId);
+      }
+    });
+  });
+}

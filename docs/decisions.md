@@ -3564,3 +3564,26 @@ prior boot. Check for a surviving run marker. No replay credit or new journal re
 Ordinary retry, single-workspace cleanup and interrupted native Git
 attempts retain their existing guards. Missing history, uncertain
 containment or a boot mismatch by itself cannot authorize removal.
+
+## ADR-0183 - Carry objections across linked claims
+
+Task 0535 amends ADR-0177. In a live Git task, use the common repository
+inventory and task ID to find earlier negative reviews. Require a
+source-local claim or epoch covering the objection, followed by release
+before the destination claim. The owner, checkout, commit and set of
+changed files can all differ. An identical candidate in a new epoch and a
+prepared checkout with an empty diff have the same obligation. Missing
+or conflicting proof blocks completion. A review audit event whose result
+is missing can signal incomplete history but supplies no verdict.
+
+A source release on a divergent branch need not be an ancestor of a repair
+after a cherry-pick. For an ambiguous activity check on the same task,
+count the repair as active only with positive local activity and disjoint
+earlier chains released before the destination opened. Require matching
+task file and contract, ordered events and consistent owners. Keep
+competing tasks and foreign exclusions conservative.
+
+Only the need for a newer independent pass crosses the boundary. An old
+pass, the new owner or a budget decision cannot satisfy it. Preserve the
+original journals. Historical completion and exported review proof stay
+bound to the evidence selected at completion.

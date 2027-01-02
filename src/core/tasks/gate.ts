@@ -6,7 +6,7 @@ import type { TaskCompletionDeduplication, TaskRecoveryRecord } from "./claim-re
 import { relative } from "node:path";
 
 import {
-  listAgents,
+  listAgents, readAuthoritativeRunLog,
 } from "../agents/index.js";
 import {
   allTaskFiles,
@@ -458,6 +458,46 @@ export function validForeignCompletionEvidence(
     }
   }
   return sameEvidenceOrder(ids, expected);
+}
+
+/** A linked checkout has its own baseline chain. A release after the
+ * objection and before this checkout's claim carries only a review obligation.
+ * Never join separate source fragments into a synthetic release history. */
+function releasedObjection(
+  record: TaskReviewRecord, claim: TaskClaimBaseline | undefined, chains: readonly TaskClaimBaseline[][],
+): boolean {
+  if (!claim || claim.repository !== "git") return false;
+  const reviewed = Date.parse(record.time);
+  const trails = chains.flatMap(chain => {
+    const anchor = chain.findIndex(row => row.baselineId === record.subject.baselineId);
+    return anchor < 0 ? [] : [chain.slice(anchor)];
+  });
+  const trail = trails.reduce<TaskClaimBaseline[]>((a, b) => a.length > b.length ? a : b, []);
+  const original = trail[0];
+  if (!original || (original.phase !== "claim" && original.phase !== "epoch")
+    || Date.parse(original.time) > reviewed
+    || trails.some(other => other.some((row, i) => row.baselineId !== trail[i].baselineId))) return false;
+  let owner = original.owner;
+  let active = true;
+  for (const [index, row] of trail.entries()) {
+    if (row.repository !== claim.repository || row.taskId !== claim.taskId || row.taskFile !== original.taskFile
+      || !row.headSha || Date.parse(row.time) < Date.parse(trail[index - 1]?.time ?? row.time)) return false;
+    if (!index) continue;
+    if (row.phase === "claim") {
+      if (active) return false;
+      owner = row.owner;
+      active = true;
+    } else if (row.phase === "epoch") {
+      if (!active || row.owner !== owner) return false;
+    } else {
+      if (active && row.owner !== owner) return false;
+      active = false;
+      if (row.phase === "release" && reviewed <= Date.parse(row.time)) {
+        return Date.parse(row.time) < Date.parse(claim.time);
+      }
+    }
+  }
+  return false;
 }
 
 /** An objection follows the claim across epochs. Only a current pass can settle it.
@@ -1405,15 +1445,44 @@ async function evaluateCompletionGateForCandidate(
   // repair pass when it was actually used to close the task.
   const reviewSelectionRecords = reviewRecords.filter(record => inEvidenceSet(record.id)
     && (record.result !== "pass" || reviewMeetsExplicitFloor(task, record.assuranceLevel)));
-  // A new epoch invalidates old evidence, but cannot remove the need for
-  // review. The local reader validates each link back to the first claim.
-  // Never borrow a different checkout's chain or replay later objections.
+  // Consult linked history only for live negative verdicts. Historical
+  // completions keep their pinned evidence and earlier passes stay stale.
   const predecessors = new Set<string>();
-  if (evidenceConstraint === undefined && candidate.baseline?.phase === "epoch") {
-    const history = await readTaskBaselineHistory(options.rootDirectory, task.id, options.diagnosticSnapshot);
-    for (const entry of history) {
-      if (entry.phase === "epoch" && entry.predecessorBaselineId) predecessors.add(entry.predecessorBaselineId);
-      if (entry.baselineId === subject.baselineId) break;
+  const moved = new Set<string>();
+  if (evidenceConstraint === undefined && candidate.baseline) {
+    // A missing linked evidence journal can otherwise erase every
+    // objection at once. A recorded result requires its matching evidence.
+    if (subject.repository === "git" && baselines.chains.some(chain => chain.length
+      && !chain.some(row => row.baselineId === subject.baselineId))) {
+      const audits = await readAuthoritativeRunLog(options.rootDirectory,
+        await options.diagnosticSnapshot?.lifecycleSources(options.rootDirectory));
+      const results = new Set(records.filter(row => row.type === "review" || row.type === "human-decision")
+        .map(row => JSON.stringify([row.agent, row.runId])));
+      if (audits.some(event => event.task === task.id && event.event === "review" && event.outcome === "ok"
+        && event.runId && !results.has(JSON.stringify([event.agent, event.runId])))) {
+        blockers.push("Linked review history is incomplete. Restore the missing review evidence.");
+      }
+    }
+    const prior = allReviewRecords.filter(row => row.result !== "pass" && row.gateEligible
+      && row.subject.taskId === subject.taskId && row.subject.repository === subject.repository
+      && row.subject.baselineId !== subject.baselineId);
+    if (prior.length) {
+      const local = await readTaskBaselineHistory(options.rootDirectory, task.id, options.diagnosticSnapshot);
+      for (const entry of local) {
+        if (entry.phase === "epoch" && entry.predecessorBaselineId) predecessors.add(entry.predecessorBaselineId);
+        if (entry.baselineId === subject.baselineId) break;
+      }
+      const claim = local.filter(entry => entry.phase === "claim").at(-1);
+      for (const row of prior) {
+        const id = row.subject.baselineId;
+        if (predecessors.has(id) || subject.repository !== "git") continue;
+        if (!isGateEligibleEvidence(row, registeredAgents) || row.agent !== row.reviewer
+          || !releasedObjection(row, claim, baselines.chains)) {
+          blockers.push(`Cannot prove linked review history for objection ${row.id}. Inspect the original claim and release.`);
+        }
+        moved.add(id);
+      }
+      for (const id of moved) predecessors.add(id);
     }
   }
   const { selected, repair, ambiguous } = selectTaskReview(reviewSelectionRecords, subject, task.owner, predecessors);
@@ -1524,6 +1593,10 @@ async function evaluateCompletionGateForCandidate(
     // accounting above intentionally remain over all gate-eligible reviews
     // because resource spend is a historical fact, not completion proof.
     const currentPassingReview = selected?.freshness === "current" && selected.record.result === "pass";
+    // A budget decision cannot turn a prior checkout's verdict into credit.
+    if (moved.size && !currentPassingReview) {
+      blockers.push("Unresolved review objection across checkouts. Obtain a newer independent pass on this candidate.");
+    }
     // An exhausted-budget decision cannot supply the explicit independent pass.
     if (task.tags.includes(INDEPENDENT_REVIEW_TAG) && !currentPassingReview) {
       blockers.push("The review-independent tag requires a current independent review pass.");

@@ -666,8 +666,13 @@ or `fail` requires repair. The reviewer must be the recorded agent and
 different from the owner at submission. A handoff to the objecting reviewer
 preserves the objection. The current owner cannot supply a resolving pass.
 Across a verification epoch, objections from the validated local predecessor
-chain remain stale and require a fresh verdict. Neither a predecessor pass
-nor evidence from an unrelated baseline can settle that obligation.
+chain remain stale and require a fresh verdict. After release and claim
+in another checkout of the same Git repository, the same task ID carries
+that obligation even with no changed files or a cherry-picked candidate.
+The earlier claim or epoch and release must be proven together in one
+source. An incomplete or conflicting handoff blocks completion. Only a
+newer eligible independent pass on the current candidate resolves the
+objection. A predecessor pass cannot satisfy this requirement. See ADR-0183.
 The latest current verdict by recorded time
 applies to both gate and fixer. Equal latest times block completion.
 A worker report or a missing transport reply supplies no review verdict.
