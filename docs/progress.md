@@ -1,5 +1,13 @@
 # Progress
 
+## Standalone qualification for v0.6.15
+
+0535 passed independent review at `16b4e6d`. Its completion replayed
+on stage `e198f71` with the resolving verdict and ten recorded attempts.
+0536 extends the [standalone regression](delivery/v0.6.15.md) to the
+explicit tag and a prepared checkout. All four cases passed on that
+build. Installed v0.6.14 failed three cases and kept the invariant control.
+
 ## Linked review history for v0.6.15
 
 On stage `bdbf0a6`, both audit cases lost an objection after release.
