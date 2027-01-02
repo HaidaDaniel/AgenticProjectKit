@@ -1,4 +1,4 @@
-import { continuation, inspectContinuation } from "./review-continuation.js";
+import { continuation, continuationPreflight, inspectContinuation } from "./review-continuation.js";
 import { renderScopeAttribution } from "./attribution.js";
 import { readDiagnosticSnapshot } from "./diagnostics.js";
 import { relative } from "node:path";
@@ -1199,10 +1199,11 @@ async function evaluateCompletionGateForCandidate(options, candidate, historical
         }
     }
     const { selected, repair, ambiguous } = selectTaskReview(reviewSelectionRecords, subject, task.owner, predecessors);
+    const clearForContinuation = !blockers.length && !ambiguous && policy.requirements.independentReview;
     const resume = await inspectContinuation({
         root: options.rootDirectory, task, subject, records, agents: registeredAgents, verification,
         passes: passesUsed, historical: snapshot !== undefined, selectedId: selected?.record.id,
-        clear: !blockers.length && !ambiguous && policy.requirements.independentReview,
+        clear: clearForContinuation,
         frontierAvailable: !!reviewBudget && frontierUsage.frontierPasses < reviewBudget.maxFrontierReviewPasses
             && frontierUsage.frontierRuns < reviewBudget.maxFrontierRuns,
     });
@@ -1311,7 +1312,7 @@ async function evaluateCompletionGateForCandidate(options, candidate, historical
         if (task.tags.includes(INDEPENDENT_REVIEW_TAG) && !currentPassingReview) {
             blockers.push("The review-independent tag requires a current independent review pass.");
         }
-        if (reviewBudget && budgetOverrun && resume?.phase !== "passed") {
+        if (reviewBudget && budgetOverrun && !resume) {
             blockers.push(`Review budget overrun: ${passesUsed} review passes recorded against an effective maximum of ${effectiveMaxReviewPasses}; an explicit policy change is required.`);
         }
         // Frontier caps stop further frontier work at the configured count. A
@@ -1347,7 +1348,7 @@ async function evaluateCompletionGateForCandidate(options, candidate, historical
                 ? "review evidence belongs to another candidate revision"
                 : "review evidence stale";
             blockers.push(`${review.reason}.`);
-            if (budgetExhausted) {
+            if (budgetExhausted && !resume) {
                 const exhaustedMessage = "Review budget exhausted; request an explicit human decision.";
                 exhaustionBlockers.push(`${review.reason}.`, exhaustedMessage);
                 blockers.push(exhaustedMessage);
@@ -1370,7 +1371,7 @@ async function evaluateCompletionGateForCandidate(options, candidate, historical
             }
             if (selected.record.result !== "pass") {
                 const message = `Independent review is ${selected.record.result}; pass review evidence is required.`;
-                if (budgetExhausted) {
+                if (budgetExhausted && !resume) {
                     // A non-passing review while the budget is exhausted is part of the structured exhaustion condition.
                     exhaustionBlockers.push(message);
                     blockers.push(message);
@@ -1445,6 +1446,7 @@ async function evaluateCompletionGateForCandidate(options, candidate, historical
     return {
         taskId: task.id,
         ...(resume ? { [continuation]: resume } : {}),
+        ...(clearForContinuation && passesUsed === 10 ? { [continuationPreflight]: true } : {}),
         passed: blockers.length === 0,
         subject,
         changedFiles: candidate.changedFiles,

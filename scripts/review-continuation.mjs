@@ -2,7 +2,7 @@
 // Disposable consumer only. All identities, decisions, project files and findings are synthetic.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, renameSync, writeFileSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 const pin = "773b69aee32ba1882299dcc8db797da3dbfa6eaa";
@@ -218,6 +218,35 @@ async function qualify() {
   const original = history();
   const plan = status("exhausted");
   assert.equal(plan.earlierOpen.length, 1);
+  // Faults are confined to this disposable fixture. Restore each input
+  // exactly to run the successful control on the original history.
+  const evidence = ".agentic/evidence.jsonl";
+  const runs = ".agentic/verification-runs.jsonl";
+  function rejectDamage(file, change) {
+    const bytes = readFileSync(join(cwd, file));
+    const rows = bytes.toString().trim().split("\n").map(JSON.parse);
+    try {
+      write(file, change(rows).map(r => JSON.stringify(r)).join("\n") + "\n");
+      invoke(cli, continuation, 1);
+    } finally {
+      write(file, bytes);
+    }
+  }
+  rejectDamage(evidence, rows => rows.filter(row => !row.decision || row.subject.headSha === plan.subject.headSha));
+  rejectDamage(evidence, rows => {
+    rows.find(row => row.checkId).agent = reviewer;
+    return rows;
+  });
+  rejectDamage(runs, rows => {
+    rows.find(row => row.event === "terminal").outcome = "fail";
+    return rows;
+  });
+  for (const runId of [plan.earlierOpen[0], original.find(r => r.workerRole === "fix").runId]) {
+    const dir = join(cwd, ".agentic/sessions/work", id, runId);
+    const temp = join(root, "missing-session");
+    renameSync(dir, temp);
+    try { invoke(cli, continuation, 1); } finally { renameSync(temp, dir); }
+  }
   assert.equal(plan.objection, original.at(-1).runId);
   assert.equal(plan.evidenceId, original.at(-1).id);
   assert.equal(plan.expected, status("exhausted").expected);
@@ -239,7 +268,12 @@ async function qualify() {
     invoke(cli, op, 1);
   }
   legacyBoundary("approval");
-  const fix = issue(cli, "fix", owner);
+  const guarded = [id, "--owner", owner, "--target", "codex", "--budget", "100000"];
+  const preview = json(cli, ["work", "preview", ...guarded]);
+  assert.equal(preview.role, "fix");
+  const pkg = json(cli, ["work", ...guarded, "--expect-input", preview.inputId]);
+  assert.equal(pkg.nextRole, null);
+  const fix = pkg.runId;
   assert.equal(status("fix-issued").runId, fix);
   invoke(cli, work("fix", owner), 1);
   const finish = sha => result("fix", owner, fix, "completed", "--commit-id", sha);
@@ -307,6 +341,8 @@ async function qualify() {
   assert.deepEqual(rows.slice(0, original.length), original);
   assert.equal(rows.filter(r => r.type === "review").length, 11);
   assert.equal(rows.filter(r => r.runId === reserved.runId).length, 1);
+  rejectDamage(evidence, rows => [...rows, { ...rows.find(r => r.runId === reserved.runId),
+    id: "evidence-contradiction", result: "fail" }]);
   legacyBoundary("completion");
   cwd = primary;
   git("merge", "--ff-only", "task/0253-stop");

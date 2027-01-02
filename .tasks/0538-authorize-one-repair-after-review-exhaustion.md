@@ -1,6 +1,6 @@
 # Task 0538 - Authorize one repair and independent review after ten objections
 
-State: doing
+State: review
 Owner: codex-615-owner
 Mode: maintenance
 Lane: maintenance

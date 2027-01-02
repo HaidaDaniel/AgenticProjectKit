@@ -26468,7 +26468,7 @@ for (const [owner, epoch, objected] of [
   });
 }
 
-for (const outcome of ["completed", "failed", "changes_requested"] as const) {
+for (const outcome of ["completed", "failed", "changes_requested", "lost-fix"] as const) {
   test("0538 one reserved repair and review with " + outcome + " result", { timeout: 240000 }, async () => {
     await withTempDirectory(async rootDirectory => {
       const git = async (...args: string[]) => (await execFileAsync("git", args, { cwd: rootDirectory })).stdout.trim();
@@ -26486,7 +26486,7 @@ for (const outcome of ["completed", "failed", "changes_requested"] as const) {
         await git("commit", "-qm", value);
         return git("rev-parse", "HEAD");
       };
-      const verdict = (runId: string, status: typeof outcome | "changes_requested") =>
+      const verdict = (runId: string, status: "completed" | "failed" | "changes_requested") =>
         recordWorkerResult({ ...options, owner: reviewer, result: {
           protocol: "apk-worker-v1", taskId: options.taskId, runId, role: "review", status,
           ...(status !== "completed" ? { reason: "Repair required." } : {}),
@@ -26526,6 +26526,18 @@ for (const outcome of ["completed", "failed", "changes_requested"] as const) {
       const fix = await request();
       await assert.rejects(verify(), /continuation/);
       const repaired = await commit("fixed");
+      if (outcome === "lost-fix") {
+        const before = await readFile(evidencePath);
+        const result = { protocol: "apk-worker-v1", taskId: options.taskId, runId: fix.runId, role: "fix" } as const;
+        await recordWorkerResult({ ...options, owner, result: { ...result, status: "failed", reason: "Fixture" } });
+        assert.equal((await reviewContinuation(options)).phase, "blocked");
+        await writeFile(evidencePath, before);
+        assert.equal((await reviewContinuation(options)).phase, "blocked");
+        await assert.rejects(recordWorkerResult({ ...options, owner, result: {
+          ...result, status: "completed", commitIds: [repaired],
+        } }), /wrong repair run/);
+        return;
+      }
       await recordWorkerResult({ ...options, owner, result: {
         protocol: "apk-worker-v1", taskId: options.taskId, runId: fix.runId, role: "fix", status: "completed",
         commitIds: [repaired],

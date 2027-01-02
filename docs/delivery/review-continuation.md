@@ -67,23 +67,27 @@ manifest and all distribution files with that commit. The synthetic test
 uses the current built CLI for the continuation. The script prints the
 loaded content identity, reviewed commit, lifecycle tip and evidence IDs
 for each run. These identities are local to the disposable repository.
-The source tests include three independent current-build cycles covering
-a pass, failure and request for changes.
+The source tests include independent current-build cycles covering
+a pass, failure, request for changes and a lost failed repair result.
 
 | Observation | Result |
 |---|---|
 | Exact legacy install | 125 manifest and distribution files matched. |
 | Active history | Five release and claim handoffs, an earlier open implementation, ten independently rejected verified commits and three recordings of the allowance for nine and ten. Both the eleventh ordinary issuance and completion refused. |
 | Behavior | A syntax check passed while the late-stop check failed. The repair accounted for pending input and invalidated the old seal. The behavioral check then passed. This model does not exercise live Go concurrency. |
+| Preflight | Losing an older grant, the earlier open worker or a settled repair session prevented activation. A changed verification actor and a conflicting failure terminal were refused. |
 | Authorization | Wrong actor, owner, digest, build and incomplete flags refused. Concurrent authorization admitted one decision. Completion and ordinary grants stayed closed. |
-| Repair | Unchanged output and a mismatched commit ID refused. The original check gave no credit for the new SHA. Only a fresh successful verification run admitted review. |
+| Repair | The budgeted preview and guarded issuance agreed on the inferred role and returned one reserved run. Unchanged output and a mismatched commit ID refused. The original check gave no credit for the new SHA. Only a fresh successful verification run admitted review. |
 | Verdict | Owner and extra standalone preparation refused. Two competing issuances produced one activated package. Both result entrypoints refused drift. After restoring the identical candidate, racing submissions recorded one verdict. |
 | Replay | The ten objections stayed intact. One resolving pass covered the new SHA. Gate and receipt agreed after the lifecycle commit. Gate evidence replayed after unrelated history and integration into the disposable primary checkout with the source retained. |
 | Rollback | Legacy gate rejected the new evidence type at authorization, fix issuance, repair, verification, review issuance, verdict and completion. Legacy review issuance also failed throughout. Legacy policy inspection still succeeded. |
 
 The [source controls](../../src/core/tasks/task.test.ts) exercise failed
 verification, frontier exhaustion, negative results, duplicate and missing
-records, actor substitution and completion integrity. A reservation with
+records, actor substitution and completion integrity. A surviving failure
+audit prevents a second result even if the failed repair evidence is
+lost. A conflicting result for the reserved run invalidates replay even
+when appended after completion. A reservation with
 no proven activation blocks. With a proven activation, a lost reply is
 recoverable by its existing run ID. Reissuing another run is never recovery.
 

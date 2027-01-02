@@ -1001,7 +1001,7 @@ async function issueCoordinatedWork(options, budgetHeld, branchPlan, plan) {
             outcome: "ok",
             reason: `worker package ${persisted.packagePath}`,
         });
-        const nextRole = role === "review"
+        const nextRole = continuing || role === "review"
             ? undefined
             : await nextWorkerRoleAfterResult(options.rootDirectory, config.taskDirectory, task, {
                 protocol: WORKER_PROTOCOL,
@@ -1030,7 +1030,7 @@ async function issueCoordinatedWork(options, budgetHeld, branchPlan, plan) {
             await reserveContinuation(options.rootDirectory, current, role, options.owner, runId, persisted.packageHash);
         }
         const activate = () => activateIssuedWorkerRun({
-            recheckInputs: plan ? () => recheckWorkerInputs(options, plan, claimMarker, true) : undefined,
+            recheckInputs: plan ? () => recheckWorkerInputs(continuedGate ? { ...options, role: plan.preview.role } : options, plan, claimMarker, true) : undefined,
             rootDirectory: options.rootDirectory,
             taskDirectory: config.taskDirectory,
             taskId: task.id,
