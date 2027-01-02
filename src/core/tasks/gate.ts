@@ -1590,7 +1590,9 @@ async function evaluateCompletionGateForCandidate(
     review.outcome = selected.record.result;
     review.reason = "optional independent review passed";
   }
-  if (reviewRequired) {
+  // Technical failures spend passes even where review is optional. Report the
+  // budget then, so issuance and recording stop at the ordinary ceiling.
+  reviewAccounting: if (reviewRequired || reviewRecords.some(isTechnicalReviewFailure)) {
     const allDecisionRecords = await listTaskHumanDecisions(options.rootDirectory, task.id, options.diagnosticSnapshot);
     // 0363: Only decisions that existed at completion are assessed. Later
     // decisions are diagnostics only; reopening stays an explicit operator path.
@@ -1675,6 +1677,8 @@ async function evaluateCompletionGateForCandidate(
       frontierRunsUsed: frontierUsage.frontierRuns,
       frontierExhausted: frontierReviewExhausted || frontierRunsExhausted,
     };
+    // Spending alone does not turn an optional review into a requirement.
+    if (!reviewRequired) break reviewAccounting;
     // Selection is bounded to the persisted set; budget and frontier usage
     // accounting above intentionally remain over all gate-eligible reviews
     // because resource spend is a historical fact, not completion proof.

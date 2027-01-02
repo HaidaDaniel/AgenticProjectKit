@@ -205,8 +205,8 @@ export function renderWorkerExecution(execution: WorkerExecution | undefined, re
   const { failure, providerCall, observed, usage } = execution ?? {};
   return [
     `Resources: requested=${requested ?? "unspecified"}`,
-    `provider=${observed?.provider ?? "unknown"}`,
-    `model=${observed?.model ?? "unknown"}`,
+    `provider=${observed?.provider ? JSON.stringify(observed.provider) : "unknown"}`,
+    `model=${observed?.model ? JSON.stringify(observed.model) : "unknown"}`,
     `provider-call=${providerCall ?? "unknown"}`,
     ...WORKER_USAGE_FIELDS.map((key) => `${key}=${usage?.[key] ?? "unknown"}`),
     ...(failure ? [`technical-failure=${failure}`] : []),

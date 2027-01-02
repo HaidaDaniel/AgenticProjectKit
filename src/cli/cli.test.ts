@@ -9922,6 +9922,60 @@ test("0396 technical review failures use budget without becoming a verdict", { t
   });
 });
 
+test("0396 technical failures reach the review ceiling when review is optional", { timeout: 240000 }, async () => {
+  await withTempDirectory(async cwd => {
+    await initGitRepo(cwd);
+    const git = async (...args: string[]) => { await execFileAsync("git", args, { cwd }); };
+    const call = async (code: number, ...args: string[]) => {
+      const reply = await runCli(args, cwd);
+      assert.equal(reply.exitCode, code, reply.stderr || reply.stdout);
+      return reply;
+    };
+    await mkdir(join(cwd, ".tasks"));
+    await writeFile(join(cwd, ".tasks/0001-worker.md"), buildTaskMarkdown("0001", "Worker", "todo")
+      .replace("- .tasks/0001-task.md", "- output.txt").replace("- pnpm test", "- grep -q hello output.txt"));
+    await git("add", ".tasks");
+    await git("commit", "-qm", "card");
+    for (const actor of ["writer", "inspector", "second"]) await call(0, "agent", "register", "--id", actor, "--platform", "codex", "--model", "fixture");
+    await call(0, "claim", "0001", "--owner", "writer");
+    await writeFile(join(cwd, "output.txt"), "hello\n");
+    await git("add", "output.txt");
+    await git("commit", "-qm", "output");
+    await call(0, "task", "verify", "0001", "--owner", "writer", "--profile", "all");
+    const issue = async (actor: string) =>
+      adapterJson((await call(0, "work", "0001", "--role", "review", "--owner", actor, "--target", "codex", "--json")).stdout).runId;
+    const submit = (actor: string, runId: string, status: string, extra: object) => ["work", "result", "0001", "--owner", actor, "--result-json",
+      JSON.stringify({ protocol: "apk-worker-v1", taskId: "0001", role: "review", runId, status, reason: "No verdict.", ...extra })];
+    const execution = { protocol: "apk-worker-execution-v1", failure: "timeout", observed: { model: "x; costUsd=0" } };
+    const gate = async () => adapterJson((await runCli(["task", "gate", "0001", "--json"], cwd)).stdout);
+    assert.equal((await gate()).review.budget, undefined);
+
+    const open = await issue("second");
+    assert.match((await call(1, ...submit("inspector", await issue("inspector"), "failed", { execution }))).stdout,
+      /model="x; costUsd=0"; .*costUsd=unknown/);
+    const first = await gate();
+    const max = first.review.budget.effectiveMaxReviewPasses;
+    assert.equal(first.passed, true);
+    assert.equal(first.nextRole, null);
+    assert.equal(first.review.budget.passesUsed, 1);
+    for (let used = 1; used < max; used += 1) await call(1, ...submit("inspector", await issue("inspector"), "failed", { execution }));
+    const spent = await gate();
+    assert.equal(spent.review.budget.exhausted, true);
+    assert.equal(spent.passed, true);
+    const refused = await runCli(["work", "0001", "--role", "review", "--owner", "inspector", "--target", "codex"], cwd);
+    assert.equal(refused.exitCode, 1);
+    assert.match(refused.stderr, /Review budget exhausted/);
+    // An operator grant lets the open reviewer deliver the refused objection.
+    const objection = submit("second", open, "changes_requested", { reason: "Real defect." });
+    assert.match((await call(1, ...objection)).stderr, /Review budget exhausted/);
+    await call(0, "task", "decision", "0001", "--owner", "writer", "--actor", "operator", "--result", "grant-review-passes", "--passes", "1", "--reason", "Deliver the open review.");
+    assert.match((await call(1, ...objection)).stdout, /Next role: fix/);
+    const objected = await gate();
+    assert.equal(objected.passed, false);
+    assert.equal(objected.reviewVerdict, "changes_requested");
+  });
+});
+
 test("0396 a plain failed review keeps its v1 meaning and a pass may report usage", { timeout: 120000 }, async () => {
   await withTempDirectory(async cwd => {
     await initGitRepo(cwd);

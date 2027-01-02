@@ -212,8 +212,11 @@ different observed model stays visible beside it.
 requires status `failed`, a reason and no findings. On a review it means
 that no verdict was reached. The gate then asks for a fresh review instead
 of a fix, and an earlier objection stays in force. The run still uses one
-review pass and any scarce allowance. A `failed` review without the field
-remains an objection.
+review pass and any scarce allowance. This also holds for a task whose
+review is optional. There the ceiling refuses further review runs and
+results, and the task does not start to require a review. If a real verdict
+is refused at the ceiling, ask the operator for a pass grant and submit the
+same run again. A `failed` review without the field remains an objection.
 
 `providerCall` is `started` or `not-started`. It does not change accounting.
 APK counts a scarce run when it activates the package, before any provider
@@ -223,7 +226,8 @@ refused while it is active. Record a failure only when no verdict can
 arrive, because a settled run accepts no second result.
 
 Older readers ignore the field in stored evidence and treat the failed
-review as an objection, which is stricter. An older parser refuses
+review as an objection, which is stricter. A [repair continuation](task-system.md#one-repair-after-ten-objections)
+binds its complete rows, so keep one build for it from start to replay. An older parser refuses
 `execution` on a completed review without recording anything. Submit the
 result there without the field.
 
