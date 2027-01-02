@@ -9146,6 +9146,10 @@ for (const epoch of [false, true]) {
         await cli("agent", "register", "--id", actor, "--platform", "codex", "--model", "fixture");
       }
       const claim = () => cli("claim", id, "--owner", "writer");
+      if (epoch) {
+        await cli("block", id, "--owner", "writer", "--reason", "Pause before first claim");
+        await cli("release", id, "--owner", "inspector");
+      }
       await claim();
       await writeFile(join(cwd, "sample.txt"), "original");
       await git("add", "sample.txt");
@@ -9203,10 +9207,13 @@ for (const epoch of [false, true]) {
       const auditPath = join(runs, paths[resultShard]);
       const events = shards[resultShard].trim().split("\n").map(line => JSON.parse(line));
       await writeFile(auditPath, events.filter(event => event.event !== "review").map(event => JSON.stringify(event)).join("\n") + "\n");
-      for (const key of ["reviewer", "gateEligible"]) {
+      for (const key of ["reviewer", "gateEligible", "type"]) {
         const damaged = saved[0].toString().trim().split("\n").map(line => {
           const row = JSON.parse(line);
-          if (row.type === "review") delete row[key];
+          if (row.type === "review") {
+            if (key === "type") row.type = "report";
+            else delete row[key];
+          }
           return JSON.stringify(row);
         });
         await writeFile(lost[0], damaged.join("\n") + "\n");
@@ -9216,13 +9223,14 @@ for (const epoch of [false, true]) {
         assert.equal((await runCli(["done", id, "--owner", "writer"], cwd)).exitCode, 1);
       }
       for (const file of lost) await rm(file);
-      await writeFile(auditPath, events.map(event => {
-        if (event.event === "review") delete event.runId;
-        return JSON.stringify(event);
-      }).join("\n") + "\n");
-      const partial = JSON.parse((await runCli(["task", "gate", id, "--json"], cwd)).stdout);
-      assert.equal(partial.passed, false);
-      assert.match(partial.blockers.join(" "), /linked review history is incomplete/i);
+      for (const damage of [{ runId: undefined }, { event: undefined }, { event: "unknown" }, { outcome: "error" }]) {
+        await writeFile(auditPath, events.map(event =>
+          JSON.stringify(event.event === "review" ? { ...event, ...damage } : event)).join("\n") + "\n");
+        const partial = JSON.parse((await runCli(["task", "gate", id, "--json"], cwd)).stdout);
+        assert.equal(partial.passed, false);
+        assert.match(partial.blockers.join(" "), /linked review history is incomplete/i);
+        assert.equal((await runCli(["done", id, "--owner", "writer"], cwd)).exitCode, 1);
+      }
       await writeFile(auditPath, shards[resultShard]);
       const incomplete = JSON.parse((await runCli(["task", "gate", id, "--json"], cwd)).stdout);
       assert.equal(incomplete.passed, false);

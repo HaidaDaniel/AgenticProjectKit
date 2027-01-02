@@ -7048,12 +7048,13 @@ function priorReleasedSources(
 ): boolean {
   const histories = chains.map(chain => chain.filter(row => row.taskId === authoritative.taskId)).filter(chain => chain.length);
   const local = histories.filter(chain => chain.some(row => row.baselineId === authoritative.baselineId));
-  if (local.length !== 1 || local[0][0].phase !== "claim") return false;
-  const opened = Date.parse(local[0][0].time);
-  const ids = new Set(local[0].map(row => row.baselineId));
-  const others = histories.filter(chain => chain !== local[0]);
-  return others.length > 0 && others.every(chain => {
-    if (chain[0].phase !== "claim" || chain.at(-1)?.phase !== "release") return false;
+  if (local.length !== 1 || histories.length < 2) return false;
+  const firstClaim = local[0].find(row => row.phase === "claim");
+  if (!firstClaim) return false;
+  const opened = Date.parse(firstClaim.time);
+  const ids = new Set<string>();
+  return histories.every(chain => {
+    const destination = chain === local[0];
     let owner: string | undefined;
     let blocked = false;
     let time = -Infinity;
@@ -7061,21 +7062,25 @@ function priorReleasedSources(
       const stamp = Date.parse(row.time);
       if (ids.has(row.baselineId) || row.repository !== "git" || !row.headSha
         || row.taskFile !== authoritative.taskFile || !row.taskContractHash
-        || row.taskContractHash !== authoritative.taskContractHash || !(time <= stamp && stamp < opened)) return false;
+        || row.taskContractHash !== authoritative.taskContractHash
+        || !(time <= stamp && (destination || stamp < opened))) return false;
       ids.add(row.baselineId);
       time = stamp;
-      if (row.phase === "claim") {
-        if (owner) return false;
-        owner = row.owner;
-      } else if (!owner || row.owner !== owner) return false;
-      else if (row.phase === "release") {
+      // Both todo and active tasks may be blocked. Block clears the
+      // owner and only release may return a blocked task to todo.
+      if (owner && row.owner !== owner) return false;
+      if (row.phase === "release") {
+        if (!owner && !blocked) return false;
         owner = undefined;
         blocked = false;
       } else if (blocked) return false;
-      else if (row.phase === "block") blocked = true;
-      else if (row.phase !== "epoch") return false;
+      else if (row.phase === "block") {
+        owner = undefined;
+        blocked = true;
+      } else if (row.phase === "claim" && !owner) owner = row.owner;
+      else if (row.phase !== "epoch" || !owner) return false;
     }
-    return !owner;
+    return !blocked && (destination ? Boolean(owner) : !owner);
   });
 }
 

@@ -3576,8 +3576,11 @@ prepared checkout with an empty diff have the same obligation. Missing
 or conflicting proof blocks completion. A review audit event whose result
 is missing can signal incomplete history but supplies no verdict.
 Check each surviving record even if its audit is lost. A missing
-destination baseline cannot disable the check. A same-owner block
-immediately before release leaves the release boundary intact.
+destination baseline cannot disable the check. A block clears ownership.
+A registered actor can release a blocked task even before its first
+claim. Check the phase sequence in each source independently. Surviving
+worker roles and verdict markers can expose mislabeled records, but
+cannot authorize completion.
 
 A source release on a divergent branch need not be an ancestor of a repair
 after a cherry-pick. For an ambiguous activity check on the same task,

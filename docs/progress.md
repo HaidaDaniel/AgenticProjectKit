@@ -19,6 +19,9 @@ The next review also tested loss of the destination baseline, partial
 audit loss and a pause before release. The live gate checks surviving
 evidence even without a local claim. A same-owner block followed by
 release now permits verification of the committed divergent repair.
+A further review exposed a valid pause before the first claim and
+mislabeled evidence and audit events. The CLI regression covers the
+unowned pause, conflicting worker role and incomplete verdict markers.
 
 ## Workspace capacity before v0.6.15
 

@@ -5893,14 +5893,15 @@ async function resolveTaskBaselineLineage(rootDirectory, authoritative, taskReco
 function priorReleasedSources(chains, authoritative) {
     const histories = chains.map(chain => chain.filter(row => row.taskId === authoritative.taskId)).filter(chain => chain.length);
     const local = histories.filter(chain => chain.some(row => row.baselineId === authoritative.baselineId));
-    if (local.length !== 1 || local[0][0].phase !== "claim")
+    if (local.length !== 1 || histories.length < 2)
         return false;
-    const opened = Date.parse(local[0][0].time);
-    const ids = new Set(local[0].map(row => row.baselineId));
-    const others = histories.filter(chain => chain !== local[0]);
-    return others.length > 0 && others.every(chain => {
-        if (chain[0].phase !== "claim" || chain.at(-1)?.phase !== "release")
-            return false;
+    const firstClaim = local[0].find(row => row.phase === "claim");
+    if (!firstClaim)
+        return false;
+    const opened = Date.parse(firstClaim.time);
+    const ids = new Set();
+    return histories.every(chain => {
+        const destination = chain === local[0];
         let owner;
         let blocked = false;
         let time = -Infinity;
@@ -5908,29 +5909,33 @@ function priorReleasedSources(chains, authoritative) {
             const stamp = Date.parse(row.time);
             if (ids.has(row.baselineId) || row.repository !== "git" || !row.headSha
                 || row.taskFile !== authoritative.taskFile || !row.taskContractHash
-                || row.taskContractHash !== authoritative.taskContractHash || !(time <= stamp && stamp < opened))
+                || row.taskContractHash !== authoritative.taskContractHash
+                || !(time <= stamp && (destination || stamp < opened)))
                 return false;
             ids.add(row.baselineId);
             time = stamp;
-            if (row.phase === "claim") {
-                if (owner)
-                    return false;
-                owner = row.owner;
-            }
-            else if (!owner || row.owner !== owner)
+            // Both todo and active tasks may be blocked. Block clears the
+            // owner and only release may return a blocked task to todo.
+            if (owner && row.owner !== owner)
                 return false;
-            else if (row.phase === "release") {
+            if (row.phase === "release") {
+                if (!owner && !blocked)
+                    return false;
                 owner = undefined;
                 blocked = false;
             }
             else if (blocked)
                 return false;
-            else if (row.phase === "block")
+            else if (row.phase === "block") {
+                owner = undefined;
                 blocked = true;
-            else if (row.phase !== "epoch")
+            }
+            else if (row.phase === "claim" && !owner)
+                owner = row.owner;
+            else if (row.phase !== "epoch" || !owner)
                 return false;
         }
-        return !owner;
+        return !blocked && (destination ? Boolean(owner) : !owner);
     });
 }
 async function resolveTaskBaselineLineageOnce(rootDirectory, authoritative, taskRecords, diagnosticSnapshot, historical) {
