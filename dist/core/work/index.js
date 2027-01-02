@@ -9,7 +9,7 @@ import { resolveContainedAgenticPath } from "../config/paths.js";
 import { buildTaskPromptInput, parsePromptAgent, renderTaskPrompt } from "../docs/prompt.js";
 import { readDiagnosticSnapshot } from "../tasks/diagnostics.js";
 import { workerContextInputs } from "../docs/context.js";
-import { appendTaskEvidence, compareTaskEvidenceFreshness, readTaskEvidence, readTaskEvidenceWithSources, renderReviewFindings, TASK_EVIDENCE_PATH, } from "../tasks/evidence.js";
+import { appendTaskEvidence, compareTaskEvidenceFreshness, isTechnicalReviewFailure, readTaskEvidence, readTaskEvidenceWithSources, renderReviewFindings, renderWorkerExecution, TASK_EVIDENCE_PATH, } from "../tasks/evidence.js";
 import { captureTaskCompletionCandidate, evaluateTaskCompletionGate, isGateEligibleEvidence, selectTaskReview, readTaskFrontierUsage, } from "../tasks/gate.js";
 import { resolveTaskPolicy, reviewMeetsExplicitFloor } from "../tasks/policy.js";
 import { asTaskReviewRecord, cleanupPreparedWorkerReview, prepareTaskReview, recordTaskReview, withTaskReviewBudgetLock, } from "../tasks/review.js";
@@ -314,7 +314,7 @@ async function resolveCanonicalWorkerRole(rootDirectory, taskDirectory, task) {
 async function nextWorkerRoleAfterResult(rootDirectory, taskDirectory, task, result) {
     if (result.runId.startsWith("work-cont-"))
         return resolveCanonicalWorkerRole(rootDirectory, taskDirectory, task);
-    if (result.status !== "completed") {
+    if (result.status !== "completed" && !(result.role === "review" && result.execution?.failure)) {
         return result.role === "review" ? "fix" : result.role;
     }
     return resolveCanonicalWorkerRole(rootDirectory, taskDirectory, task);
@@ -463,7 +463,7 @@ export async function resolveLatestHandoff(rootDirectory, task, currentSubject) 
     const current = [];
     for (const record of evidence.records) {
         const classified = classifyHandoffEvidence(record);
-        if (!classified)
+        if (!classified || isTechnicalReviewFailure(record))
             continue;
         if (classified.kind === "review") {
             if (!isGateEligibleEvidence(record, agents) || record.reviewer !== record.agent
@@ -567,6 +567,10 @@ function workerNextAction(task, target, owner, result, nextRole) {
     if (result.status !== "completed") {
         if (result.runId.startsWith("work-cont-"))
             return `Continuation spent. Inspect apk task continuation ${task.id}.`;
+        if (result.role === "review" && result.execution?.failure) {
+            return `No verdict was recorded and one review pass was used. Inspect the remaining budget with pnpm exec apk task gate ${task.id}`
+                + (nextRole === "review" ? `, then request a fresh review: pnpm exec apk work ${task.id} --owner <reviewer> --target ${target} --role review` : ".");
+        }
         if (result.role === "review") {
             return `Issue a fixer package with findings: pnpm exec apk work ${task.id} --owner <fixer> --target ${target} --role fix`;
         }
@@ -1182,6 +1186,7 @@ async function recordWorkerResultAdmitted(options, result) {
             reviewRunId: binding.reviewRunId,
             outcome: (result.status === "completed" ? "pass" : result.status === "changes_requested" ? "changes_requested" : "fail"),
             ...(result.typedFindings ? { typedFindings: result.typedFindings, reason: result.reason } : { findings }),
+            ...(result.execution ? { execution: result.execution } : {}),
             expectedSubject: {
                 taskId: binding.taskId,
                 repository: binding.repository,
@@ -1224,6 +1229,10 @@ async function recordWorkerResultAdmitted(options, result) {
                 worktreeId: resultCandidate.subject.worktreeId,
             },
             ...(findings.length > 0 ? { findings } : {}),
+            ...(result.execution ? {
+                execution: result.execution,
+                ...(issued.workerPackage.provenance.resourceId ? { resourceId: issued.workerPackage.provenance.resourceId } : {}),
+            } : {}),
             ...(summarizeWorkerEvidence(result) ? { evidence: summarizeWorkerEvidence(result) } : {}),
             ...(result.commitIds ? { workerCommitIds: result.commitIds } : {}),
             ...(result.diffId ? { workerDiffId: result.diffId } : {}),
@@ -1280,6 +1289,7 @@ export function renderWorkerRunResult(result) {
             ? ["Review findings:", ...result.result.reviewFindings.map((finding) => `  - ${finding}`)]
             : []),
         ...(result.result.typedFindings ? renderReviewFindings(result.result.typedFindings) : []),
+        ...(result.result.execution ? [renderWorkerExecution(result.result.execution, result.evidence.resourceId)] : []),
         ...renderSelfReport(result),
         `Next role: ${result.nextRole ?? "gate/done"}`,
         `Next action: ${result.nextAction}`,

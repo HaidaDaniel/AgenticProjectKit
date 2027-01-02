@@ -105,6 +105,77 @@ export function assertReviewFindingsVerdict(findings, result, label = "typedFind
         throw new Error(`${label} needs at least one blocking finding to request changes.`);
     }
 }
+export const WORKER_EXECUTION_PROTOCOL = "apk-worker-execution-v1";
+export const WORKER_FAILURES = ["timeout", "quota", "lost-reply", "unavailable", "other"];
+const WORKER_USAGE_FIELDS = ["inputTokens", "outputTokens", "durationMs", "costUsd"];
+export function parseWorkerExecution(value, status, label = "execution") {
+    const fail = (reason) => { throw new Error(`${label} ${reason}`); };
+    const fields = (raw, allowed, at) => {
+        if (!isRecord(raw) || Object.keys(raw).some((key) => !allowed.includes(key))) {
+            return fail(`${at}must be an object with only: ${allowed.join(", ")}.`);
+        }
+        return raw;
+    };
+    const raw = fields(value, ["protocol", "failure", "providerCall", "observed", "usage"], "");
+    if (raw.protocol !== WORKER_EXECUTION_PROTOCOL)
+        fail(`protocol must be ${WORKER_EXECUTION_PROTOCOL}.`);
+    const execution = { protocol: WORKER_EXECUTION_PROTOCOL };
+    if (raw.failure !== undefined) {
+        execution.failure = WORKER_FAILURES.find((kind) => kind === raw.failure)
+            ?? fail(`failure must be one of: ${WORKER_FAILURES.join(", ")}.`);
+        if (status !== "failed")
+            fail("failure requires status failed. Submit a real verdict without it.");
+    }
+    if (raw.providerCall !== undefined) {
+        execution.providerCall = raw.providerCall === "started" || raw.providerCall === "not-started"
+            ? raw.providerCall : fail("providerCall must be started or not-started. Omit it when unknown.");
+    }
+    if (raw.observed !== undefined) {
+        const observed = fields(raw.observed, ["provider", "model"], "observed ");
+        execution.observed = {};
+        for (const key of ["provider", "model"]) {
+            const item = observed[key];
+            if (item === undefined)
+                continue;
+            if (typeof item !== "string" || !item.trim() || item.length > 120 || /[\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}]/u.test(item)) {
+                fail(`observed.${key} must be one nonblank line of at most 120 characters.`);
+            }
+            else
+                execution.observed[key] = item;
+        }
+    }
+    if (raw.usage !== undefined) {
+        const usage = fields(raw.usage, WORKER_USAGE_FIELDS, "usage ");
+        execution.usage = {};
+        for (const key of WORKER_USAGE_FIELDS) {
+            const item = usage[key];
+            if (item === undefined)
+                continue;
+            if (typeof item !== "number" || !Number.isFinite(item) || item < 0 || item > Number.MAX_SAFE_INTEGER
+                || (key !== "costUsd" && !Number.isInteger(item))) {
+                fail(`usage.${key} must be a nonnegative ${key === "costUsd" ? "number" : "integer"}. Omit it when unknown.`);
+            }
+            else
+                execution.usage[key] = item;
+        }
+    }
+    return execution;
+}
+/** A review that broke down. It holds no verdict, but its budget use stands. */
+export function isTechnicalReviewFailure(record) {
+    return record.type === "review" && record.execution?.failure !== undefined;
+}
+export function renderWorkerExecution(execution, requested) {
+    const { failure, providerCall, observed, usage } = execution ?? {};
+    return [
+        `Resources: requested=${requested ?? "unspecified"}`,
+        `provider=${observed?.provider ?? "unknown"}`,
+        `model=${observed?.model ?? "unknown"}`,
+        `provider-call=${providerCall ?? "unknown"}`,
+        ...WORKER_USAGE_FIELDS.map((key) => `${key}=${usage?.[key] ?? "unknown"}`),
+        ...(failure ? [`technical-failure=${failure}`] : []),
+    ].join("; ") + " (reported by the caller)";
+}
 export const TASK_EVIDENCE_TYPES = [
     "automated-test",
     "ci",
@@ -409,6 +480,21 @@ export function normalizeEvidenceRecord(value, lineNumber) {
         reservedRunId: optionalText(value.reservedRunId, `${prefix}.reservedRunId`, issues, 120),
         reservedPackageHash: optionalText(value.reservedPackageHash, `${prefix}.reservedPackageHash`, issues, 120),
     };
+    if (value.execution !== undefined) {
+        const label = `${prefix}.execution`;
+        try {
+            if (!record.workerRole)
+                issues.push(`${label} is only allowed on worker results.`);
+            record.execution = parseWorkerExecution(value.execution, record.workerStatus, label);
+            if (record.execution.failure && record.result !== "fail")
+                issues.push(`${label}.failure requires a failed result.`);
+            if (record.execution.failure && value.typedFindings !== undefined)
+                issues.push(`${label}.failure cannot carry findings.`);
+        }
+        catch (error) {
+            issues.push(error instanceof Error ? error.message : String(error));
+        }
+    }
     if (value.typedFindings !== undefined) {
         const label = `${prefix}.typedFindings`;
         try {
@@ -707,6 +793,8 @@ export function renderTaskEvidence(records, taskId) {
         }
         if (record.typedFindings)
             lines.push(...renderReviewFindings(record.typedFindings, "    "));
+        if (record.execution)
+            lines.push(`    ${renderWorkerExecution(record.execution, record.resourceId)}`);
         if (record.type === "human-decision") {
             lines.push(`    Decision: ${record.decision}; actor=${record.actor}; resolves=${record.resolvedBlocker ?? "none"}; grant=${record.reviewBudgetGrant ?? 0}; trust-model=${record.trustModel}`);
         }

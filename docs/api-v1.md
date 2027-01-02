@@ -179,12 +179,53 @@ The evidence row stores the block in `typedFindings` and writes the usual
 strings to `findings`, as `[key] claim (location)`. A pass writes its
 advisory items there with the `advisory: ` prefix. Other verdicts write
 only blockers, which are the items the next fixer receives. A `fail`
-without blockers writes its reason. Older readers ignore the new field and
+without blockers writes its `work result` reason, and the standalone
+command has no reason to write. Older readers ignore the new field and
 see the same blockers. They do not see advisory items that accompany an
 objection. Text that would not fit the string form is refused, never
 shortened. Use one form per result. String findings work as before. The
 older v1 parser ignores `typedFindings`, so check that `work result --help`
 lists `--findings-json` before sending it.
+
+## Technical failures and resource use
+
+Any worker result submitted with `--result-json` may carry `execution`,
+which holds what the caller observed about the run.
+
+```json
+{
+  "protocol": "apk-worker-execution-v1",
+  "failure": "timeout",
+  "providerCall": "started",
+  "observed": { "provider": "example", "model": "large-model" },
+  "usage": { "inputTokens": 1200, "durationMs": 60000 }
+}
+```
+
+Every field except `protocol` is optional. Omit what was not observed.
+APK shows an omitted field as `unknown` and never as zero. It does not
+measure, estimate or verify any value. Usage also accepts `outputTokens`
+and `costUsd`. The requested resource comes from the issued package, so a
+different observed model stays visible beside it.
+
+`failure` is `timeout`, `quota`, `lost-reply`, `unavailable` or `other`. It
+requires status `failed`, a reason and no findings. On a review it means
+that no verdict was reached. The gate then asks for a fresh review instead
+of a fix, and an earlier objection stays in force. The run still uses one
+review pass and any scarce allowance. A `failed` review without the field
+remains an objection.
+
+`providerCall` is `started` or `not-started`. It does not change accounting.
+APK counts a scarce run when it activates the package, before any provider
+call. After a lost reply or during a quota wait, keep the run open and
+submit its real result when it arrives. Asking for the same run again is
+refused while it is active. Record a failure only when no verdict can
+arrive, because a settled run accepts no second result.
+
+Older readers ignore the field in stored evidence and treat the failed
+review as an objection, which is stricter. An older parser refuses
+`execution` on a completed review without recording anything. Submit the
+result there without the field.
 
 ## A strict worker cycle
 

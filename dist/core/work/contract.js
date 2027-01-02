@@ -1,5 +1,5 @@
 import { MAX_TASK_CONTRACT_UNITS, parseTaskContractSnapshot, taskContractSnapshot } from "../tasks/index.js";
-import { assertReviewFindingsVerdict, parseReviewFindings } from "../tasks/evidence.js";
+import { assertReviewFindingsVerdict, parseReviewFindings, parseWorkerExecution } from "../tasks/evidence.js";
 export const WORKER_PROTOCOL = "apk-worker-v1";
 export const WORKER_ROLES = ["implement", "review", "fix", "verify"];
 export const WORKER_STATUSES = ["completed", "failed", "changes_requested"];
@@ -326,9 +326,21 @@ function parseResult(value) {
             throw new WorkerContractError(error instanceof Error ? error.message : String(error));
         }
     }
+    if (raw.execution !== undefined) {
+        try {
+            result.execution = parseWorkerExecution(raw.execution, status, "worker result.execution");
+        }
+        catch (error) {
+            throw new WorkerContractError(error instanceof Error ? error.message : String(error));
+        }
+        if (result.execution.failure && (result.typedFindings || result.reviewFindings?.length
+            || result.evidence?.some((item) => item.type === "review"))) {
+            throw new WorkerContractError("worker result.execution.failure means no verdict was reached and cannot carry findings. Submit findings as changes_requested.");
+        }
+    }
     if (result.role === "review" && status === "completed") {
         const fields = new Set([
-            "protocol", "taskId", "role", "runId", "status", "commitIds", "diffId", "evidence", "reviewFindings", "typedFindings", "reason", "provenance",
+            "protocol", "taskId", "role", "runId", "status", "commitIds", "diffId", "evidence", "reviewFindings", "typedFindings", "execution", "reason", "provenance",
         ]);
         if (Object.keys(raw).some((field) => !fields.has(field))
             || result.evidence?.some((item) => item.type === "review" && item.result !== "pass")) {

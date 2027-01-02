@@ -41,6 +41,7 @@ import {
 } from "./index.js";
 import {
   compareTaskEvidenceFreshness,
+  isTechnicalReviewFailure,
   validCompletionExclusions,
   readTaskEvidenceWithSources,
   type TaskCompletionTimeSnapshot,
@@ -576,7 +577,8 @@ export function selectTaskReview(
 ): { selected?: TaskReviewAssessment; repair: boolean; ambiguous: boolean } {
   // Admission checks who owned the task at submission. A later handoff
   // must not erase an objection or let the new owner certify the repair.
-  const lineage = records.filter(({ agent, reviewer, result, subject: other }) =>
+  // A technical failure holds no verdict. It neither objects nor settles one.
+  const lineage = records.filter(record => !isTechnicalReviewFailure(record)).filter(({ agent, reviewer, result, subject: other }) =>
     reviewer === agent && (result !== "pass" || reviewer !== owner) && other.taskId === subject.taskId
     && other.repository === subject.repository
     && (other.baselineId === subject.baselineId
@@ -1530,7 +1532,11 @@ async function evaluateCompletionGateForCandidate(
         blockers.push("Linked review history is incomplete. Restore the missing review evidence.");
       }
     }
-    const prior = allReviewRecords.filter(row => row.result !== "pass" && row.gateEligible
+    for (const row of reviewRecords) {
+      if (!isTechnicalReviewFailure(row) || row.subject.candidateId !== subject.candidateId) continue;
+      diagnostics.push(`Review run ${row.runId} ended in a technical failure (${row.execution?.failure}) without a verdict. It used one review pass.`);
+    }
+    const prior = allReviewRecords.filter(row => row.result !== "pass" && !isTechnicalReviewFailure(row) && row.gateEligible
       && row.subject.taskId === subject.taskId && row.subject.repository === subject.repository
       && row.subject.baselineId !== subject.baselineId);
     if (prior.length) {

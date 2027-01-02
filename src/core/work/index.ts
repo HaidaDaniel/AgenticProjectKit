@@ -13,9 +13,11 @@ import { workerContextInputs, type WorkerContextInputs, type ContextBudgetDiagno
 import {
   appendTaskEvidence,
   compareTaskEvidenceFreshness,
+  isTechnicalReviewFailure,
   readTaskEvidence,
   readTaskEvidenceWithSources,
   renderReviewFindings,
+  renderWorkerExecution,
   TASK_EVIDENCE_PATH,
   type TaskEvidenceRecord,
 } from "../tasks/evidence.js";
@@ -479,7 +481,7 @@ async function nextWorkerRoleAfterResult(
   result: WorkerResult,
 ): Promise<WorkerRole | undefined> {
   if (result.runId.startsWith("work-cont-")) return resolveCanonicalWorkerRole(rootDirectory, taskDirectory, task);
-  if (result.status !== "completed") {
+  if (result.status !== "completed" && !(result.role === "review" && result.execution?.failure)) {
     return result.role === "review" ? "fix" : result.role;
   }
   return resolveCanonicalWorkerRole(rootDirectory, taskDirectory, task);
@@ -656,7 +658,7 @@ export async function resolveLatestHandoff(
   const current: Array<{ evidence: CurrentHandoffEvidence; time: number }> = [];
   for (const record of evidence.records) {
     const classified = classifyHandoffEvidence(record);
-    if (!classified) continue;
+    if (!classified || isTechnicalReviewFailure(record)) continue;
     if (classified.kind === "review") {
       if (!isGateEligibleEvidence(record, agents) || record.reviewer !== record.agent
         || (record.result === "pass" && (record.agent === task.owner || !reviewMeetsExplicitFloor(task, record.assuranceLevel)))) continue;
@@ -769,6 +771,10 @@ function workerNextAction(
 ): string {
   if (result.status !== "completed") {
     if (result.runId.startsWith("work-cont-")) return `Continuation spent. Inspect apk task continuation ${task.id}.`;
+    if (result.role === "review" && result.execution?.failure) {
+      return `No verdict was recorded and one review pass was used. Inspect the remaining budget with pnpm exec apk task gate ${task.id}`
+        + (nextRole === "review" ? `, then request a fresh review: pnpm exec apk work ${task.id} --owner <reviewer> --target ${target} --role review` : ".");
+    }
     if (result.role === "review") {
       return `Issue a fixer package with findings: pnpm exec apk work ${task.id} --owner <fixer> --target ${target} --role fix`;
     }
@@ -1429,6 +1435,7 @@ async function recordWorkerResultAdmitted(
       reviewRunId: binding.reviewRunId,
       outcome: (result.status === "completed" ? "pass" : result.status === "changes_requested" ? "changes_requested" : "fail") as TaskReviewOutcome,
       ...(result.typedFindings ? { typedFindings: result.typedFindings, reason: result.reason } : { findings }),
+      ...(result.execution ? { execution: result.execution } : {}),
       expectedSubject: {
         taskId: binding.taskId,
         repository: binding.repository,
@@ -1471,6 +1478,10 @@ async function recordWorkerResultAdmitted(
         worktreeId: resultCandidate.subject.worktreeId,
       },
       ...(findings.length > 0 ? { findings } : {}),
+      ...(result.execution ? {
+        execution: result.execution,
+        ...(issued.workerPackage.provenance.resourceId ? { resourceId: issued.workerPackage.provenance.resourceId } : {}),
+      } : {}),
       ...(summarizeWorkerEvidence(result) ? { evidence: summarizeWorkerEvidence(result) } : {}),
       ...(result.commitIds ? { workerCommitIds: result.commitIds } : {}),
       ...(result.diffId ? { workerDiffId: result.diffId } : {}),
@@ -1531,6 +1542,7 @@ export function renderWorkerRunResult(result: WorkerRunResult): string {
       ? ["Review findings:", ...result.result.reviewFindings.map((finding) => `  - ${finding}`)]
       : []),
     ...(result.result.typedFindings ? renderReviewFindings(result.result.typedFindings) : []),
+    ...(result.result.execution ? [renderWorkerExecution(result.result.execution, result.evidence.resourceId)] : []),
     ...renderSelfReport(result),
     `Next role: ${result.nextRole ?? "gate/done"}`,
     `Next action: ${result.nextAction}`,

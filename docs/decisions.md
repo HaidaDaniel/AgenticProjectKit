@@ -3650,7 +3650,18 @@ channel for a verdict.
 Task 0395 adds an optional `apk-review-findings-v1` block to review
 evidence. Gates, handoffs and older readers already depend on the string
 list, so APK derives those strings from the block and keeps both in one
-row. A row whose two forms disagree is invalid. Only in-scope blockers
+row. A row is invalid when its strings differ from those the block yields.
+A `fail` without blockers yields none, so its strings are not compared. Only in-scope blockers
 become strings on an objection, because every string there is work for the
 fixer. A repeat link is checked against earlier reviews of the same task
 and is otherwise informational. It cannot block, clear or widen a task.
+
+## ADR-0187 - A technical review failure is spending without a verdict
+
+Task 0396 adds an optional `apk-worker-execution-v1` block to worker
+results. A review that names a `failure` keeps the stored type `review` and
+result `fail`. Budget accounting therefore needs no exception, and older
+readers see an objection rather than missing history. Current readers leave
+the row out of verdict selection, repair handoffs and linked objections. It
+cannot approve, object or clear an objection. Resource values are caller
+reports. Absent values stay unknown and no value changes a limit.

@@ -32,6 +32,7 @@ import {
   renderReviewFindings,
   reviewFindingStrings,
   type ReviewFindings,
+  type WorkerExecution,
   type TaskEvidenceCandidateSubject,
   type TaskEvidenceRecord,
   type TaskEvidenceFreshness,
@@ -86,6 +87,7 @@ export interface TaskReviewOptions {
   findings?: readonly string[];
   /** Replaces `findings`. Every path parses it again before recording. */
   typedFindings?: unknown;
+  execution?: WorkerExecution;
   /** Reason from the reviewer. Recorded as the summary of typed findings. */
   reason?: string;
   implementationRunId?: string;
@@ -749,6 +751,7 @@ async function recordTaskReviewAdmitted(options: Parameters<typeof recordTaskRev
     resourceFamily,
     findings,
     ...(typed ? { typedFindings: typed } : {}),
+    ...(options.execution ? { execution: options.execution } : {}),
     summary: (typed && options.reason) || reviewSummary(options.outcome, findings),
   }, {
     conflictsWith: (record) => record.type === "review" && record.runId === runId,

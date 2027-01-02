@@ -1,5 +1,12 @@
 # Progress
 
+## Technical review failures for v0.6.15
+
+0395 passed independent review at `c9d999f` and reached stage at `bbbc22c`.
+0396 separates a [technical failure](api-v1.md#technical-failures-and-resource-use)
+from a review verdict and keeps its budget cost. Unreported resource values
+stay unknown.
+
 ## Typed review findings for v0.6.15
 
 0394 passed independent review at `1112217` and reached stage at `7b535ad`.

@@ -9782,6 +9782,184 @@ test("0395 typed findings keep 32 maximum blockers and leave string findings unc
   assert.throws(() => parseWorkerResult({ ...base, role: "fix", typedFindings }), /only accepted for review/);
 });
 
+test("0396 technical review failures use budget without becoming a verdict", { timeout: 240000 }, async () => {
+  await withTempDirectory(async cwd => {
+    await initGitRepo(cwd);
+    const id = "0001";
+    const git = async (...args: string[]) => (await execFileAsync("git", args, { cwd })).stdout.trim();
+    const call = async (code: number, ...args: string[]) => {
+      const reply = await runCli(args, cwd);
+      assert.equal(reply.exitCode, code, reply.stderr || reply.stdout);
+      return reply;
+    };
+    const json = async (code: number, ...args: string[]) => adapterJson((await call(code, ...args, "--json")).stdout);
+    const journal = async () => (await readFile(join(cwd, ".agentic/evidence.jsonl"), "utf8")).trim().split("\n");
+    await mkdir(join(cwd, ".tasks"));
+    await mkdir(join(cwd, ".agentic"), { recursive: true });
+    await writeFile(join(cwd, ".agentic/config.json"), JSON.stringify({
+      schemaVersion: 2, taskDirectory: ".tasks",
+      resources: {
+        models: [{ id: "big-model", roles: ["review"] }],
+        harnesses: [{ id: "big-harness", workerProtocols: ["apk-worker-v1"] }],
+        workers: [{ id: "scarce", modelId: "big-model", harnessId: "big-harness", location: "remote",
+          billingMode: "subscription", costClass: "scarce-frontier", availability: "available", capacity: 1, occupied: 0,
+          capabilities: { roles: ["review"], workerProtocols: ["apk-worker-v1"] } }],
+      },
+    }));
+    await writeFile(join(cwd, ".tasks/0001-worker.md"), buildTaskMarkdown(id, "Worker", "todo")
+      .replace("Risk: low", "Risk: high").replace("Tags: none", "Tags: review-independent")
+      .replace("- .tasks/0001-task.md", "- output.txt").replace("- pnpm test", "- grep -q hello output.txt"));
+    await git("add", ".tasks", ".agentic/config.json");
+    await git("commit", "-qm", "card");
+    for (const actor of ["writer", "inspector", "second"]) {
+      await call(0, "agent", "register", "--id", actor, "--platform", "codex", "--model", "fixture");
+    }
+    const work = (role: string, actor: string, ...rest: string[]) => ["work", id, "--role", role, "--owner", actor, "--target", "codex", ...rest];
+    const execution = (fields: object) => ({ protocol: "apk-worker-execution-v1", ...fields });
+    const result = (role: string, actor: string, runId: string, status: string, extra: object) => ["work", "result", id, "--owner", actor,
+      "--result-json", JSON.stringify({ protocol: "apk-worker-v1", taskId: id, role, runId, status, ...extra })];
+    const gate = async () => adapterJson((await runCli(["task", "gate", id, "--json"], cwd)).stdout);
+    const change = async (text: string, role: string) => {
+      const { runId } = await json(0, ...work(role, "writer"));
+      await writeFile(join(cwd, "output.txt"), text);
+      await git("add", "output.txt");
+      await git("commit", "-qm", "output");
+      const reply = await json(0, ...result(role, "writer", runId, "completed",
+        { execution: execution({ observed: { model: "small" }, usage: { outputTokens: 5 } }) }));
+      await call(0, "task", "verify", id, "--owner", "writer", "--profile", "all");
+      return reply;
+    };
+    const implemented = await change("hello\n", "implement");
+    assert.deepEqual(implemented.evidence.execution.usage, { outputTokens: 5 });
+    assert.equal(implemented.evidence.gateEligible, false);
+
+    // Activation alone spends the scarce run. A lost reply or a quota wait
+    // leaves it active, and asking again cannot buy a second one.
+    const scarce = (await json(0, ...work("review", "inspector", "--resource", "scarce"))).runId;
+    const active = await gate();
+    assert.equal(active.review.budget.passesUsed, 0);
+    assert.equal(active.review.budget.frontierRunsUsed, 1);
+    assert.equal(active.nextRole, "review");
+    await call(1, ...work("review", "inspector", "--resource", "scarce"));
+
+    // Nothing that looks like a verdict may travel with a failure.
+    const before = await journal();
+    const timeout = execution({ failure: "timeout", providerCall: "started" });
+    const finding = { protocol: "apk-review-findings-v1", items: [{ key: "a", severity: "blocking", scope: "in-scope", claim: "Bad." }] };
+    const refused: Array<[string, object, RegExp]> = [
+      ["completed", { execution: timeout }, /failure requires status failed/],
+      ["changes_requested", { reason: "x", execution: timeout }, /failure requires status failed/],
+      ["failed", { reason: "x", execution: timeout, reviewFindings: ["Bad."] }, /cannot carry findings/],
+      ["failed", { reason: "x", execution: timeout, typedFindings: finding }, /cannot carry findings/],
+      ["failed", { reason: "x", execution: timeout, evidence: [{ id: "a", type: "review", result: "pass" }] }, /cannot carry findings/],
+      ["failed", { reason: "x", execution: { ...timeout, failure: "slow" } }, /failure must be one of/],
+      ["failed", { reason: "x", execution: { ...timeout, retry: true } }, /only:/],
+      ["failed", { reason: "x", execution: { ...timeout, usage: { costUsd: -1 } } }, /nonnegative/],
+      ["failed", { reason: "x", execution: { ...timeout, usage: { inputTokens: "unknown" } } }, /Omit it when unknown/],
+      ["failed", { reason: "x", execution: { ...timeout, protocol: "apk-worker-execution-v2" } }, /protocol must be/],
+      ["failed", { reason: "x", execution: null }, /only:/],
+    ];
+    for (const [status, extra, expected] of refused) {
+      assert.match((await call(1, ...result("review", "inspector", scarce, status, extra))).stderr, expected);
+    }
+    assert.deepEqual(await journal(), before);
+
+    // The failure settles the run, keeps its cost and asks for a review, not a fix.
+    const failed = await json(1, ...result("review", "inspector", scarce, "failed", { reason: "No reply in time.", execution: timeout }));
+    assert.equal(failed.nextRole, "review");
+    assert.match(failed.nextAction, /No verdict was recorded and one review pass was used/);
+    assert.equal(failed.evidence.result, "fail");
+    assert.equal(failed.evidence.execution.usage, undefined);
+    const stored = (await call(0, "task", "evidence", id)).stdout;
+    assert.match(stored, /requested=scarce; provider=unknown; model=unknown; provider-call=started; inputTokens=unknown; .*costUsd=unknown; technical-failure=timeout/);
+    await call(1, ...result("review", "inspector", scarce, "completed", {}));
+    const after = await gate();
+    assert.equal(after.passed, false);
+    assert.equal(after.nextRole, "review");
+    assert.equal(after.reviewVerdict, null);
+    assert.equal(after.review.freshness, "missing");
+    assert.equal(after.review.budget.passesUsed, 1);
+    assert.equal(after.review.budget.frontierPassesUsed, 1);
+    assert.equal(after.review.budget.frontierRunsUsed, 1);
+    assert.match(after.diagnostics.join("\n"), /technical failure \(timeout\) without a verdict/);
+    await call(1, "done", id, "--owner", "writer");
+    assert.match((await call(1, ...work("review", "second", "--resource", "scarce"))).stderr, /Frontier/);
+
+    // A real rejection still goes to the fixer, and a later failure cannot hide it.
+    const rejecting = (await json(0, ...work("review", "inspector"))).runId;
+    const waiting = (await json(0, ...work("review", "second"))).runId;
+    const rejected = await json(1, ...result("review", "inspector", rejecting, "changes_requested", { reason: "Wrong text." }));
+    assert.equal(rejected.nextRole, "fix");
+    const quota = await json(1, ...result("review", "second", waiting, "failed",
+      { reason: "Quota wait ended.", execution: execution({ failure: "quota", providerCall: "not-started" }) }));
+    assert.equal(quota.nextRole, "fix");
+    assert.doesNotMatch(quota.nextAction, /request a fresh review/);
+    const objected = await gate();
+    assert.equal(objected.nextRole, "fix");
+    assert.equal(objected.reviewVerdict, "changes_requested");
+    assert.equal(objected.review.budget.passesUsed, 3);
+    const fixRun = adapterJson((await call(0, ...work("fix", "writer", "--json"))).stdout);
+    assert.equal(fixRun.workerPackage.handoff.fromRunId, rejecting);
+    assert.deepEqual(fixRun.workerPackage.handoff.findings, ["Wrong text."]);
+    await writeFile(join(cwd, "output.txt"), "hello again\n");
+    await git("add", "output.txt");
+    await git("commit", "-qm", "repair");
+    await call(0, ...result("fix", "writer", fixRun.runId, "completed", {}));
+    await call(0, "task", "verify", id, "--owner", "writer", "--profile", "all");
+
+    // Every attempt counts, so failures run into the ordinary ceiling.
+    const max = objected.review.budget.effectiveMaxReviewPasses;
+    for (let used = 3; used < max - 1; used += 1) {
+      const { runId } = await json(0, ...work("review", "inspector"));
+      await call(1, ...result("review", "inspector", runId, "failed", { reason: "Lost.", execution: execution({ failure: "lost-reply" }) }));
+    }
+    assert.equal((await gate()).review.budget.passesUsed, max - 1);
+    const last = (await json(0, ...work("review", "second"))).runId;
+    await call(1, ...result("review", "second", last, "failed", { reason: "Lost.", execution: execution({ failure: "other" }) }));
+    assert.equal((await gate()).review.budget.exhausted, true);
+    assert.match((await call(1, ...work("review", "inspector"))).stderr, /budget exhausted/i);
+    await call(1, "done", id, "--owner", "writer");
+  });
+});
+
+test("0396 a plain failed review keeps its v1 meaning and a pass may report usage", { timeout: 120000 }, async () => {
+  await withTempDirectory(async cwd => {
+    await initGitRepo(cwd);
+    const git = async (...args: string[]) => { await execFileAsync("git", args, { cwd }); };
+    const call = async (code: number, ...args: string[]) => {
+      const reply = await runCli(args, cwd);
+      assert.equal(reply.exitCode, code, reply.stderr || reply.stdout);
+      return reply.stdout;
+    };
+    await mkdir(join(cwd, ".tasks"));
+    await writeFile(join(cwd, ".tasks/0001-worker.md"), buildTaskMarkdown("0001", "Worker", "todo")
+      .replace("Risk: low", "Risk: medium").replace("Tags: none", "Tags: review-independent")
+      .replace("- .tasks/0001-task.md", "- output.txt").replace("- pnpm test", "- grep -q hello output.txt"));
+    await git("add", ".tasks");
+    await git("commit", "-qm", "card");
+    for (const actor of ["writer", "inspector"]) await call(0, "agent", "register", "--id", actor, "--platform", "codex", "--model", "fixture");
+    await call(0, "claim", "0001", "--owner", "writer");
+    await writeFile(join(cwd, "output.txt"), "hello\n");
+    await git("add", "output.txt");
+    await git("commit", "-qm", "output");
+    await call(0, "task", "verify", "0001", "--owner", "writer", "--profile", "all");
+    const review = async (code: number, status: string, extra: object) => {
+      const { runId } = adapterJson(await call(0, "work", "0001", "--role", "review", "--owner", "inspector", "--target", "codex", "--json"));
+      return adapterJson(await call(code, "work", "result", "0001", "--owner", "inspector", "--json", "--result-json",
+        JSON.stringify({ protocol: "apk-worker-v1", taskId: "0001", role: "review", runId, status, ...extra })));
+    };
+    const plain = await review(1, "failed", { reason: "Cannot approve this." });
+    assert.equal(plain.nextRole, "fix");
+    assert.equal(plain.evidence.execution, undefined);
+    assert.equal(adapterJson((await runCli(["task", "gate", "0001", "--json"], cwd)).stdout).nextRole, "fix");
+    const execution = { protocol: "apk-worker-execution-v1", observed: { provider: "example", model: "large" }, usage: { inputTokens: 10, costUsd: 0.25 } };
+    const passed = await review(0, "completed", { execution });
+    assert.deepEqual(passed.evidence.execution, execution);
+    await call(0, "task", "gate", "0001");
+    await call(0, "done", "0001", "--owner", "writer");
+  });
+});
+
 test("0521 public CLI consumer settles one review and fix cycle across fresh processes", { timeout: 180000 }, async () => {
   await withTempDirectory(async cwd => {
     await initGitRepo(cwd);

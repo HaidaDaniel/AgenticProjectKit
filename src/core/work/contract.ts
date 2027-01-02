@@ -1,7 +1,7 @@
 import type { TaskContextSelection } from "../docs/context.js";
 import { MAX_TASK_CONTRACT_UNITS, parseTaskContractSnapshot, taskContractSnapshot, type ProjectTask } from "../tasks/index.js";
 import type { ResourceCostClass } from "../resources/index.js";
-import { assertReviewFindingsVerdict, parseReviewFindings, type ReviewFindings } from "../tasks/evidence.js";
+import { assertReviewFindingsVerdict, parseReviewFindings, parseWorkerExecution, type ReviewFindings, type WorkerExecution } from "../tasks/evidence.js";
 
 export const WORKER_PROTOCOL = "apk-worker-v1" as const;
 
@@ -121,6 +121,8 @@ export interface WorkerResult {
   reviewFindings?: string[];
   /** Opt-in replacement for reviewFindings on review results. Never both. */
   typedFindings?: ReviewFindings;
+  /** Optional caller observations about the run. They earn no credit. */
+  execution?: WorkerExecution;
   reason?: string;
   /** Opt-in for implement and fix. Absent from packages, evidence and handoffs. */
   selfReport?: WorkerSelfReport;
@@ -468,9 +470,20 @@ function parseResult(value: unknown): WorkerResult {
       throw new WorkerContractError(error instanceof Error ? error.message : String(error));
     }
   }
+  if (raw.execution !== undefined) {
+    try {
+      result.execution = parseWorkerExecution(raw.execution, status, "worker result.execution");
+    } catch (error: unknown) {
+      throw new WorkerContractError(error instanceof Error ? error.message : String(error));
+    }
+    if (result.execution.failure && (result.typedFindings || result.reviewFindings?.length
+      || result.evidence?.some((item) => item.type === "review"))) {
+      throw new WorkerContractError("worker result.execution.failure means no verdict was reached and cannot carry findings. Submit findings as changes_requested.");
+    }
+  }
   if (result.role === "review" && status === "completed") {
     const fields = new Set<keyof WorkerResult>([
-      "protocol", "taskId", "role", "runId", "status", "commitIds", "diffId", "evidence", "reviewFindings", "typedFindings", "reason", "provenance",
+      "protocol", "taskId", "role", "runId", "status", "commitIds", "diffId", "evidence", "reviewFindings", "typedFindings", "execution", "reason", "provenance",
     ]);
     if (Object.keys(raw).some((field) => !fields.has(field as keyof WorkerResult))
       || result.evidence?.some((item) => item.type === "review" && item.result !== "pass")) {

@@ -1338,6 +1338,14 @@ it in evidence without sending it to the fixer. Reuse the key when a defect
 returns and name the earlier review run in `repeats`. The current review
 still decides its severity.
 
+## Technical review failures
+
+A reviewer process can stop without a verdict. Record that with a
+[`failure`](api-v1.md#technical-failures-and-resource-use) on the failed
+result. The task then needs a fresh review rather than a fix. The attempt
+counts against the same review and scarce limits as any other, so a failing
+provider cannot be retried without end. APK starts no retry itself.
+
 ## One repair after ten objections
 
 The project owner can separately authorize one repair and one independent

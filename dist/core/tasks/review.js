@@ -537,6 +537,7 @@ async function recordTaskReviewAdmitted(options) {
         resourceFamily,
         findings,
         ...(typed ? { typedFindings: typed } : {}),
+        ...(options.execution ? { execution: options.execution } : {}),
         summary: (typed && options.reason) || reviewSummary(options.outcome, findings),
     }, {
         conflictsWith: (record) => record.type === "review" && record.runId === runId,

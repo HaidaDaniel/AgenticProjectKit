@@ -60,6 +60,15 @@ pre-existing note stayed in evidence. A pass with a blocker was refused by
 both result commands, and a stored pass edited to contain one was refused
 on reading. Legacy string findings parsed unchanged.
 
+## Technical failures for 0396
+
+Synthetic callers submitted a timeout, a quota wait, lost replies and a real
+rejection through the [public CLI](api-v1.md#technical-failures-and-resource-use).
+An activated scarce run counted before any result and could not be issued
+twice. Each failure used one pass and returned the task to review. The
+rejection still went to the fixer when a failure followed it. Repeated
+failures reached the ordinary review ceiling. No provider was called.
+
 ## Local freeze
 
 The [v0.6.8 candidate](releases/v0.6.8.md) retains the reviewed 0431
