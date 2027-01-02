@@ -9094,3 +9094,22 @@ test("0520 explicit independent review from inspection through worker repair and
     assert.equal(receipt.review.status, "pass");
   });
 });
+
+test("0537 capacity cleanup requires a specific target and excludes single-workspace operations", async () => {
+  await withTempDirectory(async directory => {
+    await initGitRepo(directory);
+    const args = ["workspaces", "cleanup", "--at-capacity"];
+    for (const rest of [[], ["ws-one"], ["--rollback"], ["--apply", "--apply"], ["--expect-proof", "a".repeat(64)]]) {
+      const result = await runCli([...args, ...(rest.length ? ["--target", "master"] : []), ...rest], directory);
+      assert.equal(result.exitCode, 1);
+    }
+    const target = (await execFileAsync("git", ["branch", "--show-current"], { cwd: directory })).stdout.trim();
+    const result = await runCli([...args, "--target", target, "--local-reboot", "--json"], directory);
+    assert.equal(result.exitCode, 0, result.stderr);
+    const data = JSON.parse(result.stdout);
+    assert.equal(data.apply, false);
+    assert.equal(data.before, 1);
+    assert.equal(data.after, 1);
+    assert.deepEqual(data.steps, []);
+  });
+});

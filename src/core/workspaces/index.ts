@@ -19,7 +19,7 @@ import { classifyLifecycleRemoval, publishLifecycleRemovalIntent, readLifecycleR
 import { readTaskRecoveries } from "../tasks/claim-recovery.js";
 import { readTaskEvidenceWithSources } from "../tasks/evidence.js";
 import { readTaskReconciliations } from "../tasks/reconciliation.js";
-import { inspectVerificationGuardians, parseVerificationGuardianJournal, VERIFICATION_PROCESS_RECEIPTS } from "../tasks/verification-processes.js";
+import { inspectVerificationGuardians, inspectVerificationReboot, parseVerificationGuardianJournal, VERIFICATION_PROCESS_RECEIPTS } from "../tasks/verification-processes.js";
 import { conditionalDependencyBlockers, evaluateTaskCompletionGate, evaluateTaskDependencyAdmission, findTaskFile, loadTaskFile, readMergedTaskBaselineHistory, readTaskBaseline, readTaskBaselineDiagnostics, type ProjectTask, type TaskState } from "../tasks/index.js";
 import { normalizeVerificationRunRecord, readPreservationVerificationRuns, readVerificationRunRecords, VERIFICATION_RUNS_PATH } from "../tasks/verification-runs.js";
 import { withLocalMutationLock } from "../tasks/lock.js";
@@ -1115,6 +1115,7 @@ export async function assessWorkspaceCleanup(
     reservationContext?: ReservationContext;
     /** Preview/apply validate preservation; inventory reports it unverified. */
     verifyPreservation?: boolean;
+    localReboot?: boolean;
   } = {},
 ): Promise<SafetyAssessment> {
   const repoRoot = options.repoRoot ?? await resolveRepositoryRoot(rootDirectory);
@@ -1214,7 +1215,7 @@ export async function assessWorkspaceCleanup(
     // other checkouts is repeated (bounded); persistent churn still holds.
     for (let attempt = 1; ; attempt += 1) {
       try {
-        const preview = await preserveWorkspaceLifecycleUnlocked({ rootDirectory: repoRoot, id: record.id }, false);
+        const preview = await preserveWorkspaceLifecycleUnlocked({ rootDirectory: repoRoot, id: record.id }, false, false, options.localReboot);
         const managed = taskRoot === record.worktreePath;
         if (!managed && preview.files.some(entry => /\/(?:task-baselines|evidence)\.jsonl$/.test(entry.path))) {
           throw new WorkspaceSafetyError("The managed checkout has lifecycle journals but no readable task card.");
@@ -1550,7 +1551,7 @@ async function createWorkspaceLocked(
   // that would leave lifecycle coverage incomplete is refused up front.
   const live = canonical.worktrees.filter((entry) => !entry.bare && !entry.prunable).length;
   if (live + 1 > MAX_LIFECYCLE_WORKTREES) {
-    throw new WorkspaceSafetyError(`Refusing a new workspace: the repository already has ${live} live worktrees and lifecycle coverage is bounded at ${MAX_LIFECYCLE_WORKTREES}. Clean up integrated workspaces first (apk workspaces list, then apk workspaces cleanup <id> --apply).`);
+    throw new WorkspaceSafetyError(`Refusing a new workspace: the repository already has ${live} live worktrees and lifecycle coverage is bounded at ${MAX_LIFECYCLE_WORKTREES}. Preview integrated workspaces first (apk workspaces cleanup --at-capacity --target <local-branch>).`);
   }
 
   const taskPath = await findTaskFile(options.rootDirectory, options.taskId, taskDirectory);
@@ -3026,7 +3027,7 @@ export interface PreserveWorkspaceLifecycleOptions {
   apply?: boolean;
 }
 
-async function preserveWorkspaceLifecycleUnlocked(options: PreserveWorkspaceLifecycleOptions, apply: boolean, manual = false) {
+async function preserveWorkspaceLifecycleUnlocked(options: PreserveWorkspaceLifecycleOptions, apply: boolean, manual = false, localReboot = false) {
     const canonical = await canonicalContext(options.rootDirectory);
     const record = await readWorkspaceRecord(canonical.primaryRoot, options.id);
     if (record.id !== options.id) throw new WorkspaceSafetyError("Requested preservation source differs from its canonical workspace record.");
@@ -3054,9 +3055,12 @@ async function preserveWorkspaceLifecycleUnlocked(options: PreserveWorkspaceLife
     const before = await captureLifecycleSource(workspace, source, (path) => observeLifecycleInput(discovery, path));
     const runs = await validateRemovalSources(canonical.primaryRoot, workspace, discovery);
     const started = runs.filter((entry) => entry.event === "started");
-    const terminal = new Set(runs.filter((entry) => entry.event === "terminal").map((entry) => entry.runId));
+    const terminal = new Map(runs.filter(entry => entry.event === "terminal").map(entry => [entry.runId, entry]));
     if (started.some((entry) => !terminal.has(entry.runId))) {
       throw new WorkspaceSafetyError("Selected workspace has an unsettled verification run; inspect its recovery before preserving.");
+    }
+    if (localReboot && new Set(started.map(entry => entry.runId)).size !== started.length) {
+      throw new WorkspaceSafetyError("Repeated verification start prevents local reboot inspection.");
     }
     const receipts = new Map<string, ReturnType<typeof parseVerificationGuardianJournal>>();
     for (const file of before.files.filter((file) => file.path.startsWith(`${VERIFICATION_PROCESS_RECEIPTS}/`))) {
@@ -3078,7 +3082,17 @@ async function preserveWorkspaceLifecycleUnlocked(options: PreserveWorkspaceLife
       if (!entry.linuxGuarded && receipt.processes.length > 0) {
         throw new WorkspaceSafetyError("Guardian receipt has process records but the verification run was not recorded as guarded.");
       }
-      const blocked = await inspectVerificationGuardians(workspace, entry.runId, true);
+      let blocked = await inspectVerificationGuardians(workspace, entry.runId, true);
+      const end = terminal.get(entry.runId);
+      if (blocked && localReboot && entry.linuxGuarded && end?.endTime && end.time === end.endTime
+        && runs.indexOf(entry) < runs.indexOf(end) && entry.owner === end.owner
+        && entry.agent && entry.checkout && entry.agent.id === entry.owner
+        && JSON.stringify(entry.process) === JSON.stringify(end.process)
+        && JSON.stringify(entry.agent) === JSON.stringify(end.agent)
+        && JSON.stringify(entry.checkout) === JSON.stringify(end.checkout)
+        && (end.outcome === "pass" || end.outcome === "fail") && !end.settledByRunId) {
+        blocked = await inspectVerificationReboot(workspace, entry.runId, entry.time, entry.process, end.endTime);
+      }
       if (blocked) throw new WorkspaceSafetyError("Verification guardian receipts or local process state could not be safely validated; inspect recovery first.");
     }
     // A crash may leave the durable header just before started publication.
@@ -3138,6 +3152,119 @@ async function preserveWorkspaceLifecycleBudgeted(options: PreserveWorkspaceLife
   ));
 }
 
+interface ReclaimGuard {
+  registrations: GitWorktreeEntry[];
+  target: { ref: string; tip: string };
+  localReboot: boolean;
+}
+
+async function checkReclaimTarget(canonical: CanonicalWorkspaceContext, guard: ReclaimGuard) {
+  const target = canonical.worktrees.find(w => w.branch === "refs/heads/" + guard.target.ref);
+  if (JSON.stringify(canonical.worktrees) !== JSON.stringify(guard.registrations)
+    || !target || target.head !== guard.target.tip || target.prunable || target.locked
+    || await git(target.path, ["--no-optional-locks", "status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none"])) {
+    throw new WorkspaceSafetyError("Reclaim requires unchanged registrations and a clean, checked-out integration target.");
+  }
+}
+
+/** A bounded pass over one observed generation. No retry of uncertain effects. */
+export async function reclaimWorkspaces(options: {
+  rootDirectory: string; target: string; apply?: boolean; localReboot?: boolean;
+}) {
+  const root = await realpath(options.rootDirectory);
+  const initial = await listCommonGitWorktreeInventory(root);
+  if (initial.primary.path !== root || !options.target) {
+    throw new WorkspaceSafetyError("Reclaim requires the primary checkout and a named integration target.");
+  }
+  const { live, operatingLimit, recoveryLimit, pendingCleanup: pending } = initial.capacity;
+  if (!initial.complete || !live || live > recoveryLimit || pending !== null) {
+    throw new WorkspaceSafetyError("Reclaim requires complete inventory within recovery limits and no pending removal.");
+  }
+  const goal = operatingLimit - 8;
+  const target = await resolveCleanupTarget(root, options.target);
+  const steps: { id: string; taskId: string; status: "eligible" | "removed" | "held"; reason?: string; proof?: CleanupProof }[] = [];
+  const result = { protocol: "apk-workspace-reclaim-v1", target, apply: !!options.apply, before: live, after: live as number | null,
+    operatingLimit, goal, steps, stopped: null as string | null };
+  if (live < operatingLimit) return result;
+
+  const canonical = await canonicalContext(root);
+  const guard = { target, registrations: [...canonical.worktrees], localReboot: !!options.localReboot };
+  if (guard.registrations.filter(w => !w.bare && !w.prunable).length !== live) {
+    throw new WorkspaceSafetyError("Capacity changed during inventory. Refresh before reclaiming.");
+  }
+  await checkReclaimTarget(canonical, guard);
+  const candidates = [];
+  for (const entry of initial.entries) {
+    if (entry.state !== "managed" || entry.ownership !== "proved" || !entry.workspaceId || !entry.head) continue;
+    const record = await readWorkspaceRecord(root, entry.workspaceId);
+    const registration = findWorktreeEntry(guard.registrations, record.worktreePath);
+    if (registration?.head !== entry.head || entry.worktreeId !== record.worktreeId
+      || entry.branch !== registration.branch || entry.taskId !== record.taskId) {
+      throw new WorkspaceSafetyError("Workspace identity changed during inventory.");
+    }
+    const created = Date.parse(record.createdAt);
+    const committed = 1000 * Number((await git(root, ["show", "-s", "--format=%ct", entry.head])).trim());
+    const ageFrom = Math.max(created, committed);
+    if (!Number.isSafeInteger(ageFrom) || !committed || new Date(created).toISOString() !== record.createdAt
+      || ageFrom > Date.now() - 86_400_000) {
+      steps.push({ id: record.id, taskId: record.taskId, status: "held", reason: "Recent or unknown age." });
+      continue;
+    }
+    candidates.push({ record, ageFrom, registration });
+  }
+  candidates.sort((a, b) => a.ageFrom - b.ageFrom || a.record.id.localeCompare(b.record.id));
+  let projected = live;
+  for (const { record, registration } of candidates) {
+    if (projected <= goal) break;
+    const { id, taskId } = record;
+    const request = { rootDirectory: root, id, target: target.ref };
+    try {
+      const current = await canonicalContext(root);
+      await checkReclaimTarget(current, guard);
+      if (await pendingCleanup(current.commonDir) !== null) throw new WorkspaceSafetyError("Removal pending.");
+      let preview;
+      try {
+        preview = await withLifecycleRecoveryBudget(() => removeWorkspaceBudgeted(request, guard));
+      } catch (error) {
+        if (!(error instanceof WorkspaceSafetyError) || !error.message.startsWith("Refusing to remove workspace ")) throw error;
+        steps.push({ id, taskId, status: "held", reason: error.message.slice(0, 360) });
+        continue;
+      }
+      const { proof } = preview;
+      if (!proof || proof.mode !== "verified" || !proof.receipt || !proof.candidate
+        || proof.target.tip !== target.tip || proof.lifecycleTip !== registration.head
+        || JSON.stringify(preview.record) !== JSON.stringify(record)) {
+        steps.push({ id, taskId, status: "held", reason: "No matching verified completion." });
+        continue;
+      }
+      if (options.apply) {
+        const applied = await withLifecycleRecoveryBudget(() => removeWorkspaceBudgeted({
+          ...request, apply: true, expectedProof: proof.digest,
+        }, guard));
+        if (!applied.removed) throw new WorkspaceSafetyError("Removal not confirmed.");
+        guard.registrations = guard.registrations.filter(w => w !== registration);
+      }
+      steps.push({ id, taskId, status: options.apply ? "removed" : "eligible", proof });
+      projected--;
+    } catch (error) {
+      result.stopped = error instanceof WorkspaceSafetyError ? error.message : "Reclaim interrupted. Inspect inventory before retry.";
+      break;
+    }
+  }
+  result.after = null;
+  try {
+    const final = await listCommonGitWorktreeInventory(root);
+    result.after = final.capacity.live;
+    if (final.capacity.pendingCleanup !== null || result.after !== (options.apply ? projected : live)) {
+      result.stopped ??= "Registration or removal state changed. Inspect inventory before retry.";
+    }
+    await checkReclaimTarget(await canonicalContext(root), guard);
+  } catch {
+    result.stopped ??= "Could not confirm final inventory and target. Inspect before retry.";
+  }
+  return result;
+}
+
 export async function removeWorkspace(options: RemoveWorkspaceOptions): Promise<RemoveWorkspaceResult> {
   // Preview is strictly read-only: it must not create the workspace record
   // directory, acquire a mutation lock, or touch Git administration.
@@ -3145,8 +3272,8 @@ export async function removeWorkspace(options: RemoveWorkspaceOptions): Promise<
   return withLifecycleRecoveryBudget(() => removeWorkspaceBudgeted(options));
 }
 
-async function removeWorkspaceBudgeted(options: RemoveWorkspaceOptions): Promise<RemoveWorkspaceResult> {
-  if (!options.apply) return removeWorkspaceLocked(options);
+async function removeWorkspaceBudgeted(options: RemoveWorkspaceOptions, batch?: ReclaimGuard): Promise<RemoveWorkspaceResult> {
+  if (!options.apply) return removeWorkspaceLocked(options, undefined, batch);
   // Cleanups serialize on the workspace lock and on the task's common lock.
   // The repository-wide publication guard is taken only for the instant the
   // target checkout is sealed; unrelated checkouts keep publishing.
@@ -3154,12 +3281,13 @@ async function removeWorkspaceBudgeted(options: RemoveWorkspaceOptions): Promise
     const canonical = await canonicalContext(options.rootDirectory);
     const record = await readWorkspaceRecord(canonical.primaryRoot, options.id);
     return withCommonTaskLock(canonical.primaryRoot, record.taskId, "workspace cleanup", () => (
-      withLifecycleAdmission(canonical.primaryRoot, () => removeWorkspaceLocked(options, record.taskId))
+      withLifecycleAdmission(canonical.primaryRoot, () => removeWorkspaceLocked(options, record.taskId, batch))
     ));
   });
 }
 
 interface RemovalContext {
+  batch?: ReclaimGuard;
   options: RemoveWorkspaceOptions;
   canonical: CanonicalWorkspaceContext;
   record: WorkspaceRecord;
@@ -3168,7 +3296,7 @@ interface RemovalContext {
   assessmentOptions: NonNullable<Parameters<typeof assessWorkspaceCleanup>[2]>;
 }
 
-async function removeWorkspaceLocked(options: RemoveWorkspaceOptions, expectedTaskId?: string): Promise<RemoveWorkspaceResult> {
+async function removeWorkspaceLocked(options: RemoveWorkspaceOptions, expectedTaskId?: string, batch?: ReclaimGuard): Promise<RemoveWorkspaceResult> {
   const canonical = await canonicalContext(options.rootDirectory);
   const recordsRoot = canonical.primaryRoot;
   const record = await readWorkspaceRecord(recordsRoot, options.id);
@@ -3178,10 +3306,11 @@ async function removeWorkspaceLocked(options: RemoveWorkspaceOptions, expectedTa
   const binding = createHash("sha256").update(JSON.stringify(record)).digest("hex");
   const taskRoot = await resolveTaskRoot(record, canonical.primaryRoot, options.rootDirectory);
   const context: RemovalContext = {
-    options, canonical, record, binding, taskRoot,
+    options, canonical, record, binding, taskRoot, batch,
     assessmentOptions: {
       repoRoot: canonical.primaryRoot,
       requestedId: options.id,
+      localReboot: batch?.localReboot,
       ...(options.target ? { target: options.target } : {}),
       repositoryIds: canonical.repositoryIds,
       taskRootDirectory: taskRoot,
@@ -3189,6 +3318,7 @@ async function removeWorkspaceLocked(options: RemoveWorkspaceOptions, expectedTa
     },
   };
   const pending = await readLifecycleRemovalIntent(canonical.commonDir);
+  if (batch && pending) throw new WorkspaceSafetyError("Reclaim cannot resume pending removal.");
   if (pending && pending.workspaceId !== record.id) {
     const state = await classifyLifecycleRemoval(pending);
     throw new WorkspaceSafetyError(`Workspace ${pending.workspaceId} has a pending removal (${state.state}); next: ${state.next}. Cleanups run one at a time.`);
@@ -3202,6 +3332,10 @@ async function removeWorkspaceLocked(options: RemoveWorkspaceOptions, expectedTa
   const assessment = await assessWorkspaceCleanup(taskRoot, record, { ...context.assessmentOptions, gitWorktrees: canonical.worktrees });
   if (!assessment.safeToCleanup) {
     throw new WorkspaceSafetyError(`Refusing to remove workspace ${record.id}: ${assessment.reason}`);
+  }
+  if (batch && options.apply) {
+    await checkReclaimTarget(await canonicalContext(recordsRoot), batch);
+    if (assessment.proof?.mode !== "verified" || !options.expectedProof) throw new WorkspaceSafetyError("Missing batch proof.");
   }
   if (options.expectedProof !== undefined && options.expectedProof !== assessment.proof?.digest) {
     throw new WorkspaceSafetyError("Cleanup preview changed. Refresh the retention proof before apply.");
@@ -3484,7 +3618,7 @@ async function continueRemoval(context: RemovalContext, sealed: LifecycleRemoval
     // read that observed their appends is repeated (bounded), never trusted.
     for (let attempt = 0; attempt < PRESERVATION_ATTEMPTS && !preservation; attempt += 1) {
       try {
-        preservation = await preserveWorkspaceLifecycleUnlocked({ rootDirectory: canonical.primaryRoot, id: record.id }, true);
+        preservation = await preserveWorkspaceLifecycleUnlocked({ rootDirectory: canonical.primaryRoot, id: record.id }, true, false, context.batch?.localReboot);
       } catch (error: unknown) {
         failure = error;
         if (!(error instanceof WorkspaceSafetyError) || !CONCURRENT_PRESERVATION_CHANGE.test(error.message)) break;
@@ -3548,6 +3682,7 @@ async function proveNativeRemovalAdmission(
   const { canonical, record } = context;
   const authority = await assertRemovalSettlementAuthority(context, intent);
   const current = await canonicalContext(canonical.primaryRoot);
+  if (context.batch) await checkReclaimTarget(current, context.batch);
   const registration = findWorktreeEntry(current.worktrees, record.worktreePath);
   const generation = await lstat(record.worktreePath, { bigint: true });
   if (current.commonDir !== canonical.commonDir || registration?.head !== intent.head

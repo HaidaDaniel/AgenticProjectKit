@@ -6,6 +6,7 @@ import {
   listCommonGitWorktreeInventory,
   listWorkspaceStatuses,
   removeWorkspace,
+  reclaimWorkspaces,
   preserveWorkspaceLifecycle,
   renderCreateWorkspaceResult,
   renderRemoveWorkspaceResult,
@@ -27,6 +28,7 @@ const WORKSPACES_HELP_TEXT = [
   "  apk workspaces inventory [--json] [--paths]",
   "  apk workspaces adopt <workspace-id> --task <task-id> --owner <agent-id> --actor <operator-id> [--authorization <sha256>] [--apply] [--json]",
   "  apk workspaces preserve <workspace-id> [--apply] [--json]",
+  "  apk workspaces cleanup --at-capacity --target <local-branch> [--local-reboot] [--apply] [--json]",
   "  apk workspaces cleanup <workspace-id> [--apply [--rollback] [--expect-proof <digest>]] [--target <local-branch>] [--json]",
   "",
   "Safe Git worktree lifecycle for parallel top-level workers.",
@@ -39,6 +41,8 @@ const WORKSPACES_HELP_TEXT = [
   "--resource requires --run and must equal the canonical session resource exactly; omit it to inherit the canonical resource.",
   "Preserve previews or publishes an immutable lifecycle snapshot without authorizing cleanup.",
   "Use --expect-proof <digest> with cleanup --apply to require the same preview inputs.",
+  "At capacity preview the oldest verified workspaces first. Authorized --apply aims for eight free slots.",
+  "Use --local-reboot only for settled checks on the same Linux host with a trusted persistent system journal.",
   "Inventory reports live Git slots, capacity limits and pending cleanup. Counts alone never establish eligibility.",
   "Cleanup is dry-run and read-only by default; --apply removes only an exact APK-owned worktree after terminal task proof, retained candidate and integration into a named local target branch (default: the primary checkout's current branch).",
   "APK never deletes a repository root, foreign/user worktree, dirty worktree, unmarked path, branch ref or unrelated Git registration, and never runs a global prune.",
@@ -275,6 +279,25 @@ async function runPreserve(argv: string[]): Promise<number> {
 }
 
 async function runCleanup(argv: string[]): Promise<number> {
+  if (argv.includes("--at-capacity")) {
+    rejectUnknown(argv, ["--at-capacity", "--apply", "--target", "--local-reboot", "--json"]);
+    const target = parseFlag(argv, "--target");
+    if (!target || positionalArgs(argv, ["--target"]).length || new Set(argv).size !== argv.length) {
+      throw new Error("Capacity cleanup requires one --target <local-branch> and no workspace id or duplicate options.");
+    }
+    const result = await reclaimWorkspaces({
+      rootDirectory: resolve(process.cwd()), target,
+      apply: argv.includes("--apply"), localReboot: argv.includes("--local-reboot"),
+    });
+    if (argv.includes("--json")) console.log(JSON.stringify(result, null, 2));
+    else console.log([
+      result.apply ? "Authorized capacity cleanup" : "Capacity preview (read-only)",
+      ...result.steps.map(step => [step.id, step.taskId, step.status, step.reason].filter(Boolean).join(" ")),
+      `Live worktrees: ${result.before} -> ${result.after ?? "unknown"} (goal ${result.goal})`,
+      result.stopped,
+    ].filter(Boolean).join("\n"));
+    return result.stopped || (result.apply && (result.after === null || result.after >= result.operatingLimit)) ? 1 : 0;
+  }
   rejectUnknown(argv, ["--apply", "--rollback", "--target", "--expect-proof", "--json"]);
   const positional = positionalArgs(argv, ["--target", "--expect-proof"]);
   const expectedProof = parseFlag(argv, "--expect-proof");

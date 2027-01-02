@@ -177,6 +177,17 @@ the full `proof.digest` from this preview. A mismatch stops the operation.
 Existing `--apply` still validates current inputs. A pending operation reports
 `pending` and its next action. Stale metadata retirement has no checkout proof.
 
+`workspaces cleanup --at-capacity --target <local-branch> [--local-reboot] [--apply] [--json]`
+runs from the primary checkout. It previews a batch only at 32 through
+128 live registrations. With standing batch authority and no outstanding
+use, an agent can apply the batch in one invocation. Each removal consumes
+a fresh individual proof. The target must stay clean and checked out.
+See [batch recovery](guides/restart-inspection.md#recover-capacity-in-one-batch)
+before using the Linux option. JSON reports observed counts, the goal,
+steps, proofs, holds and any stop reason. Preview does not change the
+reported live count. A stopped batch or an application still at capacity
+exits nonzero. Inspect fresh inventory even on a partial result.
+
 When `workspaces create` succeeds for a task that already holds a shared reservation, the reservation is atomically handed to the new checkout so that checkout can claim and transition the task. The creator checkout is fenced out. See [task-system.md](task-system.md) and ADR-0115.
 
 Structured task verification may use `apkOperation` with `lint`, `doctor`, `sync-check`, or `status` for a local read-only APK self-check. This resolves the currently running repository APK implementation and records its package/version identity; use an ordinary explicit shell command for host-project tools or mutating APK commands such as `audit`.

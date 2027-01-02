@@ -1,5 +1,5 @@
 import { classifyDuplicateTaskCompletions } from "./claim-recovery.js";
-import { prepareWorkspace, preserveWorkspaceLifecycle, removeWorkspace } from "../workspaces/index.js";
+import { prepareWorkspace, preserveWorkspaceLifecycle, reclaimWorkspaces, removeWorkspace } from "../workspaces/index.js";
 import { publishLifecycleRemovalIntent, readLifecycleRemovalIntent } from "../repository/lifecycle-removal.js";
 import { recordTaskReview } from "./review.js";
 import assert from "node:assert/strict";
@@ -1459,22 +1459,26 @@ async function retirementFixture(root: string) {
   await setupRepository(root);
   await appendFile(join(root, ".git/info/exclude"), "\n.agentic/\n.apk-workspaces/\n");
   await registerAgent(root, { id: "reviewer", developer: "bob", platform: "generic", model: "fixture" });
-  const card = ".tasks/0007-scoped-task.md";
+  return integratedTask(root, "0007");
+}
+
+async function integratedTask(root: string, id: string) {
+  const card = `.tasks/${id}-scoped-task.md`;
   await writeTaskFile(join(root, card), {
-    ...fixtureTask("0007", "Scoped Task"), risk: "high",
+    ...fixtureTask(id, "Scoped Task"), risk: "high",
     verification: [{ id: "check", type: "automated", required: true, environment: "local",
       profile: "report", command: "true", evidenceRef: "README.md" }],
   });
   await git(root, "add", "--", card);
   await git(root, "commit", "-qm", "require review");
-  const prepared = await prepareWorkspace({ rootDirectory: root, taskId: "0007", owner: "agent-a", name: "retire" });
+  const prepared = await prepareWorkspace({ rootDirectory: root, taskId: id, owner: "agent-a", name: "retire" + id });
   const workspace = prepared.checkoutPath;
-  const source = "src/core/tasks/example.ts";
+  const source = id === "0007" ? "src/core/tasks/example.ts" : `src/core/tasks/${id}.ts`;
   await mkdir(dirname(join(workspace, source)), { recursive: true });
   await writeFile(join(workspace, source), "export {};\n");
   await git(workspace, "add", "--", source, card);
   await git(workspace, "commit", "-qm", "candidate");
-  const task = { rootDirectory: workspace, taskDirectory: ".tasks", taskId: "0007", owner: "agent-a" };
+  const task = { rootDirectory: workspace, taskDirectory: ".tasks", taskId: id, owner: "agent-a" };
   const verification = await verifyTask({ ...task, runCommand: async () => 0 });
   const review = await recordTaskReview({ ...task, reviewer: "reviewer", outcome: "pass", implementationRunId: verification.runId });
   await doneTask(task);
@@ -1717,5 +1721,51 @@ test("0613-0464 both verification events must identify the evidence owner and ex
     await write(start, { ...start, runId: recovery },
       { ...end, outcome: "interrupted", settledByRunId: recovery }, { ...end, runId: recovery });
     assert.deepEqual((await removeWorkspace(request)).proof?.verificationRunIds, [verification.runId]);
+  });
+});
+
+test("0537 capacity cleanup retires multiple old completions, retaining dirty and unmanaged worktrees", {
+  timeout: 180000, skip: process.platform !== "linux",
+}, async context => {
+  await withTempDirectory(async root => {
+    const first = await retirementFixture(root);
+    const held = await integratedTask(root, "0008");
+    const last = await integratedTask(root, "0009");
+    const target = await git(root, "branch", "--show-current");
+    const request = { rootDirectory: root, target };
+    assert.deepEqual((await reclaimWorkspaces({ ...request, apply: true })).steps, []);
+    await assert.rejects(reclaimWorkspaces({ ...request, rootDirectory: first.workspace }), /primary checkout/);
+    const protectedPath = join(held.workspace, "keep");
+    await writeFile(protectedPath, "local");
+    for (let i = 4; i < 33; i++) {
+      await git(root, "worktree", "add", "--quiet", "--detach", ".apk-workspaces/foreign-" + i);
+    }
+    const recent = await reclaimWorkspaces({ ...request, apply: true });
+    assert.equal(recent.before, 33);
+    assert.equal(recent.after, 33);
+    assert.equal(recent.steps.filter(step => step.status === "held").length, 3);
+    const now = Date.now;
+    context.mock.method(Date, "now", () => now() + 172800000);
+    await writeFile(join(root, "untracked"), "keep");
+    await assert.rejects(reclaimWorkspaces({ ...request, apply: true }), /clean/);
+    await rm(join(root, "untracked"));
+    const preview = await reclaimWorkspaces(request);
+    assert.equal(preview.stopped, null);
+    assert.equal(preview.after, 33);
+    assert.deepEqual(preview.steps.map(s => [s.taskId, s.status]), [
+      ["0007", "eligible"], ["0008", "held"], ["0009", "eligible"],
+    ]);
+    const applied = await reclaimWorkspaces({ ...request, apply: true });
+    assert.equal(applied.stopped, null);
+    assert.deepEqual(applied.steps.filter(s => s.status === "removed").map(s => s.taskId), ["0007", "0009"]);
+    assert.equal(applied.after, 31);
+    assert.equal(applied.goal, 24);
+    assert.equal(await readFile(protectedPath, "utf8"), "local");
+    for (const item of [first, last]) {
+      await assert.rejects(lstat(item.workspace), { code: "ENOENT" });
+      assert.equal((await item.gate()).passed, true);
+      await git(root, "rev-parse", "--verify", item.record.branch);
+    }
+    assert.equal((await reclaimWorkspaces({ ...request, apply: true })).steps.length, 0);
   });
 });

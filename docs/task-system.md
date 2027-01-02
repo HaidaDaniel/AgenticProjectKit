@@ -870,6 +870,14 @@ Exact worktree removal additionally requires settlement proof beyond a structura
 
 Inventory includes a read-only `capacity` summary. Count the primary and all live non-bare, non-prunable Git registrations, including unmanaged and locked ones. The warning begins at 28 of 32. At 32 no new slot remains. Above 32 only count-reducing workflows have the higher recovery ceiling of 128. Above 128, reduce registrations through their owning workflows first. Incomplete or conflicting observations give `remaining: null`. Managed records and proved registrations are separate counts. Neither proves that a checkout can be removed.
 
+When capacity blocks work, an authorized agent can invoke
+[batch recovery](guides/restart-inspection.md#recover-capacity-in-one-batch).
+A single invocation aims to recover eight free slots using independent
+retention proofs for older completed workspaces. Age orders candidates.
+The same preservation, integration and native admission checks still
+apply. The optional Linux check covers completed verification from a
+proven earlier local boot under ADR-0182.
+
 A pending removal serializes other cleanup requests. Its state appears as `pendingCleanup`. An unreadable intent or an unverifiable native attempt needs inspection. Independent publication still requires its own checks. Inspect `apk workspaces list` and use `apk workspaces cleanup <id>` for a current dry run. Inventory never grants permission or replays a removal.
 
 Parallel mutable work is serialized by one shared per-task coordination lock in the Git common administration. `claim`, every ownership transition, `done`, `epoch`, operator recovery, and adoption acquire the same shared lock. The shared lock is always acquired first; no operation acquires it while holding the reservation or a checkout-local task lock. Inside it, `claim` acquires the reservation before the checkout-local lock, recovery holds the checkout-local lock while it releases or rebinds the reservation, and adoption mutates the reservation under the shared lock. `claim`, recovery-to-owner, and adoption acquire the reservation inside the shared lock. `claim` binds task, owner and checkout identity; a different owner or checkout in the same common store is refused, while a distinct clone is a separate coordination domain. Managed creation also reserves the exact branch and verifies the task reservation owner. Worker-run binding proves canonical role and owner together with task/run/resource, so a session issued to a different role, owner or location cannot authorize a workspace. Reserved state survives interruption and is released only by its owner; ownership is never inferred from names, branches or equal commits. These are cooperative APK contracts, not OS-enforced confinement of external writers.

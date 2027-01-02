@@ -1,5 +1,15 @@
 # Progress
 
+## Workspace capacity before v0.6.15
+
+0520 passed independent review at `670425f` and reached stage through
+`22d6fd1` and `ea90031`. All five completed release and recovery gates
+replayed on stage. The audit tasks 0535 and 0536 remain required.
+0537 adds [batch recovery](guides/restart-inspection.md#recover-capacity-in-one-batch)
+after an extra planning checkout took the live count above 32. A disposable
+33-worktree test retained a dirty checkout and replayed both completed
+tasks after removal. Live use awaits independent review and integration.
+
 ## Local recovery for 0520
 
 0532 adds [explicit settlement after a proven Linux reboot](guides/verification-timeout-recovery.md#confirm-a-local-linux-reboot)

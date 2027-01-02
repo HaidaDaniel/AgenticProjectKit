@@ -50,6 +50,8 @@ export function projectCapacity(
     next = "Wait for the pending removal to finish, then refresh inventory.";
   } else if (pending) {
     next = "Check apk workspaces list for the pending removal. Other cleanups must wait.";
+  } else if (live >= operatingLimit && proved > 0) {
+    next = "Preview apk workspaces cleanup --at-capacity --target <local-branch> from the primary checkout. Batch removal requires authorization.";
   } else if (live >= LIFECYCLE_WORKTREE_WARNING && proved > 0) {
     next = "Inspect apk workspaces list and preview an integrated workspace with apk workspaces cleanup <id>.";
   } else if (live >= LIFECYCLE_WORKTREE_WARNING) {

@@ -93,6 +93,36 @@ Inventory warns at 28 live worktrees and ordinary capacity is full at 32.
 At 33 through 128, use bounded recovery inspection and separately authorized
 cleanup. Above 128, stop and inspect manually. No count authorizes deletion.
 
+## Recover capacity in one batch
+
+At 32 through 128 live registrations, run the following in the primary
+checkout with the actual clean integration branch in place of `stage`.
+
+```sh
+apk workspaces cleanup --at-capacity --target stage --json
+```
+
+With prior authorization to retire old workspaces and no outstanding use,
+an agent automatically adds `--apply` when capacity blocks work. This
+performs its own preview for each removal. Without that authority, stop
+at the read-only projection. Keep reservations and Git locks on work in
+use. Inspect every hold. A shell, editor or external process may be
+invisible to APK. Never move aside ignored files to make a preview pass.
+
+The batch aims for 24 live worktrees. It considers APK-owned workspaces
+at least 24 hours past both creation and the last commit, oldest first.
+Only a verified completion on the named target with preserved lifecycle
+evidence qualifies. An interruption or changed registration stops the pass.
+Read the remaining inventory and any pending intent before resuming.
+After successful recovery, refresh the plan before preparing a workspace.
+If a command may have started, reconcile its recorded effects first.
+
+Use `--local-reboot` only for a trusted continuous Linux history on this
+machine. Exclude shared, restored, migrated and cloned histories.
+It can establish the end of already terminal checks from a previous boot
+with the local system journal and original receipts. It cannot settle
+an open run, replace verification or resolve a pending Git operation.
+
 ## Test boundary
 
 The 0429 Linux test induces a native cleanup error in a disposable project

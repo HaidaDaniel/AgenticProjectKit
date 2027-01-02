@@ -3541,3 +3541,25 @@ candidates retain their existing content identity.
 Preserve every ownership check, the original trail digest and the evidence
 requirements. Rebuild the proof for live Gate, owner completion and
 historical replay. Any other drift still blocks completion.
+
+## ADR-0182 - Recover eight free workspace slots at capacity
+
+Task 0537 adds a bounded automatic agent action under explicit batch
+authority. At 32 to 128 registrations, order proved workspaces by the
+later of creation and tip commit time. Exclude the last 24 hours. Aim for
+24 live registrations to leave eight slots between interventions. Each
+verified completion requires a fresh preview and matching apply under
+the existing locks, receipts and integration proof. Retain branches and
+ignored artifacts. Stop on changes to the observed registrations, a
+pending intent or an uncertain effect. Concurrent batches cannot resume
+each other's removal. The workflow assumes cooperative local writers and
+operator knowledge of external use.
+
+Extend ADR-0179 only for batch preservation with explicit local reboot
+inspection. A terminal pass or failure must have an original Linux
+guardian receipt. Require the prior local boot proof, initial namespace,
+ordered process identities and an end within the prior boot. Check for a
+surviving run marker. No replay credit or new journal record results.
+Ordinary retry, single-workspace cleanup and interrupted native Git
+attempts retain their existing guards. Missing history, uncertain
+containment or a boot mismatch by itself cannot authorize removal.

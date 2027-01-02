@@ -142,7 +142,7 @@ import {
   type TaskEvidenceRecord,
   type LocalLockMetadata,
 } from "./index.js";
-import { createVerificationGuardianJournal, inspectVerificationGuardians, parseVerificationGuardianJournal, recordVerificationGuardian, VERIFICATION_PROCESS_RECEIPTS } from "./verification-processes.js";
+import { createVerificationGuardianJournal, inspectVerificationGuardians, inspectVerificationReboot, parseVerificationGuardianJournal, recordVerificationGuardian, VERIFICATION_PROCESS_RECEIPTS } from "./verification-processes.js";
 import { PROCESS_START, type ProcessLiveness } from "./lock.js";
 import { isGateEligibleEvidence, selectTaskReview } from "./gate.js";
 import {
@@ -21184,6 +21184,16 @@ async function exerciseRebootRecovery(context: import("node:test").TestContext, 
         assert.equal((await verifyTask(recovery)).passed, false);
       }
       await writeFile(receipt, valid);
+      // 0537 checks the terminal time separately from the start and rejects a
+      // previous boot without the local journal or with overlapping clocks.
+      const inspectEnd = (when: number) => inspectVerificationReboot(directory, runId, time, start.process, new Date(when).toISOString());
+      assert.match((await inspectVerificationGuardians(directory, runId, true))!, /boot/);
+      assert.ok(await inspectEnd(bootTime - 61000));
+      assert.ok(await inspectEnd(bootTime));
+      mode = "foreign";
+      assert.ok(await inspectEnd(bootTime - 40000));
+      mode = "good";
+      assert.equal(await inspectEnd(bootTime - 40000), undefined);
       await appendVerificationRunRecord(directory, { owner, taskId, process: start.process, event: "started", runId: "verify-999-other" });
       const result = await verifyTask(recovery);
       assert.equal(result.passed, true, result.diagnostics.join("\n"));

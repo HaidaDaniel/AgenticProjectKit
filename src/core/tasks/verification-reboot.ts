@@ -26,9 +26,9 @@ async function lastSystemEvent(machine: string, boot: string): Promise<{ wall: n
   return { wall: Number(row.__REALTIME_TIMESTAMP) / 1000, monotonic: Number(row.__MONOTONIC_TIMESTAMP) / 1000 };
 }
 
-/** Only for explicit owner recovery of interrupted verification, never native removal. */
+/** For verification receipts only. Never use to settle an interrupted native Git removal. */
 export async function confirmLocalReboot(
-  previous: string, current: string, started: string, processStart: string, ticks: number[],
+  previous: string, current: string, started: string, processStart: string, ticks: number[], ended?: string,
 ): Promise<boolean> {
   if (process.platform !== "linux" || !bootPattern.test(previous) || !bootPattern.test(current)
     || previous === current || !Number.isFinite(Date.parse(started))) return false;
@@ -48,6 +48,7 @@ export async function confirmLocalReboot(
     const tickMs = 1000 / Number(hz.stdout);
     return priorBoot <= Date.parse(processStart) && Date.parse(processStart) <= Date.parse(started)
       && Date.parse(started) <= prior.wall
+      && (ended === undefined || (Date.parse(started) <= Date.parse(ended) && Date.parse(ended) <= prior.wall))
       && ticks.length > 0 && ticks.every(value => value * tickMs <= prior.monotonic
         && priorBoot + (value + 1) * tickMs >= Date.parse(started))
       && prior.wall < bootTime - 1000 && Math.abs(present.wall - present.monotonic - bootTime) <= 1000

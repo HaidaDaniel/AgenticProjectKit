@@ -181,9 +181,9 @@ async function readReceipt(rootDirectory: string, runId: string, expected: boole
   }
 }
 
-/** Mismatched boots stay unresolved on ordinary retry and during workspace cleanup. */
+/** Mismatched boots stay unresolved on ordinary retry and single-workspace cleanup. */
 export async function inspectVerificationReboot(
-  rootDirectory: string, runId: string, started: string, supervisor: { pid: number; processStart: string },
+  rootDirectory: string, runId: string, started: string, supervisor: { pid: number; processStart: string }, ended?: string,
 ): Promise<string | undefined> {
   try {
     const host = await linuxHost();
@@ -197,8 +197,12 @@ export async function inspectVerificationReboot(
         || (index > 0 && Number(records[index - 1].ticks) > Number(entry.ticks)))) {
       return "missing or mixed verification guardian identities or unsupported PID namespace";
     }
-    if (!await confirmLocalReboot(prior, host.boot, started, supervisor.processStart, records.map(row => Number(row.ticks)))) {
+    if (!await confirmLocalReboot(prior, host.boot, started, supervisor.processStart, records.map(row => Number(row.ticks)), ended)) {
       return "local system journal does not prove a reboot";
+    }
+    if (ended !== undefined) {
+      const active = await checkRunMarker(runId, new Set());
+      if (active) return active;
     }
     const current = await linuxHost();
     if (current.boot !== host.boot || current.namespace !== host.namespace
@@ -257,28 +261,32 @@ export async function inspectGuardianIdentities(runId: string, records: readonly
       if (leader && leader.state !== "Z" && leader.state !== "X") return `guardian PID ${entry.pid} is still running; waiting for control-pipe recovery`;
       groups.add(entry.pid);
     }
-    const token = verificationRunToken(runId);
-    let scanned = 0;
-    for await (const process of linuxProcessEntries()) {
-      if (!/^\d+$/.test(process.name)) continue;
-      if (++scanned > MAX_PROCESS_SCAN) return "guardian process-group inspection exceeded its process bound";
-      const details = await linuxProcess(process.name);
-      if (!details || details.state === "Z" || details.state === "X") continue;
-      if (groups.has(details.session)) {
-        return `PID ${process.name} still occupies a recorded verification session; no signals were sent`;
-      }
-      // A descendant may move to another group or session. Its inherited
-      // environment marker still identifies it when the environment remains
-      // readable. A cleared (`env -i`) or unreadable environment has the same
-      // observable shape as "no descendant"; APK reports no survivor in that
-      // case and never uses the marker as signal authority.
-      const environment = await readFile(`/proc/${process.name}/environ`).catch(() => undefined);
-      if (environment?.includes(token)) {
-        return `PID ${process.name} still carries the recorded verification-run environment marker; no signals were sent`;
-      }
-    }
+    return await checkRunMarker(runId, groups);
   } catch (error) {
     return `guardian recovery could not establish process identity: ${error instanceof Error ? error.message : String(error)}`;
+  }
+}
+
+async function checkRunMarker(runId: string, groups: Set<number>): Promise<string | undefined> {
+  const token = verificationRunToken(runId);
+  let scanned = 0;
+  for await (const process of linuxProcessEntries()) {
+    if (!/^\d+$/.test(process.name)) continue;
+    if (++scanned > MAX_PROCESS_SCAN) return "guardian process-group inspection exceeded its process bound";
+    const details = await linuxProcess(process.name);
+    if (!details || details.state === "Z" || details.state === "X") continue;
+    if (groups.has(details.session)) {
+      return `PID ${process.name} still occupies a recorded verification session; no signals were sent`;
+    }
+    // A descendant may move to another group or session. Its inherited
+    // environment marker still identifies it when the environment remains
+    // readable. A cleared (`env -i`) or unreadable environment has the same
+    // observable shape as "no descendant"; APK reports no survivor in that
+    // case and never uses the marker as signal authority.
+    const environment = await readFile(`/proc/${process.name}/environ`).catch(() => undefined);
+    if (environment?.includes(token)) {
+      return `PID ${process.name} still carries the recorded verification-run environment marker; no signals were sent`;
+    }
   }
 }
 
