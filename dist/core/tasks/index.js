@@ -18,7 +18,7 @@ import { readAgenticConfigFile } from "../config/index.js";
 import { appendTaskEvidence, validCompletionExclusions, compareTaskEvidenceFreshness, readTaskEvidence, readTaskEvidenceWithSources, TASK_EVIDENCE_COMMAND_MAX_LENGTH, TASK_EVIDENCE_REFERENCE_MAX_LENGTH, TASK_EVIDENCE_SUMMARY_MAX_LENGTH, } from "./evidence.js";
 import { TASK_APK_OPERATIONS, currentApkIdentity, runTaskApkOperation, } from "./apk-verification.js";
 import { captureTaskCompletionCandidate, evaluateTaskCompletionGate, validForeignCompletionEvidence } from "./gate.js";
-import { taskEvidenceCategoryBlockers, taskEvidenceCategoryRemediation } from "./policy.js";
+import { resolveTaskPolicy, taskEvidenceCategoryBlockers, taskEvidenceCategoryRemediation } from "./policy.js";
 import { LifecycleInputChanged, assertLifecycleCheckoutRoot, assertLifecycleSourceInventory, lifecycleGitArgs, lifecycleGitEnvironment, listLifecycleSources, readLifecycleTextFiles, rejectGitAuthorityOverrides, requireCompleteGitHistory, requireLifecycleCheckoutRoot, } from "../repository/lifecycle-sources.js";
 import { PROCESS_START, withLocalMutationLock } from "./lock.js";
 import { appendVerificationRunRecord, readVerificationRunRecords, startVerificationRun, VERIFICATION_RUNS_LOCK_PATH, VERIFICATION_RUNS_PATH, } from "./verification-runs.js";
@@ -5141,9 +5141,10 @@ export async function assessCompletionGitTree(rootDirectory, task, baseline, evi
             fingerprints.push({ path, sha256 });
         }
         const changedFiles = fingerprints.map(({ path }) => path);
+        const binding = await progressHistoryBinding(rootDirectory, baseline, head, true);
         return {
             matches: evidence.subject.worktreeId === `worktree:${hashCandidatePart({ changedFiles, fingerprints })}`
-                && evidence.subject.candidateId === `candidate:${hashCandidatePart({ taskContract: comparableTaskContract(task), changedFiles, fingerprints })}`,
+                && evidence.subject.candidateId === `candidate:${hashCandidatePart({ taskContract: comparableTaskContract(task), changedFiles, fingerprints, ...binding })}`,
             changedFiles,
         };
     }
@@ -5401,6 +5402,123 @@ function snapshotDirtyDifference(before, after, materialContractProven = false) 
     }
     return undefined;
 }
+// Progress is normally excluded from candidate identity. When ownership
+// needs a committed handoff snapshot, even identical final bytes must not
+// let an earlier verification or review authorize a different history.
+async function progressHistoryBinding(rootDirectory, baseline, head, historical, snapshot) {
+    const path = "docs/progress.md";
+    if (!head || baseline?.phase !== "epoch" || !baseline.carriedForwardFiles?.some(entry => entry.path === path))
+        return {};
+    const history = historical
+        ? await readMergedTaskBaselineHistory(rootDirectory, baseline.taskId, snapshot)
+        : { complete: true, chains: [await readTaskBaselineHistory(rootDirectory, baseline.taskId, snapshot)] };
+    if (!history.complete)
+        throw new Error("Incomplete progress handoff history.");
+    const bindings = new Set();
+    for (const chain of history.chains) {
+        const index = chain.findIndex(row => row.baselineId === baseline.baselineId);
+        if (index < 0)
+            continue;
+        bindings.add(chain.slice(0, index).some((row, i) => row.phase === "block"
+            && chain[i + 1]?.phase === "release" && chain[i + 2]?.phase === "claim"
+            && row.dirtyFiles[path] !== chain[i + 2].dirtyFiles[path]));
+    }
+    if (bindings.size !== 1)
+        throw new Error("Missing or ambiguous progress handoff history.");
+    return bindings.has(true) ? { progressHandoffHead: head } : {};
+}
+// The recovered note must be one whole-line insertion, with all original
+// bytes preserved. Compare against the handoff tree, never a mutable file.
+function singleProgressInsertion(before, after) {
+    if (!before.length || after.length <= before.length || before.includes(0) || after.includes(0)
+        || !Buffer.from(after.toString("utf8")).equals(after) || !Buffer.from(before.toString("utf8")).equals(before))
+        return false;
+    let prefix = 0;
+    while (prefix < before.length && before[prefix] === after[prefix])
+        prefix++;
+    const offset = prefix === 0 ? 0 : before.lastIndexOf(10, prefix - 1) + 1;
+    const end = offset + after.length - before.length;
+    return after[end - 1] === 10 && !!after.subarray(offset, end).toString("utf8").trim()
+        && after.subarray(end).equals(before.subarray(offset));
+}
+/** ADR-0181. A single restored progress note may be proved by the pinned
+ * candidate's linear history. No stash, live file or post-completion ref
+ * participates in this proof. All remaining ownership checks still run.
+ */
+async function provesProgressHandoff(rootDirectory, trail, handoffs, reclaim, head) {
+    const path = "docs/progress.md";
+    const [claim] = trail;
+    const [block, release] = handoffs;
+    const epochs = trail.filter(row => row.phase === "epoch");
+    const [epoch] = epochs;
+    if (!head || !claim.headSha || claim.phase !== "claim" || claim.repository !== "git"
+        || !claim.taskContractSnapshot || !claim.taskContractHash || handoffs.length !== 2
+        || block.phase !== "block" || release.phase !== "release" || reclaim.phase !== "claim"
+        || !block.headSha || block.headSha !== release.headSha || block.headSha !== reclaim.headSha
+        || epochs.length !== 1 || epoch.headSha !== block.headSha || trail.indexOf(epoch) <= trail.indexOf(reclaim)
+        || !epoch.epochPublicationDigest || epoch.predecessorBaselineId !== claim.baselineId
+        || epoch.predecessorEpochId || epoch.epochId !== taskEpochIdentity(epoch)
+        || epoch.carriedForwardFiles?.filter(entry => entry.path === path).length !== 1)
+        return false;
+    const task = parseTaskContractSnapshot(claim.taskContractSnapshot);
+    const scope = verifyTaskFileScope(task, [path]);
+    if (task.id !== claim.taskId || taskContractHash(task) !== claim.taskContractHash
+        || scope.outOfScopeFiles.length || scope.forbiddenTouchedFiles.length
+        || !resolveTaskPolicy(task).requirements.independentReview)
+        return false;
+    // Match the full dirty set, apart from the card itself and native locks.
+    // Do not allow a second path, even when another difference sorts later.
+    const edits = (row) => Object.keys(row.dirtyFiles)
+        .filter(file => !isDefaultBookkeepingPath(file, claim.taskFile));
+    const expected = reclaim.dirtyFiles[path];
+    if (edits(block).length || edits(release).length !== 1 || edits(reclaim).length !== 1
+        || !expected || release.dirtyFiles[path] !== expected)
+        return false;
+    for (const row of trail) {
+        const { taskId, owner, time, headSha, phase } = row;
+        // Failed Git enumeration can leave an empty dirty set with a diagnostic.
+        // That snapshot cannot prove the absence of other edits.
+        if (row.diagnostics.length || owner !== claim.owner || taskId !== claim.taskId || row.contractAmendment || row.mergedPredecessorDigest
+            || row.taskContractHash !== claim.taskContractHash || !phase || !headSha
+            || (row.taskContractSnapshot !== undefined && row.taskContractSnapshot !== claim.taskContractSnapshot)
+            || !Number.isFinite(Date.parse(time)) || time.length !== 24 || new Date(time).toISOString() !== time
+            || ((phase === "claim" || phase === "epoch") && row.taskContractSnapshot !== claim.taskContractSnapshot)
+            || row.baselineId !== `baseline:${hashCandidatePart({
+                taskId, owner, time, headSha, changedFiles: Object.keys(row.dirtyFiles).sort(), phase,
+            })}`)
+            return false;
+    }
+    await requireCompleteGitHistory(rootDirectory);
+    const { commits } = await listGitDagCommits(rootDirectory, claim.headSha, head);
+    if (!commits || commits.some(commit => commit.parents.length !== 1)
+        || await materialContractChangeInInterval(rootDirectory, claim, commits))
+        return false;
+    const heads = [claim.headSha, ...commits.map(commit => commit.sha)];
+    const positions = trail.map(row => heads.indexOf(row.headSha));
+    if (positions.some((position, i) => position < 0 || (i > 0 && position < positions[i - 1])))
+        return false;
+    const carried = new Set(epoch.carriedForwardFiles.map(entry => entry.path));
+    const historical = commits.slice(0, heads.indexOf(epoch.headSha)).flatMap(commit => commit.files);
+    if ([...historical, ...edits(epoch)].some(file => !isDefaultBookkeepingPath(file, claim.taskFile) && !carried.has(file)))
+        return false;
+    const regular = async (sha) => (await gitTreeEntryFingerprint(rootDirectory, sha, path)).startsWith("entry:100644 blob ");
+    if (!await regular(block.headSha))
+        return false;
+    const before = await gitRevisionBlob(rootDirectory, block.headSha, path);
+    if (!before)
+        return false;
+    const witnesses = [];
+    for (const commit of commits.slice(positions.at(-1))) {
+        if (commit.files.length !== 1 || commit.files[0] !== path || !await regular(commit.sha))
+            continue;
+        if (await gitCandidateFingerprint(rootDirectory, commit.sha, path) === expected)
+            witnesses.push(commit.sha);
+    }
+    if (witnesses.length !== 1)
+        return false;
+    const after = await gitRevisionBlob(rootDirectory, witnesses[0], path);
+    return !!after && singleProgressInsertion(before, after);
+}
 /** Re-prove ownership from one source-local append-only trail rooted at the
  * attribution anchor. Distinct source snapshots may contain shorter prefixes.
  */
@@ -5438,6 +5556,7 @@ export async function proveTaskCompletionOwner(options) {
         return refuse("the bound baseline is not the authoritative attribution anchor");
     }
     let current = anchor;
+    let progressHandoffProven = false;
     let handoffs = [];
     const transfers = [];
     for (const record of trail.slice(1)) {
@@ -5464,7 +5583,11 @@ export async function proveTaskCompletionOwner(options) {
         }
         else {
             if (handoffs.some((handoff) => snapshotDirtyDifference(handoff, record) !== undefined)) {
-                return refuse("working-tree or contract fingerprints changed across a handoff");
+                if (progressHandoffProven || trails.some(other => other.some((entry, i) => hashCandidatePart(entry) !== hashCandidatePart(trail[i])))
+                    || !await provesProgressHandoff(rootDirectory, trail, handoffs, record, options.headSha)) {
+                    return refuse("working-tree or contract fingerprints changed across a handoff");
+                }
+                progressHandoffProven = true;
             }
             transfers.push({ from: current, handoffs, to: record });
         }
@@ -7464,12 +7587,12 @@ export async function captureTaskEvidenceSubject(rootDirectory, task, changedFil
     }
     const repository = headSha ? "git" : "none";
     const candidateId = `candidate:${hashCandidatePart({
-        // A subject identifies candidate content, not the commit that happened to contain it.
-        // Task lifecycle fields/notes and docs/progress are bookkeeping; the normalized
-        // task contract and all other scoped file contents remain material.
+        // Ordinary candidates retain content identity. ADR-0181 also binds
+        // the reviewed history when the progress handoff requires proof.
         taskContract: comparableTaskContract(task),
         changedFiles: candidateFiles,
         fingerprints,
+        ...await progressHistoryBinding(rootDirectory, baseline, headSha, false, options.diagnosticSnapshot),
     })}`;
     const worktreeId = `worktree:${hashCandidatePart({
         changedFiles: candidateFiles,

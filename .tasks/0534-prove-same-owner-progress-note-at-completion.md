@@ -1,7 +1,7 @@
 # Task 0534 - Prove a same-owner progress note across a blocked handoff
 
-State: todo
-Owner: none
+State: done
+Owner: codex-615-owner
 Mode: maintenance
 Lane: maintenance
 Scope: verification,recovery
