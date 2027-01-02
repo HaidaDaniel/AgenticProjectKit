@@ -249,7 +249,7 @@ export function validForeignCompletionEvidence(task, completion, records) {
 }
 /** Evidence and audit are separate appends. Check both directions for
  * surviving signs of loss. Never infer a verdict or grant credit from text. */
-function linkedReviewHistoryComplete(subject, records, registeredAgents, audits) {
+function linkedReviewHistoryComplete(subject, records, registeredAgents, audits, chains) {
     const results = new Map();
     for (const row of records) {
         if (row.subject.repository !== subject.repository)
@@ -278,28 +278,34 @@ function linkedReviewHistoryComplete(subject, records, registeredAgents, audits)
         if (event.task === subject.taskId && event.event === "work" && event.runId)
             issued.add(event.runId);
     }
-    // The authoritative log is chronological. A claim permits one owner
-    // transition to review. Its free-text reason is never a verdict. A runless
-    // event from the inspector cannot be that transition, even if both the
-    // reason and the corresponding evidence row have been lost.
-    let transitionOwner;
+    // The claim journal also covers task recover, whose audit event is
+    // work, not claim. Each active claim permits one owner transition. Its
+    // free-text reason is never a verdict. A runless event from an inspector
+    // cannot be that transition, even when its reason has been lost.
+    const transitioned = new Set();
     return audits.every(event => {
         const { runId, reason, task, agent } = event;
         const sameTask = task === subject.taskId;
         const bound = runId && issued.has(runId);
         if (sameTask && !runId) {
-            if (event.event === "claim") {
-                transitionOwner = agent;
+            if (event.event === "claim" || event.event === "release" || event.event === "block" || event.event === "cancel")
                 return true;
-            }
-            if (event.event === "release" || event.event === "block" || event.event === "cancel") {
-                transitionOwner = undefined;
-                return true;
-            }
             if (event.event === "review") {
-                if (!agent || agent !== transitionOwner || event.state !== "review" || event.outcome !== "ok")
+                if (!agent || event.state !== "review" || event.outcome !== "ok")
                     return false;
-                transitionOwner = undefined;
+                const claims = new Set();
+                for (const chain of chains) {
+                    const last = chain.filter(row => row.taskId === task && row.phase !== "epoch" && row.time <= event.time).at(-1);
+                    if (last?.phase === "claim") {
+                        if (last.owner !== agent)
+                            return false;
+                        claims.add(last.baselineId);
+                    }
+                }
+                const [claim] = claims;
+                if (claims.size !== 1 || transitioned.has(claim))
+                    return false;
+                transitioned.add(claim);
                 return true;
             }
         }
@@ -1161,7 +1167,7 @@ async function evaluateCompletionGateForCandidate(options, candidate, historical
             const readAudits = async () => readAuthoritativeRunLog(options.rootDirectory, await options.diagnosticSnapshot?.lifecycleSources(options.rootDirectory));
             const audits = await (options.diagnosticSnapshot?.memo(options.rootDirectory, "linked-review-audits", readAudits)
                 ?? readAudits());
-            if (!linkedReviewHistoryComplete(subject, records, registeredAgents, audits)) {
+            if (!linkedReviewHistoryComplete(subject, records, registeredAgents, audits, baselines.chains)) {
                 blockers.push("Linked review history is incomplete. Restore the missing review evidence.");
             }
         }

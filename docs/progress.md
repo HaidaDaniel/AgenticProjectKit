@@ -15,7 +15,9 @@ claim and individual fields in evidence or audit events. Both CLI fixtures
 now exercise those omissions, including pairs of missing fields. The gate
 uses claim and worker issuance records to distinguish an owner's transition
 from a reviewer's result. Quoting a verdict in a transition reason leaves
-self-check behavior intact.
+self-check behavior intact. A transfer through task recovery writes a new
+claim without a claim audit event. Regressions cover this transfer before
+a move and before the resolving pass in the destination.
 
 The same lifecycle checks cover repeated claims and pauses before or
 after the first claim. An initial release in a divergent repair requires

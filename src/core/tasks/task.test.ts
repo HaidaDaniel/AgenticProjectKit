@@ -26326,6 +26326,14 @@ for (const [owner, epoch, objected] of [
       await git(directory, "add", "sample.txt");
       await git(directory, "commit", "-qm", "candidate");
       const candidate = await git(directory, "rev-parse", "HEAD");
+      if (!objected) {
+        const transfer = await recoverTaskClaim({
+          ...original, fromOwner: original.owner, toOwner: "agent-c",
+          actor: "operator-fixture", reason: "Exercise an owner transition before the move.",
+        });
+        assert.equal(transfer.applied, true);
+        original.owner = "agent-c";
+      }
       await verifyTask({ ...original, profile: "all" });
       if (!objected) await reviewTask({ ...original, reason: "independent review fail (timeout)" });
       const old = await recordTaskReview({ ...original, reviewer: "agent-b", outcome: "pass" });

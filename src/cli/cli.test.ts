@@ -9141,7 +9141,7 @@ for (const epoch of [false, true]) {
         .replace("Risk: low", "Risk: medium").replace("- .tasks/0001-task.md", "- sample.txt").replace("- pnpm test", "- true"));
       await git("add", card);
       await git("commit", "-qm", "initial");
-      for (const actor of ["writer", "inspector"]) {
+      for (const actor of ["writer", "inspector", "editor"]) {
         await cli("agent", "register", "--id", actor, "--platform", "codex", "--model", "fixture");
       }
       const claim = () => cli("claim", id, "--owner", "writer");
@@ -9182,11 +9182,16 @@ for (const epoch of [false, true]) {
         await git("cherry-pick", candidate);
         await cli("task", "epoch", id, "--owner", "writer", "--reason", "Exercise moved candidate");
       } else {
-        const prepared = await json("workspaces", "prepare", "--task", id, "--owner", "writer");
+        const prepared = await json("workspaces", "prepare", "--task", id, "--owner", "editor");
         assert.equal(prepared.claimed, true);
         cwd = prepared.checkoutPath;
         await git("add", card);
         await git("commit", "-qm", "claim");
+        const recovered = await json("task", "recover", id, "--from-owner", "editor", "--to-owner", "writer",
+          "--actor", "operator-fixture", "--reason", "Transfer the destination before the resolving pass", "--apply");
+        assert.equal(recovered.applied, true);
+        await git("add", card);
+        await git("commit", "-qm", "transferred claim");
       }
       // Exercise the nonempty unclaimed fallback without disturbing the source.
       const destination = join(cwd, ".agentic/task-baselines.jsonl");
