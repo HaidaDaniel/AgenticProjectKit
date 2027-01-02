@@ -9,7 +9,7 @@ import { resolveContainedAgenticPath } from "../config/paths.js";
 import { buildTaskPromptInput, parsePromptAgent, renderTaskPrompt } from "../docs/prompt.js";
 import { readDiagnosticSnapshot } from "../tasks/diagnostics.js";
 import { workerContextInputs } from "../docs/context.js";
-import { appendTaskEvidence, compareTaskEvidenceFreshness, readTaskEvidence, readTaskEvidenceWithSources, TASK_EVIDENCE_PATH, } from "../tasks/evidence.js";
+import { appendTaskEvidence, compareTaskEvidenceFreshness, readTaskEvidence, readTaskEvidenceWithSources, renderReviewFindings, TASK_EVIDENCE_PATH, } from "../tasks/evidence.js";
 import { captureTaskCompletionCandidate, evaluateTaskCompletionGate, isGateEligibleEvidence, selectTaskReview, readTaskFrontierUsage, } from "../tasks/gate.js";
 import { resolveTaskPolicy, reviewMeetsExplicitFloor } from "../tasks/policy.js";
 import { asTaskReviewRecord, cleanupPreparedWorkerReview, prepareTaskReview, recordTaskReview, withTaskReviewBudgetLock, } from "../tasks/review.js";
@@ -1181,7 +1181,7 @@ async function recordWorkerResultAdmitted(options, result) {
             reviewer: options.owner,
             reviewRunId: binding.reviewRunId,
             outcome: (result.status === "completed" ? "pass" : result.status === "changes_requested" ? "changes_requested" : "fail"),
-            findings,
+            ...(result.typedFindings ? { typedFindings: result.typedFindings, reason: result.reason } : { findings }),
             expectedSubject: {
                 taskId: binding.taskId,
                 repository: binding.repository,
@@ -1279,6 +1279,7 @@ export function renderWorkerRunResult(result) {
         ...(result.result.reviewFindings && result.result.reviewFindings.length > 0
             ? ["Review findings:", ...result.result.reviewFindings.map((finding) => `  - ${finding}`)]
             : []),
+        ...(result.result.typedFindings ? renderReviewFindings(result.result.typedFindings) : []),
         ...renderSelfReport(result),
         `Next role: ${result.nextRole ?? "gate/done"}`,
         `Next action: ${result.nextAction}`,

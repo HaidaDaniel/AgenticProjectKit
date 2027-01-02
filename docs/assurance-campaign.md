@@ -51,6 +51,15 @@ a corrected result. A failed run handed over only its reason. The 0521
 strict consumer and the captured 0392 replies passed unchanged. 0395 adds
 typed review findings and must keep both separate.
 
+## Typed findings for 0395
+
+A repeated [typed finding](api-v1.md#typed-review-findings) was carried
+through the public CLI over several candidate commits, with a fresh process
+for each command. Only the in-scope blocker reached the fixer. The
+pre-existing note stayed in evidence. A pass with a blocker was refused by
+both result commands, and a stored pass edited to contain one was refused
+on reading. Legacy string findings parsed unchanged.
+
 ## Local freeze
 
 The [v0.6.8 candidate](releases/v0.6.8.md) retains the reviewed 0431

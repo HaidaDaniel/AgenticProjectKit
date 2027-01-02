@@ -3644,3 +3644,13 @@ accompanied. Losing it changes nothing that APK decides. The worker package
 and gate envelopes keep their fields, and the issued prompt mentions the
 option in text. Review results refuse the block, which prevents a second
 channel for a verdict.
+
+## ADR-0186 - Store typed findings beside their string form
+
+Task 0395 adds an optional `apk-review-findings-v1` block to review
+evidence. Gates, handoffs and older readers already depend on the string
+list, so APK derives those strings from the block and keeps both in one
+row. A row whose two forms disagree is invalid. Only in-scope blockers
+become strings on an objection, because every string there is work for the
+fixer. A repeat link is checked against earlier reviews of the same task
+and is otherwise informational. It cannot block, clear or widen a task.

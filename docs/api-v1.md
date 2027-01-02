@@ -140,6 +140,52 @@ candidate it accompanied. If saving fails the text reply says so and the
 recorded result stands. These are the author's claims. They satisfy no
 check, earn no review credit and start no further agent.
 
+## Typed review findings
+
+A reviewer may replace string findings with `--findings-json` on
+`work result` or standalone `review --result`. In `--result-json` the same
+block is the `typedFindings` field of a `review` result.
+
+```json
+{
+  "protocol": "apk-review-findings-v1",
+  "items": [
+    {
+      "key": "retry-limit",
+      "severity": "blocking",
+      "scope": "in-scope",
+      "claim": "Retries never stop after a timeout.",
+      "location": "src/queue.ts:40",
+      "evidence": "Ran the timeout case twice.",
+      "detector": "manual probe",
+      "repeats": "work-1798906869879-1w5mz3"
+    }
+  ]
+}
+```
+
+`key`, `severity`, `scope` and `claim` are required. Severity is `blocking`
+or `advisory`. Scope is `in-scope`, `pre-existing` or `out-of-scope`. A
+block holds 1 to 32 items with unique keys and single-line fields of at
+most 320 characters. Only an in-scope item can block. A pass refuses any
+blocking item and `changes_requested` needs at least one.
+
+Keep the key when the same defect returns on a later candidate. `repeats`
+may name the earlier review run of this task that recorded that key. An
+unknown run or key is refused. The link carries no verdict, so each review
+states its own severity again.
+
+The evidence row stores the block in `typedFindings` and writes the usual
+strings to `findings`, as `[key] claim (location)`. A pass writes its
+advisory items there with the `advisory: ` prefix. Other verdicts write
+only blockers, which are the items the next fixer receives. A `fail`
+without blockers writes its reason. Older readers ignore the new field and
+see the same blockers. They do not see advisory items that accompany an
+objection. Text that would not fit the string form is refused, never
+shortened. Use one form per result. String findings work as before. The
+older v1 parser ignores `typedFindings`, so check that `work result --help`
+lists `--findings-json` before sending it.
+
 ## A strict worker cycle
 
 The [command map](cli-commands.md#worker-cycle-for-a-git-consumer) and

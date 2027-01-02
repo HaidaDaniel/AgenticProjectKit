@@ -1,4 +1,5 @@
 import { MAX_TASK_CONTRACT_UNITS, parseTaskContractSnapshot, taskContractSnapshot } from "../tasks/index.js";
+import { assertReviewFindingsVerdict, parseReviewFindings } from "../tasks/evidence.js";
 export const WORKER_PROTOCOL = "apk-worker-v1";
 export const WORKER_ROLES = ["implement", "review", "fix", "verify"];
 export const WORKER_STATUSES = ["completed", "failed", "changes_requested"];
@@ -313,9 +314,21 @@ function parseResult(value) {
         ...(optionalBoundedList(raw.reviewFindings, "worker result.reviewFindings", 32) ? { reviewFindings: raw.reviewFindings } : {}),
         ...(optionalText(raw.reason, "worker result.reason") ? { reason: raw.reason } : {}),
     };
+    if (raw.typedFindings !== undefined) {
+        if (result.role !== "review" || result.reviewFindings?.length) {
+            throw new WorkerContractError("worker result.typedFindings is only accepted for review and replaces reviewFindings.");
+        }
+        try {
+            result.typedFindings = parseReviewFindings(raw.typedFindings, "worker result.typedFindings");
+            assertReviewFindingsVerdict(result.typedFindings, status === "completed" ? "pass" : status, "worker result.typedFindings");
+        }
+        catch (error) {
+            throw new WorkerContractError(error instanceof Error ? error.message : String(error));
+        }
+    }
     if (result.role === "review" && status === "completed") {
         const fields = new Set([
-            "protocol", "taskId", "role", "runId", "status", "commitIds", "diffId", "evidence", "reviewFindings", "reason", "provenance",
+            "protocol", "taskId", "role", "runId", "status", "commitIds", "diffId", "evidence", "reviewFindings", "typedFindings", "reason", "provenance",
         ]);
         if (Object.keys(raw).some((field) => !fields.has(field))
             || result.evidence?.some((item) => item.type === "review" && item.result !== "pass")) {

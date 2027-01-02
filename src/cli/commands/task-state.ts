@@ -84,7 +84,7 @@ function helpText(command: TaskCommand, includeMigration = false): string {
     const lines = [
       "Usage: apk review <task-id> --owner <agent-id>",
       "Usage: apk review <task-id> --reviewer <reviewer-id> --prompt",
-      "Usage: apk review <task-id> --reviewer <reviewer-id> --review-run <review-run-id> --result <pass|changes_requested|fail> [--finding <text>] [--implementation-run <run-id>]",
+      "Usage: apk review <task-id> --reviewer <reviewer-id> --review-run <review-run-id> --result <pass|changes_requested|fail> [--finding <text> | --findings-json <json>] [--implementation-run <run-id>]",
     ];
     if (includeMigration) lines.push(REVIEW_MIGRATION_TEXT);
     return lines.join("\n");
@@ -115,7 +115,7 @@ export async function runTaskStateCommand(
       argv.includes("--result") ||
       argv.includes("--prompt")
     )) {
-      const allowedReviewFlags = ["--reviewer", "--result", "--review-run", "--finding", "--implementation-run", "--prompt"];
+      const allowedReviewFlags = ["--reviewer", "--result", "--review-run", "--finding", "--findings-json", "--implementation-run", "--prompt"];
       rejectUnknownOptions(argv, allowedReviewFlags);
       for (const [index, flag] of argv.entries()) {
         if (!flag.startsWith("-")) continue;
@@ -125,7 +125,7 @@ export async function runTaskStateCommand(
           throw new Error(`${flag} requires a value.`);
         }
       }
-      const taskId = readTaskId(argv, ["--reviewer", "--result", "--review-run", "--finding", "--implementation-run"]);
+      const taskId = readTaskId(argv, ["--reviewer", "--result", "--review-run", "--finding", "--findings-json", "--implementation-run"]);
       const reviewer = readFlagValue(argv, "--reviewer");
       if (!taskId || !reviewer) {
         throw new Error(helpText(command));
@@ -137,8 +137,8 @@ export async function runTaskStateCommand(
         return 0;
       }
       if (argv.includes("--prompt")) {
-        if (readFlagValue(argv, "--result") !== undefined || readFlagValues(argv, "--finding").length > 0) {
-          throw new Error("--prompt cannot be combined with --result or --finding.");
+        if (readFlagValue(argv, "--result") !== undefined || readFlagValues(argv, "--finding").length > 0 || argv.includes("--findings-json")) {
+          throw new Error("--prompt cannot be combined with --result, --finding or --findings-json.");
         }
         const prepared = await prepareTaskReview({
           rootDirectory,
@@ -160,6 +160,13 @@ export async function runTaskStateCommand(
       if (argv.includes("--prompt")) {
         throw new Error("--prompt cannot be combined with a review result.");
       }
+      const findingsJson = readFlagValue(argv, "--findings-json");
+      let typedFindings: unknown;
+      try {
+        typedFindings = findingsJson === undefined ? undefined : JSON.parse(findingsJson);
+      } catch {
+        throw new Error("--findings-json must be valid JSON.");
+      }
       const result = await recordTaskReview({
         rootDirectory,
         taskDirectory: config.taskDirectory,
@@ -168,6 +175,7 @@ export async function runTaskStateCommand(
         reviewRunId,
         outcome: outcome as (typeof TASK_REVIEW_OUTCOMES)[number],
         findings: readFlagValues(argv, "--finding"),
+        typedFindings,
         implementationRunId: readFlagValue(argv, "--implementation-run"),
       });
       console.log(renderTaskReviewResult(result));

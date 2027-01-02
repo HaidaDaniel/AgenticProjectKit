@@ -1,7 +1,7 @@
 # Task 0395 - W4 Preserve typed findings and repeat keys through fix
 
-State: todo
-Owner: none
+State: doing
+Owner: claude-615-owner
 Mode: maintenance
 Lane: implementation
 Scope: work,review

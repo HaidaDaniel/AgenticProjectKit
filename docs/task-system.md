@@ -1329,6 +1329,15 @@ normal. A favourable one leaves verification, the gate, the review budget
 and the required reviewer exactly as they were. Put a reason the next
 fixer needs in `--reason` because a report never enters a handoff.
 
+## Typed findings
+
+A reviewer can record [typed findings](api-v1.md#typed-review-findings)
+instead of strings. Mark a defect that this task must fix as `blocking` and
+`in-scope`. Record an older or unrelated defect as `advisory`, which keeps
+it in evidence without sending it to the fixer. Reuse the key when a defect
+returns and name the earlier review run in `repeats`. The current review
+still decides its severity.
+
 ## One repair after ten objections
 
 The project owner can separately authorize one repair and one independent

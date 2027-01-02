@@ -30,6 +30,7 @@ import {
 } from "../core/workspaces/index.js";
 import { acquireTaskReservation, forceReleaseTaskReservation, releaseTaskReservation } from "../core/workspaces/reservations.js";
 import { appendTaskEvidence, captureTaskEvidenceSubject, parseTaskContractSnapshot, parseTaskMarkdown, projectTaskGateJson, taskContractHash, taskContractSnapshot, type TaskCompletionGateResult, type TaskEvidenceCandidateSubject } from "../core/tasks/index.js";
+import { reviewFindingStrings } from "../core/tasks/evidence.js";
 import {
   PUBLIC_COMMANDS,
   renderCliHelp,
@@ -9639,6 +9640,146 @@ test("0394 optional self-report stays informational through the public CLI", { t
     assert.match(unsaved, /Not saved\. The worker result above is recorded; do not submit it again\./);
     assert.equal((await journal()).split("\n").filter(line => line.includes(plain)).length, 1);
   });
+});
+
+test("0395 typed findings keep a repeated blocker linked across candidates", { timeout: 180000 }, async () => {
+  await withTempDirectory(async cwd => {
+    await initGitRepo(cwd);
+    const id = "0001";
+    const card = ".tasks/0001-worker.md";
+    const git = async (...args: string[]) => (await execFileAsync("git", args, { cwd })).stdout.trim();
+    const call = async (code: number, ...args: string[]) => {
+      const reply = await runCli(args, cwd);
+      assert.equal(reply.exitCode, code, reply.stderr || reply.stdout);
+      return reply;
+    };
+    const json = async (code: number, ...args: string[]) => adapterJson((await call(code, ...args, "--json")).stdout);
+    const journal = async () => (await readFile(join(cwd, ".agentic/evidence.jsonl"), "utf8")).trim().split("\n");
+    const last = async () => JSON.parse((await journal()).at(-1)!);
+    const change = async (text: string) => {
+      await writeFile(join(cwd, "output.txt"), text);
+      await git("add", "output.txt");
+      await git("commit", "-qm", "output");
+      return git("rev-parse", "HEAD");
+    };
+    await mkdir(join(cwd, ".tasks"));
+    await writeFile(join(cwd, card), buildTaskMarkdown(id, "Worker", "todo")
+      .replace("Risk: low", "Risk: medium").replace("Tags: none", "Tags: INTERACTIVE,review-independent")
+      .replace("- .tasks/0001-task.md", "- output.txt").replace("- pnpm test", "- grep -q hello output.txt"));
+    await git("add", card);
+    await git("commit", "-qm", "card");
+    for (const actor of ["writer", "inspector"]) {
+      await call(0, "agent", "register", "--id", actor, "--platform", "codex", "--model", "fixture");
+    }
+    const issue = async (role: string, actor = "writer") =>
+      json(0, "work", id, "--role", role, "--owner", actor, "--target", "codex");
+    const verify = () => call(0, "task", "verify", id, "--owner", "writer", "--profile", "all");
+    const args = (role: string, runId: string, status: string, ...rest: string[]) => ["work", "result", id,
+      "--owner", role === "review" ? "inspector" : "writer", "--role", role, "--run-id", runId, "--status", status, ...rest];
+    const typed = (...items: object[]) => JSON.stringify({ protocol: "apk-review-findings-v1", items });
+    const blocker = { key: "retry-limit", severity: "blocking", scope: "in-scope", claim: "Retries never stop.",
+      location: "output.txt:1", evidence: "Ran it twice.", detector: "manual probe" };
+    const older = { key: "old-typo", severity: "advisory", scope: "pre-existing", claim: "Typo in an older line." };
+    const text = "[retry-limit] Retries never stop. (output.txt:1)";
+
+    const implement = await issue("implement");
+    const firstSha = await change("hello\n");
+    await call(0, ...args("implement", implement.runId, "completed"));
+    await verify();
+    const firstReview = (await issue("review", "inspector")).runId;
+    const untouched = await journal();
+    const refusals: Array<[string, string, RegExp]> = [
+      ["completed", typed(blocker), /blocking finding, which a passing review cannot carry/],
+      ["changes_requested", typed(older), /at least one blocking finding/],
+      ["changes_requested", typed({ ...blocker, scope: "pre-existing" }), /cannot block this task/],
+      ["changes_requested", typed({ ...blocker, severity: "critical" }), /severity must be one of/],
+      ["changes_requested", typed({ ...blocker, scope: undefined }), /scope must be one of/],
+      ["changes_requested", typed({ ...blocker, owner: "x" }), /supports only/],
+      ["changes_requested", typed({ ...blocker, claim: "x".repeat(310) }), /must fit 320 characters together/],
+      ["changes_requested", typed({ ...blocker, evidence: "a\nb" }), /one nonblank line/],
+      ["changes_requested", typed(blocker, blocker), /must not repeat a key/],
+      ["changes_requested", typed(...Array.from({ length: 33 }, (_, i) => ({ ...blocker, key: `k${i}` }))), /1 to 32 items/],
+      ["changes_requested", typed().replace("v1", "v2"), /protocol must be/],
+      ["changes_requested", typed({ ...blocker, repeats: "review-unknown" }), /no review of task 0001/],
+    ];
+    for (const [status, body, expected] of refusals) {
+      const reply = await call(1, ...args("review", firstReview, status, "--findings-json", body, "--reason", "advisory: see findings"));
+      assert.match(reply.stderr, expected);
+    }
+    // Mixed forms would leave two lists that can disagree.
+    await call(1, ...args("review", firstReview, "changes_requested", "--findings-json", typed(blocker), "--finding", "Other.", "--reason", "See."));
+    assert.deepEqual(await journal(), untouched);
+
+    const reply = await json(1, ...args("review", firstReview, "changes_requested", "--findings-json", typed(blocker, older), "--reason", "One defect."));
+    assert.deepEqual(reply.evidence.findings, [text]);
+    assert.deepEqual(reply.evidence.typedFindings.items, [blocker, older]);
+    assert.equal(reply.evidence.summary, "One defect.");
+    const firstRow = await last();
+
+    // Only the blocker becomes work. The older defect stays visible in evidence.
+    const fix = await issue("fix");
+    assert.deepEqual(fix.workerPackage.handoff.findings, [text]);
+    assert.doesNotMatch(JSON.stringify(fix.workerPackage), /old-typo/);
+    assert.match((await call(0, "task", "evidence", id)).stdout, /\[old-typo\] advisory pre-existing: Typo/);
+    const secondSha = await change("hello\nhello\n");
+    assert.notEqual(secondSha, firstSha);
+    await call(0, ...args("fix", fix.runId, "completed"));
+    await verify();
+
+    // The same defect on a new commit links back, and the link decides nothing.
+    const secondReview = (await issue("review", "inspector")).runId;
+    const repeated = { ...blocker, repeats: firstReview };
+    assert.match((await call(1, ...args("review", secondReview, "changes_requested", "--findings-json",
+      typed({ ...repeated, key: "other-key" }), "--reason", "See."))).stderr, /no review of task 0001/);
+    await call(1, ...args("review", secondReview, "changes_requested", "--findings-json", typed(repeated), "--reason", "Still there."));
+    const secondRow = await last();
+    assert.equal(firstRow.subject.headSha, firstSha);
+    assert.equal(secondRow.subject.headSha, secondSha);
+    assert.deepEqual(secondRow.typedFindings.items, [repeated]);
+    const secondFix = await issue("fix");
+    assert.equal(secondFix.workerPackage.handoff.fromRunId, secondReview);
+    assert.deepEqual(secondFix.workerPackage.handoff.findings, [text]);
+
+    // An advisory link to the old blocker does not block. Checks and this pass decide.
+    await change("hello\nhello\nhello\n");
+    await call(0, ...args("fix", secondFix.runId, "completed"));
+    await verify();
+    const standalone = (await call(0, "review", id, "--reviewer", "inspector", "--prompt")).stdout;
+    const run = /Review run: (\S+)/.exec(standalone)![1];
+    const record = ["review", id, "--reviewer", "inspector", "--review-run", run, "--result"];
+    assert.match((await call(1, ...record, "pass", "--findings-json", typed(blocker))).stderr, /passing review cannot carry/);
+    const note = { ...repeated, severity: "advisory", claim: "Retry wording could be clearer." };
+    await call(0, ...record, "pass", "--findings-json", typed(note, older));
+    assert.deepEqual((await last()).findings, [
+      "advisory: [retry-limit] Retry wording could be clearer. (output.txt:1)", "advisory: [old-typo] Typo in an older line."]);
+    const pending = adapterGate(await runCli(["task", "gate", id, "--json"], cwd), id);
+    assert.equal(pending.passed, true);
+    assert.equal(pending.reviewVerdict, "pass");
+
+    // A reader fails closed when a stored pass is edited to hide a blocker.
+    const rows = await journal();
+    const forged = JSON.parse(rows.at(-1)!);
+    forged.typedFindings.items[0].severity = "blocking";
+    await writeFile(join(cwd, ".agentic/evidence.jsonl"), [...rows.slice(0, -1), JSON.stringify(forged)].join("\n") + "\n");
+    await call(1, "task", "evidence", id);
+  });
+});
+
+test("0395 typed findings keep 32 maximum blockers and leave string findings unchanged", () => {
+  const items = Array.from({ length: 32 }, (_, index) => {
+    const key = `k${String(index).padStart(2, "0")}`;
+    return { key, severity: "blocking", scope: "in-scope", claim: "x".repeat(320 - key.length - 3) };
+  });
+  const base = { protocol: "apk-worker-v1", taskId: "0001", role: "review", runId: "work-1", status: "changes_requested", reason: "See." };
+  const typedFindings = { protocol: "apk-review-findings-v1", items };
+  const parsed = parseWorkerResult({ ...base, typedFindings });
+  const strings = reviewFindingStrings(parsed.typedFindings!, "changes_requested");
+  assert.equal(strings.length, 32);
+  assert.ok(strings.every(item => item.length === 320));
+  const legacy = { ...base, reviewFindings: ["Plain blocker."] };
+  assert.deepEqual(parseWorkerResult(legacy), legacy);
+  assert.throws(() => parseWorkerResult({ ...legacy, typedFindings }), /replaces reviewFindings/);
+  assert.throws(() => parseWorkerResult({ ...base, role: "fix", typedFindings }), /only accepted for review/);
 });
 
 test("0521 public CLI consumer settles one review and fix cycle across fresh processes", { timeout: 180000 }, async () => {

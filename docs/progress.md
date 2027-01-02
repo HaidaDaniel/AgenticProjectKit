@@ -1,5 +1,11 @@
 # Progress
 
+## Typed review findings for v0.6.15
+
+0394 passed independent review at `1112217` and reached stage at `7b535ad`.
+0395 adds optional [typed findings](api-v1.md#typed-review-findings) with a
+stable key and a repeat link. String findings keep working.
+
 ## Optional self-report for v0.6.15
 
 0538 passed independent review at `7546c7d` and reached stage at

@@ -22,7 +22,7 @@ const WORK_HELP_TEXT = [
   "Usage:",
   `  apk work <task-id> --owner <agent-id> --target <agent> [--resource <worker-id>] [--role ${WORKER_ROLES.join("|")}] [--level 1|2|3|auto] [--budget <units>] [--expect-input <digest>] [--write-session] [--json]`,
   `  apk work preview <task-id> --owner <agent-id> --target <agent> [--resource <worker-id>] [--role ${WORKER_ROLES.join("|")}] [--level 1|2|3|auto] [--budget <units>] [--json]`,
-  "  apk work result <task-id> --owner <agent-id> --run-id <run-id> --role <role> --status <status> [--finding <text>] [--reason <text>] [--json]",
+  "  apk work result <task-id> --owner <agent-id> --run-id <run-id> --role <role> --status <status> [--finding <text> | --findings-json <json>] [--reason <text>] [--json]",
   "  apk work result <task-id> --owner <agent-id> --result-json <json> [--json]",
   "",
   "Claim or continue a task, render its prompt, or record a result from an external worker.",
@@ -45,7 +45,7 @@ function renderWorkHelp(): string {
 const WORK_VALUE_FLAGS = new Set(["--owner", "--target", "--resource", "--role", "--level", "--budget", "--expect-input"]);
 const RESULT_VALUE_FLAGS = new Set([
   "--owner", "--run-id", "--role", "--status", "--result-json", "--diff-id", "--evidence-json",
-  "--commit-id", "--finding", "--reason",
+  "--commit-id", "--finding", "--findings-json", "--reason",
 ]);
 
 function hasHelpFlag(argv: string[]): boolean {
@@ -236,6 +236,7 @@ async function runWorkResultCommand(argv: string[]): Promise<number> {
       throw new Error("--run-id, --role, and --status are required unless --result-json is provided.");
     }
     const evidence = parseJsonFlag(readFlagValue(argv, "--evidence-json"), "--evidence-json");
+    const typedFindings = parseJsonFlag(readFlagValue(argv, "--findings-json"), "--findings-json");
     result = parseWorkerResult({
       protocol: WORKER_PROTOCOL,
       taskId: positional[0],
@@ -246,6 +247,7 @@ async function runWorkResultCommand(argv: string[]): Promise<number> {
       ...(readFlagValue(argv, "--diff-id") ? { diffId: readFlagValue(argv, "--diff-id") } : {}),
       ...(evidence === undefined ? {} : { evidence }),
       ...(readFlagValues(argv, "--finding").length > 0 ? { reviewFindings: readFlagValues(argv, "--finding") } : {}),
+      ...(typedFindings === undefined ? {} : { typedFindings }),
       ...(readFlagValue(argv, "--reason") ? { reason: readFlagValue(argv, "--reason") } : {}),
     });
   }

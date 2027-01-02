@@ -18,6 +18,120 @@ export const TASK_EVIDENCE_REFERENCE_MAX_LENGTH = 240;
 export const TASK_EVIDENCE_COMMAND_MAX_LENGTH = 240;
 export const TASK_EVIDENCE_SUMMARY_MAX_LENGTH = 1000;
 
+export const REVIEW_FINDINGS_PROTOCOL = "apk-review-findings-v1" as const;
+export const REVIEW_FINDING_SEVERITIES = ["blocking", "advisory"] as const;
+export const REVIEW_FINDING_SCOPES = ["in-scope", "pre-existing", "out-of-scope"] as const;
+const REVIEW_FINDINGS_LIMIT = 32;
+const REVIEW_FINDING_TEXT_LIMIT = 320;
+
+export interface ReviewFinding {
+  /** Chosen by the reviewer. The same defect keeps its key across candidates. */
+  key: string;
+  severity: (typeof REVIEW_FINDING_SEVERITIES)[number];
+  scope: (typeof REVIEW_FINDING_SCOPES)[number];
+  claim: string;
+  location?: string;
+  evidence?: string;
+  detector?: string;
+  /** Earlier review run of this task that recorded the same key. A link, never a verdict. */
+  repeats?: string;
+}
+
+export interface ReviewFindings {
+  protocol: typeof REVIEW_FINDINGS_PROTOCOL;
+  items: ReviewFinding[];
+}
+
+export function renderReviewFindings(findings: ReviewFindings, indent = ""): string[] {
+  return ["Typed findings:", ...findings.items.map((item) => [
+    `  - [${item.key}] ${item.severity} ${item.scope}: ${item.claim}`,
+    ...(item.location ? [`location=${item.location}`] : []),
+    ...(item.evidence ? [`evidence=${item.evidence}`] : []),
+    ...(item.detector ? [`detector=${item.detector}`] : []),
+    ...(item.repeats ? [`repeats=${item.repeats}`] : []),
+  ].join("; "))].map((line) => indent + line);
+}
+
+/** Throws on anything it cannot represent exactly. Nothing is shortened or dropped. */
+export function parseReviewFindings(value: unknown, label = "typedFindings"): ReviewFindings {
+  const fail = (reason: string): never => { throw new Error(`${label} ${reason}`); };
+  const fields = (raw: unknown, allowed: readonly string[], at: string): Record<string, unknown> => {
+    if (!isRecord(raw)) return fail(`${at}must be an object.`);
+    const extra = Object.keys(raw).filter((key) => !allowed.includes(key));
+    return extra.length > 0 ? fail(`${at}supports only: ${allowed.join(", ")}.`) : raw;
+  };
+  const root = fields(value, ["protocol", "items"], "");
+  if (root.protocol !== REVIEW_FINDINGS_PROTOCOL) fail(`protocol must be ${REVIEW_FINDINGS_PROTOCOL}.`);
+  const list: unknown[] = Array.isArray(root.items) ? root.items : fail("items must be an array.");
+  if (list.length === 0 || list.length > REVIEW_FINDINGS_LIMIT) fail(`must contain 1 to ${REVIEW_FINDINGS_LIMIT} items.`);
+  const items = list.map((entry, index): ReviewFinding => {
+    const at = `items[${index}] `;
+    const raw = fields(entry, ["key", "severity", "scope", "claim", "location", "evidence", "detector", "repeats"], at);
+    const line = (name: string): string => {
+      const item = raw[name];
+      if (typeof item !== "string" || !item.trim() || item.length > REVIEW_FINDING_TEXT_LIMIT
+        || /[\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}]/u.test(item)) {
+        return fail(`${at}${name} must be one nonblank line of at most ${REVIEW_FINDING_TEXT_LIMIT} characters without control characters.`);
+      }
+      return item.replace(/\s+/g, " ").trim();
+    };
+    const choice = <T extends string>(name: string, allowed: readonly T[]): T => (
+      allowed.find((option) => option === raw[name]) ?? fail(`${at}${name} must be one of: ${allowed.join(", ")}.`)
+    );
+    const identifier = (name: string, limit: number): string => {
+      const item = raw[name];
+      return typeof item === "string" && item.length <= limit && /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(item)
+        ? item : fail(`${at}${name} must be a compact identifier of at most ${limit} characters.`);
+    };
+    const finding: ReviewFinding = {
+      key: identifier("key", 64),
+      severity: choice("severity", REVIEW_FINDING_SEVERITIES),
+      scope: choice("scope", REVIEW_FINDING_SCOPES),
+      claim: line("claim"),
+      ...(raw.location === undefined ? {} : { location: line("location") }),
+      ...(raw.evidence === undefined ? {} : { evidence: line("evidence") }),
+      ...(raw.detector === undefined ? {} : { detector: line("detector") }),
+      ...(raw.repeats === undefined ? {} : { repeats: identifier("repeats", 120) }),
+    };
+    // A blocker is an instruction to the fixer, whose scope is this task.
+    if (finding.severity === "blocking" && finding.scope !== "in-scope") {
+      fail(`${at}is ${finding.scope} and cannot block this task; record it as advisory.`);
+    }
+    // Readers of v1 see only the string form, so it has to fit unshortened.
+    if (reviewFindingText(finding).length > REVIEW_FINDING_TEXT_LIMIT) {
+      fail(`${at}key, claim and location must fit ${REVIEW_FINDING_TEXT_LIMIT} characters together; move detail to evidence.`);
+    }
+    return finding;
+  });
+  if (new Set(items.map((item) => item.key)).size !== items.length) fail("must not repeat a key.");
+  return { protocol: REVIEW_FINDINGS_PROTOCOL, items };
+}
+
+/** The single-line form stored in `findings`, which handoffs and older readers use. */
+export function reviewFindingText(finding: ReviewFinding): string {
+  return `${finding.severity === "advisory" ? "advisory: " : ""}[${finding.key}] ${finding.claim}${finding.location ? ` (${finding.location})` : ""}`;
+}
+
+/**
+ * A pass lists advisory notes. Any other verdict lists only blockers, because
+ * every string recorded there becomes work for the fixer.
+ */
+export function reviewFindingStrings(findings: ReviewFindings, result: string): string[] {
+  const severity = result === "pass" ? "advisory" : "blocking";
+  return findings.items.filter((item) => item.severity === severity).map(reviewFindingText);
+}
+
+/** One rule for every path that accepts or reads a verdict. */
+export function assertReviewFindingsVerdict(findings: ReviewFindings, result: string, label = "typedFindings"): void {
+  const blocking = findings.items.some((item) => item.severity === "blocking");
+  if (result === "pass" && blocking) {
+    throw new Error(`${label} contains a blocking finding, which a passing review cannot carry. Submit changes_requested.`);
+  }
+  if (result === "changes_requested" && !blocking) {
+    throw new Error(`${label} needs at least one blocking finding to request changes.`);
+  }
+}
+
 export const TASK_EVIDENCE_TYPES = [
   "automated-test",
   "ci",
@@ -160,6 +274,8 @@ export interface TaskEvidenceRecord {
   workerDiffId?: string;
   workerEvidence?: string[];
   findings?: string[];
+  /** Review records only. `findings` holds its exact v1 string form. */
+  typedFindings?: ReviewFindings;
   evidenceSet?: string[];
   /** Binds ordered completion exclusions and evidence IDs without changing candidate identity. */
   exclusionDigest?: string;
@@ -220,6 +336,7 @@ export interface AddTaskEvidenceInput {
   workerDiffId?: string;
   workerEvidence?: string[];
   findings?: string[];
+  typedFindings?: ReviewFindings;
   evidenceSet?: string[];
   evidenceRequiredAtDone?: boolean;
   completionTimeSnapshot?: TaskCompletionTimeSnapshot;
@@ -598,6 +715,22 @@ export function normalizeEvidenceRecord(
     reservedPackageHash: optionalText(value.reservedPackageHash, `${prefix}.reservedPackageHash`, issues, 120),
   };
 
+  if (value.typedFindings !== undefined) {
+    const label = `${prefix}.typedFindings`;
+    try {
+      const typed = parseReviewFindings(value.typedFindings, label);
+      assertReviewFindingsVerdict(typed, record.result, label);
+      const strings = reviewFindingStrings(typed, record.result);
+      if (record.type !== "review") issues.push(`${label} is only allowed on review evidence.`);
+      if (strings.length > 0 && JSON.stringify(strings) !== JSON.stringify(record.findings)) {
+        issues.push(`${label} disagrees with the recorded findings.`);
+      }
+      record.typedFindings = typed;
+    } catch (error: unknown) {
+      issues.push(error instanceof Error ? error.message : String(error));
+    }
+  }
+
   if (record.type === "outcome") {
     if (!record.outcome) issues.push(`${prefix}.outcome is required for outcome evidence.`);
     if (record.result !== "pass") issues.push(`${prefix}.result must be pass for outcome evidence.`);
@@ -927,6 +1060,7 @@ export function renderTaskEvidence(
     if (record.findings && record.findings.length > 0) {
       lines.push(`    Findings: ${record.findings.join("; ")}`);
     }
+    if (record.typedFindings) lines.push(...renderReviewFindings(record.typedFindings, "    "));
     if (record.type === "human-decision") {
       lines.push(`    Decision: ${record.decision}; actor=${record.actor}; resolves=${record.resolvedBlocker ?? "none"}; grant=${record.reviewBudgetGrant ?? 0}; trust-model=${record.trustModel}`);
     }

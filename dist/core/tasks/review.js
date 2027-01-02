@@ -6,7 +6,7 @@ import { join, relative } from "node:path";
 import { readAgenticConfigFile } from "../config/file.js";
 import { resolveContainedAgenticPath } from "../config/paths.js";
 import { captureTaskEvidenceSubject, findTaskFile, loadTaskFile, readTaskBaseline, captureTaskScope, conditionalDependencyBlockers, currentTaskAttributionApproval, evaluateTaskDependencyAdmission, validateTaskAttributionApproval, } from "./index.js";
-import { TASK_DECISION_TRUST_MODEL, TASK_ATTRIBUTION_BLOCKER, TASK_HUMAN_DECISIONS, TASK_REVIEW_EXHAUSTION_BLOCKER, appendTaskEvidence, compareTaskEvidenceFreshness, readTaskEvidence, } from "./evidence.js";
+import { TASK_DECISION_TRUST_MODEL, TASK_ATTRIBUTION_BLOCKER, TASK_HUMAN_DECISIONS, TASK_REVIEW_EXHAUSTION_BLOCKER, TASK_EVIDENCE_SUMMARY_MAX_LENGTH, appendTaskEvidence, assertReviewFindingsVerdict, compareTaskEvidenceFreshness, parseReviewFindings, readTaskEvidence, renderReviewFindings, reviewFindingStrings, } from "./evidence.js";
 import { assertAdvisoryNotes, isSafeRunId } from "../work/contract.js";
 import { resolveTaskPolicy, reviewMeetsExplicitFloor } from "./policy.js";
 import { readActiveWorkerSession, withWorkerReviewLifecycleLock, } from "../work/session.js";
@@ -137,9 +137,26 @@ async function resolveReviewResourceCostClass(options) {
     return config.resources?.workers.find((worker) => worker.id === options.resourceId)?.costClass;
 }
 function reviewSummary(outcome, findings) {
-    return outcome === "pass"
-        ? "Independent review passed."
-        : findings.join("; ") || `Independent review ${outcome}.`;
+    if (outcome === "pass")
+        return "Independent review passed.";
+    const joined = findings.join("; ");
+    // The complete list stays in `findings`. An oversized summary must not
+    // make a valid objection impossible to record.
+    return joined.length > TASK_EVIDENCE_SUMMARY_MAX_LENGTH
+        ? `Independent review ${outcome} with ${findings.length} findings.`
+        : joined || `Independent review ${outcome}.`;
+}
+/** A repeat must name a review of this task that recorded the same key. */
+async function assertKnownRepeats(rootDirectory, taskId, typed) {
+    if (!typed.items.some((item) => item.repeats))
+        return;
+    const records = await readTaskEvidence(rootDirectory, taskId);
+    for (const { key, repeats } of typed.items) {
+        if (repeats && !records.some((record) => record.type === "review" && record.runId === repeats
+            && record.typedFindings?.items.some((item) => item.key === key))) {
+            throw new Error(`Finding ${key} repeats ${repeats}, but no review of task ${taskId} with that run recorded the key. Correct or omit repeats.`);
+        }
+    }
 }
 async function assertReviewBudgetAllowsRecord(options) {
     // Keep the canonical gate as the budget authority without introducing a
@@ -231,6 +248,7 @@ export function renderTaskReviewPrompt(input) {
         "- Run focused counterexamples for unresolved risks. Do not automatically rerun the full suite, coverage, build, or release pipeline already proved by current trusted evidence; justify a broader rerun when that evidence is insufficient.",
         "- Read the task, baseline-to-current diff, and exact relevant context in a fresh review context; do not inherit the implementation conversation or dump unrelated source/test output.",
         `- ${findingsRule}`,
+        "- Optional typed findings (apk-review-findings-v1) record severity, scope and a stable key. Give a defect seen in an earlier review the same key. Only in-scope defects can block; note anything older or unrelated as advisory.",
         "",
         "Acceptance criteria:",
         ...input.task.acceptanceCriteria.map((criterion) => `- ${criterion}`),
@@ -469,10 +487,18 @@ async function recordTaskReviewAdmitted(options) {
         throw new Error(`Review run ${prepared.reviewRunId} changed files do not match the issued worker review package.`);
     }
     const runId = prepared.reviewRunId;
-    if (options.outcome === "pass") {
-        assertAdvisoryNotes(options.findings ?? []);
+    const typed = options.typedFindings === undefined ? undefined : parseReviewFindings(options.typedFindings);
+    if (typed) {
+        if (options.findings?.length)
+            throw new Error("Use either typed findings or string findings in one review, not both.");
+        assertReviewFindingsVerdict(typed, options.outcome);
+        await assertKnownRepeats(options.rootDirectory, prepared.task.id, typed);
     }
-    const findings = normalizedFindings(options.findings);
+    if (options.outcome === "pass") {
+        assertAdvisoryNotes([...(options.findings ?? []), ...(typed && options.reason ? [options.reason] : [])]);
+    }
+    const strings = typed ? reviewFindingStrings(typed, options.outcome) : [];
+    const findings = strings.length > 0 ? strings : normalizedFindings(typed && options.reason ? [options.reason] : options.findings);
     await assertReviewBudgetAllowsRecord({
         rootDirectory: options.rootDirectory,
         taskDirectory: options.taskDirectory,
@@ -510,7 +536,8 @@ async function recordTaskReviewAdmitted(options) {
         resourceCostClass,
         resourceFamily,
         findings,
-        summary: reviewSummary(options.outcome, findings),
+        ...(typed ? { typedFindings: typed } : {}),
+        summary: (typed && options.reason) || reviewSummary(options.outcome, findings),
     }, {
         conflictsWith: (record) => record.type === "review" && record.runId === runId,
         conflictMessage: `Review run already has a result: ${runId}.`,
@@ -618,6 +645,7 @@ export function renderTaskReviewResult(result) {
         `Evidence: ${result.evidence.id}`,
         "Findings:",
         ...(result.findings.length > 0 ? result.findings.map((finding) => `  - ${finding}`) : ["  - none"]),
+        ...(result.evidence.typedFindings ? renderReviewFindings(result.evidence.typedFindings) : []),
         "",
     ].join("\n");
 }
