@@ -21186,14 +21186,23 @@ async function exerciseRebootRecovery(context: import("node:test").TestContext, 
       await writeFile(receipt, valid);
       // 0537 checks the terminal time separately from the start and rejects a
       // previous boot without the local journal or with overlapping clocks.
-      const inspectEnd = (when: number) => inspectVerificationReboot(directory, runId, time, start.process, new Date(when).toISOString());
+      const inspectEnd = (when: number, published = when) => inspectVerificationReboot(directory, runId, time, start.process, {
+        endTime: new Date(when).toISOString(), time: new Date(published).toISOString(),
+      });
       assert.match((await inspectVerificationGuardians(directory, runId, true))!, /boot/);
       assert.ok(await inspectEnd(bootTime - 61000));
       assert.ok(await inspectEnd(bootTime));
+      // Guardian starts at bootTime - 26550. A late publication cannot
+      // repair an end time before that start.
+      assert.ok(await inspectEnd(bootTime - 40000, bootTime - 20000));
+      const end = bootTime - 20000;
+      assert.ok(await inspectEnd(end, end - 1));
+      assert.ok(await inspectEnd(end, bootTime));
       mode = "foreign";
-      assert.ok(await inspectEnd(bootTime - 40000));
+      assert.ok(await inspectEnd(end));
       mode = "good";
-      assert.equal(await inspectEnd(bootTime - 40000), undefined);
+      assert.equal(await inspectEnd(end), undefined);
+      assert.equal(await inspectEnd(end, end + 2), undefined);
       await appendVerificationRunRecord(directory, { owner, taskId, process: start.process, event: "started", runId: "verify-999-other" });
       const result = await verifyTask(recovery);
       assert.equal(result.passed, true, result.diagnostics.join("\n"));

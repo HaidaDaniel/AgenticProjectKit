@@ -1,6 +1,6 @@
 # Task 0537 - Reclaim integrated workspaces in batches at capacity
 
-State: doing
+State: review
 Owner: codex-615-owner
 Mode: maintenance
 Lane: maintenance

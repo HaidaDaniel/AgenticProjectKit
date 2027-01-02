@@ -3558,8 +3558,9 @@ operator knowledge of external use.
 Extend ADR-0179 only for batch preservation with explicit local reboot
 inspection. A terminal pass or failure must have an original Linux
 guardian receipt. Require the prior local boot proof, initial namespace,
-ordered process identities and an end within the prior boot. Check for a
-surviving run marker. No replay credit or new journal record results.
+ordered process identities and guardian starts within the run. Terminal
+publication must follow or coincide with the end and remain within the
+prior boot. Check for a surviving run marker. No replay credit or new journal record results.
 Ordinary retry, single-workspace cleanup and interrupted native Git
 attempts retain their existing guards. Missing history, uncertain
 containment or a boot mismatch by itself cannot authorize removal.

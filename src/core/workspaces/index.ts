@@ -3084,14 +3084,14 @@ async function preserveWorkspaceLifecycleUnlocked(options: PreserveWorkspaceLife
       }
       let blocked = await inspectVerificationGuardians(workspace, entry.runId, true);
       const end = terminal.get(entry.runId);
-      if (blocked && localReboot && entry.linuxGuarded && end?.endTime && end.time === end.endTime
+      if (blocked && localReboot && entry.linuxGuarded && end?.endTime
         && runs.indexOf(entry) < runs.indexOf(end) && entry.owner === end.owner
         && entry.agent && entry.checkout && entry.agent.id === entry.owner
         && JSON.stringify(entry.process) === JSON.stringify(end.process)
         && JSON.stringify(entry.agent) === JSON.stringify(end.agent)
         && JSON.stringify(entry.checkout) === JSON.stringify(end.checkout)
         && (end.outcome === "pass" || end.outcome === "fail") && !end.settledByRunId) {
-        blocked = await inspectVerificationReboot(workspace, entry.runId, entry.time, entry.process, end.endTime);
+        blocked = await inspectVerificationReboot(workspace, entry.runId, entry.time, entry.process, { endTime: end.endTime, time: end.time });
       }
       if (blocked) throw new WorkspaceSafetyError("Verification guardian receipts or local process state could not be safely validated; inspect recovery first.");
     }

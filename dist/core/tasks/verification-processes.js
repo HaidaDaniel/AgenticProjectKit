@@ -184,7 +184,7 @@ async function readReceipt(rootDirectory, runId, expected, canonical = false) {
     }
 }
 /** Mismatched boots stay unresolved on ordinary retry and single-workspace cleanup. */
-export async function inspectVerificationReboot(rootDirectory, runId, started, supervisor, ended) {
+export async function inspectVerificationReboot(rootDirectory, runId, started, supervisor, terminal) {
     try {
         const host = await linuxHost();
         const records = await readReceipt(rootDirectory, runId, true, true);
@@ -197,10 +197,10 @@ export async function inspectVerificationReboot(rootDirectory, runId, started, s
                 || (index > 0 && Number(records[index - 1].ticks) > Number(entry.ticks)))) {
             return "missing or mixed verification guardian identities or unsupported PID namespace";
         }
-        if (!await confirmLocalReboot(prior, host.boot, started, supervisor.processStart, records.map(row => Number(row.ticks)), ended)) {
+        if (!await confirmLocalReboot(prior, host.boot, started, supervisor.processStart, records.map(row => Number(row.ticks)), terminal)) {
             return "local system journal does not prove a reboot";
         }
-        if (ended !== undefined) {
+        if (terminal !== undefined) {
             const active = await checkRunMarker(runId, new Set());
             if (active)
                 return active;

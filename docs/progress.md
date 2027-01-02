@@ -8,7 +8,10 @@ replayed on stage. The audit tasks 0535 and 0536 remain required.
 0537 adds [batch recovery](guides/restart-inspection.md#recover-capacity-in-one-batch)
 after an extra planning checkout took the live count above 32. A disposable
 33-worktree test retained a dirty checkout and replayed both completed
-tasks after removal. Live use awaits independent review and integration.
+tasks after removal. Review of `d9cf64e` found a guardian timestamp later
+than the run end and valid publication delays excluded by strict equality.
+Regression cases now check both boundaries. Live use awaits fresh review
+and integration.
 
 ## Local recovery for 0520
 

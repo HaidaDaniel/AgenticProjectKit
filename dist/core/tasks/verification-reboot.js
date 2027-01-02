@@ -25,7 +25,7 @@ async function lastSystemEvent(machine, boot) {
     return { wall: Number(row.__REALTIME_TIMESTAMP) / 1000, monotonic: Number(row.__MONOTONIC_TIMESTAMP) / 1000 };
 }
 /** For verification receipts only. Never use to settle an interrupted native Git removal. */
-export async function confirmLocalReboot(previous, current, started, processStart, ticks, ended) {
+export async function confirmLocalReboot(previous, current, started, processStart, ticks, terminal) {
     if (process.platform !== "linux" || !bootPattern.test(previous) || !bootPattern.test(current)
         || previous === current || !Number.isFinite(Date.parse(started)))
         return false;
@@ -45,9 +45,18 @@ export async function confirmLocalReboot(previous, current, started, processStar
         // and one kernel tick for quantization of process start times.
         const priorBoot = prior.wall - prior.monotonic;
         const tickMs = 1000 / Number(hz.stdout);
+        if (terminal) {
+            const end = Date.parse(terminal.endTime);
+            const published = Date.parse(terminal.time);
+            if (!(Date.parse(started) <= end && end <= published && published <= prior.wall))
+                return false;
+            // The start tick denotes an interval. Even its earliest possible
+            // instant must not be later than the end of the completed run.
+            if (ticks.some(value => priorBoot + value * tickMs > end))
+                return false;
+        }
         return priorBoot <= Date.parse(processStart) && Date.parse(processStart) <= Date.parse(started)
             && Date.parse(started) <= prior.wall
-            && (ended === undefined || (Date.parse(started) <= Date.parse(ended) && Date.parse(ended) <= prior.wall))
             && ticks.length > 0 && ticks.every(value => value * tickMs <= prior.monotonic
             && priorBoot + (value + 1) * tickMs >= Date.parse(started))
             && prior.wall < bootTime - 1000 && Math.abs(present.wall - present.monotonic - bootTime) <= 1000
