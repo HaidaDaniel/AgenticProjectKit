@@ -9,6 +9,9 @@ returned a null verdict and allowed completion. The 0535 correction
 resolving pass through completion replay and receipt export. A committed
 repair on the divergent branch also exposed an ambiguous ownership
 interval. Its regression checks the original release and the new scope.
+Independent review found a missing audit check when both source journals
+disappeared. The gate now checks recorded review results across registered
+sources even when the baseline and evidence files are both missing.
 
 ## Workspace capacity before v0.6.15
 

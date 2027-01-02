@@ -1452,10 +1452,13 @@ async function evaluateCompletionGateForCandidate(
   if (evidenceConstraint === undefined && candidate.baseline) {
     // A missing linked evidence journal can otherwise erase every
     // objection at once. A recorded result requires its matching evidence.
-    if (subject.repository === "git" && baselines.chains.some(chain => chain.length
-      && !chain.some(row => row.baselineId === subject.baselineId))) {
-      const audits = await readAuthoritativeRunLog(options.rootDirectory,
+    // Discover sources independently of both journals. Losing the source
+    // baseline as well as its evidence must not suppress this cross-check.
+    if (subject.repository === "git" && evidenceRead.sourceCount > 1) {
+      const readAudits = async () => readAuthoritativeRunLog(options.rootDirectory,
         await options.diagnosticSnapshot?.lifecycleSources(options.rootDirectory));
+      const audits = await (options.diagnosticSnapshot?.memo(options.rootDirectory, "linked-review-audits", readAudits)
+        ?? readAudits());
       const results = new Set(records.filter(row => row.type === "review" || row.type === "human-decision")
         .map(row => JSON.stringify([row.agent, row.runId])));
       if (audits.some(event => event.task === task.id && event.event === "review" && event.outcome === "ok"

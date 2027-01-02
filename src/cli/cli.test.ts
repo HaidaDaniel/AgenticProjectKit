@@ -9177,6 +9177,16 @@ for (const epoch of [false, true]) {
       assert.match(blocked.blockers.join(" "), /objection/i);
       assert.equal((await runCli(["done", id, "--owner", "writer"], cwd)).exitCode, 1);
       assert.doesNotMatch(await readFile(join(cwd, ".agentic/evidence.jsonl"), "utf8"), /"type":"completion"/);
+      // The independent result audit survives even if both source journals disappear.
+      const lost = [".agentic/evidence.jsonl", ".agentic/task-baselines.jsonl"].map(file => join(directory, file));
+      const saved = await Promise.all(lost.map(file => readFile(file)));
+      for (const file of lost) await rm(file);
+      const incomplete = JSON.parse((await runCli(["task", "gate", id, "--json"], cwd)).stdout);
+      assert.equal(incomplete.passed, false);
+      assert.match(incomplete.blockers.join(" "), /linked review history is incomplete/i);
+      assert.equal((await runCli(["done", id, "--owner", "writer"], cwd)).exitCode, 1);
+      assert.doesNotMatch(await readFile(join(cwd, ".agentic/evidence.jsonl"), "utf8"), /"type":"completion"/);
+      for (const [i, file] of lost.entries()) await writeFile(file, saved[i]);
       if (epoch) {
         await writeFile(join(cwd, "sample.txt"), "fixed");
         await git("add", "sample.txt");
