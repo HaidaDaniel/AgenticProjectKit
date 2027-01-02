@@ -7,8 +7,15 @@ for the original owner. Independent review and completion reached stage
 at `74c1dba`. A progress note restored before reclaim changed a recorded
 handoff fingerprint for 0520. APK refused recovery on that lineage.
 0533 tests the [first epoch procedure](guides/verification-timeout-recovery.md#first-epoch-after-handoff-drift)
-with a conservative carry of the original changes. The actual run remains
-pending until independent review and completion of 0533.
+with a conservative carry of the original changes. Independent review and gate passed for 0533 at
+`c6b834f`. Completion reached stage at `3a8910f`. All 14 paths were
+carried forward and the original run was settled as interrupted.
+
+The 0520 candidate `5ae23f1` passed verification and independent review.
+Gate refused completion because the first block lacked the note restored
+before release. 0534 tests [committed progress evidence](guides/restart-inspection.md#prove-a-restored-progress-note-at-completion)
+for that single discrepancy. The 0520 owner must still preserve the note
+in the candidate history, verify again and obtain fresh review.
 
 ## Review and recovery for v0.6.15
 

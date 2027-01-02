@@ -112,3 +112,33 @@ completion identifies another task's terminal commit with extra changes.
 Keep the original branch and journals. Inspect the complete diff and
 follow [card-only recovery](dag-integration-recovery.md#mixed-completion-during-a-pause)
 with operator approval. Settle unresolved conflicts first.
+
+## Prove a restored progress note at completion
+
+If verification and review pass but Gate reports different handoff
+fingerprints, retain the journals and inspect each block, release and
+claim. A new epoch by itself cannot prove ownership. One narrow recovery
+applies when all of the following conditions hold.
+
+- One owner kept the same material contract throughout. Independent review
+  is mandatory and the contract permits `docs/progress.md`.
+- The block had no material edits. Only the progress file was dirty at
+  release and reclaim, with the same recorded fingerprint at both. The
+  handoff HEAD stayed fixed through the first conservative epoch.
+- The original regular, non-executable UTF-8 file received a single
+  insertion of complete lines. Every original byte is retained.
+- The first epoch carries every affected path. The Git history from the
+  original claim through the candidate is complete, bounded and linear.
+
+Compare the preserved note to the file at the block commit. After the
+last claim and epoch, commit the exact recorded version by itself, clearly
+identifying the historical snapshot in the commit message. In a separate
+commit restore current progress and preserve the facts of the interruption.
+Keep every commit. A second matching snapshot makes the proof ambiguous.
+
+Verify all checks on the final candidate, have a separate reviewer inspect
+the complete range including the note, then require the owner gate and
+completion. Commit the lifecycle change separately. Recheck the historical
+gate after integration. A missing or altered snapshot, an additional
+discrepancy or an owner change requires investigation. Never modify the
+audit trail or infer a pass from the existence of a snapshot.

@@ -3505,3 +3505,23 @@ Preserve both baseline identities. Only the interrupted outcome belongs
 to the old run. The new epoch needs its own checks and review. A second
 epoch, amendment, transfer, merge or change to the published candidate
 requires investigation. Workspace recovery stays separate.
+
+## ADR-0181 - Reproduce a restored progress note at completion
+
+ADR-0142 continues to require one source-local ownership trail. When an
+owner restores a progress note after blocking a task, the block snapshot
+can be clean while the subsequent release and claim both contain the same
+edit. For this single discrepancy, require positive proof from the
+candidate's retained Git history. Only a contract requiring independent
+review and allowing the progress path can qualify.
+
+Keep the same owner, material contract and handoff commit. The first
+verification epoch must carry the path and the full historical delta.
+Require one dedicated commit after the last claim or epoch that reproduces
+the release fingerprint as a whole-line insertion into the original file.
+Use bounded linear Git history through the candidate. No editable stash,
+later commit or current worktree can establish the missing observation.
+
+Preserve every ownership check, the original trail digest and the evidence
+requirements. Rebuild the proof for live Gate, owner completion and
+historical replay. Any other drift still blocks completion.

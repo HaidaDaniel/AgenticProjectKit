@@ -724,6 +724,12 @@ The done transition is crash-consistent and the persisted completion record is t
 
 Duplicate completion records left behind by a pre-fix crash fail closed at both the historical gate and `done`. The supported operator path is the completion-deduplication classification mode of `apk task recover` below, which appends one committed classification of the duplicates; APK never rewrites or deletes journal records to resolve ambiguity. See ADR-0133.
 
+A single progress note restored between block and release can be proved
+by the [committed snapshot procedure](guides/restart-inspection.md#prove-a-restored-progress-note-at-completion)
+after a conservative first epoch. This requires the same owner, unchanged
+contract and a dedicated snapshot in the reviewed history. The original
+attribution failure before the epoch remains visible.
+
 Completion uses the shared reservation to fence the current owner. It also
 checks the append-only ownership trail before appending completion evidence.
 The first claim or current epoch still anchors Git attribution. A change of

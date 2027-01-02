@@ -21496,6 +21496,100 @@ test("historical completion format does not turn missing or incomplete evidence 
   assert.equal(historicalCompletionFormats(["0001"], [], false).get("0001"), "evidence-unavailable");
 });
 
+test("0534 completion proves a single committed progress insertion through a same-owner epoch and replays it", async () => {
+  await withTempDirectory(async directory => {
+    const git = async (...args: string[]) => (await execFileAsync("git", args, { cwd: directory })).stdout.trim();
+    const base = { rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007" };
+    const owner = { ...base, owner: "codex-owner" };
+    const card = ".tasks/0007-gated-done-task.md";
+    const path = "docs/progress.md";
+    const note = "# Progress\n\nPending inspection.\n\nEarlier work.\n";
+    const write = (text: string) => writeFile(join(directory, path), text);
+    const commit = async (message: string, ...files: string[]) => {
+      await git("add", "--", ...files);
+      await git("commit", "-qm", message);
+      return git("rev-parse", "HEAD");
+    };
+    await setupDoneTaskRepository(directory);
+    const { task } = await loadTaskFile(join(directory, card));
+    await writeTaskFile(join(directory, card), { ...task, allowedFiles: ["src/**", path] });
+    await mkdir(join(directory, "docs"));
+    await write("# Progress\n\nEarlier work.\n");
+    await commit("set progress scope", card, path);
+    await claimTask(owner);
+    await writeFile(join(directory, "src/change.ts"), "export const change = 1;\n");
+    await commit("claimed change", card, "src/change.ts");
+    await blockTask({ ...owner, reason: "interrupted" });
+    await write(note);
+    await releaseTask(owner);
+    await claimTask(owner);
+    assert.equal((await readTaskBaseline(directory, base.taskId))?.lineageStatus, "intervening");
+    await write("# Progress\n\nRecovery pending.\n");
+    await blockTask({ ...owner, reason: "keep the current progress" });
+    await releaseTask(owner);
+    await claimTask(owner);
+    const epoch = await startTaskEpoch({ ...owner, reason: "Carry original paths into a fresh epoch." });
+    await write("# Progress\n\nRecovered.\n");
+    const missing = await commit("recovered", path, card);
+    const verifyAndReview = async () => {
+      const verification = await verifyTask({ ...owner, runCommand: async () => 0 });
+      assert.ok(verification.passed, JSON.stringify(verification));
+      await recordTaskReview({ ...base, reviewer: "codex-reviewer", outcome: "pass", implementationRunId: verification.runId });
+      return evaluateTaskCompletionGate(base);
+    };
+    const before = await verifyAndReview();
+    assert.equal(before.passed, false);
+    assert.match(before.blockers.join(" "), /fingerprints changed/);
+    await assert.rejects(doneTask(owner), /fingerprints changed/);
+    await blockTask({ ...owner, reason: "prove saved note" });
+    await releaseTask(owner);
+    await claimTask(owner);
+    const rows = await readTaskBaselineHistory(directory, base.taskId);
+    const prove = (headSha: string, chain = rows) => proveTaskCompletionOwner({
+      ...owner, taskFile: card, time: new Date().toISOString(),
+      baselineId: epoch.baselineId, headSha, chains: [chain],
+    });
+    await write(note);
+    await assert.rejects(prove(missing), /fingerprints changed/);
+    await write(note.replace("inspection", "review"));
+    const wrong = await commit("wrong snapshot", path);
+    await assert.rejects(prove(wrong), /fingerprints changed/);
+    await write(note);
+    await writeFile(join(directory, "src/change.ts"), "export const change = 2;\n");
+    const mixed = await commit("mixed with implementation", path, "src/change.ts");
+    await assert.rejects(prove(mixed), /fingerprints changed/);
+    await write("Other material.\n");
+    await commit("prepare separate snapshot", path);
+    await write(note);
+    const exact = await commit("preserve recorded progress note", path);
+    await write("# Progress\n\nRechecked after recovery.\n");
+    const final = await commit("current progress", path);
+    await assert.rejects(prove(wrong), /fingerprints changed/);
+    assert.notEqual(exact, final);
+    for (const mutation of ["owner", "contract", "extra", "release", "head", "carry"] as const) {
+      const altered = structuredClone(rows);
+      if (mutation === "owner") altered[2].owner = "codex-reviewer";
+      if (mutation === "contract") altered[1].taskContractHash = "a".repeat(64);
+      if (mutation === "extra") altered[1].dirtyFiles["src/change.ts"] = "unexpected";
+      if (mutation === "release") altered[2].dirtyFiles[path] = "a".repeat(64);
+      if (mutation === "head") altered[2].headSha = wrong;
+      if (mutation === "carry") altered.find(row => row.phase === "epoch")!.carriedForwardFiles = [];
+      await assert.rejects(prove(final, altered), /completion ownership cannot be proven/, mutation);
+    }
+    const gate = await verifyAndReview();
+    assert.equal(gate.passed, true, renderTaskCompletionGate(gate));
+    await doneTask(owner);
+    await commit("done", card);
+    await write(note);
+    const duplicate = await commit("later change", path);
+    await assert.rejects(prove(duplicate), /fingerprints changed/);
+    const replay = await evaluateTaskCompletionGate(base);
+    assert.ok(replay.passed, renderTaskCompletionGate(replay));
+    assert.equal(replay.subject.headSha, final);
+    assert.equal((await readTaskEvidence(directory, base.taskId)).filter(row => row.type === "completion").length, 1);
+  });
+});
+
 for (const scenario of ["direct", "release", "blocked-todo", "multiple", "recovery", "epoch", "unproven", "pending", "pre-mutation-intent", "abandoned-intent", "missing-recovery", "unrelated-recovery", "malformed-recovery", "preserved"] as const) {
   test(`F08 completion ownership: ${scenario}`, async () => {
     await withTempDirectory(async (directory) => {
