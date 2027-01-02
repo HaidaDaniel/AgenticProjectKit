@@ -11,12 +11,20 @@ and a medium-risk worker cycle with an untagged control. The compatibility
 check requires the exact trigger even when `provenance` already raises
 assurance on an older build.
 
-0520 is blocked on local verification recovery. A host reboot interrupted
-`verify-1798842784294-faevc0`. APK refused to launch checks on `1606ad6`.
-File-only recovery `verify-1798844226536-kxc7yw` confirmed scope and left
-the original Linux guardian identity unresolved. Preserve the checkout,
-journal and receipts. Full verification, independent review and the owner
-gate remain pending. See [Linux recovery](guides/verification-timeout-recovery.md#linux-process-recovery-after-apk-death).
+0520 resumed on its original branch with the same owner. The local
+reboot interrupted `verify-1798842784294-faevc0`. A progress note restored
+before reclaim invalidated the handoff comparison. The first native epoch
+carried all 14 implementation paths. After 0532 and 0533 passed independent
+review and reached stage, the reviewed `c6b834f` build recorded exactly one
+interrupted outcome in `verify-1798847402107-52bss7`. The original journal
+prefix, process receipts and prior evidence were unchanged. Recovery ran
+no checks and provided no review credit. All checks and independent review
+must bind the new candidate.
+
+The checks and independent review of `5ae23f1` passed, but completion
+required proof of the progress note restored between block and release.
+The exact note is retained in a separate commit for ownership replay.
+The final candidate needs fresh checks and independent review.
 
 ## P1 · Repository relocation after v0.6.14
 
