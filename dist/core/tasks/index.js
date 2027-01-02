@@ -8208,7 +8208,7 @@ function verifyNextStep(result) {
     }
     return "move task to review or done with a registered owner";
 }
-function verificationEvidenceType(check, externallyObserved = false) {
+export function verificationEvidenceType(check, externallyObserved = false) {
     if (check.evidenceType === "benchmark") {
         return "benchmark";
     }

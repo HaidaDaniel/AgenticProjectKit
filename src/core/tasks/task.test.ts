@@ -26537,7 +26537,6 @@ for (const outcome of ["completed", "failed", "changes_requested", "lost-fix"] a
       const fix = await request();
       await routing(/reserved fix run/);
       await assert.rejects(verify(), /continuation/);
-      const repaired = await commit("fixed");
       if (outcome === "lost-fix") {
         const before = await readFile(evidencePath);
         const result = { protocol: "apk-worker-v1", taskId: options.taskId, runId: fix.runId, role: "fix" } as const;
@@ -26545,11 +26544,25 @@ for (const outcome of ["completed", "failed", "changes_requested", "lost-fix"] a
         assert.equal((await reviewContinuation(options)).phase, "blocked");
         await writeFile(evidencePath, before);
         assert.equal((await reviewContinuation(options)).phase, "blocked");
+        // A stale evidence backup plus a lost session must not restore the
+        // spent reservation when the issuance and failure audits survive.
+        await writeFile(evidencePath, before.toString().trimEnd().split("\n").slice(0, -1).join("\n") + "\n");
+        await rename(join(rootDirectory, ".agentic/sessions/work", options.taskId, fix.runId),
+          join(rootDirectory, ".agentic/lost-session"));
+        const lost = await reviewContinuation(options);
+        assert.equal(lost.phase, "blocked");
+        assert.match("reason" in lost ? lost.reason : "", /audit without worker reservation/);
+        await assert.rejects(request, /continuation/);
+        await rename(join(rootDirectory, ".agentic/lost-session"),
+          join(rootDirectory, ".agentic/sessions/work", options.taskId, fix.runId));
+        await writeFile(evidencePath, before);
+        const repaired = await commit("fixed");
         await assert.rejects(recordWorkerResult({ ...options, owner, result: {
           ...result, status: "completed", commitIds: [repaired],
         } }), /wrong repair run/);
         return;
       }
+      const repaired = await commit("fixed");
       await recordWorkerResult({ ...options, owner, result: {
         protocol: "apk-worker-v1", taskId: options.taskId, runId: fix.runId, role: "fix", status: "completed",
         commitIds: [repaired],

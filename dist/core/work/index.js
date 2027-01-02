@@ -1002,7 +1002,7 @@ async function issueCoordinatedWork(options, budgetHeld, branchPlan, plan) {
             });
         }
         const warnings = await sameWorktreeWarnings(options.rootDirectory, task.id, worktreeId);
-        await appendRunLog(options.rootDirectory, {
+        const recordIssuance = () => appendRunLog(options.rootDirectory, {
             event: "work",
             agent,
             task: task.id,
@@ -1011,6 +1011,8 @@ async function issueCoordinatedWork(options, budgetHeld, branchPlan, plan) {
             outcome: "ok",
             reason: `worker package ${persisted.packagePath}`,
         });
+        if (!continuing)
+            await recordIssuance();
         const nextRole = continuing || role === "review"
             ? undefined
             : await nextWorkerRoleAfterResult(options.rootDirectory, config.taskDirectory, task, {
@@ -1037,7 +1039,10 @@ async function issueCoordinatedWork(options, budgetHeld, branchPlan, plan) {
             if (current[continuation]?.digest !== continuedGate[continuation]?.digest
                 || !sameCandidateSubject(current.subject, subject))
                 throw new Error("Stale review continuation.");
+            // An audit without a reservation is evidence of lost history. Publish
+            // the reservation first, then its audit, both before activation.
             await reserveContinuation(options.rootDirectory, current, role, options.owner, runId, persisted.packageHash);
+            await recordIssuance();
         }
         const activate = () => activateIssuedWorkerRun({
             recheckInputs: plan ? () => recheckWorkerInputs(continuedGate ? { ...options, role: plan.preview.role } : options, plan, claimMarker, true) : undefined,
@@ -1081,6 +1086,9 @@ async function issueCoordinatedWork(options, budgetHeld, branchPlan, plan) {
         if (!publishing)
             throw error;
         const reason = error instanceof Error ? error.message : String(error);
+        if (continuing) {
+            throw new Error(`${reason} Inspect apk task continuation ${task.id} and provenance for ${runId}. Never replace a reserved run.`, { cause: error });
+        }
         throw new Error(`${reason} Inspect task provenance for ${runId}. If inactive, correct the cause and retry apk work with the same owner, target, resource, level and --role ${role}. An existing claim is retained.`, { cause: error });
     }
 }

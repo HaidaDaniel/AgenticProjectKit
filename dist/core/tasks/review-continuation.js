@@ -8,7 +8,8 @@ import { readTaskReservation, reservationCheckoutBinding } from "../workspaces/r
 import { currentApkIdentity } from "./apk-verification.js";
 import { withCommonTaskLock } from "./common-lock.js";
 import { appendTaskEvidence, normalizeEvidenceRecord, readTaskEvidenceWithSources, TASK_EVIDENCE_PATH } from "./evidence.js";
-import { getTaskVerification, readTaskBaselineHistory, taskContractSnapshot, verifyTaskFileScope } from "./index.js";
+import { getTaskVerification, verificationEvidenceType, readTaskBaselineHistory, taskContractSnapshot, verifyTaskFileScope } from "./index.js";
+import { resolveTaskPolicy } from "./policy.js";
 import { readVerificationRunRecords } from "./verification-runs.js";
 // Keep the legacy gate and worker wire formats unchanged.
 export const continuation = Symbol("review-continuation");
@@ -104,6 +105,53 @@ function checkWorkerAudit(audits, runId, actor, row) {
             && (event.reason === expected || event.reason?.startsWith(expected + ": ")), "worker result audit mismatch");
     }
 }
+// The normal gate can select the newest row for a check. For this exception
+// the underlying operation must also be unambiguous, including failed tries.
+function reconcileChecks(task, rows, runs, audits) {
+    const contract = getTaskVerification(task);
+    const seen = new Set();
+    for (const row of rows) {
+        const key = JSON.stringify([row.runId, row.checkId]);
+        const spec = contract.find(c => c.id === row.checkId);
+        check(spec && !seen.has(key) && row.subject.taskId === task.id && row.subject.runId === row.runId
+            && !row.workerRole && row.type === verificationEvidenceType(spec) && row.command === spec.command
+            && row.profile === spec.profile && row.apkOperation === spec.apkOperation && row.artifact === spec.artifact
+            && row.evidence === (spec.evidenceRef ?? spec.evidence), "duplicate or substituted verification check");
+        seen.add(key);
+        const events = runs.filter(v => v.runId === row.runId);
+        const [begin, end] = events;
+        check(events.length === 2 && begin.event === "started" && end.event === "terminal"
+            && begin.time <= row.time && row.time <= end.time && events.every(v => v.owner === row.agent
+            && v.agent?.id === row.agent && v.checkout && same(v.checkout, row.subject)), "unproven verification history");
+        const log = audits.filter(e => e.runId === row.runId);
+        const pass = end.outcome === "pass";
+        check((pass || end.outcome === "fail") && (!pass || row.result !== "fail")
+            && log.length === 1 && log[0].event === "verify" && log[0].task === task.id && log[0].agent === row.agent
+            && log[0].outcome === (pass ? "ok" : "error") && log[0].reason === end.reason
+            && end.reason === `verify ${pass ? "passed" : "failed"} (${row.runId})`, "conflicting verification audit");
+    }
+}
+function reconcileGrants(task, prior, reviews, audits) {
+    const budget = resolveTaskPolicy(task).requirements.reviewBudget;
+    check(budget, "missing ordinary budget");
+    const grants = prior.filter(r => r.type === "human-decision");
+    for (const row of grants) {
+        const log = audits.filter(e => e.runId === row.runId);
+        check(row.decision === "grant-review-passes" && row.gateEligible && row.result === "pass"
+            && row.subject.taskId === task.id && row.subject.runId === row.runId && row.actor && row.summary
+            && row.trustModel === "operator-asserted" && reviews.some(r => same(row.subject, r.subject))
+            && log.length === 1 && log[0].event === "review" && log[0].agent === row.agent && log[0].outcome === "ok"
+            && log[0].reason === `human decision grant-review-passes actor=${row.actor} (operator-asserted)`, "unproven historical grant");
+    }
+    for (const [index, review] of reviews.entries()) {
+        if (index < budget.maxReviewPasses)
+            continue;
+        const issuance = audits.find(e => e.runId === review.runId && e.event === "work");
+        const granted = grants.filter(g => issuance && g.time <= issuance.time && prior.indexOf(g) < prior.indexOf(review)
+            && same(g.subject, review.subject)).reduce((n, g) => n + (g.reviewBudgetGrant ?? 0), 0);
+        check(index < budget.maxReviewPasses + granted, "missing candidate grant at review issuance");
+    }
+}
 async function historyBinding(root, task, prior, agents) {
     const reviews = prior.filter(r => r.type === "review");
     const last = reviews.at(-1);
@@ -130,6 +178,7 @@ async function historyBinding(root, task, prior, agents) {
     const inventory = (await listWorkerSessions(root)).filter(s => s.taskId === task.id && !s.runId.startsWith("work-cont-"));
     const priorAudits = audits.filter(e => e.task === task.id && e.runId && !e.runId.startsWith("work-cont-")
         && (e.event === "review" || (e.event === "work" && e.reason?.startsWith("worker "))));
+    reconcileGrants(task, prior, reviews, priorAudits);
     for (const event of priorAudits) {
         if (event.event === "review") {
             check(prior.some(r => r.runId === event.runId && r.agent === event.agent
@@ -147,8 +196,12 @@ async function historyBinding(root, task, prior, agents) {
         if (row) {
             check(results.length === 1 && row.agent === active.owner && row.workerRole === active.role
                 && row.subject.runId === active.runId, "mismatched worker result");
-            if (active.role === "review")
-                check(same(active.workerPackage.provenance, row.subject), "prior review session mismatch");
+            if (active.role === "review") {
+                check(same(active.workerPackage.provenance, row.subject) && row.workerStatus === "changes_requested", "prior review session mismatch");
+            }
+            else if (row.workerCommitIds?.length) {
+                check(row.subject.headSha && row.workerCommitIds.includes(row.subject.headSha), "prior worker output mismatch");
+            }
         }
         else {
             check(active.owner !== task.owner && active.role === "implement"
@@ -162,21 +215,15 @@ async function historyBinding(root, task, prior, agents) {
     check(runs.every(r => r.event !== "started" || runs.some(end => end.runId === r.runId && end.event !== "started")), "unsettled verification");
     const priorRuns = runs.filter(r => r.time <= last.time);
     const oldChecks = prior.filter(r => r.checkId);
-    for (const row of oldChecks) {
-        const events = priorRuns.filter(v => v.runId === row.runId);
-        const [begin, end] = events;
-        check(events.length === 2 && begin.event === "started" && end.event === "terminal"
-            && begin.time <= end.time && events.every(v => v.owner === row.agent && v.agent?.id === row.agent
-            && v.checkout && same(v.checkout, row.subject)), "unproven verification history");
-        if (row.result === "fail")
-            check(end.outcome === "fail", "conflicting failed verification");
-    }
+    reconcileChecks(task, oldChecks, priorRuns, audits);
+    const priorVerification = audits.filter(e => e.task === task.id && e.event === "verify" && e.time <= last.time);
+    check(priorVerification.every(e => oldChecks.some(c => c.runId === e.runId)), "lost verification evidence");
     for (const review of reviews) {
         check(priorRuns.some(end => end.event === "terminal" && end.outcome === "pass" && end.time <= review.time
             && required.every(c => oldChecks.some(row => row.checkId === c.id && row.runId === end.runId
                 && row.result === "pass" && row.gateEligible && same(row.subject, review.subject)))), "no successful verification run for objection");
     }
-    const history = hash([taskContractSnapshot(task), claims, prior, sessions, priorRuns, priorAudits]);
+    const history = hash([taskContractSnapshot(task), claims, prior, sessions, priorRuns, priorAudits, priorVerification]);
     return { history, last, claim, runs, earlierOpen, audits };
 }
 function marker(row, prior) {
@@ -245,6 +292,7 @@ async function evaluate(input) {
         }
     }
     const { history, last, claim, runs, audits } = await historyBinding(root, task, prior, agents);
+    check(!audits.some(e => e.task === task.id && e.runId?.startsWith("work-cont-") && !reserved.has(e.runId)), "audit without worker reservation");
     const pinnedRuns = new Set(rows.map(r => r.runId));
     check(!all.slice(rows.length).some(r => pinnedRuns.has(r.runId) || r.type === "review-continuation"
         || r.runId.startsWith("work-cont-")), "conflicting evidence after completion");
@@ -284,6 +332,7 @@ async function evaluate(input) {
     const checks = hold ? tail.slice(0, tail.indexOf(hold)) : tail;
     check(checks.every(r => r.checkId && same(r.subject, subject) && r.subject.runId === r.runId
         && r.agent === task.owner && r.gateEligible && r.resolvedApkIdentity === build && !r.workerRole), "unexpected repair evidence");
+    reconcileChecks(task, checks, runs, audits);
     const proofs = verification.map(v => checks.find(r => r.id === v.evidenceId && r.checkId === v.checkId));
     if (!hold && (!verification.length || verification.some(v => v.freshness !== "current" || v.result !== "pass")
         || proofs.some(p => !p)))
@@ -365,10 +414,11 @@ export async function reviewContinuation(options, approval) {
         const { rows: prior, source } = await localHistory(root, taskId, records);
         check(source.current && !prior.some(r => r.type === "completion"), "wrong checkout or completed claim");
         const agents = new Set((await listAgents(root)).map(agent => agent.id));
-        const { last, history, earlierOpen } = await historyBinding(root, task, prior, agents);
+        const { last, history, earlierOpen, audits } = await historyBinding(root, task, prior, agents);
         check(last.id === gate.review.evidenceId && same(last.subject, gate.subject), "stale final objection");
         check(gate[continuationPreflight], "unresolved structural gate blockers");
-        check(!(await listWorkerSessions(root)).some(s => s.taskId === task.id && s.runId.startsWith("work-cont-")), "unresolved continuation worker");
+        check(!audits.some(e => e.task === taskId && e.runId?.startsWith("work-cont-"))
+            && !(await listWorkerSessions(root)).some(s => s.taskId === task.id && s.runId.startsWith("work-cont-")), "unresolved continuation worker");
         await clean(root, gate.subject);
         const binding = await claimBinding(root, task);
         const build = await currentApkIdentity();

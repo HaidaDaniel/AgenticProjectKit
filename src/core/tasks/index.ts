@@ -9569,7 +9569,7 @@ function verifyNextStep(result: {
   return "move task to review or done with a registered owner";
 }
 
-function verificationEvidenceType(check: TaskVerificationCheck, externallyObserved = false): TaskEvidenceType {
+export function verificationEvidenceType(check: TaskVerificationCheck, externallyObserved = false): TaskEvidenceType {
   if (check.evidenceType === "benchmark") {
     return "benchmark";
   }

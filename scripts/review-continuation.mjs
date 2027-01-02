@@ -2,7 +2,7 @@
 // Disposable consumer only. All identities, decisions, project files and findings are synthetic.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, renameSync, writeFileSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, renameSync, readdirSync, writeFileSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 const pin = "773b69aee32ba1882299dcc8db797da3dbfa6eaa";
@@ -232,6 +232,31 @@ async function qualify() {
       write(file, bytes);
     }
   }
+  function rejectAuditDamage(runId) {
+    const directory = ".agentic/runs";
+    const shard = readdirSync(join(cwd, directory)).find(name => name.endsWith(".jsonl")
+      && readFileSync(join(cwd, directory, name), "utf8").includes(runId));
+    assert.ok(shard);
+    rejectDamage(join(directory, shard), rows => rows.map(r => r.runId === runId ? { ...r, outcome: "error" } : r));
+  }
+  rejectAuditDamage(original.find(r => r.checkId).runId);
+  rejectDamage(evidence, rows => {
+    rows.filter(r => r.decision)[1].gateEligible = false;
+    return rows;
+  });
+  rejectDamage(evidence, rows => {
+    const [eighth, ninth] = rows.filter(r => r.decision);
+    ninth.subject = { ...eighth.subject, runId: ninth.runId };
+    return rows;
+  });
+  rejectDamage(evidence, rows => {
+    rows.find(r => r.workerRole === "fix").workerCommitIds = ["0".repeat(40)];
+    return rows;
+  });
+  rejectDamage(evidence, rows => {
+    rows.find(r => r.checkId).command = "true";
+    return rows;
+  });
   rejectDamage(evidence, rows => rows.filter(row => !row.decision || row.subject.headSha === plan.subject.headSha));
   rejectDamage(evidence, rows => {
     rows.find(row => row.checkId).agent = reviewer;
@@ -292,6 +317,17 @@ async function qualify() {
   legacyBoundary("commit");
   invoke(cli, verify);
   status("review");
+  rejectAuditDamage(history().at(-1).runId);
+  rejectDamage(evidence, rows => {
+    rows.at(-1).command = "true";
+    return rows;
+  });
+  for (const result of ["pass", "fail"]) {
+    rejectDamage(evidence, rows => {
+      rows.splice(-1, 0, { ...rows.at(-1), id: "evidence-extra-check", result });
+      return rows;
+    });
+  }
   const checked = gate(cli);
   assert.equal(checked.nextRole, "review");
   assert.equal(checked.review.budget.passesUsed, 10);
