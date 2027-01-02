@@ -6575,7 +6575,9 @@ async function provesProgressHandoff(
     || !expected || release.dirtyFiles[path] !== expected) return false;
   for (const row of trail) {
     const { taskId, owner, time, headSha, phase } = row;
-    if (owner !== claim.owner || taskId !== claim.taskId || row.contractAmendment || row.mergedPredecessorDigest
+    // Failed Git enumeration can leave an empty dirty set with a diagnostic.
+    // That snapshot cannot prove the absence of other edits.
+    if (row.diagnostics.length || owner !== claim.owner || taskId !== claim.taskId || row.contractAmendment || row.mergedPredecessorDigest
       || row.taskContractHash !== claim.taskContractHash || !phase || !headSha
       || (row.taskContractSnapshot !== undefined && row.taskContractSnapshot !== claim.taskContractSnapshot)
       || !Number.isFinite(Date.parse(time)) || time.length !== 24 || new Date(time).toISOString() !== time

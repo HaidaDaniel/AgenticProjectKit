@@ -122,7 +122,8 @@ applies when all of the following conditions hold.
 
 - One owner kept the same material contract throughout. Independent review
   is mandatory and the contract permits `docs/progress.md`.
-- The block had no material edits. Only the progress file was dirty at
+- Every snapshot has a complete Git inventory without diagnostics. The
+  block had no material edits. Only the progress file was dirty at
   release and reclaim, with the same recorded fingerprint at both. The
   handoff HEAD stayed fixed through the first conservative epoch.
 - The original regular, non-executable UTF-8 file received a single

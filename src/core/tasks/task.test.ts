@@ -21496,7 +21496,12 @@ test("historical completion format does not turn missing or incomplete evidence 
   assert.equal(historicalCompletionFormats(["0001"], [], false).get("0001"), "evidence-unavailable");
 });
 
-test("0534 completion proves a single committed progress insertion through a same-owner epoch and replays it", async () => {
+test("0534 completion proves a single committed progress insertion through a same-owner epoch and replays it",
+  () => exerciseProgressHandoff(false));
+test("0534 failed Git inventory at block cannot establish a clean handoff",
+  () => exerciseProgressHandoff(true));
+
+async function exerciseProgressHandoff(incomplete: boolean): Promise<void> {
   await withTempDirectory(async directory => {
     const git = async (...args: string[]) => (await execFileAsync("git", args, { cwd: directory })).stdout.trim();
     const base = { rootDirectory: directory, taskDirectory: ".tasks", taskId: "0007" };
@@ -21519,7 +21524,18 @@ test("0534 completion proves a single committed progress insertion through a sam
     await claimTask(owner);
     await writeFile(join(directory, "src/change.ts"), "export const change = 1;\n");
     await commit("claimed change", card, "src/change.ts");
+    if (incomplete) {
+      await writeFile(join(directory, "src/change.ts"), "unobserved change\n");
+      await git("config", "diff.algorithm", "unreadable");
+    }
     await blockTask({ ...owner, reason: "interrupted" });
+    if (incomplete) {
+      await git("config", "--unset", "diff.algorithm");
+      const snapshot = (await readTaskBaselineHistory(directory, base.taskId)).at(-1)!;
+      assert.ok(snapshot.diagnostics.length > 0);
+      assert.deepEqual(snapshot.dirtyFiles, {});
+      await writeFile(join(directory, "src/change.ts"), "export const change = 1;\n");
+    }
     await write(note);
     await releaseTask(owner);
     await claimTask(owner);
@@ -21577,6 +21593,13 @@ test("0534 completion proves a single committed progress insertion through a sam
       await assert.rejects(prove(final, altered), /completion ownership cannot be proven/, mutation);
     }
     const gate = await verifyAndReview();
+    if (incomplete) {
+      assert.equal(gate.passed, false, renderTaskCompletionGate(gate));
+      assert.match(gate.blockers.join(" "), /fingerprints changed/);
+      await assert.rejects(doneTask(owner), /fingerprints changed/);
+      assert.ok(!(await readTaskEvidence(directory, base.taskId)).some(row => row.type === "completion"));
+      return;
+    }
     assert.equal(gate.passed, true, renderTaskCompletionGate(gate));
     await doneTask(owner);
     await commit("done", card);
@@ -21588,7 +21611,7 @@ test("0534 completion proves a single committed progress insertion through a sam
     assert.equal(replay.subject.headSha, final);
     assert.equal((await readTaskEvidence(directory, base.taskId)).filter(row => row.type === "completion").length, 1);
   });
-});
+}
 
 for (const scenario of ["direct", "release", "blocked-todo", "multiple", "recovery", "epoch", "unproven", "pending", "pre-mutation-intent", "abandoned-intent", "missing-recovery", "unrelated-recovery", "malformed-recovery", "preserved"] as const) {
   test(`F08 completion ownership: ${scenario}`, async () => {
