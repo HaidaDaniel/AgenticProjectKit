@@ -1,6 +1,6 @@
 # Task 0396 - W5 Distinguish reviewer infrastructure failures and report resource use
 
-State: review
+State: done
 Owner: claude-615-owner
 Mode: maintenance
 Lane: implementation
