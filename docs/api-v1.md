@@ -212,11 +212,16 @@ different observed model stays visible beside it.
 requires status `failed`, a reason and no findings. On a review it means
 that no verdict was reached. The gate then asks for a fresh review instead
 of a fix, and an earlier objection stays in force. The run still uses one
-review pass and any scarce allowance. This also holds for a task whose
-review is optional. There the ceiling refuses further review runs and
-results, and the task does not start to require a review. If a real verdict
-is refused at the ceiling, ask the operator for a pass grant and submit the
-same run again. A `failed` review without the field remains an objection.
+review pass and any scarce allowance. A `failed` review without the field
+remains an objection.
+
+The same ceiling holds when review is optional. It refuses further review
+runs and further technical failures, and it does not make a review
+required. A run issued earlier can still record its real verdict. An
+objection above the ceiling then blocks the task until the operator grants
+passes for the re-review. The text gate shows this budget. The JSON gate
+omits `review.budget` while review is optional and reports each failure in
+`diagnostics`.
 
 `providerCall` is `started` or `not-started`. It does not change accounting.
 APK counts a scarce run when it activates the package, before any provider

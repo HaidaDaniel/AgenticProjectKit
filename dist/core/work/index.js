@@ -10,7 +10,7 @@ import { buildTaskPromptInput, parsePromptAgent, renderTaskPrompt } from "../doc
 import { readDiagnosticSnapshot } from "../tasks/diagnostics.js";
 import { workerContextInputs } from "../docs/context.js";
 import { appendTaskEvidence, compareTaskEvidenceFreshness, isTechnicalReviewFailure, readTaskEvidence, readTaskEvidenceWithSources, renderReviewFindings, renderWorkerExecution, TASK_EVIDENCE_PATH, } from "../tasks/evidence.js";
-import { captureTaskCompletionCandidate, evaluateTaskCompletionGate, isGateEligibleEvidence, selectTaskReview, readTaskFrontierUsage, } from "../tasks/gate.js";
+import { captureTaskCompletionCandidate, evaluateTaskCompletionGate, isGateEligibleEvidence, reviewSpending, selectTaskReview, readTaskFrontierUsage, } from "../tasks/gate.js";
 import { resolveTaskPolicy, reviewMeetsExplicitFloor } from "../tasks/policy.js";
 import { asTaskReviewRecord, cleanupPreparedWorkerReview, prepareTaskReview, recordTaskReview, withTaskReviewBudgetLock, } from "../tasks/review.js";
 import { directBranchAdmission, recheckBranchPlan } from "../workspaces/branch-plan.js";
@@ -881,7 +881,7 @@ async function issueCoordinatedWork(options, budgetHeld, branchPlan, plan) {
             taskDirectory: config.taskDirectory,
             taskId: task.id,
         });
-        const budget = gate.review.budget;
+        const budget = reviewSpending(gate);
         if (!continuing && budget && budget.passesUsed >= budget.effectiveMaxReviewPasses) {
             throw new Error(`Review budget exhausted for task ${task.id}; an explicit human decision is required before another review run.`);
         }

@@ -314,6 +314,7 @@ async function assertKnownRepeats(rootDirectory: string, taskId: string, typed: 
 async function assertReviewBudgetAllowsRecord(options: {
   issuance?: boolean;
   resultRun?: string;
+  technicalFailure?: boolean;
   reviewer: string;
   rootDirectory: string;
   taskDirectory: string;
@@ -322,13 +323,13 @@ async function assertReviewBudgetAllowsRecord(options: {
 }): Promise<void> {
   // Keep the canonical gate as the budget authority without introducing a
   // second grant/decision implementation in the review recorder.
-  const { evaluateTaskCompletionGate } = await import("./gate.js");
+  const { evaluateTaskCompletionGate, reviewSpending } = await import("./gate.js");
   const gate = await evaluateTaskCompletionGate({
     rootDirectory: options.rootDirectory,
     taskDirectory: options.taskDirectory,
     taskId: options.taskId,
   });
-  const budget = gate.review.budget;
+  const budget = reviewSpending(gate);
   const state = gate[continuation];
   if (state) {
     if (options.resourceCostClass === "scarce-frontier"
@@ -339,6 +340,9 @@ async function assertReviewBudgetAllowsRecord(options: {
     return;
   }
   if (!budget) return;
+  // An optional review cannot hold completion, so a verdict from an issued run
+  // must stay recordable. Only another technical failure stops here.
+  if (!gate.review.budget && options.resultRun && !options.technicalFailure) return;
   if (budget.passesUsed >= budget.effectiveMaxReviewPasses) {
     throw new Error(
       `Review budget exhausted for task ${options.taskId}; an explicit human decision is required before another review record.`,
@@ -719,6 +723,7 @@ async function recordTaskReviewAdmitted(options: Parameters<typeof recordTaskRev
     taskId: prepared.task.id,
     reviewer: prepared.reviewer,
     resultRun: runId,
+    technicalFailure: options.execution?.failure !== undefined,
     resourceCostClass,
   });
   const reserved = runId.startsWith("work-cont-");

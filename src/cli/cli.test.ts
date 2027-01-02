@@ -9953,26 +9953,40 @@ test("0396 technical failures reach the review ceiling when review is optional",
     const open = await issue("second");
     assert.match((await call(1, ...submit("inspector", await issue("inspector"), "failed", { execution }))).stdout,
       /model="x; costUsd=0"; .*costUsd=unknown/);
+    // Strict readers take a gate budget to mean that review is required.
     const first = await gate();
-    const max = first.review.budget.effectiveMaxReviewPasses;
     assert.equal(first.passed, true);
     assert.equal(first.nextRole, null);
-    assert.equal(first.review.budget.passesUsed, 1);
+    assert.equal(first.review.budget, undefined);
+    const shown = (await call(0, "task", "gate", "0001")).stdout;
+    const max = Number(/Review budget: max=(\d+); used=1;/.exec(shown)![1]);
     for (let used = 1; used < max; used += 1) await call(1, ...submit("inspector", await issue("inspector"), "failed", { execution }));
-    const spent = await gate();
-    assert.equal(spent.review.budget.exhausted, true);
-    assert.equal(spent.passed, true);
-    const refused = await runCli(["work", "0001", "--role", "review", "--owner", "inspector", "--target", "codex"], cwd);
-    assert.equal(refused.exitCode, 1);
-    assert.match(refused.stderr, /Review budget exhausted/);
-    // An operator grant lets the open reviewer deliver the refused objection.
-    const objection = submit("second", open, "changes_requested", { reason: "Real defect." });
-    assert.match((await call(1, ...objection)).stderr, /Review budget exhausted/);
-    await call(0, "task", "decision", "0001", "--owner", "writer", "--actor", "operator", "--result", "grant-review-passes", "--passes", "1", "--reason", "Deliver the open review.");
-    assert.match((await call(1, ...objection)).stdout, /Next role: fix/);
+    assert.match((await call(0, "task", "gate", "0001")).stdout, /exhausted=true/);
+    const status = adapterJson((await runCli(["status", "--json"], cwd)).stdout);
+    assert.doesNotMatch(JSON.stringify(status), /"humanDecisionRequired":true/);
+    for (const args of [["work", "0001", "--role", "review", "--owner", "inspector", "--target", "codex"],
+      ["review", "0001", "--reviewer", "inspector", "--prompt"], submit("second", open, "failed", { execution })]) {
+      assert.match((await call(1, ...args)).stderr, /Review budget exhausted/);
+    }
+    // The open run can still object, and that holds the task.
+    assert.match((await call(1, ...submit("second", open, "changes_requested", { reason: "Real defect." }))).stdout, /Next role: fix/);
     const objected = await gate();
     assert.equal(objected.passed, false);
     assert.equal(objected.reviewVerdict, "changes_requested");
+    assert.equal(objected.review.budget.passesUsed, max + 1);
+    await call(1, "done", "0001", "--owner", "writer");
+
+    // A grant on the repaired candidate allows the one re-review it needs.
+    const fix = adapterJson((await call(0, "work", "0001", "--role", "fix", "--owner", "writer", "--target", "codex", "--json")).stdout).runId;
+    await writeFile(join(cwd, "output.txt"), "hello again\n");
+    await git("add", "output.txt");
+    await git("commit", "-qm", "repair");
+    await call(0, "work", "result", "0001", "--owner", "writer", "--role", "fix", "--run-id", fix, "--status", "completed");
+    await call(0, "task", "verify", "0001", "--owner", "writer", "--profile", "all");
+    await call(0, "task", "decision", "0001", "--owner", "writer", "--actor", "operator", "--result", "grant-review-passes", "--passes", "2", "--reason", "Re-review the repair.");
+    await call(0, "work", "result", "0001", "--owner", "second", "--role", "review", "--run-id", await issue("second"), "--status", "completed");
+    await call(0, "done", "0001", "--owner", "writer");
+    await call(0, "task", "gate", "0001");
   });
 });
 

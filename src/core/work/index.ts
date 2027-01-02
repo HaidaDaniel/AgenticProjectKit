@@ -25,6 +25,7 @@ import {
   captureTaskCompletionCandidate,
   evaluateTaskCompletionGate,
   isGateEligibleEvidence,
+  reviewSpending,
   selectTaskReview,
   readTaskFrontierUsage,
   type TaskCompletionGateResult,
@@ -1122,7 +1123,7 @@ async function issueCoordinatedWork(options: WorkOptions, budgetHeld: boolean, b
       taskDirectory: config.taskDirectory,
       taskId: task.id,
     });
-    const budget = gate.review.budget;
+    const budget = reviewSpending(gate);
     if (!continuing && budget && budget.passesUsed >= budget.effectiveMaxReviewPasses) {
       throw new Error(
         `Review budget exhausted for task ${task.id}; an explicit human decision is required before another review run.`,

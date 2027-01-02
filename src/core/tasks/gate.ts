@@ -138,7 +138,19 @@ export interface TaskGateReviewBudget {
   frontierExhausted: boolean;
 }
 
+const optionalSpending = Symbol("optional review spending");
+
+/**
+ * The budget that limits further review runs. An optional review reports no
+ * budget in the gate, where consumers read one as a requirement. Technical
+ * failures still spend passes there, so the ceiling is kept beside it.
+ */
+export function reviewSpending(gate: TaskCompletionGateResult): TaskGateReviewBudget | undefined {
+  return gate.review.budget ?? gate[optionalSpending];
+}
+
 export interface TaskCompletionGateResult {
+  [optionalSpending]?: TaskGateReviewBudget;
   [continuation]?: Continuation;
   [continuationPreflight]?: boolean;
   taskId: string;
@@ -1590,8 +1602,8 @@ async function evaluateCompletionGateForCandidate(
     review.outcome = selected.record.result;
     review.reason = "optional independent review passed";
   }
-  // Technical failures spend passes even where review is optional. Report the
-  // budget then, so issuance and recording stop at the ordinary ceiling.
+  let spending: TaskGateReviewBudget | undefined;
+  // Technical failures spend passes even where review is optional.
   reviewAccounting: if (reviewRequired || reviewRecords.some(isTechnicalReviewFailure)) {
     const allDecisionRecords = await listTaskHumanDecisions(options.rootDirectory, task.id, options.diagnosticSnapshot);
     // 0363: Only decisions that existed at completion are assessed. Later
@@ -1621,7 +1633,7 @@ async function evaluateCompletionGateForCandidate(
     const decisionAssessmentsCurrent = decisionAssessmentsOrdered
       .filter((assessment) => assessment.freshness === "current");
     const latestDecision = decisionAssessmentsCurrent.at(-1) ?? decisionAssessmentsOrdered.at(-1);
-    if (latestDecision) {
+    if (latestDecision && reviewRequired) {
       review.decision = {
         decision: latestDecision.record.decision,
         actor: latestDecision.record.actor,
@@ -1665,7 +1677,7 @@ async function evaluateCompletionGateForCandidate(
       && frontierUsage.frontierPasses > reviewBudget.maxFrontierReviewPasses;
     const frontierRunsOverrun = reviewBudget !== undefined
       && frontierUsage.frontierRuns > reviewBudget.maxFrontierRuns;
-    review.budget = {
+    const budget: TaskGateReviewBudget = {
       maxReviewPasses: reviewBudget?.maxReviewPasses ?? 0,
       passesUsed,
       grantedPasses: effectiveGrantPasses,
@@ -1678,7 +1690,11 @@ async function evaluateCompletionGateForCandidate(
       frontierExhausted: frontierReviewExhausted || frontierRunsExhausted,
     };
     // Spending alone does not turn an optional review into a requirement.
-    if (!reviewRequired) break reviewAccounting;
+    if (!reviewRequired) {
+      spending = budget;
+      break reviewAccounting;
+    }
+    review.budget = budget;
     // Selection is bounded to the persisted set; budget and frontier usage
     // accounting above intentionally remain over all gate-eligible reviews
     // because resource spend is a historical fact, not completion proof.
@@ -1833,6 +1849,7 @@ async function evaluateCompletionGateForCandidate(
   return {
     taskId: task.id,
     ...(resume ? { [continuation]: resume } : {}),
+    ...(spending ? { [optionalSpending]: spending } : {}),
     ...(clearForContinuation && passesUsed === 10 ? { [continuationPreflight]: true } : {}),
     passed: blockers.length === 0,
     subject,
@@ -1858,6 +1875,7 @@ async function evaluateCompletionGateForCandidate(
 }
 
 export function renderTaskCompletionGate(result: TaskCompletionGateResult): string {
+  const budget = reviewSpending(result);
   const lines = [
     `Task: ${result.taskId}`,
     `Gate: ${result.passed ? "pass" : "blocked"}`,
@@ -1871,7 +1889,7 @@ export function renderTaskCompletionGate(result: TaskCompletionGateResult): stri
       ? result.verification.map((check) => `  - ${check.checkId}: ${check.result} (${check.freshness})${check.evidenceType ? ` evidenceType=${check.evidenceType}` : ""}${check.artifact ? ` artifact=${check.artifact}` : ""}${check.evidenceId ? ` evidence=${check.evidenceId}` : ""}`)
       : ["  - none"]),
     `Review: ${result.review.reason}${result.review.evidenceId ? ` evidence=${result.review.evidenceId}` : ""}`,
-    ...(result.review.budget ? [`Review budget: max=${result.review.budget.maxReviewPasses}; used=${result.review.budget.passesUsed}; granted=${result.review.budget.grantedPasses}; effective=${result.review.budget.effectiveMaxReviewPasses}; exhausted=${result.review.budget.exhausted}; frontier=${result.review.budget.frontierPassesUsed}/${result.review.budget.maxFrontierReviewPasses} passes, ${result.review.budget.frontierRunsUsed}/${result.review.budget.maxFrontierRuns} runs`] : []),
+    ...(budget ? [`Review budget: max=${budget.maxReviewPasses}; used=${budget.passesUsed}; granted=${budget.grantedPasses}; effective=${budget.effectiveMaxReviewPasses}; exhausted=${budget.exhausted}; frontier=${budget.frontierPassesUsed}/${budget.maxFrontierReviewPasses} passes, ${budget.frontierRunsUsed}/${budget.maxFrontierRuns} runs`] : []),
     ...(result.review.decision ? [`Human decision: ${result.review.decision.decision}; actor=${result.review.decision.actor}; freshness=${result.review.decision.freshness}; evidence=${result.review.decision.evidenceId}${result.review.decision.resolvedBlocker ? `; resolves=${result.review.decision.resolvedBlocker}` : ""}`] : []),
     `Evidence set: ${result.evidenceIds.length > 0 ? result.evidenceIds.join(",") : "none"}`,
   ];

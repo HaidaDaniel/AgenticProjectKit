@@ -11,6 +11,15 @@ import { isPackagedInputPath, packagedDistTaskContractBlockers, repositoryPackag
 import { isSafeRunId } from "../work/contract.js";
 import { listWorkerSessions, readActiveWorkerSession } from "../work/session.js";
 import { readTaskReconciliations, readTaskReconciliation, validateTaskReconciliationForGate, } from "./reconciliation.js";
+const optionalSpending = Symbol("optional review spending");
+/**
+ * The budget that limits further review runs. An optional review reports no
+ * budget in the gate, where consumers read one as a requirement. Technical
+ * failures still spend passes there, so the ceiling is kept beside it.
+ */
+export function reviewSpending(gate) {
+    return gate.review.budget ?? gate[optionalSpending];
+}
 export const TASK_GATE_JSON_PROTOCOL = "apk-task-gate-v1";
 export function projectTaskGateJson(result, state, nextRole) {
     return {
@@ -1235,8 +1244,8 @@ async function evaluateCompletionGateForCandidate(options, candidate, historical
         review.outcome = selected.record.result;
         review.reason = "optional independent review passed";
     }
-    // Technical failures spend passes even where review is optional. Report the
-    // budget then, so issuance and recording stop at the ordinary ceiling.
+    let spending;
+    // Technical failures spend passes even where review is optional.
     reviewAccounting: if (reviewRequired || reviewRecords.some(isTechnicalReviewFailure)) {
         const allDecisionRecords = await listTaskHumanDecisions(options.rootDirectory, task.id, options.diagnosticSnapshot);
         // 0363: Only decisions that existed at completion are assessed. Later
@@ -1257,7 +1266,7 @@ async function evaluateCompletionGateForCandidate(options, candidate, historical
         const decisionAssessmentsCurrent = decisionAssessmentsOrdered
             .filter((assessment) => assessment.freshness === "current");
         const latestDecision = decisionAssessmentsCurrent.at(-1) ?? decisionAssessmentsOrdered.at(-1);
-        if (latestDecision) {
+        if (latestDecision && reviewRequired) {
             review.decision = {
                 decision: latestDecision.record.decision,
                 actor: latestDecision.record.actor,
@@ -1296,7 +1305,7 @@ async function evaluateCompletionGateForCandidate(options, candidate, historical
             && frontierUsage.frontierPasses > reviewBudget.maxFrontierReviewPasses;
         const frontierRunsOverrun = reviewBudget !== undefined
             && frontierUsage.frontierRuns > reviewBudget.maxFrontierRuns;
-        review.budget = {
+        const budget = {
             maxReviewPasses: reviewBudget?.maxReviewPasses ?? 0,
             passesUsed,
             grantedPasses: effectiveGrantPasses,
@@ -1309,8 +1318,11 @@ async function evaluateCompletionGateForCandidate(options, candidate, historical
             frontierExhausted: frontierReviewExhausted || frontierRunsExhausted,
         };
         // Spending alone does not turn an optional review into a requirement.
-        if (!reviewRequired)
+        if (!reviewRequired) {
+            spending = budget;
             break reviewAccounting;
+        }
+        review.budget = budget;
         // Selection is bounded to the persisted set; budget and frontier usage
         // accounting above intentionally remain over all gate-eligible reviews
         // because resource spend is a historical fact, not completion proof.
@@ -1457,6 +1469,7 @@ async function evaluateCompletionGateForCandidate(options, candidate, historical
     return {
         taskId: task.id,
         ...(resume ? { [continuation]: resume } : {}),
+        ...(spending ? { [optionalSpending]: spending } : {}),
         ...(clearForContinuation && passesUsed === 10 ? { [continuationPreflight]: true } : {}),
         passed: blockers.length === 0,
         subject,
@@ -1481,6 +1494,7 @@ async function evaluateCompletionGateForCandidate(options, candidate, historical
     };
 }
 export function renderTaskCompletionGate(result) {
+    const budget = reviewSpending(result);
     const lines = [
         `Task: ${result.taskId}`,
         `Gate: ${result.passed ? "pass" : "blocked"}`,
@@ -1494,7 +1508,7 @@ export function renderTaskCompletionGate(result) {
             ? result.verification.map((check) => `  - ${check.checkId}: ${check.result} (${check.freshness})${check.evidenceType ? ` evidenceType=${check.evidenceType}` : ""}${check.artifact ? ` artifact=${check.artifact}` : ""}${check.evidenceId ? ` evidence=${check.evidenceId}` : ""}`)
             : ["  - none"]),
         `Review: ${result.review.reason}${result.review.evidenceId ? ` evidence=${result.review.evidenceId}` : ""}`,
-        ...(result.review.budget ? [`Review budget: max=${result.review.budget.maxReviewPasses}; used=${result.review.budget.passesUsed}; granted=${result.review.budget.grantedPasses}; effective=${result.review.budget.effectiveMaxReviewPasses}; exhausted=${result.review.budget.exhausted}; frontier=${result.review.budget.frontierPassesUsed}/${result.review.budget.maxFrontierReviewPasses} passes, ${result.review.budget.frontierRunsUsed}/${result.review.budget.maxFrontierRuns} runs`] : []),
+        ...(budget ? [`Review budget: max=${budget.maxReviewPasses}; used=${budget.passesUsed}; granted=${budget.grantedPasses}; effective=${budget.effectiveMaxReviewPasses}; exhausted=${budget.exhausted}; frontier=${budget.frontierPassesUsed}/${budget.maxFrontierReviewPasses} passes, ${budget.frontierRunsUsed}/${budget.maxFrontierRuns} runs`] : []),
         ...(result.review.decision ? [`Human decision: ${result.review.decision.decision}; actor=${result.review.decision.actor}; freshness=${result.review.decision.freshness}; evidence=${result.review.decision.evidenceId}${result.review.decision.resolvedBlocker ? `; resolves=${result.review.decision.resolvedBlocker}` : ""}`] : []),
         `Evidence set: ${result.evidenceIds.length > 0 ? result.evidenceIds.join(",") : "none"}`,
     ];
