@@ -25,7 +25,8 @@ import { DEFAULT_CONFIG, writeAgenticConfigFile } from "../config/index.js";
 import { APK_OPERATIONAL_IGNORE_ENTRIES, initProject } from "../init/index.js";
 import { startPerfSession } from "../perf/index.js";
 import { withWorkerReviewLifecycleLock } from "../work/session.js";
-import { startWork } from "../work/index.js";
+import { startWork, recordWorkerResult } from "../work/index.js";
+import { reviewContinuation, proveForeignContinuation } from "./review-continuation.js";
 import {
   registerAgent,
   listAgents,
@@ -26463,6 +26464,114 @@ for (const [owner, epoch, objected] of [
         assert.equal(receipt.review.reviewedSha, accepted.subject.headSha);
         assert.equal(replay.review.evidenceId, accepted.review.evidenceId);
       }
+    });
+  });
+}
+
+for (const outcome of ["completed", "failed", "changes_requested"] as const) {
+  test("0538 one reserved repair and review with " + outcome + " result", { timeout: 240000 }, async () => {
+    await withTempDirectory(async rootDirectory => {
+      const git = async (...args: string[]) => (await execFileAsync("git", args, { cwd: rootDirectory })).stdout.trim();
+      const options = { rootDirectory, taskDirectory: ".tasks", taskId: "0007" };
+      const card = ".tasks/0007-integrity.md";
+      const owner = "agent-a", reviewer = "agent-b";
+      const worker = { ...options, owner, target: "codex", level: 1 as const };
+      const gate = () => evaluateTaskCompletionGate(options);
+      const verify = (code = 0) => verifyTask({ ...options, owner, profile: "all", runCommand: async () => code });
+      const issue = () => startWork({ ...worker, owner: reviewer, role: "review" });
+      const request = () => startWork({ ...worker, role: "fix" });
+      const commit = async (value: string) => {
+        await writeFile(join(rootDirectory, "source.txt"), value);
+        await git("add", "source.txt", card);
+        await git("commit", "-qm", value);
+        return git("rev-parse", "HEAD");
+      };
+      const verdict = (runId: string, status: typeof outcome | "changes_requested") =>
+        recordWorkerResult({ ...options, owner: reviewer, result: {
+          protocol: "apk-worker-v1", taskId: options.taskId, runId, role: "review", status,
+          ...(status !== "completed" ? { reason: "Repair required." } : {}),
+        } });
+      await writeFile(join(rootDirectory, ".gitignore"), ".agentic/\n.tasks/.apk.lock\n");
+      await setupClaimedVerificationTask(rootDirectory, [
+        { id: "verify", type: "automated", required: true, environment: "local", profile: "report", command: "true" },
+      ], { allowedFiles: ["source.txt"], risk: "high", tags: ["review-independent"] });
+      for (let i = 1; i <= 10; i++) {
+        await commit("candidate-" + i);
+        await verify();
+        if (i > 8) await recordTaskHumanDecision({ ...options, actor: "fixture-human", recorder: owner,
+          decision: "grant-review-passes", reason: "Synthetic nine and ten.", reviewBudgetGrant: 2 });
+        await verdict((await issue()).runId, "changes_requested");
+      }
+      await assert.rejects(issue, /budget exhausted/);
+      const evidencePath = join(rootDirectory, ".agentic/evidence.jsonl");
+      if (outcome === "completed") {
+        const bytes = await readFile(evidencePath, "utf8");
+        const rows = bytes.trim().split("\n").map(line => JSON.parse(line));
+        const first = rows.find(row => row.type === "review");
+        first.resourceId = "frontier";
+        first.resourceCostClass = "scarce-frontier";
+        await writeFile(evidencePath, rows.map(r => JSON.stringify(r)).join("\n") + "\n");
+        await assert.rejects(reviewContinuation(options), /10\/10/);
+        await writeFile(evidencePath, bytes);
+      }
+      const plan = await reviewContinuation(options);
+      assert.ok("expected" in plan && plan.expected && plan.build);
+      const decision = { actor: "fixture-human", owner, approval: "fixture", reason: "Synthetic exception.",
+        expect: plan.expected, exclusiveBuild: plan.build };
+      await assert.rejects(reviewContinuation(options, { ...decision, actor: owner }), /distinct human/);
+      await assert.rejects(reviewContinuation(options, { ...decision, expect: "stale" }), /stale plan/);
+      await reviewContinuation(options, decision);
+      await assert.rejects(reviewContinuation(options, decision), /already authorized/);
+      await assert.rejects(doneTask({ ...options, owner }), /continuation/);
+      const fix = await request();
+      await assert.rejects(verify(), /continuation/);
+      const repaired = await commit("fixed");
+      await recordWorkerResult({ ...options, owner, result: {
+        protocol: "apk-worker-v1", taskId: options.taskId, runId: fix.runId, role: "fix", status: "completed",
+        commitIds: [repaired],
+      } });
+      await verify(1);
+      await assert.rejects(issue, /continuation/);
+      await verify();
+      const review = await issue();
+      await assert.rejects(issue, /continuation/);
+      const result = await verdict(review.runId, outcome);
+      assert.equal(result.nextRole, undefined);
+      const current = await gate();
+      assert.equal(current.review.budget?.passesUsed, 11);
+      assert.equal(current.passed, outcome === "completed", JSON.stringify(current.blockers));
+      await assert.rejects(request, /continuation/);
+      await assert.rejects(issue, /continuation/);
+      if (outcome !== "completed") {
+        await assert.rejects(doneTask({ ...options, owner }), /continuation/);
+        return;
+      }
+      await doneTask({ ...options, owner });
+      await git("add", card);
+      await git("commit", "-qm", "Lifecycle");
+      assert.equal((await gate()).passed, true);
+      const path = join(rootDirectory, ".agentic/evidence.jsonl");
+      const original = await readFile(path, "utf8");
+      const rows = original.trim().split("\n").map(line => JSON.parse(line));
+      const sealed = await readTaskEvidence(rootDirectory, "0007");
+      const proof = sealed.find(row => row.type === "completion")!;
+      const { task } = await loadTaskFile(join(rootDirectory, card));
+      assert.ok(await proveForeignContinuation(rootDirectory, task, proof, sealed));
+      assert.equal(await proveForeignContinuation(rootDirectory, task, proof, sealed.slice(1)), false);
+      const decisionIndex = rows.findIndex(row => row.profile === "authorize");
+      assert.ok(decisionIndex > 0);
+      for (const mutated of [
+        rows.slice(1), [...rows, rows[decisionIndex]], rows.filter(row => row.profile !== "fix"),
+        rows.map(row => row.profile === "authorize" ? { ...row, actor: reviewer } : row),
+        rows.map(row => row.profile === "review" ? { ...row, reservedRunId: fix.runId } : row),
+        rows.map(row => row.type === "completion" ? { ...row, continuationDigest: undefined } : row),
+        rows.map(row => row.runId === review.runId ? { ...row, findings: ["different"] } : row),
+      ]) {
+        await writeFile(path, mutated.map(row => JSON.stringify(row)).join("\n") + "\n");
+        assert.equal((await gate()).passed, false);
+      }
+      await writeFile(path, original);
+      assert.equal((await gate()).passed, true);
     });
   });
 }

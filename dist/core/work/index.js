@@ -1,3 +1,4 @@
+import { continuation, hasActiveContinuation, requireRepairOutput, reserveContinuation } from "../tasks/review-continuation.js";
 import { withLifecycleAdmission, withLifecyclePublication } from "../repository/lifecycle-publication.js";
 import { createHash, randomUUID } from "node:crypto";
 import { link, mkdir, open, readFile, readdir, realpath, rename, rm, stat, unlink, writeFile } from "node:fs/promises";
@@ -280,6 +281,9 @@ export function resolveWorkerRoleFromGate(task, gate) {
         return "implement";
     if (task.state !== "doing" && task.state !== "review")
         return undefined;
+    const state = gate[continuation];
+    if (state)
+        return state.phase === "fix" || state.phase === "verify" || state.phase === "review" ? state.phase : undefined;
     if (gate.review.freshness === "current" && gate.review.outcome !== undefined && gate.review.outcome !== "pass") {
         return "fix";
     }
@@ -308,6 +312,8 @@ async function resolveCanonicalWorkerRole(rootDirectory, taskDirectory, task) {
     return resolveWorkerRoleFromGate(task, gate);
 }
 async function nextWorkerRoleAfterResult(rootDirectory, taskDirectory, task, result) {
+    if (result.runId.startsWith("work-cont-"))
+        return resolveCanonicalWorkerRole(rootDirectory, taskDirectory, task);
     if (result.status !== "completed") {
         return result.role === "review" ? "fix" : result.role;
     }
@@ -530,6 +536,12 @@ function requireWorkRole(task, owner, target, role) {
     }
 }
 function workNextCommands(task, target, owner, runId, role) {
+    if (runId.startsWith("work-cont-"))
+        return [
+            `pnpm exec apk work result ${task.id} --owner ${owner} --run-id ${runId} --role ${role} --status completed`
+                + (role === "fix" ? " --commit-id <repair-sha>" : ""),
+            `Inspect apk task continuation ${task.id} before proceeding. A negative result stops this continuation.`,
+        ];
     const commands = [
         `pnpm exec apk work result ${task.id} --owner ${owner} --run-id ${runId} --role ${role} --status completed`,
     ];
@@ -553,6 +565,8 @@ function workNextCommands(task, target, owner, runId, role) {
 }
 function workerNextAction(task, target, owner, result, nextRole) {
     if (result.status !== "completed") {
+        if (result.runId.startsWith("work-cont-"))
+            return `Continuation spent. Inspect apk task continuation ${task.id}.`;
         if (result.role === "review") {
             return `Issue a fixer package with findings: pnpm exec apk work ${task.id} --owner <fixer> --target ${target} --role fix`;
         }
@@ -563,7 +577,7 @@ function workerNextAction(task, target, owner, result, nextRole) {
             return `Request an independent reviewer: pnpm exec apk work ${task.id} --owner <reviewer> --target ${target} --role review`;
         }
         if (nextRole === "verify") {
-            return `Run canonical verification: pnpm exec apk task verify ${task.id} --owner ${task.owner}`;
+            return `Run canonical verification: pnpm exec apk task verify ${task.id} --owner ${task.owner}` + (result.runId.startsWith("work-cont-") ? " --profile all" : "");
         }
         return `Run pnpm exec apk task gate ${task.id}, then inspect the remaining blocker.`;
     }
@@ -772,7 +786,7 @@ async function startAdmittedWork(options, plan) {
     const selectedResource = options.resourceId !== undefined
         ? config.resources?.workers.find((worker) => worker.id === options.resourceId)
         : undefined;
-    const needsBudgetLock = role === "review" || selectedResource?.costClass === "scarce-frontier";
+    const needsBudgetLock = role === "review" || role === "fix" || selectedResource?.costClass === "scarce-frontier";
     const branchPlan = role === "implement" || role === "fix" ? await directBranchAdmission(options.rootDirectory, task.id) : undefined;
     const issue = () => withCommonTaskLock(options.rootDirectory, task.id, "worker issuance", () => issueCoordinatedWork(options, needsBudgetLock, branchPlan, plan));
     if (!needsBudgetLock)
@@ -826,7 +840,15 @@ async function issueCoordinatedWork(options, budgetHeld, branchPlan, plan) {
     });
     if (plan)
         promptInput.context = plan.context;
-    const runId = workRunId();
+    const continuing = await hasActiveContinuation(options.rootDirectory, task.id);
+    const continuedGate = continuing ? await evaluateTaskCompletionGate({
+        rootDirectory: options.rootDirectory, taskDirectory: config.taskDirectory, taskId: task.id,
+    }) : undefined;
+    if (continuing && (!budgetHeld || (role !== "fix" && role !== "review")
+        || continuedGate?.[continuation]?.phase !== role || selectedResource?.costClass === "scarce-frontier")) {
+        throw new Error("Review continuation has no available reservation for this role or resource.");
+    }
+    const runId = continuing ? workRunId().replace("work-", "work-cont-") : workRunId();
     if (selectedResource?.costClass === "scarce-frontier") {
         const budget = resolveTaskPolicy(task).requirements.reviewBudget;
         if (budget) {
@@ -846,7 +868,7 @@ async function issueCoordinatedWork(options, budgetHeld, branchPlan, plan) {
             taskId: task.id,
         });
         const budget = gate.review.budget;
-        if (budget && budget.passesUsed >= budget.effectiveMaxReviewPasses) {
+        if (!continuing && budget && budget.passesUsed >= budget.effectiveMaxReviewPasses) {
             throw new Error(`Review budget exhausted for task ${task.id}; an explicit human decision is required before another review run.`);
         }
         if (gate.verification.some((check) => check.result !== "pass" || check.freshness !== "current")) {
@@ -998,6 +1020,15 @@ async function issueCoordinatedWork(options, budgetHeld, branchPlan, plan) {
                 throw new Error(`Worker candidate changed during issuance for task ${task.id}; the issued run remains inactive.`);
             }
         }
+        if (continuedGate) {
+            const current = await evaluateTaskCompletionGate({
+                rootDirectory: options.rootDirectory, taskDirectory: config.taskDirectory, taskId: task.id,
+            });
+            if (current[continuation]?.digest !== continuedGate[continuation]?.digest
+                || !sameCandidateSubject(current.subject, subject))
+                throw new Error("Stale review continuation.");
+            await reserveContinuation(options.rootDirectory, current, role, options.owner, runId, persisted.packageHash);
+        }
         const activate = () => activateIssuedWorkerRun({
             recheckInputs: plan ? () => recheckWorkerInputs(options, plan, claimMarker, true) : undefined,
             rootDirectory: options.rootDirectory,
@@ -1134,6 +1165,7 @@ async function recordWorkerResultAdmitted(options, result) {
         if (!resultCandidate) {
             throw new Error(`Worker result ${result.runId} has no captured output candidate.`);
         }
+        await requireRepairOutput(options.rootDirectory, options.taskDirectory, task, result.runId, resultCandidate.subject, result.commitIds, result.status === "completed");
         const outputProvenance = provenanceForSubject(resultCandidate.subject, issued.workerPackage.provenance.resourceId);
         if (!suppliedProvenanceMatches(result.provenance, outputProvenance)) {
             throw new Error(`Worker result provenance does not match the captured output candidate.`);

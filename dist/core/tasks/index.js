@@ -1,3 +1,4 @@
+import { continuation, hasActiveContinuation, proveForeignContinuation } from "./review-continuation.js";
 import { readVerifiedArchiveFile, scanArchiveReferences, verifyArchiveMovedFile } from "./archive-references.js";
 import { dependencyOutcomeRequirement, parseDependencySpecs, parseTaskOutcome, renderDependencySpecs, TASK_OUTCOMES } from "./outcomes.js";
 import { parseCheckIgnoreOutput, runCheckIgnore } from "../init/operational-paths.js";
@@ -4994,7 +4995,8 @@ async function resolveTaskCandidateCommit(rootDirectory, taskFiles, baselineReco
         if (completions.length !== 1)
             continue;
         const completion = completions[0];
-        if (!validForeignCompletionEvidence(task, completion, taskEvidence))
+        if (!validForeignCompletionEvidence(task, completion, taskEvidence)
+            || !await proveForeignContinuation(rootDirectory, task, completion, taskEvidence))
             continue;
         if (requireCommittedCandidate && !(await completionMatchesGitTree(rootDirectory, task, authoritative, completion)))
             continue;
@@ -5219,7 +5221,9 @@ async function competingCompletedTaskClaim(rootDirectory, taskId, sourceNodes, s
         const taskEvidence = evidence.filter(({ taskId: id }) => id === completion.taskId);
         // The baseline contract omits lifecycle ownership. The matching baseline
         // and done event above bind the owner used for local automated checks.
-        if (!validForeignCompletionEvidence({ ...candidateTask, owner: completion.agent }, completion, taskEvidence)) {
+        const foreign = { ...candidateTask, owner: completion.agent };
+        if (!validForeignCompletionEvidence(foreign, completion, taskEvidence)
+            || !await proveForeignContinuation(rootDirectory, foreign, completion, taskEvidence)) {
             return `Completed task ${completion.taskId} has inconsistent evidence on shared source history; ownership is ambiguous.`;
         }
         if (!(await taskChainContractStable(rootDirectory, baseline.taskFile, baseline.headSha, range.commits, candidateTask))) {
@@ -6192,7 +6196,8 @@ async function resolveTaskBaselineLineageOnce(rootDirectory, authoritative, task
             .at(-1);
         if (!taskBaseline || !taskBaseline.headSha || taskBaseline.taskFile !== relativeTaskFile)
             continue;
-        if (!validForeignCompletionEvidence(task, completion, taskEvidence))
+        if (!validForeignCompletionEvidence(task, completion, taskEvidence)
+            || !await proveForeignContinuation(rootDirectory, task, completion, taskEvidence))
             continue;
         if (historical && !(await completionMatchesGitTree(rootDirectory, task, taskBaseline, completion)))
             continue;
@@ -8604,6 +8609,18 @@ async function verifyAdmittedTask(options) {
     await resolveValidatedOutputLogPath(options);
     const verificationLock = { timeoutMs: 60_000 };
     const settlement = await withCommonTaskLock(options.rootDirectory, task.id, "verification-admission", async () => {
+        if (task.state === "review" && !options.checkFilesOnly) {
+            if (await hasActiveContinuation(options.rootDirectory, task.id)) {
+                const current = await evaluateTaskCompletionGate({
+                    rootDirectory: options.rootDirectory, taskDirectory: options.taskDirectory, taskId: task.id,
+                });
+                if (current[continuation]?.phase !== "verify" || !subject || current.subject.headSha !== subject.headSha
+                    || current.subject.candidateId !== subject.candidateId || current.subject.worktreeId !== subject.worktreeId
+                    || options.owner !== task.owner || options.profile !== "all" || options.resume || options.changedFiles) {
+                    throw new Error("Review continuation requires fresh --profile all verification by the owner on the frozen repair.");
+                }
+            }
+        }
         if (options.rebootRunId !== undefined) {
             const { currentTaskCheckoutId, readTaskReservation } = await import("../workspaces/reservations.js");
             const reservation = await readTaskReservation(options.rootDirectory, task.id);

@@ -1,3 +1,4 @@
+import { continuation } from "./review-continuation.js";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 
@@ -739,6 +740,8 @@ export async function doneTask(options: TaskTransitionOptions): Promise<ProjectT
       taskId: task.id,
     });
     if (
+      (gate[continuation] && (candidateAfterEvaluation.subject.headSha !== gate.subject.headSha
+        || candidateAfterEvaluation.subject.baselineId !== gate.subject.baselineId)) ||
       candidateAfterEvaluation.subject.candidateId !== gate.subject.candidateId ||
       candidateAfterEvaluation.subject.worktreeId !== gate.subject.worktreeId
     ) {
@@ -860,6 +863,7 @@ export async function doneTask(options: TaskTransitionOptions): Promise<ProjectT
         gateEligible: true,
         subject: gate.subject,
         evidenceSet: gate.evidenceIds,
+        ...(gate[continuation] ? { continuationDigest: gate[continuation].digest } : {}),
         evidenceRequiredAtDone: gate.evidenceRequiredAtDone,
         completionTimeSnapshot: {
           agentIds: agentsAtDone.map((registered) => registered.id).sort(),

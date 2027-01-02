@@ -28,6 +28,7 @@ export const TASK_EVIDENCE_TYPES = [
   "report",
   "review",
   "human-decision",
+  "review-continuation",
   "outcome",
   "completion",
 ] as const;
@@ -166,6 +167,9 @@ export interface TaskEvidenceRecord {
   evidenceRequiredAtDone?: boolean;
   /** Completion-time policy snapshot pinned into the completion record (0363). */
   completionTimeSnapshot?: TaskCompletionTimeSnapshot;
+  continuationDigest?: string;
+  reservedRunId?: string;
+  reservedPackageHash?: string;
   scenario?: string;
   tool?: string;
   taskGoal?: string;
@@ -219,6 +223,9 @@ export interface AddTaskEvidenceInput {
   evidenceSet?: string[];
   evidenceRequiredAtDone?: boolean;
   completionTimeSnapshot?: TaskCompletionTimeSnapshot;
+  continuationDigest?: string;
+  reservedRunId?: string;
+  reservedPackageHash?: string;
   scenario?: string;
   tool?: string;
   taskGoal?: string;
@@ -516,7 +523,7 @@ function validateSubject(
   return subject;
 }
 
-function normalizeEvidenceRecord(
+export function normalizeEvidenceRecord(
   value: unknown,
   lineNumber?: number,
 ): TaskEvidenceRecord {
@@ -586,6 +593,9 @@ function normalizeEvidenceRecord(
     exclusionDigest: optionalText(value.exclusionDigest, `${prefix}.exclusionDigest`, issues, 64),
     evidenceRequiredAtDone: optionalBoolean(value.evidenceRequiredAtDone, `${prefix}.evidenceRequiredAtDone`, issues),
     completionTimeSnapshot: parseCompletionTimeSnapshot(value.completionTimeSnapshot, prefix, issues),
+    continuationDigest: optionalText(value.continuationDigest, `${prefix}.continuationDigest`, issues, 64),
+    reservedRunId: optionalText(value.reservedRunId, `${prefix}.reservedRunId`, issues, 120),
+    reservedPackageHash: optionalText(value.reservedPackageHash, `${prefix}.reservedPackageHash`, issues, 120),
   };
 
   if (record.type === "outcome") {
@@ -603,6 +613,16 @@ function normalizeEvidenceRecord(
 
   if (record.type !== "completion" && value.completionTimeSnapshot !== undefined) {
     issues.push(`${prefix}.completionTimeSnapshot is only allowed on completion evidence records.`);
+  }
+
+  if (record.type === "review-continuation") {
+    if (record.gateEligible !== false || record.result !== "pending" || !record.continuationDigest
+      || !["authorize", "fix", "review"].includes(record.profile ?? "")) {
+      issues.push(`${prefix} requires a bound non-credit continuation record.`);
+    }
+  } else if (record.reservedRunId || record.reservedPackageHash
+    || (record.continuationDigest && record.type !== "completion")) {
+    issues.push(`${prefix} has misplaced continuation metadata.`);
   }
 
   if (record.type === "human-decision") {

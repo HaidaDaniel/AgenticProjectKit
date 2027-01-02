@@ -337,3 +337,19 @@ check for prior edits before deciding whether to continue. Any separately
 authorized implementation still needs a committed candidate, owner
 verification, independent review and gate. Real delegation and acceptance
 experiments remain separate.
+
+## When ten reviews have requested changes
+
+Keep the current claim, checkout, all rejected commits, evidence and
+worker packages. Show the human project owner the final unresolved
+finding, exact rejected candidate and spent budget. No agent can award
+a continuation to itself. See the [single repair procedure](../task-system.md#one-repair-after-ten-objections)
+and [old-reader qualification](../delivery/review-continuation.md).
+Plan exclusive access for the entire shared repository before writing.
+Freeze on an unavailable participant or reader. A worker handoff, a
+shared packet or a policy query cannot authorize an exception.
+
+After activation keep using the same qualified build. Recover lost
+replies through the continuation status and original worker run. Preserve
+the latest negative verdict if the new review fails. Never reset the
+claim, prune its worktree or edit old journals to regain eligibility.

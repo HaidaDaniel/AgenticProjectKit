@@ -1319,3 +1319,70 @@ On main, submit a clean v1 review with `--role review --status completed` and no
 The [standalone qualification harness](releases/intermediate.md#standalone-qualification-harness) exercises installed `apk`, `apkit` and `agentic-project-kit` aliases in isolated disposable Git fixtures, replays old and current `apk-worker-v1` packages/results in both directions, and checks help, default gate text, exits 0/1, versioned gate JSON when supported, blocked roles, omission markers and documented refusals. Run it alongside `pnpm release:check`; it creates no tags or consumer changes and fails closed on failed commands, stale `dist`, missing evidence or unavailable enforced network isolation.
 
 Choose either a complete worker result JSON or individual result fields. Avoid duplicate scalar options. A rejected submission has no new verdict. Check the run before correction. Default gate text and exit codes remain available. The old tag lacks gate JSON. A fix may now hold for incomplete provenance or ambiguous ordering. See [examples](assurance-campaign.md).
+
+## One repair after ten objections
+
+The project owner can separately authorize one repair and one independent
+review in an active Git claim after ten independent worker reviews on ten
+different verified commits requested changes. The last verdict must still
+be current and the effective ordinary limit must be 10/10. This narrow
+profile uses a clean, named, reserved checkout, local automated required
+checks and an independent review policy. Ordinary grants remain capped.
+Every actor must preserve all existing evidence. No change to an APK
+version, a task approval, a recommendation, a previous grant or an
+`accept-current` decision constitutes this authorization.
+
+1. Read the [compatibility report](delivery/review-continuation.md).
+   Quiesce every writer sharing the common Git directory. Qualify a
+   single trusted build for all commands, dependency checks, reads,
+   recovery and replay. Keep an immutable backup and prove that all
+   readers can use that build. Hold if this cannot be done.
+2. With that executable run `apk task continuation <id>`. The read-only
+   `apk-review-continuation-v1` projection identifies the expected
+   exhausted subject, history digest, build, active owner, final objection,
+   evidence ID and budget. Inspect `earlierOpen` for prior implementation
+   sessions belonging to released owners. Confirm independently that
+   their processes have stopped. An activation record cannot prove liveness.
+3. Obtain explicit human project-owner approval out of band for the
+   exact plan, reason and compatible route. The registered active owner
+   relays that decision once. The following placeholders must come from
+   the operator and the observed plan.
+
+```sh
+apk task continuation <id> --authorize --actor <human-owner> --owner <recorder> \
+  --approval-ref <opaque-reference> --reason "<reason>" \
+  --expect <expected> --exclusive-build <build>
+```
+
+The actor is distinct from all registered workers. The reference locates
+the approval privately. Keep sensitive material out of the reason and
+reference. Supplying `--exclusive-build` asserts exclusive use of this
+exact content identity, including qualified readers and a quiet legacy
+writer. APK checks the identity and local records. It cannot authenticate
+the human, revoke an old binary, observe external coordinators or prevent
+an operator from rewriting all local history. Never infer approval from
+these checks.
+
+4. Inspect `task continuation` after each mutation or lost reply. Follow
+   only the phase for that operation. A null role carries no authority.
+   The general budget display counts historical consumption, including
+   stale attempts. Use the dedicated projection for this exception.
+   The legacy gate and worker v1 envelopes stay unchanged.
+
+| Phase | Permitted action |
+|---|---|
+| `fix` | Issue `apk work <id> --role fix --owner <recorder> --target <target>` in the same checkout. Verify the handoff against the tenth review. |
+| `fix-issued` | Recover that exact active package by run ID. Reproduce the defect. Make one direct child commit with an in-scope content change. Submit that fix run with `--status completed --commit-id <full-sha>`. |
+| `verify` | Run `apk task verify <id> --owner <recorder> --profile all` on the frozen repair. Resolve environmental failures only on that same commit. A previous or partial run gives no permission. |
+| `review` | Issue one `apk work <id> --role review --owner <independent-reviewer> --target <target>`. Preserve assurance and all resource limits. No scarce-frontier continuation. |
+| `review-issued` | Recover only the reserved reviewer, run and package. Inspect the full candidate, checks and original finding. Submit exactly one verdict through `work result` or `review --review-run` for that worker. No standalone replacement. |
+| `passed` | Require a successful owner gate, then `done` and a separate lifecycle commit. Check historical gate and receipt against the same reviewed SHA and evidence. |
+| `blocked` | Stop. Preserve every record and inspect the cause. Never replace a missing activation, retry a spent review, grant more passes or substitute a commit. |
+
+A result is unique across both entrypoints. A refusal before recording a
+result leaves the original operation subject to revalidation. Do not issue
+a second package after a lost reply. Uncertain publication, changed
+ownership, an epoch, alternate checkout, mixed history, missing session
+or failed repair or verdict cannot grant another operation. Preserve
+the original live journal and checkout through replay. Preserve previous
+completions and pins without conversion.

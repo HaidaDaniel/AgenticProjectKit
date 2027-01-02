@@ -1,3 +1,4 @@
+import { continuation, hasActiveContinuation } from "./review-continuation.js";
 import { withLifecycleAdmission, withLifecyclePublication } from "../repository/lifecycle-publication.js";
 import { appendRunLog, requireAgent } from "../agents/index.js";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
@@ -150,6 +151,15 @@ async function assertReviewBudgetAllowsRecord(options) {
         taskId: options.taskId,
     });
     const budget = gate.review.budget;
+    const state = gate[continuation];
+    if (state) {
+        if (options.resourceCostClass === "scarce-frontier"
+            || !(options.issuance ? state.phase === "review"
+                : state.phase === "review-issued" && state.runId === options.resultRun && state.agent === options.reviewer)) {
+            throw new Error("Review continuation requires its single reserved independent review worker.");
+        }
+        return;
+    }
     if (!budget)
         return;
     if (budget.passesUsed >= budget.effectiveMaxReviewPasses) {
@@ -260,6 +270,8 @@ async function prepareTaskReviewAdmitted(options) {
         rootDirectory: options.rootDirectory,
         taskDirectory: options.taskDirectory,
         taskId: task.id,
+        reviewer: reviewer.id,
+        issuance: options.origin === "worker" && options.workerRunId?.startsWith("work-cont-"),
         resourceCostClass,
     });
     const baseline = await readTaskBaseline(options.rootDirectory, task.id);
@@ -465,6 +477,8 @@ async function recordTaskReviewAdmitted(options) {
         rootDirectory: options.rootDirectory,
         taskDirectory: options.taskDirectory,
         taskId: prepared.task.id,
+        reviewer: prepared.reviewer,
+        resultRun: runId,
         resourceCostClass,
     });
     const assuranceLevel = options.assuranceLevel ?? resolveTaskPolicy(prepared.task).requirements.assurance;
@@ -609,6 +623,9 @@ async function recordTaskHumanDecisionAdmitted(options) {
     const { task } = await loadTaskFile(taskPath);
     if (task.state !== "doing" && task.state !== "review") {
         throw new Error(`Task ${task.id} is ${task.state}; human decisions apply while doing or review.`);
+    }
+    if (await hasActiveContinuation(options.rootDirectory, task.id)) {
+        throw new Error("A repair continuation cannot be renewed or replaced with a human decision.");
     }
     const actor = options.actor.replace(/\s+/g, " ").trim();
     if (actor.length === 0) {

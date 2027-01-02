@@ -1,5 +1,13 @@
 # Progress
 
+## Synthetic review exhaustion qualification
+
+0538 reproduced the 10/10 stop at the exact 0392 pin. A single reserved
+repair and independent pass replayed after completion, later history and
+integration in the disposable consumer. [The report](delivery/review-continuation.md)
+records the old reader refusal and the remaining live prerequisites.
+Orchestrator 0253 and its pin were left untouched.
+
 ## Review continuation before the v0.6.15 freeze
 
 0521 passed independent review and gate at `f577921` and reached stage

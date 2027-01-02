@@ -1,3 +1,4 @@
+import { continuation } from "./review-continuation.js";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 import { appendRunLog, durationSinceLastClaim, listAgents, normalizeReasonText, REASON_STORAGE_LIMIT, readAuthoritativeRunLog, requireAgent, } from "../agents/index.js";
@@ -547,7 +548,9 @@ export async function doneTask(options) {
             taskDirectory: options.taskDirectory,
             taskId: task.id,
         });
-        if (candidateAfterEvaluation.subject.candidateId !== gate.subject.candidateId ||
+        if ((gate[continuation] && (candidateAfterEvaluation.subject.headSha !== gate.subject.headSha
+            || candidateAfterEvaluation.subject.baselineId !== gate.subject.baselineId)) ||
+            candidateAfterEvaluation.subject.candidateId !== gate.subject.candidateId ||
             candidateAfterEvaluation.subject.worktreeId !== gate.subject.worktreeId) {
             throw new TaskCompletionGateError({
                 ...gate,
@@ -656,6 +659,7 @@ export async function doneTask(options) {
                 gateEligible: true,
                 subject: gate.subject,
                 evidenceSet: gate.evidenceIds,
+                ...(gate[continuation] ? { continuationDigest: gate[continuation].digest } : {}),
                 evidenceRequiredAtDone: gate.evidenceRequiredAtDone,
                 completionTimeSnapshot: {
                     agentIds: agentsAtDone.map((registered) => registered.id).sort(),

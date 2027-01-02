@@ -23,6 +23,7 @@ export const TASK_EVIDENCE_TYPES = [
     "report",
     "review",
     "human-decision",
+    "review-continuation",
     "outcome",
     "completion",
 ];
@@ -251,7 +252,7 @@ function validateSubject(value, label, issues) {
     subject.excludedCommitShas = optionalTextList(value.excludedCommitShas, `${label}.excludedCommitShas`, issues, MAX_TASK_ATTRIBUTION_COMMITS, 160);
     return subject;
 }
-function normalizeEvidenceRecord(value, lineNumber) {
+export function normalizeEvidenceRecord(value, lineNumber) {
     const prefix = lineNumber === undefined ? "Evidence" : `Evidence line ${lineNumber}`;
     const issues = [];
     if (!isRecord(value)) {
@@ -312,6 +313,9 @@ function normalizeEvidenceRecord(value, lineNumber) {
         exclusionDigest: optionalText(value.exclusionDigest, `${prefix}.exclusionDigest`, issues, 64),
         evidenceRequiredAtDone: optionalBoolean(value.evidenceRequiredAtDone, `${prefix}.evidenceRequiredAtDone`, issues),
         completionTimeSnapshot: parseCompletionTimeSnapshot(value.completionTimeSnapshot, prefix, issues),
+        continuationDigest: optionalText(value.continuationDigest, `${prefix}.continuationDigest`, issues, 64),
+        reservedRunId: optionalText(value.reservedRunId, `${prefix}.reservedRunId`, issues, 120),
+        reservedPackageHash: optionalText(value.reservedPackageHash, `${prefix}.reservedPackageHash`, issues, 120),
     };
     if (record.type === "outcome") {
         if (!record.outcome)
@@ -332,6 +336,16 @@ function normalizeEvidenceRecord(value, lineNumber) {
     }
     if (record.type !== "completion" && value.completionTimeSnapshot !== undefined) {
         issues.push(`${prefix}.completionTimeSnapshot is only allowed on completion evidence records.`);
+    }
+    if (record.type === "review-continuation") {
+        if (record.gateEligible !== false || record.result !== "pending" || !record.continuationDigest
+            || !["authorize", "fix", "review"].includes(record.profile ?? "")) {
+            issues.push(`${prefix} requires a bound non-credit continuation record.`);
+        }
+    }
+    else if (record.reservedRunId || record.reservedPackageHash
+        || (record.continuationDigest && record.type !== "completion")) {
+        issues.push(`${prefix} has misplaced continuation metadata.`);
     }
     if (record.type === "human-decision") {
         if (!record.decision) {

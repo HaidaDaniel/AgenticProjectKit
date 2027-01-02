@@ -3605,3 +3605,29 @@ Only the need for a newer independent pass crosses the boundary. An old
 pass, the new owner or a budget decision cannot satisfy it. Preserve the
 original journals. Historical completion and exported review proof stay
 bound to the evidence selected at completion.
+
+## ADR-0184 - Bind one post-exhaustion review to one repaired commit
+
+Ten independent objections on different commits can outlive the grants
+for passes nine and ten. Raising the ordinary limit or repeating the last
+grant loses the distinction between a spent pass and a permission for a
+different commit. A human can instead approve a single repair of the last
+rejected commit in the same active Git claim. Its review can only settle
+that repair. The ordinary and frontier budgets keep their existing limits.
+
+[The procedure](task-system.md#one-repair-after-ten-objections) uses
+a distinct versioned projection. The evidence journal records an
+operator assertion, the two worker reservations and an integrity digest
+at completion. APK evaluates the chain for issuance, result submission,
+the gate and replay. A reservation precedes the exclusive activation
+link. An incomplete reservation holds the operation, even if this means
+losing an attempt. Automatic replacement would risk a second review.
+A negative verdict or failed worker also stops continuation.
+
+This is an opt-in journal compatibility boundary. The older 0392 reader
+rejects the new evidence type. Use one qualified build across all affected
+readers and writers. Retain the original checkout, claims, verification
+journal and sessions. Exact local paths matter for live reservations.
+There is no second long-lived distribution. The
+[qualification](delivery/review-continuation.md) describes the pre-migration
+limits and why an unsupported reader blocks activation.

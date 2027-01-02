@@ -1,3 +1,4 @@
+import { reviewContinuation } from "../../core/tasks/review-continuation.js";
 import { readFile } from "node:fs/promises";
 import { join, relative, resolve } from "node:path";
 
@@ -87,6 +88,8 @@ import {
 } from "../../core/tasks/lock.js";
 import { resolveWorkerRoleFromGate } from "../../core/work/index.js";
 
+const TASK_CONTINUATION_USAGE = "  apk task continuation <task-id> [--authorize --actor <human-owner> --owner <recorder> --approval-ref <ref> --reason <reason> --expect <digest> --exclusive-build <id>]";
+
 const TASK_HELP_TEXT = [
   "Agentic Project Kit",
   "",
@@ -98,6 +101,7 @@ const TASK_HELP_TEXT = [
   "  apk task lock recover --kind <task|evidence> [--force]",
   "  apk task policy <task-id>",
   "  apk task gate <task-id> [--json]",
+  TASK_CONTINUATION_USAGE,
   "  apk task amendment preview <task-id> --actor <human-id> --reason <text> [--prior-snapshot <path>]",
   "  apk task epoch <task-id> --owner <agent-id> --reason <text> [--prior-snapshot <path> --actor <human-id> --approval-digest <sha256>]",
   "  apk task decision <task-id> --actor <human-id> --result <decision> --reason <text> [--passes <1-2>] [--commits <sha,sha,...>] [--owner <agent-id>]",
@@ -122,6 +126,7 @@ const TASK_HELP_TEXT = [
   "  lock    Inspect or explicitly recover local mutation locks.",
   "  policy  Resolve deterministic risk and tag requirements.",
   "  gate    Preview completion blockers for the current candidate.",
+  "  continuation Inspect or authorize a single repair and review after ten objections.",
   "  epoch   Start an append-only verification epoch with carried-forward scope.",
   "  decision Record an operator-asserted human decision for review-budget exhaustion.",
   "  reconcile Record a validated historical implementation range for already-integrated work.",
@@ -1041,6 +1046,39 @@ async function runPolicySubcommand(argv: string[]): Promise<number> {
   return 0;
 }
 
+async function runContinuation(argv: string[]): Promise<number> {
+  if (hasHelpFlag(argv)) {
+    console.log([TASK_CONTINUATION_USAGE,
+      "Read the operator procedure in docs/task-system.md before activation.",
+      "The human project owner must explicitly approve this exact plan out of band.",
+      "Confirm all other writers are quiescent and all required readers support the exclusive build.",
+      "Old evidence readers can become incompatible after the first write. Never grant yourself a pass.",
+    ].join("\n"));
+    return 0;
+  }
+  const [taskId, mode, ...flags] = argv;
+  const expected = ["--actor", "--owner", "--approval-ref", "--reason", "--expect", "--exclusive-build"];
+  const values = new Map<string, string>();
+  if (!taskId || taskId.startsWith("-") || (mode !== undefined && (mode !== "--authorize" || flags.length !== 12))) {
+    throw new Error("Use task continuation <id> to inspect or supply all owner authorization fields.");
+  }
+  for (let i = 0; i < flags.length; i += 2) {
+    const [key, value] = flags.slice(i, i + 2);
+    if (values.has(key) || !expected.includes(key) || !value || value.startsWith("-")) {
+      throw new Error("Invalid or duplicate continuation authorization field.");
+    }
+    values.set(key, value);
+  }
+  const rootDirectory = resolve(process.cwd());
+  const { taskDirectory } = await readAgenticConfigFile(rootDirectory);
+  const result = await reviewContinuation({ rootDirectory, taskDirectory, taskId }, mode ? {
+    actor: values.get("--actor")!, owner: values.get("--owner")!, approval: values.get("--approval-ref")!,
+    reason: values.get("--reason")!, expect: values.get("--expect")!, exclusiveBuild: values.get("--exclusive-build")!,
+  } : undefined);
+  console.log(JSON.stringify(result));
+  return result.phase === "blocked" ? 1 : 0;
+}
+
 async function runGateSubcommand(argv: string[]): Promise<number> {
   if (hasHelpFlag(argv)) {
     console.log(TASK_GATE_HELP_TEXT);
@@ -1847,6 +1885,8 @@ export async function runTaskCommand(argv: string[]): Promise<number> {
     if (subcommand === "epoch") {
       return await runEpochSubcommand(subArgs);
     }
+
+    if (subcommand === "continuation") return await runContinuation(subArgs);
 
     if (subcommand === "decision") {
       return await runDecisionSubcommand(subArgs);

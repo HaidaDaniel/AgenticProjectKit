@@ -1,3 +1,4 @@
+import { continuation, inspectContinuation, type Continuation } from "./review-continuation.js";
 import { renderScopeAttribution } from "./attribution.js";
 import { readDiagnosticSnapshot, type TaskDiagnosticSnapshot } from "./diagnostics.js";
 // Type-only: erased at compile time, so this cannot create a runtime import
@@ -137,6 +138,7 @@ export interface TaskGateReviewBudget {
 }
 
 export interface TaskCompletionGateResult {
+  [continuation]?: Continuation;
   taskId: string;
   passed: boolean;
   subject: TaskEvidenceCandidateSubject;
@@ -1550,7 +1552,19 @@ async function evaluateCompletionGateForCandidate(
     }
   }
   const { selected, repair, ambiguous } = selectTaskReview(reviewSelectionRecords, subject, task.owner, predecessors);
-  const reviewRequired = policy.requirements.independentReview || repair
+  const resume = await inspectContinuation({
+    root: options.rootDirectory, task, subject, records, agents: registeredAgents, verification,
+    passes: passesUsed, historical: snapshot !== undefined, selectedId: selected?.record.id,
+    clear: !blockers.length && !ambiguous && policy.requirements.independentReview,
+    frontierAvailable: !!reviewBudget && frontierUsage.frontierPasses < reviewBudget.maxFrontierReviewPasses
+      && frontierUsage.frontierRuns < reviewBudget.maxFrontierRuns,
+  });
+  if (resume) {
+    const note = `Review continuation ${resume.phase}: ${resume.reason}`;
+    diagnostics.push(note);
+    if (resume.phase !== "passed") blockers.push(note);
+  }
+  const reviewRequired = !!resume || policy.requirements.independentReview || repair
     || (evidenceConstraint !== undefined && selected !== undefined);
   if (ambiguous) blockers.push("Current reviews have ambiguous ordering. Obtain a fresh independent verdict.");
   if (reviewBudget && !reviewRequired
@@ -1614,7 +1628,7 @@ async function evaluateCompletionGateForCandidate(
       MAX_HUMAN_REVIEW_GRANT_PASSES,
     );
     // Only a current acceptance of structured exhaustion supersedes current grants.
-    const decisionResolvesExhaustion = Boolean(
+    const decisionResolvesExhaustion = !resume && Boolean(
       latestDecision
       && latestDecision.record.decision === "accept-current"
       && latestDecision.record.resolvedBlocker === TASK_DECISION_RESOLVED_BLOCKER
@@ -1665,7 +1679,7 @@ async function evaluateCompletionGateForCandidate(
     if (task.tags.includes(INDEPENDENT_REVIEW_TAG) && !currentPassingReview) {
       blockers.push("The review-independent tag requires a current independent review pass.");
     }
-    if (reviewBudget && budgetOverrun) {
+    if (reviewBudget && budgetOverrun && resume?.phase !== "passed") {
       blockers.push(
         `Review budget overrun: ${passesUsed} review passes recorded against an effective maximum of ${effectiveMaxReviewPasses}; an explicit policy change is required.`,
       );
@@ -1806,6 +1820,7 @@ async function evaluateCompletionGateForCandidate(
 
   return {
     taskId: task.id,
+    ...(resume ? { [continuation]: resume } : {}),
     passed: blockers.length === 0,
     subject,
     changedFiles: candidate.changedFiles,
