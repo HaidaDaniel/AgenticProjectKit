@@ -9369,3 +9369,539 @@ for (const objected of [false, true]) {
     });
   });
 }
+
+// A disposable consumer of public replies. This deliberately narrow profile
+// admits Git, one required check and one independent review, without resources.
+// The field lists are independent of the producer's types and serializers.
+function adapterKeys(value: unknown, required: string, optional = "") {
+  assert.ok(value && typeof value === "object" && !Array.isArray(value), "expected object");
+  const keys = required.split(" ");
+  const allowed = new Set([...keys, ...optional.split(" ").filter(Boolean)]);
+  for (const key of keys) assert.ok(Object.hasOwn(value, key), `missing field ${key}`);
+  for (const key of Object.keys(value)) assert.ok(allowed.has(key), `unsupported field ${key}`);
+}
+
+function adapterJson(text: string) {
+  assert.ok(Buffer.byteLength(text) <= 1024 * 1024, "reply exceeds adapter limit");
+  return JSON.parse(text);
+}
+
+const adapterIdentity = ["repository", "headSha", "baselineId", "candidateId", "worktreeId"] as const;
+function adapterSubject(actual: Record<string, unknown>, expected?: Record<string, unknown>, unclaimed = false) {
+  assert.equal(actual.repository, "git");
+  for (const key of adapterIdentity) {
+    const value = actual[key];
+    assert.ok(typeof value === "string" && value.length > 0, key);
+    if (unclaimed && key === "baselineId") assert.equal(value, `unclaimed:${actual.headSha}`);
+    else if (key !== "repository") assert.match(value, key === "headSha"
+      ? /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/ : new RegExp(`^${key.slice(0, -2)}:[a-f0-9]{64}$`));
+    if (expected) assert.equal(value, expected[key], `stale ${key}`);
+  }
+}
+
+function adapterGate(reply: CliResult, id: string, expected?: Record<string, unknown>) {
+  const g = adapterJson(reply.stdout);
+  adapterKeys(g, "protocol taskId state passed subject changedFiles outOfScopeFiles forbiddenTouchedFiles policy dependencies "
+    + "verification review evidenceIds blockers diagnostics comparisonKnown evidenceRequiredAtDone resourceUsageAtEval nextRole reviewVerdict",
+  "attribution");
+  assert.equal(g.protocol, "apk-task-gate-v1");
+  assert.equal(g.taskId, id);
+  assert.equal(typeof g.passed, "boolean");
+  assert.equal(reply.exitCode, g.passed ? 0 : 1);
+  assert.ok([null, "implement", "verify", "review", "fix"].includes(g.nextRole));
+  assert.ok([null, "pass", "fail", "changes_requested"].includes(g.reviewVerdict));
+  assert.ok(Array.isArray(g.blockers) && Array.isArray(g.evidenceIds) && Array.isArray(g.verification));
+  assert.equal(g.blockers.length === 0, g.passed);
+  adapterKeys(g.subject, "taskId " + adapterIdentity.join(" ") + (g.state === "done" ? " runId" : ""));
+  assert.equal(g.subject.taskId, id);
+  adapterSubject(g.subject, expected, g.state === "blocked" && !g.passed);
+  if (g.passed) {
+    assert.equal(g.nextRole, null);
+    assert.ok(["review", "done"].includes(g.state));
+    if (g.state === "review") {
+      assert.equal(g.attribution?.lineageStatus, "clean");
+      assert.equal(g.attribution.baselineId, g.subject.baselineId);
+      assert.deepEqual(g.attribution.attributedFiles, g.changedFiles);
+    } else {
+      assert.match(g.subject.runId, /^completion-.+/);
+    }
+    assert.deepEqual(g.dependencies, []);
+    assert.equal(g.review.reviewer, "inspector");
+    assert.equal(g.comparisonKnown, true);
+    assert.deepEqual(g.forbiddenTouchedFiles, []);
+    assert.deepEqual(g.outOfScopeFiles, []);
+    assert.deepEqual(g.policy.blockers, []);
+    assert.equal(g.policy.taskId, id);
+    assert.equal(g.policy.requirements.independentReview, true);
+    assert.equal(g.reviewVerdict, "pass");
+    assert.equal(g.review.outcome, "pass");
+    assert.equal(g.review.freshness, "current");
+    assert.equal(g.verification.length, 1);
+    const [check] = g.verification;
+    assert.equal(check.required, true);
+    assert.equal(check.result, "pass");
+    assert.equal(check.freshness, "current");
+    assert.deepEqual(g.evidenceIds, [check.evidenceId, g.review.evidenceId]);
+    assert.notEqual(check.evidenceId, g.review.evidenceId);
+    for (const key of g.evidenceIds) assert.match(key, /^evidence-.+/);
+  }
+  return g;
+}
+
+function adapterPackage(text: string, id: string, role: string, runId: string) {
+  const pkg = adapterJson(text);
+  adapterKeys(pkg, "protocol contractSnapshot task role context constraints outputExpectations provenance"
+    + (role === "review" ? " review" : role === "fix" ? " handoff" : ""));
+  assert.equal(pkg.protocol, "apk-worker-v1");
+  assert.equal(pkg.role, role);
+  assert.equal(pkg.task.id, id);
+  adapterKeys(pkg.task, "id title goal");
+  adapterKeys(pkg.context, "level files");
+  adapterKeys(pkg.constraints, "allowedFiles forbiddenFiles acceptanceCriteria verification");
+  adapterKeys(pkg.outputExpectations, "requiredFields evidence reviewFindings reason");
+  for (const text of [pkg.contractSnapshot, pkg.task.title, pkg.task.goal]) {
+    assert.ok(typeof text === "string" && text.trim());
+  }
+  assert.ok(Number.isInteger(pkg.context.level));
+  for (const list of [pkg.context.files, ...Object.values(pkg.constraints), pkg.outputExpectations.evidence]) {
+    assert.ok(Array.isArray(list) && list.every(item => typeof item === "string" && item.trim()));
+  }
+  assert.deepEqual(pkg.outputExpectations.requiredFields, ["taskId", "role", "runId", "status"], "incompatible required result fields");
+  adapterKeys(pkg.provenance, "runId " + adapterIdentity.join(" "));
+  assert.match(runId, /^work-.+/);
+  assert.equal(pkg.provenance.runId, runId);
+  adapterSubject(pkg.provenance);
+  if (role === "review") {
+    adapterKeys(pkg.review, "reviewRunId taskId reviewer changedFiles " + adapterIdentity.join(" "));
+    assert.equal(pkg.review.reviewRunId, runId);
+    assert.equal(pkg.review.taskId, id);
+    assert.equal(pkg.review.reviewer, "inspector");
+    assert.deepEqual(pkg.review.changedFiles, pkg.constraints.allowedFiles);
+    adapterSubject(pkg.review, pkg.provenance);
+  }
+  if (role === "fix") adapterKeys(pkg.handoff, "fromRunId fromRole status findings", "reason");
+  return pkg;
+}
+
+function adapterResult(text: string, id: string, role: string, runId: string) {
+  const result = adapterJson(text);
+  adapterKeys(result, "protocol taskId role runId status", "reviewFindings reason commitIds");
+  assert.equal(result.protocol, "apk-worker-v1");
+  assert.equal(result.taskId, id);
+  assert.equal(result.role, role);
+  assert.equal(result.runId, runId);
+  assert.ok(["completed", "changes_requested", "failed"].includes(result.status));
+  return result;
+}
+
+test("0521 public CLI consumer settles one review and fix cycle across fresh processes", { timeout: 180000 }, async () => {
+  await withTempDirectory(async cwd => {
+    await initGitRepo(cwd);
+    const id = "0001";
+    const card = ".tasks/0001-worker.md";
+    const git = async (...args: string[]) => (await execFileAsync("git", args, { cwd })).stdout.trim();
+    const commit = async (file: string) => {
+      await git("add", file);
+      await git("commit", "-qm", file);
+      return git("rev-parse", "HEAD");
+    };
+    const call = async (code: number, ...args: string[]) => {
+      const reply = await runCli(args, cwd);
+      assert.equal(reply.exitCode, code, reply.stderr || reply.stdout);
+      return reply.stdout;
+    };
+    const json = async (code: number, ...args: string[]) => adapterJson(await call(code, ...args, "--json"));
+    const gate = async (expected?: Record<string, unknown>) =>
+      adapterGate(await runCli(["task", "gate", id, "--json"], cwd), id, expected);
+    const provenance = () => json(0, "task", "provenance", id);
+    const issue = async (role: string, actor: string) => {
+      const args = [id, "--role", role, "--owner", actor, "--target", "codex"];
+      const preview = await json(0, "work", "preview", ...args);
+      assert.equal(preview.protocol, "apk-work-preview-v1");
+      assert.equal(preview.taskId, id);
+      assert.equal(preview.role, role);
+      assert.equal(preview.owner, actor);
+      assert.deepEqual(preview.diagnostics, []);
+      assert.ok(preview.inputId);
+      const issued = await json(0, "work", ...args, "--expect-input", preview.inputId);
+      adapterKeys(issued, "task runId workerPackage preview session nextRole next warnings");
+      assert.equal(issued.task, id);
+      assert.deepEqual(issued.preview, preview);
+      const pkg = adapterPackage(JSON.stringify(issued.workerPackage), id, role, issued.runId);
+      assert.deepEqual(pkg.context.files, preview.files);
+      if (role === "review") {
+        assert.equal(issued.nextRole, "pending review result");
+        assert.equal(pkg.review.reviewer, actor);
+      }
+      return pkg;
+    };
+    const resultArgs = (actor: string, role: string, runId: string, ...details: string[]) => [
+      "work", "result", id, "--owner", actor, "--role", role, "--run-id", runId, ...details,
+    ];
+    const submit = async (actor: string, role: string, runId: string, status: string, ...details: string[]) => {
+      const reply = await json(status === "completed" ? 0 : 1, ...resultArgs(actor, role, runId, "--status", status, ...details));
+      adapterKeys(reply, "result evidence nextRole", "nextAction");
+      const result = adapterResult(JSON.stringify(reply.result), id, role, runId);
+      assert.equal(result.status, status);
+      const row = reply.evidence;
+      assert.match(row.id, /^evidence-/);
+      assert.equal(row.runId, runId);
+      assert.equal(row.agent, actor);
+      assert.equal(row.taskId, id);
+      assert.equal(row.subject.taskId, id);
+      assert.equal(row.subject.runId, runId);
+      assert.equal(row.workerRole, role);
+      assert.equal(row.workerStatus, status);
+      assert.equal(row.result, status === "completed" ? "pass" : status);
+      assert.equal(row.gateEligible, role === "review");
+      assert.equal(row.subject.headSha, await git("rev-parse", "HEAD"));
+      adapterSubject(row.subject);
+      return reply;
+    };
+    const verify = async (subject: Record<string, unknown>) => {
+      const args = ["task", "verify", id, "--owner", "writer", "--profile", "all"];
+      const plan = await json(0, ...args, "--plan");
+      assert.equal(plan.protocol, "apk-verification-plan-v1");
+      assert.equal(plan.candidateId, subject.candidateId);
+      assert.deepEqual(plan.blockers, []);
+      await call(0, ...args, "--expect-plan", plan.planId);
+      const pending = await gate(subject);
+      assert.equal(pending.nextRole, "review");
+      assert.equal(pending.passed, false);
+      const [check] = pending.verification;
+      assert.equal(check.result, "pass");
+      assert.equal(check.freshness, "current");
+      assert.match(check.evidenceId, /^evidence-/);
+      assert.deepEqual(pending.evidenceIds, [check.evidenceId]);
+      const rows = (await provenance()).evidence.filter((r: { id: string }) => r.id === check.evidenceId);
+      assert.equal(rows.length, 1);
+      const [proof] = rows;
+      assert.equal(proof.taskId, id);
+      assert.equal(proof.subject.taskId, id);
+      assert.match(proof.runId, /^verify-.+/);
+      assert.equal(proof.subject.runId, proof.runId);
+      assert.equal(proof.checkId, check.checkId);
+      assert.equal(proof.gateEligible, true);
+      assert.equal(proof.result, "pass");
+      assert.equal(proof.freshness, "current");
+      adapterSubject(proof.subject, subject);
+      return check.evidenceId;
+    };
+
+    await mkdir(join(cwd, ".tasks"));
+    await writeFile(join(cwd, card), buildTaskMarkdown(id, "Worker", "todo")
+      .replace("Risk: low", "Risk: medium").replace("Tags: none", "Tags: INTERACTIVE,review-independent")
+      .replace("- .tasks/0001-task.md", "- output.txt").replace("- pnpm test", "- grep -qx hello output.txt"));
+    await writeFile(join(cwd, ".tasks/0002-held.md"), buildTaskMarkdown("0002", "Held", "blocked"));
+    await git("add", ".tasks/0002-held.md");
+    const base = await commit(card);
+    for (const actor of ["writer", "inspector"]) {
+      await call(0, "agent", "register", "--id", actor, "--platform", "codex", "--model", "fixture");
+    }
+    const queue = await json(0, "tasks", "inspect", "--ids", id, "--include", "deps,policy");
+    assert.equal(queue.protocol, "apk-tasks-inspect-v1");
+    assert.equal(queue.complete, true);
+    assert.equal(queue.tasks[0].id, id);
+    assert.equal(queue.tasks[0].policy.requirements.independentReview, true);
+    const held = adapterGate(await runCli(["task", "gate", "0002", "--json"], cwd), "0002");
+    assert.equal(held.nextRole, null);
+    assert.equal(held.passed, false);
+    assert.ok(held.blockers.length);
+    await call(1, "done", "0002", "--owner", "writer");
+
+    const impl = await issue("implement", "writer");
+    assert.equal(impl.provenance.headSha, base);
+    const output = join(cwd, "output.txt");
+    await writeFile(output, "hello\nextra\n");
+    const first = await commit("output.txt");
+    const built = await submit("writer", "implement", impl.provenance.runId, "completed", "--commit-id", first);
+    assert.equal(built.nextRole, "verify");
+    const original = built.evidence.subject;
+    assert.equal(original.baselineId, impl.provenance.baselineId);
+    const proof = await verify(original);
+    const inspection = await issue("review", "inspector");
+    adapterSubject(inspection.review, original);
+    const rejectedRun = inspection.provenance.runId;
+    const reject = resultArgs("inspector", "review", rejectedRun, "--status", "changes_requested", "--reason", "Output has two lines.", "--finding", "Remove the extra line.");
+    await writeFile(output, "drift\n");
+    const refused = await runCli([...reject, "--json"], cwd);
+    assert.equal(refused.exitCode, 1);
+    assert.equal(refused.stdout, "");
+    assert.match(refused.stderr, /stale|candidate|changed files/i);
+    assert.ok(!(await provenance()).evidence.some((r: { runId: string }) => r.runId === rejectedRun));
+    await writeFile(output, "hello\nextra\n");
+    const rejection = await submit("inspector", "review", rejectedRun, "changes_requested", "--reason", "Output has two lines.", "--finding", "Remove the extra line.");
+    adapterSubject(rejection.evidence.subject, original);
+    assert.equal(rejection.nextRole, "fix");
+    const blocked = await gate(original);
+    assert.equal(blocked.passed, false);
+    assert.equal(blocked.reviewVerdict, "changes_requested");
+    assert.equal(blocked.nextRole, "fix");
+    assert.deepEqual(blocked.evidenceIds, [proof, rejection.evidence.id]);
+    await call(1, "done", id, "--owner", "writer");
+
+    // Rehydrate from public provenance in a fresh process. No session file reads.
+    const restart = await provenance();
+    const objections = restart.evidence.filter((r: { runId: string }) => r.runId === rejectedRun);
+    assert.equal(objections.length, 1);
+    assert.equal(objections[0].id, rejection.evidence.id);
+    assert.equal(objections[0].freshness, "current");
+    assert.deepEqual(objections[0].findings, ["Remove the extra line."]);
+    const fix = await issue("fix", "writer");
+    adapterSubject(fix.provenance, original);
+    assert.equal(fix.handoff.fromRunId, rejectedRun);
+    assert.equal(fix.handoff.status, "changes_requested");
+    assert.deepEqual(fix.handoff.findings, objections[0].findings);
+    await writeFile(output, "hello\n");
+    const repaired = await commit("output.txt");
+    const fixed = await submit("writer", "fix", fix.provenance.runId, "completed", "--commit-id", repaired);
+    const current = fixed.evidence.subject;
+    assert.notEqual(current.candidateId, original.candidateId);
+    assert.equal(current.baselineId, original.baselineId);
+    assert.equal(fixed.nextRole, "verify");
+    const changed = await gate(current);
+    assert.equal(changed.nextRole, "verify");
+    assert.equal(changed.review.freshness, "stale");
+    assert.deepEqual(changed.evidenceIds, []);
+    const newProof = await verify(current);
+    assert.notEqual(newProof, proof);
+    const fresh = await issue("review", "inspector");
+    adapterSubject(fresh.review, current);
+    assert.notEqual(fresh.provenance.runId, rejectedRun);
+    const stale = resultArgs("inspector", "review", rejectedRun, "--status", "completed");
+    const duplicate = await runCli([...stale, "--json"], cwd);
+    assert.equal(duplicate.exitCode, 1);
+    assert.equal(duplicate.stdout, "");
+    assert.match(duplicate.stderr, /already|stale|candidate/i);
+    const pass = await submit("inspector", "review", fresh.provenance.runId, "completed");
+    assert.equal(pass.nextRole, null);
+    adapterSubject(pass.evidence.subject, current);
+    const accepted = await gate(current);
+    assert.equal(accepted.passed, true);
+    assert.equal(accepted.state, "review");
+    assert.equal(accepted.review.reviewer, "inspector");
+    assert.deepEqual(accepted.evidenceIds, [newProof, pass.evidence.id]);
+    for (const row of [built, rejection, fixed, pass]) {
+      const { agent, workerRole, runId } = row.evidence;
+      await call(1, ...resultArgs(agent, workerRole, runId, "--status", "completed"), "--json");
+    }
+    const settled = await provenance();
+    for (const row of [built, rejection, fixed, pass]) {
+      const { runId, subject } = row.evidence;
+      const matches = settled.evidence.filter((r: { runId: string }) => r.runId === runId);
+      assert.deepEqual(matches.map((r: { id: string }) => r.id), [row.evidence.id]);
+      const runs = settled.workerRuns.filter((r: { runId: string }) => r.runId === runId);
+      assert.equal(runs.length, 1);
+      assert.equal(runs[0].activated, true);
+      assert.equal(runs[0].evidenceId, row.evidence.id);
+      adapterSubject(runs[0].outputSubject, subject);
+    }
+    await call(0, "done", id, "--owner", "writer");
+    const tip = await commit(card);
+    const replay = await gate(current);
+    assert.equal(replay.state, "done");
+    assert.equal(replay.passed, true);
+    assert.deepEqual(replay.evidenceIds, accepted.evidenceIds);
+    const receipt = adapterJson(await call(0, "task", "receipt", id));
+    assert.equal(receipt.protocol, "apk-task-completion-receipt-v1");
+    assert.equal(receipt.status, "observed");
+    assert.equal(receipt.candidate.reviewedSha, repaired);
+    assert.equal(receipt.lifecycleTip.sha, tip);
+    assert.equal(receipt.review.status, "pass");
+  });
+});
+
+// Captured on a fresh synthetic repository with the installed 0392 pin
+// 773b69aee32ba1882299dcc8db797da3dbfa6eaa. Independent of the live writer,
+// repository history, optional consumer tools and network availability.
+test("0521 strict v1 replay of pinned 0392 and incompatible reply controls", () => {
+  const issued = {
+    protocol: "apk-worker-v1",
+    contractSnapshot: "# Task 0001 - Verify output\n\nState: doing\nOwner: none\nMode: product\nLane: implementation\nType: test\nScope: check\nRisk: medium\nParallel: true\nDepends on: none\nTags: INTERACTIVE,invariant\n\n## Goal\n\nCheck the output contract.\n\n## Context files\n\n- docs/note.md\n\n## Files allowed to edit\n\n- sample.txt\n\n## Files forbidden to edit\n\n- docs/**\n- .tasks/**\n- .agentic/**\n\n## Steps\n\n1. Create sample.txt and check its contents.\n\n## Acceptance criteria\n\n- The file exists.\n- The only line is hello.\n\n## Verification\n\n- `{\"id\":\"proof\",\"type\":\"automated\",\"required\":true,\"environment\":\"local\",\"profile\":\"report\",\"command\":\"grep -qx hello sample.txt\"}`\n\n## Documentation updates\n\n- None\n\n## Notes\n\n\n",
+    task: {id: "0001", title: "Verify output", goal: "Check the output contract."},
+    role: "review",
+    context: {
+      level: 2,
+      files: [
+        "AGENTS.md",
+        "docs/project.md",
+        "docs/scope.md",
+        "docs/architecture.md",
+        ".tasks/0001-verify-output.md",
+        "docs/decisions.md",
+        "docs/note.md",
+      ],
+    },
+    constraints: {
+      allowedFiles: ["sample.txt"],
+      forbiddenFiles: ["docs/**", ".tasks/**", ".agentic/**"],
+      acceptanceCriteria: ["The file exists.", "The only line is hello."],
+      verification: ["grep -qx hello sample.txt"],
+    },
+    outputExpectations: {
+      requiredFields: ["taskId", "role", "runId", "status"],
+      evidence: ["evidence references", "subject/provenance identity when available"],
+      reviewFindings: true,
+      reason: true,
+    },
+    review: {
+      reviewRunId: "work-1798890937135-5pbqv6",
+      taskId: "0001",
+      reviewer: "inspector",
+      baselineId: "baseline:ce3ef016bf0ad87a22f3ca6bfe0e40b603bc24a7418cdf9143a44fa6f774ba64",
+      repository: "git",
+      headSha: "12e1d9fb38add53a001f738194ee0ca81b4a69b0",
+      candidateId: "candidate:cc77ed39ebcd2a3e10513206b7305ddf5c66555e3f3e075b59a97ffb51f2fb1f",
+      worktreeId: "worktree:1d0a29337a1b43090dd7af7f1efc94caf4dcb284ff9554cb8203d8d5270abcf1",
+      changedFiles: ["sample.txt"],
+    },
+    provenance: {
+      runId: "work-1798890937135-5pbqv6",
+      repository: "git",
+      headSha: "12e1d9fb38add53a001f738194ee0ca81b4a69b0",
+      baselineId: "baseline:ce3ef016bf0ad87a22f3ca6bfe0e40b603bc24a7418cdf9143a44fa6f774ba64",
+      candidateId: "candidate:cc77ed39ebcd2a3e10513206b7305ddf5c66555e3f3e075b59a97ffb51f2fb1f",
+      worktreeId: "worktree:1d0a29337a1b43090dd7af7f1efc94caf4dcb284ff9554cb8203d8d5270abcf1",
+    },
+  };
+  const result = {
+    protocol: "apk-worker-v1",
+    taskId: "0001",
+    role: "review",
+    runId: "work-1798890937135-5pbqv6",
+    status: "completed",
+    reason: "advisory: repair checked",
+  };
+  const gate = {
+    protocol: "apk-task-gate-v1",
+    taskId: "0001",
+    passed: true,
+    subject: {
+      taskId: "0001",
+      repository: "git",
+      headSha: "12e1d9fb38add53a001f738194ee0ca81b4a69b0",
+      baselineId: "baseline:ce3ef016bf0ad87a22f3ca6bfe0e40b603bc24a7418cdf9143a44fa6f774ba64",
+      candidateId: "candidate:cc77ed39ebcd2a3e10513206b7305ddf5c66555e3f3e075b59a97ffb51f2fb1f",
+      worktreeId: "worktree:1d0a29337a1b43090dd7af7f1efc94caf4dcb284ff9554cb8203d8d5270abcf1",
+    },
+    changedFiles: ["sample.txt"],
+    outOfScopeFiles: [],
+    forbiddenTouchedFiles: [],
+    attribution: {
+      baselineId: "baseline:ce3ef016bf0ad87a22f3ca6bfe0e40b603bc24a7418cdf9143a44fa6f774ba64",
+      attributedFiles: ["sample.txt"],
+      carriedForwardFiles: [],
+      preExistingFiles: [],
+      bookkeepingFiles: [".tasks/0001-verify-output.md"],
+      excludedFiles: [],
+      excludedCommits: [],
+      lineageStatus: "clean",
+      diagnostics: [],
+    },
+    policy: {
+      taskId: "0001",
+      risk: "medium",
+      classifications: ["INTERACTIVE", "invariant"],
+      requirements: {
+        automatedVerification: true,
+        scope: true,
+        independentReview: true,
+        reviewLevel: "lightweight",
+        evidenceRequired: false,
+        evidenceCategories: [],
+        assuranceTriggers: [
+          {
+            id: "invariant-change",
+            reason: "Important invariant changes require fresh semantic context.",
+            raisesTo: "fresh-context",
+          },
+        ],
+        reviewBudget: {maxReviewPasses: 8, maxFrontierReviewPasses: 1, maxFrontierRuns: 1, paidEscalation: false},
+        assurance: "fresh-context",
+      },
+      declaredEvidenceCategories: ["report"],
+      blockers: [],
+      diagnostics: [],
+      reasons: ["risk=medium defaults applied"],
+      legacyCompatible: false,
+    },
+    dependencies: [],
+    verification: [
+      {
+        checkId: "proof",
+        required: true,
+        result: "pass",
+        freshness: "current",
+        evidenceId: "evidence-1798890936107-8vxfgr",
+        reason: "current verification evidence passed",
+      },
+    ],
+    review: {
+      freshness: "current",
+      reason: "current independent review passed",
+      budget: {
+        maxReviewPasses: 8,
+        passesUsed: 2,
+        grantedPasses: 0,
+        effectiveMaxReviewPasses: 8,
+        exhausted: false,
+        maxFrontierReviewPasses: 1,
+        frontierPassesUsed: 0,
+        maxFrontierRuns: 1,
+        frontierRunsUsed: 0,
+        frontierExhausted: false,
+      },
+      evidenceId: "evidence-1798890938454-ezwh64",
+      reviewer: "inspector",
+      outcome: "pass",
+    },
+    evidenceIds: ["evidence-1798890936107-8vxfgr", "evidence-1798890938454-ezwh64"],
+    blockers: [],
+    diagnostics: [],
+    comparisonKnown: true,
+    evidenceRequiredAtDone: true,
+    resourceUsageAtEval: {passesUsed: 2, frontierPasses: 0, frontierRuns: 0},
+    state: "review",
+    nextRole: null,
+    reviewVerdict: "pass",
+  };
+  const id = "0001";
+  const run = issued.review.reviewRunId;
+  const pkg = (value: unknown) => adapterPackage(JSON.stringify(value), id, "review", run);
+  const response = (value: unknown) => adapterResult(JSON.stringify(value), id, "review", run);
+  const read = (stdout: string, exitCode = 0) =>
+    adapterGate({ stdout, exitCode, stderr: "" }, id, issued.provenance);
+  const wire = JSON.stringify(gate);
+  const current = read(wire);
+  assert.equal(pkg(issued).review.reviewer, current.review.reviewer);
+  assert.equal(response(result).status, "completed");
+  assert.equal(current.review.evidenceId, gate.evidenceIds[1]);
+  assert.throws(() => read(wire.slice(0, -1)), SyntaxError);
+  assert.throws(() => read("[]"));
+  assert.throws(() => read("Unknown option: --json", 1), SyntaxError);
+  assert.throws(() => read(wire + " trailing"), SyntaxError);
+  assert.throws(() => read(" ".repeat(1024 * 1024) + wire), /adapter limit/);
+  assert.throws(() => read(wire, 1));
+  for (const change of [
+    { protocol: "apk-task-gate-v2" }, { mandatoryReport: true }, { nextRole: undefined },
+    { subject: { ...gate.subject, requiredCapability: "unavailable" } },
+    { subject: { ...gate.subject, headSha: "a".repeat(40) } },
+    { subject: { ...gate.subject, candidateId: "candidate:" + "0".repeat(64) } },
+    { blockers: ["scope disputed"] }, { comparisonKnown: false }, { attribution: undefined },
+    { attribution: { ...gate.attribution, lineageStatus: "unknown" } },
+    { review: { ...gate.review, reviewer: "writer" } },
+    { review: { ...gate.review, freshness: "stale" } }, { evidenceIds: [] },
+  ]) assert.throws(() => read(JSON.stringify({ ...gate, ...change })));
+  const held = read(JSON.stringify({ ...gate, passed: false, blockers: ["approval missing"] }), 1);
+  assert.equal(held.nextRole, null);
+  assert.equal(held.passed, false);
+  assert.throws(() => pkg({ ...issued, protocol: "apk-worker-v2" }));
+  assert.throws(() => pkg({ ...issued, contractSnapshot: null }));
+  assert.throws(() => pkg({ ...issued, review: { ...issued.review, changedFiles: [] } }));
+  assert.throws(() => pkg({ ...issued, outputExpectations: {
+    ...issued.outputExpectations, requiredFields: [...issued.outputExpectations.requiredFields, "newProof"],
+  } }), /incompatible required result fields/);
+  assert.throws(() => pkg({ ...issued, provenance: { ...issued.provenance, runId: "work-stale" } }));
+  assert.throws(() => response({ ...result, runId: "work-stale" }));
+  assert.throws(() => response({ ...result, selfReview: {} }), /unsupported field/);
+});

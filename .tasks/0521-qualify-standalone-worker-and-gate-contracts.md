@@ -1,7 +1,7 @@
 # Task 0521 - Prove a complete review and fix cycle through public interfaces
 
-State: todo
-Owner: none
+State: doing
+Owner: codex-615-owner
 Mode: maintenance
 Lane: maintenance
 Scope: work,protocol,compatibility

@@ -29,6 +29,18 @@ The kit's synthetic tests cover the CLI and model operation transitions.
 Only an authorized consumer exercise can demonstrate an actual adapter,
 enrollment, deployment and W3 acceptance. No real pilot results are inferred.
 
+## Standalone evidence for 0521
+
+The [public cycle](api-v1.md#a-strict-worker-cycle) exercises a real
+Git commit, a current negative verdict, restart, repair, fresh verification,
+independent pass and owner completion. It checks drift, duplicate submissions,
+a blocked null role and replay after the lifecycle commit. It also replays
+a worker package, result and gate captured from an isolated installation of
+the [0392 SHA](releases/orchestration-pin.md). Its v0.6.6 rollback control
+refused the gate JSON option with exit 1. The cases use synthetic identities
+and never launch a model. They qualify local contract behavior for 0394.
+Consumer adoption and hosted release checks remain separate.
+
 ## Local freeze
 
 The [v0.6.8 candidate](releases/v0.6.8.md) retains the reviewed 0431

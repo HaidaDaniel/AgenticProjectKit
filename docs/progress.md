@@ -1,5 +1,13 @@
 # Progress
 
+## Public worker cycle for v0.6.15
+
+0536 passed at `e32c9e3` and reached stage at `00e07d3`. The 0521
+[consumer exercise](assurance-campaign.md#standalone-evidence-for-0521)
+checks the current CLI and the earlier 0392 format. The two 0.6.6
+installations differed on gate JSON as expected. The cycle needs no
+change to v1 responses.
+
 ## Standalone qualification for v0.6.15
 
 0535 passed independent review at `16b4e6d`. Its completion replayed

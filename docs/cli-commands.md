@@ -461,6 +461,27 @@ Sync targets use the same canonical set and aliasing as export targets.
 - Commands should be usable in both greenfield and brownfield repos.
 - Commands should not imply deep code understanding, web UI, SaaS, or autonomous agent execution unless that behavior is implemented.
 
+## Worker cycle for a Git consumer
+
+Use an admitted binary and a registered owner. The table shows the
+public surface for [a strict v1 reader](api-v1.md#a-strict-worker-cycle).
+Keep stderr separate. Errors may produce no JSON. An exit code alone
+cannot distinguish a recorded negative verdict from a rejected request.
+
+| Command | Exit and response | Consumer action |
+|---|---|---|
+| `tasks inspect --ids <id> --include deps,policy --json` | 0 complete `apk-tasks-inspect-v1`, 1 unavailable, 2 invalid request | Check IDs, dependencies, blockers and actual policy support. |
+| `work preview <id> --role <role> --owner <actor> --target <target> --json` | 0 clean `apk-work-preview-v1`, 1 diagnostics or error | Bind resolved role, inputs and digest. No run exists yet. |
+| `work <id>` with the same flags and `--expect-input <inputId> --json` | 0 issuance wrapper, 1 refusal | Match the preview and `workerPackage` (`apk-worker-v1`), run, actor and provenance. Save the activation. A review can say `pending review result` here. |
+| `work result <id> --owner <actor> --result-json <result> --json` | 0 completed, 1 recorded changes_requested or failed, or refusal | Validate the nested v1 result, evidence and next role. An empty, malformed or lost reply requires reconciliation. |
+| `task verify <id> --owner <owner> --profile all --plan --json` | 0 available plan, 1 hold or error | Check `apk-verification-plan-v1`, candidate, blockers, planned checks and missing evidence. |
+| `task verify <id> --owner <owner> --profile all --expect-plan <planId>` | Text, 0 pass or 1 failure | Verify the committed output. Read current check IDs and evidence IDs from the gate. |
+| `task gate <id> --json` | `apk-task-gate-v1`, 0 pass or 1 blocked when evaluated | Match the subject and current evidence. An explicit null next role can accompany blockers. |
+| `task provenance <id> --json` | 0 observation, 1 error | On restart match activated worker runs to evidence, original subjects, findings and output identities. |
+| `work <id> --role fix` with the guarded issuance flags above | Same issuance contract | Check handoff run, status and findings against the current objection. Commit, verify and obtain a new review. |
+| `done <id> --owner <owner>` | Text, 0 completed or 1 refusal | Require owner authority and the live gate. Commit the lifecycle tail separately. |
+| `task receipt <id>` | JSON by default on success | Require an observed receipt for the original reviewed SHA, passing review if required, matching lifecycle tip and a successful historical gate. |
+
 ## Review migration after v0.6.6
 
 On main, submit a clean v1 review with `--role review --status completed` and no reason or findings. On pass each optional finding or reason must be a single line beginning with `advisory: ` and nonblank content. Plain LGTM prose, conflicting evidence and extra verdict fields are rejected. Report defects as `changes_requested` with a reason. Never relabel a blocker as advisory. The standalone review command enforces the same rule on pass findings. `apk --help`, `apk work --help` and `apk review --help` print this migration guidance, while historical records remain readable and normal statuses, text gate output and exit codes stay unchanged.

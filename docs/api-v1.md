@@ -105,3 +105,35 @@ returned `preview` object directly and compare its `files` to
 `workerPackage.context.files`. Only issuance can provide an active
 run. Preview does not grant admission, issue credentials, consume a
 review pass or establish that the task is ready for completion.
+
+## A strict worker cycle
+
+The [command map](cli-commands.md#worker-cycle-for-a-git-consumer) and
+the 0521 cases in [the CLI suite](../src/cli/cli.test.ts) exercise a
+Git consumer with one required check and independent review. The consumer
+starts a new process per command. It reads only public responses.
+No worker writer is exported by this ESM module.
+
+Pin the tested build and select a reader before issuance. Validate exit
+status and one complete JSON document within the consumer's byte limit.
+Reject unsupported protocols, unexpected envelope or subject fields,
+missing required fields and unrecognized required output capabilities.
+The fixture checks the exact field sets for its worker packages, worker
+results and gate envelopes. It rejects an unsolicited self-review report.
+An extension needs a separately selected, supported contract. If either
+side lacks a required capability, stop without a lossy conversion.
+This cycle introduces no new wire fields.
+
+For each activated run keep the task, actor, role, run ID and input
+subject. Compare repository, baseline, head, candidate and worktree.
+Implementation and fix results describe their output, which can differ
+from the input. A review must still cover its issued input. Check the
+review binding, actor and changed files. Associate each accepted result
+with exactly one evidence ID for that run. Never count a worker report
+as verification or a reviewer's finding as an independent pass.
+
+A passing live gate still requires an authorized owner action. After
+completion the historical subject includes the completion run ID. Its
+reviewed SHA and selected evidence remain bound to the original candidate.
+The lifecycle commit has its own identity. Compare both with the
+[receipt](task-system.md) and preserve earlier attempts for audit.

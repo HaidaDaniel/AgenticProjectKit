@@ -16,6 +16,24 @@ for non-JavaScript clients. Treat an unavailable module or unsupported
 protocol as a capability mismatch. Keep existing operations on their
 original profile through settlement and rollback.
 
+## Restart a review cycle
+
+Before upgrading, exercise the [public command sequence](../cli-commands.md#worker-cycle-for-a-git-consumer)
+on disposable inputs. Compare the original worker and gate examples from
+the [0392 profile](../releases/orchestration-pin.md) with the tested
+current reader. Both use worker and gate v1. The rollback tag with the
+same package version refuses JSON gate. Do not parse its text as a gate
+or assume the older SHA provides today's inspection and preview commands.
+
+Recover the activated run and its single matching evidence row through
+`task provenance --json` and recheck the gate in a new process. Hold on
+missing, duplicate or disputed evidence. A failed request may have
+already recorded a result. Do not issue a replacement based on transport
+status. Route a current objection to fix with that exact handoff. After
+a new commit, require fresh checks and another independent verdict.
+An empty role, a clean preview or a complete inspection cannot authorize
+a launch, task completion or remote change.
+
 ## Establish identity before launch
 
 Keep the [0392 profile](../releases/orchestration-pin.md) at
