@@ -9399,7 +9399,28 @@ function adapterSubject(actual: Record<string, unknown>, expected?: Record<strin
   }
 }
 
-function adapterGate(reply: CliResult, id: string, expected?: Record<string, unknown>) {
+// Select the policy locally, before trusting the producer's description.
+function adapterPolicy(policy: {
+  taskId: string; blockers: unknown[]; classifications: string[];
+  requirements: {
+    assurance: string; reviewLevel: string; independentReview: boolean;
+    assuranceTriggers: { id: string; raisesTo: string }[];
+  };
+}, id: string, profile: "current" | "0392") {
+  assert.equal(policy.taskId, id);
+  assert.deepEqual(policy.blockers, []);
+  const current = profile === "current";
+  const tag = current ? "review-independent" : "invariant";
+  assert.deepEqual(policy.classifications, ["INTERACTIVE", tag]);
+  const requirements = policy.requirements;
+  assert.equal(requirements.independentReview, true);
+  assert.equal(requirements.reviewLevel, current ? "independent" : "lightweight");
+  assert.equal(requirements.assurance, current ? "independent" : "fresh-context");
+  assert.ok(requirements.assuranceTriggers.some(trigger =>
+    trigger.id === (current ? tag : "invariant-change") && trigger.raisesTo === requirements.assurance));
+}
+
+function adapterGate(reply: CliResult, id: string, expected?: Record<string, unknown>, profile: "current" | "0392" = "current") {
   const g = adapterJson(reply.stdout);
   adapterKeys(g, "protocol taskId state passed subject changedFiles outOfScopeFiles forbiddenTouchedFiles policy dependencies "
     + "verification review evidenceIds blockers diagnostics comparisonKnown evidenceRequiredAtDone resourceUsageAtEval nextRole reviewVerdict",
@@ -9414,7 +9435,9 @@ function adapterGate(reply: CliResult, id: string, expected?: Record<string, unk
   assert.equal(g.blockers.length === 0, g.passed);
   adapterKeys(g.subject, "taskId " + adapterIdentity.join(" ") + (g.state === "done" ? " runId" : ""));
   assert.equal(g.subject.taskId, id);
-  adapterSubject(g.subject, expected, g.state === "blocked" && !g.passed);
+  const held = g.state === "blocked" && !g.passed;
+  adapterSubject(g.subject, expected, held || (g.state === "todo" && !g.passed));
+  if (!held) adapterPolicy(g.policy, id, profile);
   if (g.passed) {
     assert.equal(g.nextRole, null);
     assert.ok(["review", "done"].includes(g.state));
@@ -9430,14 +9453,13 @@ function adapterGate(reply: CliResult, id: string, expected?: Record<string, unk
     assert.equal(g.comparisonKnown, true);
     assert.deepEqual(g.forbiddenTouchedFiles, []);
     assert.deepEqual(g.outOfScopeFiles, []);
-    assert.deepEqual(g.policy.blockers, []);
-    assert.equal(g.policy.taskId, id);
-    assert.equal(g.policy.requirements.independentReview, true);
+    adapterKeys(g.review, "freshness reason budget evidenceId reviewer outcome");
     assert.equal(g.reviewVerdict, "pass");
     assert.equal(g.review.outcome, "pass");
     assert.equal(g.review.freshness, "current");
     assert.equal(g.verification.length, 1);
     const [check] = g.verification;
+    adapterKeys(check, "checkId required result freshness evidenceId reason");
     assert.equal(check.required, true);
     assert.equal(check.result, "pass");
     assert.equal(check.freshness, "current");
@@ -9462,7 +9484,9 @@ function adapterPackage(text: string, id: string, role: string, runId: string) {
   for (const text of [pkg.contractSnapshot, pkg.task.title, pkg.task.goal]) {
     assert.ok(typeof text === "string" && text.trim());
   }
-  assert.ok(Number.isInteger(pkg.context.level));
+  assert.ok([1, 2, 3].includes(pkg.context.level));
+  assert.equal(pkg.outputExpectations.reviewFindings, role === "review");
+  assert.equal(pkg.outputExpectations.reason, true);
   for (const list of [pkg.context.files, ...Object.values(pkg.constraints), pkg.outputExpectations.evidence]) {
     assert.ok(Array.isArray(list) && list.every(item => typeof item === "string" && item.trim()));
   }
@@ -9479,8 +9503,22 @@ function adapterPackage(text: string, id: string, role: string, runId: string) {
     assert.deepEqual(pkg.review.changedFiles, pkg.constraints.allowedFiles);
     adapterSubject(pkg.review, pkg.provenance);
   }
-  if (role === "fix") adapterKeys(pkg.handoff, "fromRunId fromRole status findings", "reason");
+  if (role === "fix") {
+    adapterKeys(pkg.handoff, "fromRunId fromRole status findings", "reason");
+    assert.equal(pkg.handoff.fromRole, "review");
+    assert.equal(pkg.handoff.status, "changes_requested");
+    assert.match(pkg.handoff.fromRunId, /^work-.+/);
+    assert.ok(Array.isArray(pkg.handoff.findings) && pkg.handoff.findings.length > 0);
+    for (const finding of pkg.handoff.findings) adapterNote(finding);
+    if (Object.hasOwn(pkg.handoff, "reason")) adapterNote(pkg.handoff.reason);
+  }
   return pkg;
+}
+
+function adapterNote(note: unknown, advisoryOnly = false) {
+  assert.ok(typeof note === "string" && note.trim() && note.length <= 320);
+  assert.doesNotMatch(note, /[\r\n\u0085\u2028\u2029]/u);
+  if (advisoryOnly) assert.match(note.trim(), /^advisory: +\S/u);
 }
 
 function adapterResult(text: string, id: string, role: string, runId: string) {
@@ -9491,6 +9529,16 @@ function adapterResult(text: string, id: string, role: string, runId: string) {
   assert.equal(result.role, role);
   assert.equal(result.runId, runId);
   assert.ok(["completed", "changes_requested", "failed"].includes(result.status));
+  const advisoryOnly = role === "review" && result.status === "completed";
+  if (result.status !== "completed" || Object.hasOwn(result, "reason")) adapterNote(result.reason, advisoryOnly);
+  if (Object.hasOwn(result, "reviewFindings")) {
+    assert.ok(Array.isArray(result.reviewFindings) && result.reviewFindings.length <= 32);
+    for (const note of result.reviewFindings) adapterNote(note, advisoryOnly);
+  }
+  if (Object.hasOwn(result, "commitIds")) {
+    assert.ok(Array.isArray(result.commitIds) && result.commitIds.length <= 64);
+    for (const sha of result.commitIds) assert.match(sha, /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/);
+  }
   return result;
 }
 
@@ -9591,6 +9639,8 @@ test("0521 public CLI consumer settles one review and fix cycle across fresh pro
     await mkdir(join(cwd, ".tasks"));
     await writeFile(join(cwd, card), buildTaskMarkdown(id, "Worker", "todo")
       .replace("Risk: low", "Risk: medium").replace("Tags: none", "Tags: INTERACTIVE,review-independent")
+      .replace("A task.", "Write the greeting to output.txt.")
+      .replace("- It works.", "- The only line in output.txt is hello.")
       .replace("- .tasks/0001-task.md", "- output.txt").replace("- pnpm test", "- grep -qx hello output.txt"));
     await writeFile(join(cwd, ".tasks/0002-held.md"), buildTaskMarkdown("0002", "Held", "blocked"));
     await git("add", ".tasks/0002-held.md");
@@ -9602,7 +9652,10 @@ test("0521 public CLI consumer settles one review and fix cycle across fresh pro
     assert.equal(queue.protocol, "apk-tasks-inspect-v1");
     assert.equal(queue.complete, true);
     assert.equal(queue.tasks[0].id, id);
-    assert.equal(queue.tasks[0].policy.requirements.independentReview, true);
+    adapterPolicy(queue.tasks[0].policy, id, "current");
+    const before = await gate();
+    assert.equal(before.passed, false);
+    assert.deepEqual(before.policy, queue.tasks[0].policy);
     const held = adapterGate(await runCli(["task", "gate", "0002", "--json"], cwd), "0002");
     assert.equal(held.nextRole, null);
     assert.equal(held.passed, false);
@@ -9611,6 +9664,7 @@ test("0521 public CLI consumer settles one review and fix cycle across fresh pro
 
     const impl = await issue("implement", "writer");
     assert.equal(impl.provenance.headSha, base);
+    assert.deepEqual(impl.constraints.acceptanceCriteria, ["The only line in output.txt is hello."]);
     const output = join(cwd, "output.txt");
     await writeFile(output, "hello\nextra\n");
     const first = await commit("output.txt");
@@ -9870,8 +9924,14 @@ test("0521 strict v1 replay of pinned 0392 and incompatible reply controls", () 
   const pkg = (value: unknown) => adapterPackage(JSON.stringify(value), id, "review", run);
   const response = (value: unknown) => adapterResult(JSON.stringify(value), id, "review", run);
   const read = (stdout: string, exitCode = 0) =>
-    adapterGate({ stdout, exitCode, stderr: "" }, id, issued.provenance);
+    adapterGate({ stdout, exitCode, stderr: "" }, id, issued.provenance, "0392");
   const wire = JSON.stringify(gate);
+  assert.throws(() => adapterGate({ stdout: wire, exitCode: 0, stderr: "" }, id, issued.provenance));
+  const echoOnly = { ...gate.policy, classifications: ["INTERACTIVE", "review-independent"] };
+  assert.throws(() => adapterPolicy(echoOnly, id, "current"));
+  assert.throws(() => adapterPolicy({ ...echoOnly, requirements: {
+    ...echoOnly.requirements, reviewLevel: "independent", assurance: "independent",
+  } }, id, "current"));
   const current = read(wire);
   assert.equal(pkg(issued).review.reviewer, current.review.reviewer);
   assert.equal(response(result).status, "completed");
@@ -9902,6 +9962,22 @@ test("0521 strict v1 replay of pinned 0392 and incompatible reply controls", () 
     ...issued.outputExpectations, requiredFields: [...issued.outputExpectations.requiredFields, "newProof"],
   } }), /incompatible required result fields/);
   assert.throws(() => pkg({ ...issued, provenance: { ...issued.provenance, runId: "work-stale" } }));
+  assert.throws(() => pkg({ ...issued, context: { ...issued.context, level: 1000 } }));
+  for (const field of ["reason", "reviewFindings"]) {
+    assert.throws(() => pkg({ ...issued, outputExpectations: { ...issued.outputExpectations, [field]: "required" } }));
+  }
+  for (const status of ["changes_requested", "failed"]) {
+    for (const reason of [undefined, null, " ", "x".repeat(321)]) {
+      assert.throws(() => response({ ...result, status, reason }));
+    }
+  }
+  for (const reason of ["blocking: wrong output", "advisory:  ", "advisory: safe\nblocking", "advisory: x\u2028y"]) {
+    assert.throws(() => response({ ...result, reason }));
+    assert.throws(() => response({ ...result, reviewFindings: [reason] }));
+  }
+  assert.throws(() => response({ ...result, reviewFindings: Array(33).fill(result.reason) }));
+  assert.throws(() => response({ ...result, reviewFindings: "advisory: comment" }));
+  assert.throws(() => response({ ...result, commitIds: [false] }));
   assert.throws(() => response({ ...result, runId: "work-stale" }));
   assert.throws(() => response({ ...result, selfReview: {} }), /unsupported field/);
 });

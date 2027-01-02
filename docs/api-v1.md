@@ -124,6 +124,19 @@ An extension needs a separately selected, supported contract. If either
 side lacks a required capability, stop without a lossy conversion.
 This cycle introduces no new wire fields.
 
+Select the assurance profile from the trusted task before reading a
+reply. The current fixture requires the explicit `review-independent`
+trigger and level in inspection and gate before issuance. The earlier
+0392 capture uses the `invariant` trigger and lightweight review. Keep
+these profiles distinct. The examples assume one allowed output file,
+one named reviewer and no resource selection. They check the fields
+used for this cycle and do not implement a universal schema validator.
+
+Require a nonblank reason on `failed` or `changes_requested`. For a
+completed review, every supplied reason or finding must be a single
+line starting with `advisory: ` followed by nonblank content. Refuse
+incompatible expectation flags and context levels before launch.
+
 For each activated run keep the task, actor, role, run ID and input
 subject. Compare repository, baseline, head, candidate and worktree.
 Implementation and fix results describe their output, which can differ
