@@ -1,6 +1,6 @@
 # Task 0536 - Exercise the review-independent tag in the standalone regression
 
-State: doing
+State: done
 Owner: codex-615-owner
 Mode: maintenance
 Lane: maintenance
