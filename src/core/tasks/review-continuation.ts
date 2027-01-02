@@ -159,7 +159,7 @@ function reconcileChecks(task: ProjectTask, rows: Row[], runs: VerificationRunRe
         && v.agent?.id === row.agent && v.checkout && same(v.checkout, row.subject)), "unproven verification history");
     const log = audits.filter(e => e.runId === row.runId);
     const pass = end.outcome === "pass";
-    check((pass || end.outcome === "fail") && (!pass || row.result !== "fail")
+    check((pass || end.outcome === "fail") && (!pass || !spec.required || row.result !== "fail")
       && log.length === 1 && log[0].event === "verify" && log[0].task === task.id && log[0].agent === row.agent
       && log[0].outcome === (pass ? "ok" : "error") && log[0].reason === end.reason
       && end.reason === `verify ${pass ? "passed" : "failed"} (${row.runId})`, "conflicting verification audit");
@@ -434,8 +434,16 @@ async function evaluate(input: Evaluation): Promise<Continuation> {
   await materialRepair(root, task, last.subject, subject, claim.taskFile);
   const hold = tail.find(r => r.type === "review-continuation");
   const checks = hold ? tail.slice(0, tail.indexOf(hold)) : tail;
-  check(checks.every(r => r.checkId && same(r.subject, subject) && r.subject.runId === r.runId
-    && r.agent === task.owner && r.gateEligible && r.resolvedApkIdentity === build && !r.workerRole), "unexpected repair evidence");
+  const contract = new Map(getTaskVerification(task).map(c => [c.id, c]));
+  check(checks.every(r => {
+    const spec = r.checkId ? contract.get(r.checkId) : undefined;
+    // Optional checks give no credit. An unexecuted one has no build to
+    // attest and a hosted one is never gate eligible in a local run.
+    const unexecuted = !spec?.required && r.result === "unavailable" && !r.resolvedApkIdentity;
+    return spec && same(r.subject, subject) && r.subject.runId === r.runId && r.agent === task.owner && !r.workerRole
+      && (r.gateEligible || (!spec.required && spec.environment === "ci"))
+      && (r.resolvedApkIdentity === build || unexecuted);
+  }), "unexpected repair evidence");
   reconcileChecks(task, checks, runs, audits);
   const duringRepair = (time: string) => time > decision.time && (!completion || time <= completion.time);
   const repairRuns = runs.filter(r => duringRepair(r.time));

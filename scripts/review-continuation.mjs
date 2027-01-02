@@ -95,6 +95,7 @@ Preserve pending input after a late stop.
 ## Verification
 
 - \`{"id":"proof","type":"automated","required":true,"environment":"local","profile":"report","command":"node --check stop.mjs"}\`
+- \`{"id":"operator","type":"manual","required":false,"environment":"live","profile":"trusted","instruction":"Observe a real stop"}\`
 
 ## Documentation updates
 
@@ -341,16 +342,19 @@ async function qualify() {
   invoke(cli, work("review", reviewer), 1);
   invoke(cli, done, 1);
   legacyBoundary("commit");
-  invoke(cli, verify);
+  assert.match(invoke(cli, verify).stdout, /apk task continuation 0253/);
+  assert.equal(history().at(-1).result, "unavailable");
   status("review");
+  const external = ["task", "verify", id, "--record", "--owner", owner, "--check", "operator", "--result", "pass", "--evidence", "synthetic"];
+  assert.match(invoke(cli, external, 1).stderr, /continuation accepts only/);
   rejectAuditDamage(history().at(-1).runId);
   rejectDamage(evidence, rows => {
-    rows.at(-1).command = "true";
+    rows.findLast(r => r.checkId === "proof").command = "true";
     return rows;
   });
   for (const result of ["pass", "fail"]) {
     rejectDamage(evidence, rows => {
-      rows.splice(-1, 0, { ...rows.at(-1), id: "evidence-extra-check", result });
+      rows.splice(-1, 0, { ...rows.findLast(r => r.checkId === "proof"), id: "evidence-extra-check", result });
       return rows;
     });
   }

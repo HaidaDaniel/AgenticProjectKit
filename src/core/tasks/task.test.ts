@@ -26477,7 +26477,8 @@ for (const outcome of ["completed", "failed", "changes_requested", "lost-fix"] a
       const owner = "agent-a", reviewer = "agent-b";
       const worker = { ...options, owner, target: "codex", level: 1 as const };
       const gate = () => evaluateTaskCompletionGate(options);
-      const verify = (code = 0) => verifyTask({ ...options, owner, profile: "all", runCommand: async () => code });
+      const verify = (code = 0) => verifyTask({ ...options, owner, profile: "all",
+        runCommand: async command => command === "advice" ? 1 : code });
       const issue = () => startWork({ ...worker, owner: reviewer, role: "review" });
       const request = () => startWork({ ...worker, role: "fix" });
       const commit = async (value: string) => {
@@ -26494,6 +26495,12 @@ for (const outcome of ["completed", "failed", "changes_requested", "lost-fix"] a
       await writeFile(join(rootDirectory, ".gitignore"), ".agentic/\n.tasks/.apk.lock\n");
       await setupClaimedVerificationTask(rootDirectory, [
         { id: "verify", type: "automated", required: true, environment: "local", profile: "report", command: "true" },
+        // Optional observations must neither strand nor credit the repair.
+        ...(outcome === "completed" ? [
+          { id: "operator", type: "manual", required: false, environment: "live", profile: "trusted", instruction: "Observe." },
+          { id: "hosted", type: "automated", required: false, environment: "ci", profile: "deterministic", command: "hosted" },
+          { id: "advice", type: "automated", required: false, environment: "local", profile: "deterministic", command: "advice" },
+        ] as const : []),
       ], { allowedFiles: ["source.txt"], risk: outcome === "lost-fix" ? "critical" : "high",
         tags: outcome === "completed" ? ["safety-diagnostic"] : outcome === "lost-fix" ? [] : ["review-independent"] });
       for (let i = 1; i <= 10; i++) {
@@ -26584,9 +26591,18 @@ for (const outcome of ["completed", "failed", "changes_requested", "lost-fix"] a
         commitIds: [repaired],
       } });
       const failure = await verify(1);
+      assert.match(failure.nextStep, /task continuation 0007; resolve only environmental/);
       await routing(/verify the repair/);
       await assert.rejects(issue, /continuation/);
-      await verify();
+      const verified = await verify();
+      assert.equal(verified.passed, true);
+      assert.equal(verified.nextStep, "pnpm exec apk task continuation 0007");
+      if (outcome === "completed") {
+        const before = await readFile(evidencePath, "utf8");
+        await assert.rejects(recordManualVerification({ ...options, owner, checkId: "operator", result: "pass",
+          evidence: "fixture" }), /continuation accepts only/);
+        assert.equal(await readFile(evidencePath, "utf8"), before);
+      }
       if (outcome === "completed") {
         const bytes = await readFile(evidencePath, "utf8");
         await writeFile(evidencePath, bytes.split("\n").filter(line => !line.includes(failure.runId)).join("\n"));

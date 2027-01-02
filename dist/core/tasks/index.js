@@ -8202,6 +8202,13 @@ function processOutcomeReason(outcome) {
     }
 }
 function verifyNextStep(result) {
+    // A continued claim is already in review. Blocking or resubmitting it
+    // would strand the single authorized repair.
+    if (result.continuing) {
+        const inspect = `pnpm exec apk task continuation ${result.taskId}`;
+        return result.passed ? inspect
+            : `inspect ${inspect}; resolve only environmental failures on the same commit, then rerun verify with --profile all`;
+    }
     if (!result.passed) {
         const owner = result.owner ? ` --owner ${result.owner}` : " --owner <agent-id>";
         return `fix failures and rerun verify; if the failure is environmental or repeats, inspect pnpm exec apk task gate ${result.taskId} and record a blocker with pnpm exec apk block ${result.taskId}${owner} --reason "<reason>"`;
@@ -8611,9 +8618,11 @@ async function verifyAdmittedTask(options) {
             && !!check.command && !check.apkOperation && isSelectedVerificationProfile(check, options.profile));
     await resolveValidatedOutputLogPath(options);
     const verificationLock = { timeoutMs: 60_000 };
+    let continuing = false;
     const settlement = await withCommonTaskLock(options.rootDirectory, task.id, "verification-admission", async () => {
         if (task.state === "review") {
-            if (await hasActiveContinuation(options.rootDirectory, task.id)) {
+            continuing = await hasActiveContinuation(options.rootDirectory, task.id);
+            if (continuing) {
                 const current = await evaluateTaskCompletionGate({
                     rootDirectory: options.rootDirectory, taskDirectory: options.taskDirectory, taskId: task.id,
                 });
@@ -8973,6 +8982,7 @@ async function verifyAdmittedTask(options) {
                 passed,
                 owner: options.owner,
                 taskId: task.id,
+                continuing,
             }),
     };
 }
@@ -9040,6 +9050,9 @@ async function recordManualVerificationAdmitted(options) {
     }
     if (task.owner !== ownerAgent.id) {
         throw new Error(`Task ${task.id} is owned by ${task.owner}, not ${ownerAgent.id}; only the task owner can record verification evidence.`);
+    }
+    if (await hasActiveContinuation(options.rootDirectory, task.id)) {
+        throw new Error("Review continuation accepts only the local verification run of the repair; external evidence was not recorded.");
     }
     const checkId = options.checkId.trim();
     if (checkId.length === 0) {
