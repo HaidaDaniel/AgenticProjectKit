@@ -1,6 +1,6 @@
 # Task 0394 - W4 Collect structured worker self review in report-only mode
 
-State: doing
+State: done
 Owner: claude-615-owner
 Mode: maintenance
 Lane: implementation
