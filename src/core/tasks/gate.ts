@@ -27,6 +27,7 @@ import {
   readMergedTaskBaselineHistory,
   readTaskBaselineLocations,
   sameEvidenceCandidate,
+  linkedClaimHistories,
   validLinkedClaimTransition,
   validatePinnedCommitProvenance,
   verifyTaskFileScope,
@@ -543,15 +544,11 @@ function releasedObjection(
 ): boolean {
   if (!claim || claim.repository !== "git") return false;
   const reviewed = Date.parse(record.time);
-  const trails = chains.flatMap(chain => {
-    const anchor = chain.findIndex(row => row.baselineId === record.subject.baselineId);
-    return anchor < 0 ? [] : [chain.slice(anchor)];
-  });
-  const trail = trails.reduce<TaskClaimBaseline[]>((a, b) => a.length > b.length ? a : b, []);
+  const chain = chains.find(rows => rows.some(row => row.baselineId === record.subject.baselineId));
+  if (!chain) return false;
+  const trail = chain.slice(chain.findIndex(row => row.baselineId === record.subject.baselineId));
   const original = trail[0];
-  if (!original || (original.phase !== "claim" && original.phase !== "epoch")
-    || Date.parse(original.time) > reviewed
-    || trails.some(other => other.some((row, i) => row.baselineId !== trail[i].baselineId))) return false;
+  if ((original.phase !== "claim" && original.phase !== "epoch") || Date.parse(original.time) > reviewed) return false;
   for (const [index, row] of trail.entries()) {
     const previous = trail[index - 1];
     if (row.repository !== claim.repository || row.taskId !== claim.taskId || row.taskFile !== original.taskFile
@@ -1519,12 +1516,14 @@ async function evaluateCompletionGateForCandidate(
     // objection at once. A recorded result requires its matching evidence.
     // Discover sources independently of both journals. Losing the source
     // baseline as well as its evidence must not suppress this cross-check.
-    if (subject.repository === "git" && evidenceRead.sourceCount > 1) {
+    const histories = linkedClaimHistories(baselines.chains, task.id);
+    if (!histories) blockers.push("Conflicting linked claim histories. Inspect the source journals.");
+    if (subject.repository === "git" && evidenceRead.sourceCount > 1 && histories) {
       const readAudits = async () => readAuthoritativeRunLog(options.rootDirectory,
         await options.diagnosticSnapshot?.lifecycleSources(options.rootDirectory));
       const audits = await (options.diagnosticSnapshot?.memo(options.rootDirectory, "linked-review-audits", readAudits)
         ?? readAudits());
-      if (!linkedReviewHistoryComplete(subject, records, registeredAgents, audits, baselines.chains)) {
+      if (!linkedReviewHistoryComplete(subject, records, registeredAgents, audits, histories)) {
         blockers.push("Linked review history is incomplete. Restore the missing review evidence.");
       }
     }
@@ -1542,7 +1541,7 @@ async function evaluateCompletionGateForCandidate(
         const id = row.subject.baselineId;
         if (predecessors.has(id) || subject.repository !== "git") continue;
         if (!isGateEligibleEvidence(row, registeredAgents) || row.agent !== row.reviewer
-          || !releasedObjection(row, claim, baselines.chains)) {
+          || !histories || !releasedObjection(row, claim, histories)) {
           blockers.push(`Cannot prove linked review history for objection ${row.id}. Inspect the original claim and release.`);
         }
         moved.add(id);

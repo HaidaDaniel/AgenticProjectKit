@@ -5887,6 +5887,32 @@ async function resolveTaskBaselineLineage(rootDirectory, authoritative, taskReco
         }
     }
 }
+/** Merged baseline discovery has already rejected conflicting contents
+ * under one ID. For a given task, a preserved journal may duplicate the
+ * live one or end earlier. Keep a single complete source per prefix family.
+ * Never splice overlapping fragments or choose between divergent tails. */
+export function linkedClaimHistories(chains, taskId) {
+    const histories = chains.map(chain => chain.filter(row => row.taskId === taskId))
+        .filter(chain => chain.length).sort((a, b) => b.length - a.length);
+    const kept = new Map();
+    const seen = new Set();
+    for (const chain of histories) {
+        const first = chain[0].baselineId;
+        const longer = kept.get(first);
+        if (longer) {
+            if (!chain.every((row, index) => row.baselineId === longer[index].baselineId))
+                return undefined;
+            continue;
+        }
+        for (const row of chain) {
+            if (seen.has(row.baselineId))
+                return undefined;
+            seen.add(row.baselineId);
+        }
+        kept.set(first, chain);
+    }
+    return [...kept.values()];
+}
 /** Validate source-local transitions for both attribution and review.
  * Block clears the owner. A registered actor may release a blocked task. */
 export function validLinkedClaimTransition(previous, row) {
@@ -5906,7 +5932,9 @@ export function validLinkedClaimTransition(previous, row) {
  * checkout. Limit this proof to complete, disjoint source histories which
  * finished before the destination opened. Do not infer foreign exclusions. */
 async function priorReleasedSources(rootDirectory, chains, authoritative) {
-    const histories = chains.map(chain => chain.filter(row => row.taskId === authoritative.taskId)).filter(chain => chain.length);
+    const histories = linkedClaimHistories(chains, authoritative.taskId);
+    if (!histories)
+        return false;
     const local = histories.filter(chain => chain.some(row => row.baselineId === authoritative.baselineId));
     if (local.length !== 1 || histories.length < 2)
         return false;

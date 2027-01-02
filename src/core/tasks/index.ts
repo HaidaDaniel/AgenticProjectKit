@@ -7040,6 +7040,33 @@ async function resolveTaskBaselineLineage(
   }
 }
 
+/** Merged baseline discovery has already rejected conflicting contents
+ * under one ID. For a given task, a preserved journal may duplicate the
+ * live one or end earlier. Keep a single complete source per prefix family.
+ * Never splice overlapping fragments or choose between divergent tails. */
+export function linkedClaimHistories(
+  chains: readonly TaskClaimBaseline[][], taskId: string,
+): TaskClaimBaseline[][] | undefined {
+  const histories = chains.map(chain => chain.filter(row => row.taskId === taskId))
+    .filter(chain => chain.length).sort((a, b) => b.length - a.length);
+  const kept = new Map<string, TaskClaimBaseline[]>();
+  const seen = new Set<string>();
+  for (const chain of histories) {
+    const first = chain[0].baselineId;
+    const longer = kept.get(first);
+    if (longer) {
+      if (!chain.every((row, index) => row.baselineId === longer[index].baselineId)) return undefined;
+      continue;
+    }
+    for (const row of chain) {
+      if (seen.has(row.baselineId)) return undefined;
+      seen.add(row.baselineId);
+    }
+    kept.set(first, chain);
+  }
+  return [...kept.values()];
+}
+
 /** Validate source-local transitions for both attribution and review.
  * Block clears the owner. A registered actor may release a blocked task. */
 export function validLinkedClaimTransition(
@@ -7060,7 +7087,8 @@ export function validLinkedClaimTransition(
 async function priorReleasedSources(
   rootDirectory: string, chains: readonly TaskClaimBaseline[][], authoritative: TaskClaimBaseline,
 ): Promise<boolean> {
-  const histories = chains.map(chain => chain.filter(row => row.taskId === authoritative.taskId)).filter(chain => chain.length);
+  const histories = linkedClaimHistories(chains, authoritative.taskId);
+  if (!histories) return false;
   const local = histories.filter(chain => chain.some(row => row.baselineId === authoritative.baselineId));
   if (local.length !== 1 || histories.length < 2) return false;
   const firstClaim = local[0].find(row => row.phase === "claim");

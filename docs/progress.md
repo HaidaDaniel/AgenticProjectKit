@@ -23,6 +23,9 @@ The same lifecycle checks cover repeated claims and pauses before or
 after the first claim. An initial release in a divergent repair requires
 the matching unowned blocked card at the recorded commit. The regression
 also substitutes a todo commit and checks that verification refuses it.
+A preserved snapshot used to count as another active claim or a
+duplicate release. Native preservation tests now cover both snapshots
+through verification, completion, replay and receipt export.
 
 ## Workspace capacity before v0.6.15
 

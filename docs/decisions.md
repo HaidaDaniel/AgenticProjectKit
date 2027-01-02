@@ -3583,19 +3583,23 @@ worker roles and verdict markers can expose mislabeled records, but
 cannot authorize completion. The source-local claim journal identifies the
 owner's runless transition to review independently of its reason. A
 transfer by task recovery writes a new claim even when its audit event
-is recorded as work. The
-worker run can identify incomplete result metadata even if the result
-lost both actor and task. No proof can recover an objection if every
+is recorded as work. The worker run can identify incomplete result
+metadata even if the result lost both actor and task. No proof can recover an objection if every
 identifying trace has been removed from all registered sources.
+
+Workspace preservation can leave an earlier snapshot of a journal in
+the same repository. Compare baseline IDs in order for each task after
+checking record contents. Keep the longest source when another is an exact
+copy or a prefix. Overlapping fragments and forks cannot establish a
+single history. Apply this rule to both live review and scope attribution.
 
 A source release on a divergent branch need not be an ancestor of a repair
 after a cherry-pick. For an ambiguous activity check on the same task,
 count the repair as active only with positive local activity and disjoint
 earlier chains released before the destination opened. For a leading
 release, require the same unowned blocked contract at its Git commit.
-Require matching
-task file and contract, ordered events and consistent owners. Keep
-competing tasks and foreign exclusions conservative.
+Require matching task files and contracts, ordered events and consistent
+owners. Keep competing tasks and foreign exclusions conservative.
 
 Only the need for a newer independent pass crosses the boundary. An old
 pass, the new owner or a budget decision cannot satisfy it. Preserve the

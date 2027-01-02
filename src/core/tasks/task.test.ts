@@ -103,6 +103,7 @@ import {
   readTaskBaseline,
   listTaskChangedFilesSinceBaseline,
   readTaskBaselineDiagnostics,
+  linkedClaimHistories,
   readTaskBaselineHistory,
   previewTaskContractAmendment,
   taskContractHash,
@@ -26343,6 +26344,14 @@ for (const [owner, epoch, objected] of [
       assert.equal((await evaluateTaskCompletionGate(original)).passed, !objected);
       if (!objected) await blockTask({ ...original, reason: "independent review fail (test issue)" });
       await releaseTask(original);
+      if (owner === "agent-a") {
+        const rows = await readTaskBaselineHistory(directory, "0007");
+        const prefix = rows.slice(0, -1);
+        assert.deepEqual(linkedClaimHistories([prefix, rows, rows], "0007"), [rows]);
+        const divergent = [...prefix, { ...rows.at(-1)!, baselineId: "different-release" }];
+        assert.equal(linkedClaimHistories([rows, divergent], "0007"), undefined);
+        assert.equal(linkedClaimHistories([rows, rows.slice(1)], "0007"), undefined);
+      }
       const card = ".tasks/0007-integrity.md";
       const root = epoch ? join(directory, ".apk-workspaces", "moved")
         : (await prepareWorkspace({ rootDirectory: directory, taskId: "0007", owner })).checkoutPath;

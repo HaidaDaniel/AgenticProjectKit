@@ -9289,3 +9289,83 @@ for (const epoch of [false, true]) {
     });
   });
 }
+
+for (const objected of [false, true]) {
+  test(`0535 preserved source snapshots retain a single history, objection=${objected}`, { timeout: 180000 }, async () => {
+    await withTempDirectory(async primary => {
+      await initGitRepo(primary);
+      let cwd = primary;
+      const id = "0001";
+      const card = ".tasks/0001-preserve.md";
+      const git = async (...args: string[]) => (await execFileAsync("git", args, { cwd })).stdout.trim();
+      const cli = async (...args: string[]) => {
+        const result = await runCli(args, cwd);
+        assert.equal(result.exitCode, 0, result.stderr || result.stdout);
+        return result.stdout;
+      };
+      const json = async (...args: string[]) => JSON.parse(await cli(...args, "--json"));
+      const verify = (owner: string) => cli("task", "verify", id, "--owner", owner, "--profile", "all");
+      const commit = async (file: string) => {
+        await git("add", file);
+        await git("commit", "-qm", file);
+        return git("rev-parse", "HEAD");
+      };
+      await mkdir(join(primary, ".tasks"));
+      await writeFile(join(primary, card), buildTaskMarkdown(id, "Preserve", "todo")
+        .replace("Risk: low", "Risk: medium").replace("- .tasks/0001-task.md", "- sample.txt").replace("- pnpm test", "- true"));
+      await commit(card);
+      for (const actor of ["writer", "inspector", "editor"]) {
+        await cli("agent", "register", "--id", actor, "--platform", "codex", "--model", "fixture");
+      }
+      const prepared = await json("workspaces", "prepare", "--task", id, "--owner", "writer");
+      assert.equal(prepared.claimed, true);
+      cwd = prepared.checkoutPath;
+      await writeFile(join(cwd, "sample.txt"), "original");
+      const original = await commit("sample.txt");
+      await verify("writer");
+      if (objected) {
+        const pkg = await json("work", id, "--owner", "inspector", "--role", "review", "--target", "codex");
+        const result = await runCli(["work", "result", id, "--owner", "inspector", "--run-id", pkg.runId,
+          "--role", "review", "--status", "failed", "--reason", "Repair sample.", "--json"], cwd);
+        assert.equal(JSON.parse(result.stdout).evidence.result, "fail");
+      }
+      const preserve = async () => {
+        cwd = primary;
+        const result = await json("workspaces", "preserve", prepared.workspace.id, "--apply");
+        assert.equal(result.applied, true);
+        cwd = prepared.checkoutPath;
+      };
+      await preserve(); // A prefix ending at the claim.
+      await cli("release", id, "--owner", "writer");
+      if (objected) await preserve(); // An exact copy of the released source.
+      cwd = primary;
+      await cli("claim", id, "--owner", "inspector");
+      await commit(card);
+      await git("cherry-pick", original);
+      await cli("task", "epoch", id, "--owner", "inspector", "--reason", "Check preserved sources.");
+      await verify("inspector");
+      if (objected) {
+        const blocked = JSON.parse((await runCli(["task", "gate", id, "--json"], cwd)).stdout);
+        assert.equal(blocked.reviewVerdict, "fail");
+        assert.equal(blocked.passed, false);
+        assert.equal((await runCli(["done", id, "--owner", "inspector"], cwd)).exitCode, 1);
+        await writeFile(join(cwd, "sample.txt"), "repaired");
+        await commit("sample.txt");
+        await verify("inspector");
+        const pkg = await json("work", id, "--owner", "editor", "--role", "review", "--target", "codex");
+        const pass = await json("work", "result", id, "--owner", "editor", "--run-id", pkg.runId,
+          "--role", "review", "--status", "completed", "--reason", "advisory: Checked repair.");
+        assert.equal(pass.evidence.result, "pass");
+        assert.equal((await json("task", "gate", id)).review.evidenceId, pass.evidence.id);
+      } else {
+        await cli("review", id, "--owner", "inspector");
+      }
+      await cli("done", id, "--owner", "inspector");
+      await commit(card);
+      assert.equal((await json("task", "gate", id)).passed, true);
+      const receipt = JSON.parse(await cli("task", "receipt", id));
+      assert.equal(receipt.status, "observed");
+      assert.equal(receipt.review.status, objected ? "pass" : "not-required");
+    });
+  });
+}
