@@ -240,6 +240,7 @@ async function qualify() {
     rejectDamage(join(directory, shard), rows => rows.map(r => r.runId === runId ? { ...r, outcome: "error" } : r));
   }
   rejectAuditDamage(original.find(r => r.checkId).runId);
+  rejectDamage(".agentic/task-baselines.jsonl", rows => rows.filter(r => r.owner !== "previous-1"));
   rejectDamage(evidence, rows => {
     rows.find(r => r.workerRole === "fix").result = "fail";
     return rows;
@@ -332,6 +333,10 @@ async function qualify() {
   invoke(cli, finish(plan.subject.headSha), 1);
   const fixed = json(cli, finish(repaired));
   assert.equal(fixed.nextRole, "verify");
+  rejectDamage(evidence, rows => {
+    rows.at(-1).summary = "Different report";
+    return rows;
+  });
   assert.equal(status("verify").subject.headSha, repaired);
   invoke(cli, work("review", reviewer), 1);
   invoke(cli, done, 1);
@@ -379,6 +384,10 @@ async function qualify() {
   write("stop.mjs", stop(11, true));
   assert.equal(status("review-issued").runId, reserved.runId);
   await compete([pass, standalone]);
+  rejectDamage(evidence, rows => {
+    rows.at(-1).summary = "Different verdict";
+    return rows;
+  });
   const accepted = gate(cli, 0);
   assert.equal(accepted.reviewVerdict, "pass");
   assert.equal(accepted.review.budget.passesUsed, 11);

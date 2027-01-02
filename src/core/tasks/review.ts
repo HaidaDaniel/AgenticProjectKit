@@ -1,4 +1,4 @@
-import { continuation, hasActiveContinuation } from "./review-continuation.js";
+import { continuation, continuationResultAudit, hasActiveContinuation } from "./review-continuation.js";
 import { withLifecycleAdmission, withLifecyclePublication } from "../repository/lifecycle-publication.js";
 import type { TaskDiagnosticSnapshot } from "./diagnostics.js";
 import { appendRunLog, requireAgent } from "../agents/index.js";
@@ -731,7 +731,7 @@ async function recordTaskReviewAdmitted(options: Parameters<typeof recordTaskRev
     runId,
     state: prepared.task.state,
     outcome: "ok",
-    reason: `independent review ${options.outcome} (${runId})`,
+    reason: continuationResultAudit(evidence),
   });
   return {
     taskId: prepared.task.id,

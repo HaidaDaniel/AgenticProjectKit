@@ -1,4 +1,4 @@
-import { continuation, continuationPreflight, inspectContinuation, type Continuation } from "./review-continuation.js";
+import { continuation, continuationPreflight, continuationResultAudit, inspectContinuation, type Continuation } from "./review-continuation.js";
 import { renderScopeAttribution } from "./attribution.js";
 import { readDiagnosticSnapshot, type TaskDiagnosticSnapshot } from "./diagnostics.js";
 // Type-only: erased at compile time, so this cannot create a runtime import
@@ -535,7 +535,7 @@ function linkedReviewHistoryComplete(
     if (row.type === "human-decision") {
       return Boolean(row.decision && event.reason?.startsWith(`human decision ${row.decision} actor=`));
     }
-    return event.reason === `independent review ${row.result} (${row.runId})`;
+    return event.reason === continuationResultAudit(row);
   });
 }
 

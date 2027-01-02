@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { appendRunLog, requireAgent, listAgents, readAuthoritativeRunLog } from "../agents/index.js";
+import { appendRunLog, requireAgent, listAgents, readAuthoritativeRunLog, readRunLog } from "../agents/index.js";
 import { observedExecFile } from "../perf/index.js";
 import { lifecycleGitArgs, lifecycleGitEnvironment, readLifecycleTextFiles } from "../repository/lifecycle-sources.js";
 import { withLifecycleAdmission } from "../repository/lifecycle-publication.js";
@@ -83,6 +83,13 @@ async function localHistory(root, id, records) {
     check(ids.length === records.length && new Set(ids).size === ids.length && ids.every(key => byId.has(key)), "missing, foreign or duplicate evidence");
     return { rows: ids.map(key => byId.get(key)), source };
 }
+// Only continuation operations add a result digest. Existing worker
+// and review events retain their historical text and interpretation.
+export function continuationResultAudit(row) {
+    const marker = row.type === "review" ? `independent review ${row.result} (${row.runId})`
+        : `worker ${row.workerRole} ${row.workerStatus}`;
+    return row.runId.startsWith("work-cont-") ? marker + ": " + hash(row) : marker;
+}
 // An issuance is never proof of settlement. A terminal audit without
 // evidence is equally insufficient to allow a second result.
 function checkWorkerAudit(audits, runId, actor, row) {
@@ -97,12 +104,12 @@ function checkWorkerAudit(audits, runId, actor, row) {
     check(event.task === row.taskId && event.agent === actor, "worker audit identity mismatch");
     if (row.type === "review") {
         check(event.event === "review" && event.outcome === "ok"
-            && event.reason === `independent review ${row.result} (${runId})`, "review audit mismatch");
+            && event.reason === continuationResultAudit(row), "review audit mismatch");
     }
     else {
-        const expected = `worker ${row.workerRole} ${row.workerStatus}`;
+        const expected = continuationResultAudit(row);
         check(event.event === "work" && event.outcome === (row.workerStatus === "completed" ? "ok" : "error")
-            && (event.reason === expected || event.reason?.startsWith(expected + ": ")), "worker result audit mismatch");
+            && (event.reason === expected || (!runId.startsWith("work-cont-") && event.reason?.startsWith(expected + ": "))), "worker result audit mismatch");
     }
 }
 // The normal gate can select the newest row for a check. For this exception
@@ -175,6 +182,16 @@ async function historyBinding(root, task, prior, agents, decision) {
     }
     const earlierOpen = [];
     const audits = await readAuthoritativeRunLog(root);
+    const ownership = audits.filter(e => e.task === task.id && e.outcome === "ok"
+        && (e.event === "claim" || e.event === "release" || e.event === "block"));
+    const transitions = claims.filter(c => c.phase !== "epoch");
+    check(ownership.length === transitions.length && transitions.every((row, i) => {
+        const event = ownership[i];
+        const next = transitions[i + 1];
+        return event.event === row.phase && event.agent === row.owner
+            && event.state === (row.phase === "claim" ? "doing" : row.phase === "release" ? "todo" : "blocked")
+            && event.time >= row.time && (!next || event.time <= next.time);
+    }), "claim and handoff history disagrees with ownership audit");
     const inventory = (await listWorkerSessions(root)).filter(s => s.taskId === task.id && !s.runId.startsWith("work-cont-"));
     const priorAudits = audits.filter(e => e.task === task.id && e.runId && !e.runId.startsWith("work-cont-")
         && (e.event === "review" || (e.event === "work" && e.reason?.startsWith("worker "))));
@@ -229,7 +246,7 @@ async function historyBinding(root, task, prior, agents, decision) {
             && required.every(c => oldChecks.some(row => row.checkId === c.id && row.runId === end.runId
                 && row.result === "pass" && row.gateEligible && same(row.subject, review.subject)))), "no successful verification run for objection");
     }
-    const history = hash([taskContractSnapshot(task), claims, prior, sessions, priorRuns, priorAudits, priorVerification]);
+    const history = hash([taskContractSnapshot(task), claims, ownership, prior, sessions, priorRuns, priorAudits, priorVerification]);
     return { history, last, claim, runs, earlierOpen, audits };
 }
 function marker(row, prior) {
@@ -279,7 +296,10 @@ export async function continuationTasks(root, audits, inventory, snapshot) {
 async function hasTrail(root, id, records, snapshot) {
     if (hasContinuation(records))
         return true;
-    const audits = await (snapshot?.memo(root, "linked-review-audits", async () => readAuthoritativeRunLog(root, await snapshot.lifecycleSources(root))) ?? readAuthoritativeRunLog(root));
+    // Discovery can only raise a hold. Reuse the diagnostic journal view
+    // without applying today's ownership rules to an ordinary completion.
+    // Actual issuance and continuation proof require the full history below.
+    const audits = await readRunLog(root, snapshot);
     return (await continuationTasks(root, audits, undefined, snapshot)).has(id);
 }
 export async function hasActiveContinuation(root, taskId) {
@@ -294,9 +314,11 @@ async function reservation(root, row, role, prior, subject) {
     return session;
 }
 export async function inspectContinuation(input) {
+    // Unknown discovery is an unavailable diagnostic, not evidence that
+    // a continuation exists or an instruction to involve the operator.
+    if (!await hasTrail(input.root, input.task.id, input.records, input.snapshot))
+        return;
     try {
-        if (!await hasTrail(input.root, input.task.id, input.records, input.snapshot))
-            return;
         return await evaluate(input);
     }
     catch (error) {

@@ -1,4 +1,4 @@
-import { continuation, continuationPreflight, inspectContinuation } from "./review-continuation.js";
+import { continuation, continuationPreflight, continuationResultAudit, inspectContinuation } from "./review-continuation.js";
 import { renderScopeAttribution } from "./attribution.js";
 import { readDiagnosticSnapshot } from "./diagnostics.js";
 import { relative } from "node:path";
@@ -330,7 +330,7 @@ function linkedReviewHistoryComplete(subject, records, registeredAgents, audits,
         if (row.type === "human-decision") {
             return Boolean(row.decision && event.reason?.startsWith(`human decision ${row.decision} actor=`));
         }
-        return event.reason === `independent review ${row.result} (${row.runId})`;
+        return event.reason === continuationResultAudit(row);
     });
 }
 /** A linked checkout has its own baseline chain. A release after the

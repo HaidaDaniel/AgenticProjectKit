@@ -1,4 +1,4 @@
-import { continuation, hasActiveContinuation, requireRepairOutput, reserveContinuation } from "../tasks/review-continuation.js";
+import { continuation, continuationResultAudit, hasActiveContinuation, requireRepairOutput, reserveContinuation } from "../tasks/review-continuation.js";
 import { withLifecycleAdmission, withLifecyclePublication } from "../repository/lifecycle-publication.js";
 import { createHash, randomUUID } from "node:crypto";
 import { link, mkdir, open, readFile, readdir, realpath, rename, rm, stat, unlink, writeFile } from "node:fs/promises";
@@ -1223,7 +1223,8 @@ async function recordWorkerResultAdmitted(options, result) {
             runId: result.runId,
             state: task.state,
             outcome: result.status === "completed" ? "ok" : "error",
-            reason: `worker ${result.role} ${result.status}${result.reason ? `: ${result.reason}` : ""}`,
+            reason: result.runId.startsWith("work-cont-") ? continuationResultAudit(evidence)
+                : `worker ${result.role} ${result.status}${result.reason ? `: ${result.reason}` : ""}`,
         });
     }
     const nextRole = await nextWorkerRoleAfterResult(options.rootDirectory, options.taskDirectory, task, result);

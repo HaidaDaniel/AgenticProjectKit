@@ -85,7 +85,9 @@ a pass, failure, request for changes and a lost failed repair result.
 The [source controls](../../src/core/tasks/task.test.ts) exercise failed
 verification, frontier exhaustion, negative results, duplicate and missing
 records, actor substitution and completion integrity. Preflight also checks
-the actual worker handoff. An extra verification run without check rows,
+the actual worker handoff and reconciles ownership transitions with the
+run log. Removing a claim and its release leaves a detectable gap.
+The fix and review audits bind the submitted reports before completion. An extra verification run without check rows,
 including a file-only check after objection ten, prevents authorization.
 A later diagnostic with its own run ID after completion preserves proof.
 A critical task with
