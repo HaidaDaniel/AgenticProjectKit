@@ -848,6 +848,16 @@ async function issueCoordinatedWork(options, budgetHeld, branchPlan, plan) {
         || continuedGate?.[continuation]?.phase !== role || selectedResource?.costClass === "scarce-frontier")) {
         throw new Error("Review continuation has no available reservation for this role or resource.");
     }
+    if (continuing) {
+        if (role === "fix" && options.owner !== task.owner) {
+            throw new Error("The review continuation fix requires the original active owner.");
+        }
+        if (role === "review" && ((await readTaskBaselineHistory(options.rootDirectory, task.id)).some(c => c.owner === options.owner)
+            || (await readTaskEvidence(options.rootDirectory, task.id)).some(r => r.agent === options.owner
+                && (r.workerRole === "implement" || r.workerRole === "fix")))) {
+            throw new Error("A prior implementer cannot review the repair continuation.");
+        }
+    }
     const runId = continuing ? workRunId().replace("work-", "work-cont-") : workRunId();
     if (selectedResource?.costClass === "scarce-frontier") {
         const budget = resolveTaskPolicy(task).requirements.reviewBudget;

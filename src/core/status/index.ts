@@ -1,3 +1,4 @@
+import { continuation, type Continuation } from "../tasks/review-continuation.js";
 import { countLiveWorktreeRegistrations, LIFECYCLE_WORKTREE_WARNING, MAX_LIFECYCLE_RECOVERY_WORKTREES, MAX_LIFECYCLE_WORKTREES, readLifecycleWriterProtocolWarning, readPendingLifecycleRemoval, type PendingLifecycleRemovalView } from "../repository/lifecycle-sources.js";
 import { DiagnosticSnapshotError, HomeDirectoryActivity, withDiagnosticSnapshot, type TaskDiagnosticSnapshot } from "../tasks/diagnostics.js";
 import { constants } from "node:fs";
@@ -27,6 +28,7 @@ const MAX_ACTIVE_TASKS = 32;
 const MAX_STATUS_BLOCKERS = 8;
 
 export interface ActiveTaskStatus {
+  [continuation]?: Continuation["phase"];
   id: string;
   title: string;
   state: TaskState;
@@ -301,6 +303,7 @@ function evidenceStatus(provenance: TaskProvenance | undefined): ActiveTaskStatu
 }
 
 function requiresHumanDecision(gate: TaskCompletionGateResult): boolean {
+  if (gate[continuation]) return gate[continuation].phase === "blocked";
   const budget = gate.review.budget;
   if (!budget) return false;
   const decision = gate.review.decision;
@@ -335,6 +338,19 @@ function nextTaskAction(
   }
   if (gate.passed) {
     return `mark done with --owner ${task.owner}`;
+  }
+  const phase = gate[continuation]?.phase;
+  if (phase) {
+    const inspect = `apk task continuation ${task.id}`;
+    switch (phase) {
+      case "fix": return `issue the authorized fix as ${task.owner} after checking ${inspect}`;
+      case "verify": return `verify the repair with apk task verify ${task.id} --owner ${task.owner} --profile all`;
+      case "review": return `issue the authorized independent review after checking ${inspect}`;
+      case "fix-issued":
+      case "review-issued": return `recover the reserved ${phase === "fix-issued" ? "fix" : "review"} run with ${inspect}`;
+      case "blocked": return `hold for operator inspection with ${inspect}`;
+      case "passed": return `resolve the remaining gate blockers for ${task.id}`;
+    }
   }
   if (gate.review.freshness === "current" && gate.review.outcome !== undefined && gate.review.outcome !== "pass") {
     return `run fixer for ${task.id}`;
@@ -472,6 +488,7 @@ async function summarizeActiveTask(
     provenance: provenanceStatus(provenance, gate),
     nextAction: nextTaskAction(file.task, gate, dependencies),
     humanDecisionRequired: requiresHumanDecision(gate),
+    ...(gate[continuation] ? { [continuation]: gate[continuation].phase } : {}),
     diagnostics: (() => {
       const safetyPattern = /bound|truncat|stopped at|exceed(?:s|ed) the|conflict|was refused|is not a (?:regular file|directory)|is unreadable|symbolic link|omitted/i;
       const priorityPattern = /bound|truncat|stopped at|exceed(?:s|ed) the|omitted/i;

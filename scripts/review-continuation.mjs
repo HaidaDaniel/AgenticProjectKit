@@ -268,6 +268,7 @@ async function qualify() {
     invoke(cli, op, 1);
   }
   legacyBoundary("approval");
+  invoke(cli, work("fix", reviewer), 1);
   const guarded = [id, "--owner", owner, "--target", "codex", "--budget", "100000"];
   const preview = json(cli, ["work", "preview", ...guarded]);
   assert.equal(preview.role, "fix");
@@ -298,11 +299,17 @@ async function qualify() {
   assert.equal(checked.verification[0].freshness, "current");
   assert.ok(!original.some(r => r.id === checked.verification[0].evidenceId));
   invoke(cli, work("review", owner), 1);
+  invoke(cli, work("review", "previous-0"), 1);
   invoke(cli, ["review", id, "--reviewer", reviewer, "--prompt"], 1);
   legacyBoundary("verification");
   const review = [...work("review", reviewer), "--json"];
   const issued = JSON.parse(await compete([review, review]));
   const reserved = status("review-issued");
+  for (const args of [["status", "--detail"], ["attention"]]) {
+    const reply = invoke(cli, args).stdout;
+    assert.match(reply, /recover the reserved review run with apk task continuation 0253/);
+    assert.doesNotMatch(reply, /request independent review|request explicit operator policy change/);
+  }
   assert.equal(issued.runId, reserved.runId);
   assert.equal(issued.workerPackage.review.headSha, repaired);
   assert.equal(gate(cli).nextRole, null);

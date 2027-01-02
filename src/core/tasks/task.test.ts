@@ -26523,7 +26523,19 @@ for (const outcome of ["completed", "failed", "changes_requested", "lost-fix"] a
       await reviewContinuation(options, decision);
       await assert.rejects(reviewContinuation(options, decision), /already authorized/);
       await assert.rejects(doneTask({ ...options, owner }), /continuation/);
+      const routing = async (expected: RegExp, human = false) => {
+        if (outcome !== "completed" && !human) return;
+        const status = (await summarizeStatus(rootDirectory)).activeTasks.find(t => t.id === options.taskId)!;
+        const item = (await buildAttentionView(rootDirectory, ".tasks")).items.find(i => i.taskId === options.taskId)!;
+        assert.match(status.nextAction, expected);
+        assert.equal(status.humanDecisionRequired, human);
+        assert.equal(item.nextAction, status.nextAction);
+        assert.equal(item.needsHuman, human);
+      };
+      await routing(/authorized fix/);
+      await assert.rejects(startWork({ ...worker, owner: reviewer, role: "fix" }), /original active owner/);
       const fix = await request();
+      await routing(/reserved fix run/);
       await assert.rejects(verify(), /continuation/);
       const repaired = await commit("fixed");
       if (outcome === "lost-fix") {
@@ -26543,9 +26555,12 @@ for (const outcome of ["completed", "failed", "changes_requested", "lost-fix"] a
         commitIds: [repaired],
       } });
       await verify(1);
+      await routing(/verify the repair/);
       await assert.rejects(issue, /continuation/);
       await verify();
+      await routing(/authorized independent review/);
       const review = await issue();
+      await routing(/reserved review run/);
       await assert.rejects(issue, /continuation/);
       const result = await verdict(review.runId, outcome);
       assert.equal(result.nextRole, undefined);
@@ -26555,6 +26570,7 @@ for (const outcome of ["completed", "failed", "changes_requested", "lost-fix"] a
       await assert.rejects(request, /continuation/);
       await assert.rejects(issue, /continuation/);
       if (outcome !== "completed") {
+        await routing(/hold for operator/, true);
         await assert.rejects(doneTask({ ...options, owner }), /continuation/);
         return;
       }

@@ -1,3 +1,4 @@
+import { continuation } from "../tasks/review-continuation.js";
 import type { TaskDiagnosticSnapshot } from "../tasks/diagnostics.js";
 import { type ProjectTask } from "../tasks/index.js";
 import { resolveTaskPolicy } from "../tasks/policy.js";
@@ -105,6 +106,7 @@ function attentionAction(status: ActiveTaskStatus, independentReview: boolean): 
   const inspect = { needsHuman: false, nextAction: `inspect task ${status.id} evidence and worker-session diagnostics; retry attention` };
   // Error text is not a policy decision, even if it contains operator keywords.
   if (status.gate.status === "unavailable") return inspect;
+  if (status[continuation]) return { ...ordinary, needsHuman: status.humanDecisionRequired };
 
   // Lifecycle first: a task that is not actively owned cannot be reviewed,
   // verified or driven by a review action regardless of what its blockers say.
@@ -206,7 +208,8 @@ async function buildCapturedAttention(rootDirectory: string, taskDirectory: stri
           ...(status.review.outcome ? { outcome: status.review.outcome } : {}),
         },
         assuranceStatus: assurance,
-        reviewEscalation: independentReview && ["missing", "stale", "unknown"].includes(status.review.status),
+        reviewEscalation: status[continuation] ? status[continuation] === "review"
+          : independentReview && ["missing", "stale", "unknown"].includes(status.review.status),
         runs: status.provenance.runs,
         reviewBudget: budget ? `${budget.maxReviewPasses} passes/${budget.maxFrontierReviewPasses} frontier` : "legacy-compatible",
       };
