@@ -1,6 +1,6 @@
 # Task 0535 - Preserve review objections when a task moves to another checkout
 
-State: review
+State: done
 Owner: codex-615-owner
 Mode: maintenance
 Lane: maintenance
