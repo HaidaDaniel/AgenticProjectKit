@@ -9168,7 +9168,7 @@ for (const epoch of [false, true]) {
       const candidate = await git("rev-parse", "HEAD");
       await verify();
       assert.equal((await json("task", "gate", id)).passed, true);
-      await cli("review", id, "--owner", "writer", "--reason", "independent review fail (test issue)");
+      await cli("review", id, "--owner", "writer", "--reason", "independent review fail (timeout)");
       assert.equal((await verdict("changes_requested")).nextRole, "fix");
       if (epoch) await cli("block", id, "--owner", "writer", "--reason", "Pause before repair");
       await cli("release", id, "--owner", "writer");
@@ -9235,7 +9235,11 @@ for (const epoch of [false, true]) {
         assert.equal((await runCli(["done", id, "--owner", "writer"], cwd)).exitCode, 1);
       }
       for (const file of lost) await rm(file);
-      for (const damage of [{ runId: undefined }, { event: undefined }, { event: "unknown" }, { outcome: "error" }, { task: undefined }]) {
+      for (const damage of [
+        { runId: undefined }, { event: undefined }, { event: "unknown" }, { outcome: "error" }, { task: undefined },
+        { task: undefined, agent: undefined }, { runId: undefined, reason: undefined },
+        { event: undefined, reason: undefined }, { task: undefined, runId: undefined },
+      ]) {
         await writeFile(auditPath, events.map(event =>
           JSON.stringify(event.event === "review" ? { ...event, ...damage } : event)).join("\n") + "\n");
         const partial = JSON.parse((await runCli(["task", "gate", id, "--json"], cwd)).stdout);

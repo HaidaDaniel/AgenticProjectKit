@@ -9,25 +9,18 @@ returned a null verdict and allowed completion. The 0535 correction
 resolving pass through completion replay and receipt export. A committed
 repair on the divergent branch also exposed an ambiguous ownership
 interval. Its regression checks the original release and the new scope.
-Independent review found a missing audit check when both source journals
-disappeared. The gate now checks recorded review results across registered
-sources even when the baseline and evidence files are both missing.
-A second review reproduced the loss with only the reviewer or eligibility
-field missing. Each audited verdict now requires one eligible matching
-review. Both CLI fixtures exercise these omissions before completion.
-The next review also tested loss of the destination baseline, partial
-audit loss and a pause before release. The live gate checks surviving
-evidence even without a local claim. A same-owner block followed by
-release now permits verification of the committed divergent repair.
-A further review exposed a valid pause before the first claim and
-mislabeled evidence and audit events. The CLI regression covers the
-unowned pause, conflicting worker role and incomplete verdict markers.
-Both checks now use the same lifecycle transitions across repeated
-claims. Worker issuance can identify a result missing its task ID.
-A reason quoting part of a verdict leaves self-check behavior intact.
-An initial release in a divergent repair now requires the matching
-unowned blocked card at the recorded commit. The CLI regression also
-tries a substituted todo commit and checks that verification refuses it.
+
+Independent reviewers reproduced loss of source journals, the destination
+claim and individual fields in evidence or audit events. Both CLI fixtures
+now exercise those omissions, including pairs of missing fields. The gate
+uses claim and worker issuance records to distinguish an owner's transition
+from a reviewer's result. Quoting a verdict in a transition reason leaves
+self-check behavior intact.
+
+The same lifecycle checks cover repeated claims and pauses before or
+after the first claim. An initial release in a divergent repair requires
+the matching unowned blocked card at the recorded commit. The regression
+also substitutes a todo commit and checks that verification refuses it.
 
 ## Workspace capacity before v0.6.15
 

@@ -3580,7 +3580,11 @@ destination baseline cannot disable the check. A block clears ownership.
 A registered actor can release a blocked task even before its first
 claim. Check the phase sequence in each source independently. Surviving
 worker roles and verdict markers can expose mislabeled records, but
-cannot authorize completion.
+cannot authorize completion. The chronological claim log identifies the
+owner's runless transition to review independently of its reason. The
+worker run can identify incomplete result metadata even if the result
+lost both actor and task. No proof can recover an objection if every
+identifying trace has been removed from all registered sources.
 
 A source release on a divergent branch need not be an ancestor of a repair
 after a cherry-pick. For an ambiguous activity check on the same task,

@@ -484,23 +484,44 @@ function linkedReviewHistoryComplete(
   }
   // A worker issuance can identify a damaged result event. Issuance on
   // its own says nothing about whether a verdict was submitted.
-  const issued = new Map<string, string>();
+  const issued = new Set<string>();
   for (const event of audits) {
-    if (event.task === subject.taskId && event.event === "work" && event.runId
-      && event.reason?.startsWith("worker package ")) issued.set(event.runId, event.agent);
+    if (event.task === subject.taskId && event.event === "work" && event.runId) issued.add(event.runId);
   }
+  // The authoritative log is chronological. A claim permits one owner
+  // transition to review. Its free-text reason is never a verdict. A runless
+  // event from the inspector cannot be that transition, even if both the
+  // reason and the corresponding evidence row have been lost.
+  let transitionOwner: string | undefined;
   return audits.every(event => {
-    const { runId } = event;
-    if (event.task !== subject.taskId && (!runId || issued.get(runId) !== event.agent)) return true;
-    // Lifecycle reasons are free text. Check a surviving result marker
-    // only on a review transition or an event carrying a run identity.
-    if (event.event !== "review" && !runId) return true;
-    if (event.event !== "review" || !runId) {
-      const reason = event.reason ?? "";
-      const marker = /^independent review (?:pass|changes_requested|fail) \((.+)\)$/.exec(reason);
-      return !(marker && isSafeRunId(marker[1])) && !/^human decision \S+ actor=.+ \(operator-asserted\)$/.test(reason);
+    const { runId, reason, task, agent } = event;
+    const sameTask = task === subject.taskId;
+    const bound = runId && issued.has(runId);
+    if (sameTask && !runId) {
+      if (event.event === "claim") {
+        transitionOwner = agent;
+        return true;
+      }
+      if (event.event === "release" || event.event === "block" || event.event === "cancel") {
+        transitionOwner = undefined;
+        return true;
+      }
+      if (event.event === "review") {
+        if (!agent || agent !== transitionOwner || event.state !== "review" || event.outcome !== "ok") return false;
+        transitionOwner = undefined;
+        return true;
+      }
     }
-    if (event.task !== subject.taskId || event.outcome !== "ok") return false;
+    if (event.event === "work" && reason?.startsWith("worker ")) return true;
+    // A surviving run ID links a damaged result to its issuance even if
+    // task and agent were lost. A marker can only signal inconsistency.
+    const marker = /^independent review (?:pass|changes_requested|fail) \((.+)\)$/.exec(reason ?? "");
+    if (!sameTask && !bound && !(marker && issued.has(marker[1]))) return true;
+    if (event.event !== "review") {
+      if (bound && event.event !== "work") return false;
+      return !(marker && isSafeRunId(marker[1])) && !/^human decision \S+ actor=.+ \(operator-asserted\)$/.test(reason ?? "");
+    }
+    if (!sameTask || !runId || event.outcome !== "ok") return false;
     const row = results.get(runId);
     if (!row || row.agent !== event.agent) return false;
     if (row.type === "human-decision") {

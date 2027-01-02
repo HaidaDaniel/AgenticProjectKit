@@ -26327,6 +26327,7 @@ for (const [owner, epoch, objected] of [
       await git(directory, "commit", "-qm", "candidate");
       const candidate = await git(directory, "rev-parse", "HEAD");
       await verifyTask({ ...original, profile: "all" });
+      if (!objected) await reviewTask({ ...original, reason: "independent review fail (timeout)" });
       const old = await recordTaskReview({ ...original, reviewer: "agent-b", outcome: "pass" });
       const objection = objected ? await recordTaskReview({
         ...original, reviewer: "agent-b", outcome: "changes_requested", findings: ["Fix the output."],
