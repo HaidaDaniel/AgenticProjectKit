@@ -1327,7 +1327,9 @@ review in an active Git claim after ten independent worker reviews on ten
 different verified commits requested changes. The last verdict must still
 be current and the effective ordinary limit must be 10/10. This narrow
 profile uses a clean, named, reserved checkout, local automated required
-checks and an independent review policy. Ordinary grants remain capped.
+checks and an independent review policy. Any earlier external `--record`
+evidence on the task, even for an optional check, prevents a plan.
+Ordinary grants remain capped.
 Every actor must preserve all existing evidence. No change to an APK
 version, a task approval, a recommendation, a previous grant or an
 `accept-current` decision constitutes this authorization.
@@ -1374,7 +1376,7 @@ these checks.
 |---|---|
 | `fix` | Issue `apk work <id> --role fix --owner <recorder> --target <target>` in the same checkout. Verify the handoff against the tenth review. |
 | `fix-issued` | Recover that exact active package by run ID. Reproduce the defect. Make one direct child commit with an in-scope content change. Submit that fix run with `--status completed --commit-id <full-sha>`. |
-| `verify` | Run `apk task verify <id> --owner <recorder> --profile all` on the frozen repair. Resolve environmental failures only on that same commit. A previous or partial run gives no permission. Optional checks run and stay on record without credit. External `--record` evidence is refused. |
+| `verify` | Run `apk task verify <id> --owner <recorder> --profile all` on the frozen repair. Resolve environmental failures only on that same commit. Remove any files a failed check left behind before the rerun. Losing power or killing APK itself before the run settles blocks the continuation, so use a stable host. A previous or partial run gives no permission. Optional checks run and stay on record without credit. External `--record` evidence is refused. |
 | `review` | Issue one `apk work <id> --role review --owner <independent-reviewer> --target <target>`. Choose a reviewer who has never owned, implemented or repaired this task. Preserve assurance and all resource limits. No scarce-frontier continuation. |
 | `review-issued` | Recover only the reserved reviewer, run and package. Inspect the full candidate, checks and original finding. Submit exactly one verdict through `work result` or `review --review-run` for that worker. No standalone replacement. |
 | `passed` | Require a successful owner gate, then `done` and a separate lifecycle commit. Check historical gate and receipt against the same reviewed SHA and evidence. |

@@ -26594,6 +26594,21 @@ for (const outcome of ["completed", "failed", "changes_requested", "lost-fix"] a
       assert.match(failure.nextStep, /task continuation 0007; resolve only environmental/);
       await routing(/verify the repair/);
       await assert.rejects(issue, /continuation/);
+      if (outcome === "completed") {
+        // A check killed before its own cleanup must not spend the repair.
+        const debris = join(rootDirectory, "debris.txt");
+        const dirty = await verifyTask({ ...options, owner, profile: "all", runCommand: async () => {
+          await writeFile(debris, "left behind");
+          return 1;
+        } });
+        assert.equal(dirty.passed, false);
+        const row = (await readTaskEvidence(rootDirectory, "0007")).find(r => r.runId === dirty.runId && r.checkId === "verify")!;
+        assert.equal(row.gateEligible, false);
+        assert.equal((await reviewContinuation(options)).phase, "blocked");
+        await rm(debris);
+        assert.equal((await reviewContinuation(options)).phase, "verify");
+        await assert.rejects(issue, /continuation/);
+      }
       const verified = await verify();
       assert.equal(verified.passed, true);
       assert.equal(verified.nextStep, "pnpm exec apk task continuation 0007");

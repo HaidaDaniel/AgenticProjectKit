@@ -394,9 +394,12 @@ async function evaluate(input) {
         // Optional checks give no credit. An unexecuted one has no build to
         // attest and a hosted one is never gate eligible in a local run.
         const unexecuted = !spec?.required && r.result === "unavailable" && !r.resolvedApkIdentity;
+        // A settled failure can leave the tree dirty or stop before the build is
+        // resolved. It proves nothing, so the same clean commit may be rechecked.
+        const failed = runs.some(v => v.runId === r.runId && v.event === "terminal" && v.outcome === "fail");
         return spec && same(r.subject, subject) && r.subject.runId === r.runId && r.agent === task.owner && !r.workerRole
-            && (r.gateEligible || (!spec.required && spec.environment === "ci"))
-            && (r.resolvedApkIdentity === build || unexecuted);
+            && (r.gateEligible || failed || (!spec.required && spec.environment === "ci"))
+            && (r.resolvedApkIdentity === build || unexecuted || (failed && !r.resolvedApkIdentity));
     }), "unexpected repair evidence");
     reconcileChecks(task, checks, runs, audits);
     const duringRepair = (time) => time > decision.time && (!completion || time <= completion.time);
