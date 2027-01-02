@@ -152,7 +152,7 @@ function reconcileGrants(task, prior, reviews, audits) {
         check(index < budget.maxReviewPasses + granted, "missing candidate grant at review issuance");
     }
 }
-async function historyBinding(root, task, prior, agents) {
+async function historyBinding(root, task, prior, agents, decision) {
     const reviews = prior.filter(r => r.type === "review");
     const last = reviews.at(-1);
     check(last && reviews.length === 10 && new Set(reviews.map(r => r.runId)).size === 10
@@ -197,7 +197,10 @@ async function historyBinding(root, task, prior, agents) {
             check(results.length === 1 && row.agent === active.owner && row.workerRole === active.role
                 && row.subject.runId === active.runId, "mismatched worker result");
             if (active.role === "review") {
-                check(same(active.workerPackage.provenance, row.subject) && row.workerStatus === "changes_requested", "prior review session mismatch");
+                const resource = active.workerPackage.provenance;
+                check(same(resource, row.subject) && row.workerStatus === "changes_requested"
+                    && row.resourceCostClass === resource.resourceCostClass && row.resourceId === resource.resourceId
+                    && row.resourceFamily === resource.resourceFamily, "prior review session mismatch");
             }
             else if (row.workerCommitIds?.length) {
                 check(row.subject.headSha && row.workerCommitIds.includes(row.subject.headSha), "prior worker output mismatch");
@@ -212,12 +215,15 @@ async function historyBinding(root, task, prior, agents) {
         sessions.push([active.owner, active.role, active.activation]);
     }
     const runs = await readVerificationRunRecords(root, task.id);
-    check(runs.every(r => r.event !== "started" || runs.some(end => end.runId === r.runId && end.event !== "started")), "unsettled verification");
-    const priorRuns = runs.filter(r => r.time <= last.time);
+    // Freeze the entire history as observed before approval, including
+    // checks after the tenth objection. A run without rows is ambiguous.
     const oldChecks = prior.filter(r => r.checkId);
-    reconcileChecks(task, oldChecks, priorRuns, audits);
-    const priorVerification = audits.filter(e => e.task === task.id && e.event === "verify" && e.time <= last.time);
-    check(priorVerification.every(e => oldChecks.some(c => c.runId === e.runId)), "lost verification evidence");
+    const priorRuns = runs.filter(r => !decision || r.time <= decision.time);
+    const priorVerification = audits.filter(e => e.task === task.id && e.event === "verify"
+        && (!decision || e.time <= decision.time));
+    check([...priorVerification, ...priorRuns].every(e => oldChecks.some(c => c.runId === e.runId)), "unsettled verification or lost verification evidence");
+    // Reconcile by exact run even if a conflicting terminal was added later.
+    reconcileChecks(task, oldChecks, runs, audits);
     for (const review of reviews) {
         check(priorRuns.some(end => end.event === "terminal" && end.outcome === "pass" && end.time <= review.time
             && required.every(c => oldChecks.some(row => row.checkId === c.id && row.runId === end.runId
@@ -255,14 +261,26 @@ export function hasContinuation(records) {
 function continuationAudit(event, id) {
     return event.task === id && (event.runId?.startsWith("work-cont-") || event.runId?.startsWith("continuation-"));
 }
+// A scope calculation can inspect hundreds of unrelated completions.
+// Index the non-evidence witnesses once within the same observation.
+export async function continuationTasks(root, audits, inventory, snapshot) {
+    const ids = new Set();
+    for (const audit of audits) {
+        if (audit.task && continuationAudit(audit, audit.task))
+            ids.add(audit.task);
+    }
+    const sessions = await (snapshot?.memo(root, "worker-sessions", async () => listWorkerSessions(root, await snapshot.lifecycleSources(root))) ?? listWorkerSessions(root, inventory));
+    for (const session of sessions) {
+        if (session.runId.startsWith("work-cont-"))
+            ids.add(session.taskId);
+    }
+    return ids;
+}
 async function hasTrail(root, id, records, snapshot) {
     if (hasContinuation(records))
         return true;
     const audits = await (snapshot?.memo(root, "linked-review-audits", async () => readAuthoritativeRunLog(root, await snapshot.lifecycleSources(root))) ?? readAuthoritativeRunLog(root));
-    if (audits.some(e => continuationAudit(e, id)))
-        return true;
-    const sessions = await (snapshot?.memo(root, "worker-sessions", async () => listWorkerSessions(root, await snapshot.lifecycleSources(root))) ?? listWorkerSessions(root));
-    return sessions.some(s => s.taskId === id && s.runId.startsWith("work-cont-"));
+    return (await continuationTasks(root, audits, undefined, snapshot)).has(id);
 }
 export async function hasActiveContinuation(root, taskId) {
     return hasTrail(root, taskId, (await readTaskEvidenceWithSources(root, taskId)).records);
@@ -305,7 +323,7 @@ async function evaluate(input) {
             check(reserved.has(session.runId), "missing worker reservation");
         }
     }
-    const { history, last, claim, runs, audits } = await historyBinding(root, task, prior, agents);
+    const { history, last, claim, runs, audits } = await historyBinding(root, task, prior, agents, rows[start]);
     check(!audits.some(e => e.task === task.id && e.runId?.startsWith("work-cont-") && !reserved.has(e.runId)), "audit without worker reservation");
     const pinnedRuns = new Set(rows.map(r => r.runId));
     check(!all.slice(rows.length).some(r => pinnedRuns.has(r.runId) || r.type === "review-continuation"
@@ -351,12 +369,13 @@ async function evaluate(input) {
     check(checks.every(r => r.checkId && same(r.subject, subject) && r.subject.runId === r.runId
         && r.agent === task.owner && r.gateEligible && r.resolvedApkIdentity === build && !r.workerRole), "unexpected repair evidence");
     reconcileChecks(task, checks, runs, audits);
-    const repairRuns = runs.filter(r => r.time > last.time);
+    const duringRepair = (time) => time > decision.time && (!completion || time <= completion.time);
+    const repairRuns = runs.filter(r => duringRepair(r.time));
+    const repairAudits = audits.filter(e => e.task === task.id && e.event === "verify" && duringRepair(e.time));
     const required = getTaskVerification(task).filter(c => c.required);
     check(repairRuns.every(event => event.time >= fixed.time
         && required.every(spec => checks.some(c => c.runId === event.runId && c.checkId === spec.id)))
-        && audits.filter(e => e.task === task.id && e.event === "verify" && e.time > last.time)
-            .every(e => checks.some(c => c.runId === e.runId)), "lost repair verification evidence");
+        && repairAudits.every(e => checks.some(c => c.runId === e.runId)), "lost repair verification evidence");
     const proofs = verification.map(v => checks.find(r => r.id === v.evidenceId && r.checkId === v.checkId));
     if (!hold && (!verification.length || verification.some(v => v.freshness !== "current" || v.result !== "pass")
         || proofs.some(p => !p)))
@@ -390,7 +409,7 @@ async function evaluate(input) {
         && (result.workerProtocol === undefined || result.workerProtocol === "apk-worker-v1")
         && (result.workerStatus === undefined || result.workerStatus === "completed")
         && same(result.subject, subject) && result.result === "pass", "reserved review spent without a resolving pass");
-    const digest = hash([rows, verificationEvents, fix.activation, review.activation]);
+    const digest = hash([rows, repairRuns, repairAudits, fix.activation, review.activation]);
     check(!completion || completion.continuationDigest === digest, "completion binding changed");
     return { ...base, phase: "passed", reason: "one repair and independent pass", runId: review.runId, digest };
 }
@@ -449,6 +468,9 @@ export async function reviewContinuation(options, approval) {
         const agents = new Set((await listAgents(root)).map(agent => agent.id));
         const { last, history, earlierOpen, audits } = await historyBinding(root, task, prior, agents);
         check(last.id === gate.review.evidenceId && same(last.subject, gate.subject), "stale final objection");
+        const { resolveLatestHandoff } = await import("../work/index.js");
+        const handoff = await resolveLatestHandoff(root, task, gate.subject);
+        check(handoff?.fromRunId === last.runId, "unproven fix handoff");
         check(gate[continuationPreflight], "unresolved structural gate blockers");
         check(!audits.some(e => continuationAudit(e, taskId))
             && !(await listWorkerSessions(root)).some(s => s.taskId === task.id && s.runId.startsWith("work-cont-")), "unresolved continuation worker");
@@ -477,9 +499,11 @@ export async function reviewContinuation(options, approval) {
 }
 // Foreign attribution uses the same sealed history without recursively
 // evaluating another task's dependencies, which can include this task.
-export async function proveForeignContinuation(root, task, completion, records) {
-    if (!await hasTrail(root, task.id, records))
-        return true;
+export async function proveForeignContinuation(root, task, completion, records, trails) {
+    if (!hasContinuation(records)) {
+        const found = trails ? trails.has(task.id) : await hasTrail(root, task.id, records);
+        return !found;
+    }
     const snapshot = completion.completionTimeSnapshot;
     if (!snapshot || !completion.continuationDigest)
         return false;

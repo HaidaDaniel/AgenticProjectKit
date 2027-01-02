@@ -241,6 +241,27 @@ async function qualify() {
   }
   rejectAuditDamage(original.find(r => r.checkId).runId);
   rejectDamage(evidence, rows => {
+    rows.find(r => r.workerRole === "fix").result = "fail";
+    return rows;
+  });
+  rejectDamage(evidence, rows => {
+    rows.find(r => r.workerRole === "review").workerProtocol = "unsupported";
+    return rows;
+  });
+  // Exercise the actual file-only path after the tenth review. Restore
+  // this disposable fixture for the valid control on its original plan.
+  const journals = [runs, evidence];
+  const shards = () => readdirSync(join(cwd, ".agentic/runs")).filter(f => f.endsWith(".jsonl"))
+    .map(f => join(".agentic/runs", f));
+  const before = new Map([...journals, ...shards()].map(f => [f, readFileSync(join(cwd, f))]));
+  try {
+    invoke(cli, [...verify, "--check-files-only"]);
+    assert.match(invoke(cli, continuation, 1).stderr, /verification/);
+  } finally {
+    for (const file of shards()) if (!before.has(file)) rmSync(join(cwd, file));
+    for (const [file, bytes] of before) write(file, bytes);
+  }
+  rejectDamage(evidence, rows => {
     rows.filter(r => r.decision)[1].gateEligible = false;
     return rows;
   });
@@ -375,6 +396,9 @@ async function qualify() {
   assert.equal(receipt.candidate.reviewedSha, repaired);
   assert.equal(receipt.review.status, "pass");
   assert.deepEqual(gate(cli, 0).evidenceIds, accepted.evidenceIds);
+  invoke(cli, [...verify, "--check-files-only"]);
+  assert.deepEqual(gate(cli, 0).evidenceIds, accepted.evidenceIds);
+  assert.equal(JSON.parse(invoke(cli, ["task", "receipt", id]).stdout).status, "observed");
   write("other", "unrelated\n");
   git("add", "other");
   git("commit", "-qm", "Unrelated history");

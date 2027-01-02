@@ -450,7 +450,7 @@ function handoffFromReviewRecord(record) {
         ...(record.summary ? { reason: record.summary } : {}),
     });
 }
-async function resolveLatestHandoff(rootDirectory, task, currentSubject) {
+export async function resolveLatestHandoff(rootDirectory, task, currentSubject) {
     if (!hasCompleteCandidateProvenance(currentSubject)) {
         throw new Error("Cannot resolve fix handoff: the current candidate provenance is incomplete.");
     }

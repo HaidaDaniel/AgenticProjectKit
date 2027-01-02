@@ -633,7 +633,7 @@ function handoffFromReviewRecord(record: TaskEvidenceRecord): WorkerHandoff {
   });
 }
 
-async function resolveLatestHandoff(
+export async function resolveLatestHandoff(
   rootDirectory: string,
   task: ProjectTask,
   currentSubject: TaskEvidenceCandidateSubject,

@@ -1,4 +1,4 @@
-import { continuation, hasActiveContinuation, proveForeignContinuation } from "./review-continuation.js";
+import { continuation, continuationTasks, hasActiveContinuation, proveForeignContinuation } from "./review-continuation.js";
 import { readVerifiedArchiveFile, scanArchiveReferences, verifyArchiveMovedFile, type ArchiveProgress, type ArchiveScanStats } from "./archive-references.js";
 import { dependencyOutcomeRequirement, parseDependencySpecs, parseTaskOutcome, renderDependencySpecs, TASK_OUTCOMES, type TaskOutcome } from "./outcomes.js";
 import { parseCheckIgnoreOutput, runCheckIgnore } from "../init/operational-paths.js";
@@ -6042,6 +6042,7 @@ async function resolveTaskCandidateCommit(
   baselineRecords: readonly TaskClaimBaseline[],
   evidenceRecords: readonly TaskEvidenceRecord[],
   runEvents: Awaited<ReturnType<typeof readAuthoritativeRunLog>>,
+  trails: ReadonlySet<string>,
   activeTaskId: string,
   commit: GitCommitNode,
   requireCommittedCandidate = false,
@@ -6084,7 +6085,7 @@ async function resolveTaskCandidateCommit(
     if (completions.length !== 1) continue;
     const completion = completions[0];
     if (!validForeignCompletionEvidence(task, completion, taskEvidence)
-      || !await proveForeignContinuation(rootDirectory, task, completion, taskEvidence)) continue;
+      || !await proveForeignContinuation(rootDirectory, task, completion, taskEvidence, trails)) continue;
     if (requireCommittedCandidate && !(await completionMatchesGitTree(rootDirectory, task, authoritative, completion))) continue;
     const doneEvents = runEvents.filter((event) => (
       event.event === "done"
@@ -6273,6 +6274,7 @@ async function competingCompletedTaskClaim(
   baselines: readonly TaskClaimBaseline[],
   evidence: readonly TaskEvidenceRecord[],
   runEvents: Awaited<ReturnType<typeof readAuthoritativeRunLog>>,
+  trails: ReadonlySet<string>,
 ): Promise<string | undefined> {
   const sourceBySha = new Map(sourceNodes.map((node) => [node.sha, node]));
   const completions = evidence.filter((record) => (
@@ -6341,7 +6343,7 @@ async function competingCompletedTaskClaim(
     // and done event above bind the owner used for local automated checks.
     const foreign = { ...candidateTask, owner: completion.agent };
     if (!validForeignCompletionEvidence(foreign, completion, taskEvidence)
-      || !await proveForeignContinuation(rootDirectory, foreign, completion, taskEvidence)) {
+      || !await proveForeignContinuation(rootDirectory, foreign, completion, taskEvidence, trails)) {
       return `Completed task ${completion.taskId} has inconsistent evidence on shared source history; ownership is ambiguous.`;
     }
     if (!(await taskChainContractStable(rootDirectory, baseline.taskFile, baseline.headSha!, range.commits, candidateTask))) {
@@ -7165,6 +7167,7 @@ async function resolveTaskBaselineLineageOnce(
   let taskFiles: ProjectTaskFile[];
   let evidenceRecords: TaskEvidenceRecord[];
   let runEvents: Awaited<ReturnType<typeof readAuthoritativeRunLog>>;
+  let trails: ReadonlySet<string>;
   let discovery: LifecycleSourceDiscovery | undefined;
   try {
     const loadAuthority = async () => {
@@ -7176,7 +7179,8 @@ async function resolveTaskBaselineLineageOnce(
       const evidence = await readTaskEvidenceWithSources(rootDirectory, undefined, diagnosticSnapshot, inventory);
       if (inventory && !evidence.complete) throw new Error(`Incomplete lifecycle evidence discovery: ${evidence.diagnostics.join(" ")}`);
       const runs = inventory ? await readAuthoritativeRunLog(rootDirectory, inventory) : [];
-      return { inventory, baselines: baselines.records, chains: baselines.chains, evidence: evidence.records, runs };
+      const trails = inventory ? await continuationTasks(rootDirectory, runs, inventory, diagnosticSnapshot) : new Set<string>();
+      return { inventory, baselines: baselines.records, chains: baselines.chains, evidence: evidence.records, runs, trails };
     };
     const authority = diagnosticSnapshot && dagCommits.length > 0
       ? await diagnosticSnapshot.memo(rootDirectory, "canonical-task-ownership-evidence", loadAuthority)
@@ -7186,6 +7190,7 @@ async function resolveTaskBaselineLineageOnce(
     baselineChains = authority.chains;
     evidenceRecords = authority.evidence;
     runEvents = authority.runs;
+    trails = authority.trails;
     taskFiles = await allTaskFiles(rootDirectory, dirname(authoritative.taskFile), diagnosticSnapshot);
     if (historical) {
       const historicalTask = { task: historical.task, path: join(rootDirectory, authoritative.taskFile) };
@@ -7345,7 +7350,7 @@ async function resolveTaskBaselineLineageOnce(
       .at(-1);
     if (!taskBaseline || !taskBaseline.headSha || taskBaseline.taskFile !== relativeTaskFile) continue;
     if (!validForeignCompletionEvidence(task, completion, taskEvidence)
-      || !await proveForeignContinuation(rootDirectory, task, completion, taskEvidence)) continue;
+      || !await proveForeignContinuation(rootDirectory, task, completion, taskEvidence, trails)) continue;
     if (historical && !(await completionMatchesGitTree(rootDirectory, task, taskBaseline, completion))) continue;
     const doneEvents = runEvents.filter((event) => (
       event.event === "done"
@@ -7398,7 +7403,7 @@ async function resolveTaskBaselineLineageOnce(
       if (!carried) continue;
       if ((await Promise.all(carried.nodes.map(competingOwnershipUnresolved))).some(Boolean)) continue;
       const competingCompletion = await competingCompletedTaskClaim(
-        rootDirectory, task.id, carried.nodes, carried.initial, baselineRecords, evidenceRecords, runEvents,
+        rootDirectory, task.id, carried.nodes, carried.initial, baselineRecords, evidenceRecords, runEvents, trails,
       );
       if (competingCompletion) return lineageFailure(competingCompletion, "unresolved");
       chainProofsByTask.set(task.id, carried.nodes.map((node) => ({
@@ -7443,7 +7448,7 @@ async function resolveTaskBaselineLineageOnce(
     if (!chainScopeValid) continue;
 
     const competingCompletion = await competingCompletedTaskClaim(
-      rootDirectory, task.id, chain, taskBaseline, baselineRecords, evidenceRecords, runEvents,
+      rootDirectory, task.id, chain, taskBaseline, baselineRecords, evidenceRecords, runEvents, trails,
     );
     if (competingCompletion) return lineageFailure(competingCompletion, "unresolved");
 
@@ -7483,6 +7488,7 @@ async function resolveTaskBaselineLineageOnce(
         baselineRecords,
         evidenceRecords,
         runEvents,
+        trails,
         authoritative.taskId,
         commit,
         historical !== undefined,

@@ -79,12 +79,16 @@ a pass, failure, request for changes and a lost failed repair result.
 | Authorization | Wrong actor, owner, digest, build and incomplete flags refused. Concurrent authorization admitted one decision. Completion and ordinary grants stayed closed. |
 | Repair | The budgeted preview and guarded issuance agreed on the inferred role and returned one reserved run. Unchanged output and a mismatched commit ID refused. The original check gave no credit for the new SHA. Only a fresh successful verification run admitted review. A substituted command, duplicate result or contradictory audit blocked admission. |
 | Verdict | Owner, previous owner and extra standalone preparation refused. Two competing issuances produced one activated package. Both `status --detail` and `attention` directed recovery of that reservation. Both result entrypoints refused drift. After restoring the identical candidate, racing submissions recorded one verdict. |
-| Replay | The ten objections stayed intact. One resolving pass covered the new SHA. Gate and receipt agreed after the lifecycle commit. Gate evidence replayed after unrelated history and integration into the disposable primary checkout with the source retained. |
+| Replay | The ten objections stayed intact. One resolving pass covered the new SHA. Gate and receipt agreed after the lifecycle commit and a later file-only verification. Gate evidence replayed after unrelated history and integration into the disposable primary checkout with the source retained. |
 | Rollback | Legacy gate rejected the new evidence type at authorization, fix issuance, repair, verification, review issuance, verdict and completion. Legacy review issuance also failed throughout. Legacy policy inspection still succeeded. |
 
 The [source controls](../../src/core/tasks/task.test.ts) exercise failed
 verification, frontier exhaustion, negative results, duplicate and missing
-records, actor substitution and completion integrity. A critical task with
+records, actor substitution and completion integrity. Preflight also checks
+the actual worker handoff. An extra verification run without check rows,
+including a file-only check after objection ten, prevents authorization.
+A later diagnostic with its own run ID after completion preserves proof.
+A critical task with
 a lost authorization suffix refuses ordinary acceptance, even before
 the repair starts. A failed verification cannot disappear from a later
 successful run's history. The resolving verdict must retain independent
