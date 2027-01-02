@@ -1,4 +1,5 @@
 import { AGENT_EXPORT_TARGETS, } from "../exporters/index.js";
+import { SELF_REPORT_LIMITS, SELF_REPORT_LISTS, SELF_REPORT_PROTOCOL } from "../work/contract.js";
 import { buildTaskContextPack, selectTaskContext, } from "./context.js";
 import { getTaskVerification } from "../tasks/index.js";
 export const PROMPT_AGENTS = AGENT_EXPORT_TARGETS;
@@ -131,6 +132,13 @@ export function renderTaskPrompt(input) {
             `- Write human-facing prose (questions, clarifications, explanations, summaries) in "${input.communicationLanguage}".`,
             "- Keep code, identifiers, paths, commands, config keys, quoted repository facts, and machine-readable output exactly as written; never translate or localize them.",
             "- This is a developer-local preference carried by APK guidance; it does not change tracked repository artifacts.",
+            "",
+        ] : []),
+        ...(input.selfReport ? [
+            "Optional self-report:",
+            `- You may add selfReport to --result-json with protocol "${SELF_REPORT_PROTOCOL}" and any of: ${SELF_REPORT_LISTS.join(", ")}.`,
+            `- Each is a list of at most ${SELF_REPORT_LIMITS.items} single-line strings of at most ${SELF_REPORT_LIMITS.text} characters. State doubts and unchecked criteria plainly.`,
+            "- It is informational. Omitting it changes nothing, and it replaces neither verification nor an independent review.",
             "",
         ] : []),
         "Rules:",

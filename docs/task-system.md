@@ -1320,6 +1320,15 @@ The [standalone qualification harness](releases/intermediate.md#standalone-quali
 
 Choose either a complete worker result JSON or individual result fields. Avoid duplicate scalar options. A rejected submission has no new verdict. Check the run before correction. Default gate text and exit codes remain available. The old tag lacks gate JSON. A fix may now hold for incomplete provenance or ambiguous ordering. See [examples](assurance-campaign.md).
 
+## Optional self-report
+
+An implementer or fixer, human or agent, can attach a short
+[self-report](api-v1.md#optional-author-self-report) to a worker result.
+Reviewers can read it as a list of places to look. A missing report is
+normal. A favourable one leaves verification, the gate, the review budget
+and the required reviewer exactly as they were. Put a reason the next
+fixer needs in `--reason` because a report never enters a handoff.
+
 ## One repair after ten objections
 
 The project owner can separately authorize one repair and one independent

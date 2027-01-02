@@ -1,5 +1,12 @@
 # Progress
 
+## Optional self-report for v0.6.15
+
+0538 passed independent review at `7546c7d` and reached stage at
+`423fbb5`. 0394 adds an [optional author report](api-v1.md#optional-author-self-report)
+to implement and fix results. It carries no credit and leaves packages,
+evidence and handoffs unchanged.
+
 ## Synthetic review exhaustion qualification
 
 0538 reproduced the 10/10 stop at the exact 0392 pin. A single reserved

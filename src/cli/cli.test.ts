@@ -9542,6 +9542,105 @@ function adapterResult(text: string, id: string, role: string, runId: string) {
   return result;
 }
 
+test("0394 optional self-report stays informational through the public CLI", { timeout: 120000 }, async () => {
+  await withTempDirectory(async cwd => {
+    await initGitRepo(cwd);
+    const id = "0001";
+    const card = ".tasks/0001-worker.md";
+    const git = async (...args: string[]) => (await execFileAsync("git", args, { cwd })).stdout.trim();
+    const call = async (code: number, ...args: string[]) => {
+      const reply = await runCli(args, cwd);
+      assert.equal(reply.exitCode, code, reply.stderr || reply.stdout);
+      return reply;
+    };
+    const json = async (code: number, ...args: string[]) => adapterJson((await call(code, ...args, "--json")).stdout);
+    const journal = () => readFile(join(cwd, ".agentic/evidence.jsonl"), "utf8");
+    await mkdir(join(cwd, ".tasks"));
+    await writeFile(join(cwd, card), buildTaskMarkdown(id, "Worker", "todo")
+      .replace("Risk: low", "Risk: medium").replace("Tags: none", "Tags: INTERACTIVE,review-independent")
+      .replace("- .tasks/0001-task.md", "- output.txt").replace("- pnpm test", "- grep -qx hello output.txt"));
+    await git("add", card);
+    await git("commit", "-qm", "card");
+    for (const actor of ["writer", "inspector"]) {
+      await call(0, "agent", "register", "--id", actor, "--platform", "codex", "--model", "fixture");
+    }
+    const issue = async (role: string, actor = "writer", reviewed = true) => {
+      const issued = await json(0, "work", id, "--role", role, "--owner", actor, "--target", "codex");
+      // The 0521 reader models a fix issued from a review, its only consumer path.
+      if (role !== "fix" || reviewed) adapterPackage(JSON.stringify(issued.workerPackage), id, role, issued.runId);
+      assert.doesNotMatch(JSON.stringify(issued), /self-?report/i);
+      return issued.runId as string;
+    };
+    const submit = (role: string, runId: string, extra: object, actor = "writer") => ["work", "result", id, "--owner", actor,
+      "--result-json", JSON.stringify({ protocol: "apk-worker-v1", taskId: id, role, runId, status: "completed", ...extra })];
+    const selfReport = { protocol: "apk-self-report-v1", criteria: ["Claims every criterion is met."],
+      checks: ["Claims the tests pass."], doubts: ["Second line may be wrong."] };
+    const saved = (runId: string) => join(cwd, ".agentic/sessions/work", id, runId, "self-report.json");
+
+    const handoff = async (runId: string) => JSON.parse(
+      await readFile(join(cwd, ".agentic/sessions/work", id, runId, "package.json"), "utf8")).handoff;
+
+    // A failed run hands over its reason only. Its own claims never become findings.
+    const attempt = await issue("implement");
+    const failed = await json(1, ...submit("implement", attempt, { status: "failed", reason: "Blocked by setup.", selfReport }));
+    assert.deepEqual(failed.result.selfReport, selfReport);
+    await call(0, "review", id, "--owner", "writer");
+    const first = await issue("fix", "writer", false);
+    assert.deepEqual(await handoff(first), { fromRunId: attempt, fromRole: "implement", status: "failed",
+      findings: ["Blocked by setup."], reason: "Blocked by setup." });
+    const initial = await journal();
+    await writeFile(join(cwd, "output.txt"), "hello\n");
+    await git("add", "output.txt");
+    await git("commit", "-qm", "output");
+    for (const bad of [{ ...selfReport, verdict: "pass" }, { ...selfReport, risks: ["x".repeat(321)] }, "pass"]) {
+      assert.match((await call(1, ...submit("fix", first, { selfReport: bad }))).stderr, /selfReport/);
+    }
+    assert.equal(await journal(), initial);
+    await assert.rejects(readFile(saved(first)), /ENOENT/);
+    // The same run accepts a corrected result after a rejected block.
+    const shown = (await call(0, ...submit("fix", first, { selfReport }))).stdout;
+    assert.match(shown, /Self-report \(author claims, not verified, no review credit\):/);
+    assert.match(shown, /doubts:\n {4}- Second line may be wrong\./);
+    const file = JSON.parse(await readFile(saved(first), "utf8"));
+    const row = JSON.parse((await journal()).trim().split("\n").at(-1)!);
+    assert.equal(file.evidenceId, row.id);
+    assert.equal(file.verified, false);
+    assert.deepEqual(file.subject, row.subject);
+    assert.deepEqual(file.doubts, selfReport.doubts);
+    assert.equal(row.gateEligible, false);
+    assert.doesNotMatch(await journal(), /self-?report|Claims|Second line/i);
+    await call(1, ...submit("fix", first, { selfReport }));
+
+    // A report claiming success cannot replace checks or the reviewer.
+    const claimed = adapterGate(await runCli(["task", "gate", id, "--json"], cwd), id);
+    assert.equal(claimed.passed, false);
+    assert.equal(claimed.nextRole, "verify");
+    assert.equal(claimed.reviewVerdict, null);
+    await call(1, "done", id, "--owner", "writer");
+    await call(0, "task", "verify", id, "--owner", "writer", "--profile", "all");
+    assert.equal(adapterGate(await runCli(["task", "gate", id, "--json"], cwd), id).nextRole, "review");
+    await call(1, "done", id, "--owner", "writer");
+    await call(1, "work", id, "--role", "review", "--owner", "writer", "--target", "codex");
+    const review = await issue("review", "inspector");
+    const before = await journal();
+    assert.match((await call(1, ...submit("review", review, { selfReport }, "inspector"))).stderr, /unsupported review verdict/);
+    assert.equal(await journal(), before);
+    await call(1, ...submit("review", review, { status: "changes_requested", reason: "Check again." }, "inspector"));
+
+    // The next fixer gets the objection, and an occupied report path
+    // cannot spoil its accepted result.
+    const plain = await issue("fix");
+    assert.deepEqual((await handoff(plain)).findings, ["Check again."]);
+    await writeFile(join(cwd, "output.txt"), "hello\nhello\n");
+    await git("add", "output.txt");
+    await git("commit", "-qm", "again");
+    await mkdir(saved(plain));
+    const unsaved = (await call(0, ...submit("fix", plain, { selfReport }))).stdout;
+    assert.match(unsaved, /Not saved\. The worker result above is recorded; do not submit it again\./);
+    assert.equal((await journal()).split("\n").filter(line => line.includes(plain)).length, 1);
+  });
+});
+
 test("0521 public CLI consumer settles one review and fix cycle across fresh processes", { timeout: 180000 }, async () => {
   await withTempDirectory(async cwd => {
     await initGitRepo(cwd);

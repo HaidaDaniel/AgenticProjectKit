@@ -202,6 +202,50 @@ test("worker package and result round trips preserve role and provenance without
   );
 });
 
+test("0394 self-report parsing is bounded, versioned and limited to implement and fix", () => {
+  const base = { protocol: "apk-worker-v1", taskId: TASK.id, role: "implement", runId: "work-1", status: "completed" } as const;
+  const report = { protocol: "apk-self-report-v1", criteria: ["Met by source.ts."], risks: ["Untested on Windows."], scope: [] };
+  const parse = (selfReport: unknown, role = "implement", extra = {}) => parseWorkerResult({ ...base, role, selfReport, ...extra });
+  assert.deepEqual(parseWorkerResult(base), base);
+  const { scope, ...kept } = report;
+  assert.deepEqual(scope, []);
+  for (const role of ["implement", "fix"]) {
+    const parsed = parse(report, role);
+    assert.deepEqual(parsed.selfReport, kept);
+    assert.deepEqual(parseWorkerResult(serializeWorkerResult(parsed)), parsed);
+  }
+  assert.deepEqual(parse(report, "fix", { status: "failed", reason: "Broken." }).selfReport, kept);
+  for (const role of ["review", "verify"]) assert.throws(() => parse(report, role), /selfReport is only accepted|unsupported review verdict/);
+  assert.throws(() => parse(report, "review", { status: "changes_requested", reason: "No." }), /cannot express a review verdict/);
+  const full = Array.from({ length: 16 }, () => "x".repeat(320));
+  assert.equal(parse({ protocol: report.protocol, risks: full }).selfReport?.risks?.length, 16);
+  for (const [value, error] of [
+    [null, /must be an object/], [[], /must be an object/], ["fine", /must be an object/],
+    [{ risks: ["x"] }, /protocol must be apk-self-report-v1/],
+    [{ ...report, protocol: "apk-self-report-v2" }, /protocol must be/],
+    [{ ...report, verdict: "pass" }, /supports only/],
+    [{ protocol: report.protocol }, /at least one entry/],
+    [{ protocol: report.protocol, risks: [] }, /at least one entry/],
+    [{ protocol: report.protocol, risks: "x" }, /must be an array/],
+    [{ protocol: report.protocol, risks: [{ text: "x" }] }, /non-empty string/],
+    [{ protocol: report.protocol, risks: [" "] }, /non-empty string/],
+    [{ protocol: report.protocol, risks: ["a\nb"] }, /single-line/],
+    [{ protocol: report.protocol, risks: ["a\u001b[2Jb"] }, /control characters/],
+    [{ protocol: report.protocol, risks: ["a\u2028b"] }, /control characters/],
+    [{ protocol: report.protocol, risks: ["a\u202eb"] }, /control characters/],
+    [{ protocol: report.protocol, risks: ["x".repeat(321)] }, /at most 320/],
+    [{ protocol: report.protocol, risks: [...full, "x"] }, /at most 16 items/],
+    [{ protocol: report.protocol, risks: full, doubts: full, checks: full, criteria: full }, /total at most 16000/],
+  ] as const) assert.throws(() => parse(value), error);
+});
+
+test("0394 prompt offers the optional self-report only when requested", () => {
+  const input = buildTaskPromptInput("codex", TASK, 2);
+  assert.doesNotMatch(renderTaskPrompt(input), /self-report/i);
+  assert.equal(renderTaskPrompt({ ...input, selfReport: false }), renderTaskPrompt(input));
+  assert.match(renderTaskPrompt({ ...input, selfReport: true }), /apk-self-report-v1[\s\S]*replaces neither verification nor an independent review/);
+});
+
 test("renderTaskPrompt consumes a budgeted context pack", () => {
   const prompt = renderTaskPrompt(buildTaskPromptInput("codex", {
     ...TASK,

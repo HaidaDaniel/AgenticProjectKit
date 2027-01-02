@@ -41,6 +41,16 @@ refused the gate JSON option with exit 1. The cases use synthetic identities
 and never launch a model. They qualify local contract behavior for 0394.
 Consumer adoption and hosted release checks remain separate.
 
+## Self-report for 0394
+
+The optional [self-report](api-v1.md#optional-author-self-report) was
+exercised through the public CLI with synthetic identities. A report that
+claimed success left verification and independent review outstanding.
+Malformed and oversized blocks recorded nothing and the same run accepted
+a corrected result. A failed run handed over only its reason. The 0521
+strict consumer and the captured 0392 replies passed unchanged. 0395 adds
+typed review findings and must keep both separate.
+
 ## Local freeze
 
 The [v0.6.8 candidate](releases/v0.6.8.md) retains the reviewed 0431

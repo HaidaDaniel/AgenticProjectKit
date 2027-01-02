@@ -97,6 +97,17 @@ export interface WorkerHandoff {
   reason?: string;
 }
 
+export const SELF_REPORT_PROTOCOL = "apk-self-report-v1" as const;
+export const SELF_REPORT_LISTS = ["criteria", "checks", "evidence", "risks", "doubts", "scope"] as const;
+export const SELF_REPORT_LIMITS = { items: 16, text: 320, total: 16_000 } as const;
+
+/**
+ * Optional claims by the author of an implement or fix run. They are shown to
+ * people and never read by policy, gate, handoff or review accounting.
+ */
+export type WorkerSelfReport = { protocol: typeof SELF_REPORT_PROTOCOL }
+  & Partial<Record<(typeof SELF_REPORT_LISTS)[number], string[]>>;
+
 export interface WorkerResult {
   protocol: typeof WORKER_PROTOCOL;
   taskId: string;
@@ -108,6 +119,8 @@ export interface WorkerResult {
   evidence?: WorkerEvidenceReference[];
   reviewFindings?: string[];
   reason?: string;
+  /** Opt-in for implement and fix. Absent from packages, evidence and handoffs. */
+  selfReport?: WorkerSelfReport;
   /** Output candidate produced by this worker run; it is not the issued input candidate. */
   provenance?: WorkerProvenance;
 }
@@ -389,6 +402,40 @@ export function assertAdvisoryNotes(notes: readonly string[]): void {
   }
 }
 
+function parseSelfReport(value: unknown, role: WorkerRole): WorkerSelfReport {
+  const label = "worker result.selfReport";
+  if (role !== "implement" && role !== "fix") {
+    throw new WorkerContractError(`${label} is only accepted for implement and fix; it cannot express a review verdict.`);
+  }
+  const raw = objectValue(value, label);
+  if (raw.protocol !== SELF_REPORT_PROTOCOL) {
+    throw new WorkerContractError(`${label}.protocol must be ${SELF_REPORT_PROTOCOL}.`);
+  }
+  const unknown = Object.keys(raw).filter((key) => key !== "protocol" && !(SELF_REPORT_LISTS as readonly string[]).includes(key));
+  if (unknown.length > 0) {
+    throw new WorkerContractError(`${label} supports only: ${SELF_REPORT_LISTS.join(", ")}.`);
+  }
+  const report: WorkerSelfReport = { protocol: SELF_REPORT_PROTOCOL };
+  let total = 0;
+  for (const key of SELF_REPORT_LISTS) {
+    if (raw[key] === undefined) continue;
+    const items = boundedList(raw[key], `${label}.${key}`, SELF_REPORT_LIMITS.items, SELF_REPORT_LIMITS.text);
+    // The report is printed to a terminal, so control and line separators stay out.
+    if (items.some((item) => /[\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}]/u.test(item))) {
+      throw new WorkerContractError(`${label}.${key} must not contain control characters.`);
+    }
+    total += items.reduce((sum, item) => sum + item.length, 0);
+    if (items.length > 0) report[key] = items;
+  }
+  if (total === 0) {
+    throw new WorkerContractError(`${label} must contain at least one entry; omit it when there is nothing to report.`);
+  }
+  if (total > SELF_REPORT_LIMITS.total) {
+    throw new WorkerContractError(`${label} must total at most ${SELF_REPORT_LIMITS.total} characters.`);
+  }
+  return report;
+}
+
 function parseResult(value: unknown): WorkerResult {
   const raw = objectValue(value, "worker result");
   if (raw.protocol !== WORKER_PROTOCOL) {
@@ -417,6 +464,7 @@ function parseResult(value: unknown): WorkerResult {
     }
     assertAdvisoryNotes([...(result.reviewFindings ?? []), ...(result.reason ? [result.reason] : [])]);
   }
+  if (raw.selfReport !== undefined) result.selfReport = parseSelfReport(raw.selfReport, result.role);
   if (status !== "completed" && !result.reason) {
     throw new WorkerContractError(`worker result.reason is required when status is ${status}.`);
   }

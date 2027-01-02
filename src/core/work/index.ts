@@ -46,6 +46,7 @@ import {
   createWorkerPackage,
   parseWorkerPackage,
   parseWorkerResult,
+  SELF_REPORT_LISTS,
   serializeWorkerPackage,
   validateWorkerRunId,
   validateWorkerInputs,
@@ -104,6 +105,8 @@ export interface WorkerRunResult {
   task: ProjectTask;
   result: WorkerResult;
   evidence: TaskEvidenceRecord;
+  /** Repository-relative file, or null when the accepted report could not be saved. */
+  selfReportPath?: string | null;
   nextRole?: WorkerRole;
   nextAction: string;
 }
@@ -1127,7 +1130,8 @@ async function issueCoordinatedWork(options: WorkOptions, budgetHeld: boolean, b
     ...(selectedResource ? { resourceId: selectedResource.id, resourceCostClass: selectedResource.costClass,
       resourceFamily: config.resources?.models.find((model) => model.id === selectedResource.modelId)?.family } : {}),
   });
-  const initialPrompt = role === "review" ? "" : renderTaskPrompt(promptInput);
+  const initialPrompt = role === "review" ? ""
+    : renderTaskPrompt({ ...promptInput, selfReport: role === "implement" || role === "fix" });
   const directory = issuedSessionDirectory(options.rootDirectory, task.id, runId);
   await resolveContainedAgenticPath(options.rootDirectory, relative(options.rootDirectory, directory).replace(/\\/g, "/"), "directory");
   if (await pathExists(directory)) throw new Error(`Worker run collision: issued run ${runId} already exists.`);
@@ -1343,6 +1347,25 @@ export async function recordWorkerResult(options: {
   });
 }
 
+/**
+ * Keep the author's claims beside the issued package, bound to the evidence
+ * they accompany. The evidence journal, which older readers parse strictly,
+ * stays unchanged. The result is already recorded here, so a storage problem
+ * is reported and never turns an accepted result into an error.
+ */
+async function saveSelfReport(rootDirectory: string, result: WorkerResult, evidence: TaskEvidenceRecord): Promise<string | null> {
+  const path = `${WORK_SESSION_DIRECTORY}/${result.taskId}/${result.runId}/self-report.json`;
+  try {
+    await writeFile(await resolveContainedAgenticPath(rootDirectory, path, "file"), `${JSON.stringify({
+      ...result.selfReport, taskId: result.taskId, runId: result.runId, role: result.role, agent: evidence.agent,
+      evidenceId: evidence.id, subject: evidence.subject, verified: false,
+    }, null, 2)}\n`, { encoding: "utf8", flag: "wx" });
+    return path;
+  } catch {
+    return null;
+  }
+}
+
 async function recordWorkerResultAdmitted(
   options: Parameters<typeof recordWorkerResult>[0], result: WorkerResult,
 ): Promise<WorkerRunResult> {
@@ -1473,15 +1496,26 @@ async function recordWorkerResultAdmitted(
     });
   }
 
+  const selfReportPath = result.selfReport ? await saveSelfReport(options.rootDirectory, result, evidence) : undefined;
   const nextRole = await nextWorkerRoleAfterResult(options.rootDirectory, options.taskDirectory, task, result);
   const nextAction = workerNextAction(task, issued.metadata.target, options.owner, result, nextRole);
   return {
     task,
     result,
     evidence,
+    ...(selfReportPath === undefined ? {} : { selfReportPath }),
     ...(nextRole ? { nextRole } : {}),
     nextAction,
   };
+}
+
+function renderSelfReport({ result: { selfReport }, selfReportPath }: WorkerRunResult): string[] {
+  if (!selfReport) return [];
+  return [
+    "Self-report (author claims, not verified, no review credit):",
+    ...SELF_REPORT_LISTS.flatMap((key) => selfReport[key] ? [`  ${key}:`, ...selfReport[key].map((item) => `    - ${item}`)] : []),
+    selfReportPath ? `  Saved: ${selfReportPath}` : "  Not saved. The worker result above is recorded; do not submit it again.",
+  ];
 }
 
 export function renderWorkerRunResult(result: WorkerRunResult): string {
@@ -1495,6 +1529,7 @@ export function renderWorkerRunResult(result: WorkerRunResult): string {
     ...(result.result.reviewFindings && result.result.reviewFindings.length > 0
       ? ["Review findings:", ...result.result.reviewFindings.map((finding) => `  - ${finding}`)]
       : []),
+    ...renderSelfReport(result),
     `Next role: ${result.nextRole ?? "gate/done"}`,
     `Next action: ${result.nextAction}`,
     "",

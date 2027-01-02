@@ -106,6 +106,40 @@ returned `preview` object directly and compare its `files` to
 run. Preview does not grant admission, issue credentials, consume a
 review pass or establish that the task is ready for completion.
 
+## Optional author self-report
+
+An `implement` or `fix` result submitted with `--result-json` may carry
+`selfReport`. It is absent from worker packages, gate envelopes, evidence
+rows and handoffs, and no package asks for it. A reader that never sends
+the block never receives it. Only the reply to the caller that sent it
+echoes the field inside `result`.
+
+```json
+{
+  "protocol": "apk-self-report-v1",
+  "criteria": ["Retry limit is enforced in queue.ts."],
+  "checks": ["Ran the queue tests. Did not run the full suite."],
+  "evidence": ["src/queue.test.ts"],
+  "risks": ["Clock changes are untested."],
+  "doubts": ["The second criterion may need a migration."],
+  "scope": ["No files outside the contract."]
+}
+```
+
+Every list is optional and at least one entry is required. A list holds
+at most 16 single-line strings of 320 characters, and the block at most
+16,000 characters in total. Unknown fields, other protocols and control
+characters reject the whole submission before anything is recorded. Correct
+or omit the block and submit the same run again. `review` and `verify`
+results refuse it. The older v1 parser ignores the field on `implement`
+and `fix`, so the result is still accepted there and the report is lost.
+
+APK saves the accepted block as `self-report.json` in the local session
+directory of the run, next to `package.json`, with the evidence ID and
+candidate it accompanied. If saving fails the text reply says so and the
+recorded result stands. These are the author's claims. They satisfy no
+check, earn no review credit and start no further agent.
+
 ## A strict worker cycle
 
 The [command map](cli-commands.md#worker-cycle-for-a-git-consumer) and

@@ -3633,3 +3633,14 @@ journal and sessions. Exact local paths matter for live reservations.
 There is no second long-lived distribution. The
 [qualification](delivery/review-continuation.md) describes the pre-migration
 limits and why an unsupported reader blocks activation.
+
+## ADR-0185 - Keep author self-reports outside evidence
+
+Task 0394 lets an implement or fix result carry an optional
+`apk-self-report-v1` block. The evidence journal is the input to gates,
+handoffs and strict older readers, so the block is not stored there. It is
+a private file beside the issued package and names the evidence row it
+accompanied. Losing it changes nothing that APK decides. The worker package
+and gate envelopes keep their fields, and the issued prompt mentions the
+option in text. Review results refuse the block, which prevents a second
+channel for a verdict.

@@ -17,7 +17,7 @@ import { directBranchAdmission, recheckBranchPlan } from "../workspaces/branch-p
 import { withCommonTaskLock } from "../tasks/common-lock.js";
 import { claimTask, requireTaskActor, reviewTask } from "../tasks/workflow.js";
 import { readTaskBaselineHistory, renderTaskMarkdown, assessTaskContractPin, taskContractSnapshot, findTaskFile, loadTaskFile, withTaskMutationLock, conditionalDependencyBlockers, evaluateTaskDependencyAdmission } from "../tasks/index.js";
-import { createWorkerPackage, parseWorkerPackage, parseWorkerResult, serializeWorkerPackage, validateWorkerRunId, validateWorkerInputs, WORKER_PROTOCOL, WORKER_ROLES, WORKER_STATUSES, } from "./contract.js";
+import { createWorkerPackage, parseWorkerPackage, parseWorkerResult, SELF_REPORT_LISTS, serializeWorkerPackage, validateWorkerRunId, validateWorkerInputs, WORKER_PROTOCOL, WORKER_ROLES, WORKER_STATUSES, } from "./contract.js";
 import { readActiveWorkerSession, withWorkerReviewLifecycleLock, WORK_SESSION_DIRECTORY } from "./session.js";
 export * from "./contract.js";
 function resolveLevel(task, level) {
@@ -890,7 +890,8 @@ async function issueCoordinatedWork(options, budgetHeld, branchPlan, plan) {
         ...(selectedResource ? { resourceId: selectedResource.id, resourceCostClass: selectedResource.costClass,
             resourceFamily: config.resources?.models.find((model) => model.id === selectedResource.modelId)?.family } : {}),
     });
-    const initialPrompt = role === "review" ? "" : renderTaskPrompt(promptInput);
+    const initialPrompt = role === "review" ? ""
+        : renderTaskPrompt({ ...promptInput, selfReport: role === "implement" || role === "fix" });
     const directory = issuedSessionDirectory(options.rootDirectory, task.id, runId);
     await resolveContainedAgenticPath(options.rootDirectory, relative(options.rootDirectory, directory).replace(/\\/g, "/"), "directory");
     if (await pathExists(directory))
@@ -1102,6 +1103,25 @@ export async function recordWorkerResult(options) {
             : withCommonTaskLock(options.rootDirectory, result.taskId, "worker result", record);
     });
 }
+/**
+ * Keep the author's claims beside the issued package, bound to the evidence
+ * they accompany. The evidence journal, which older readers parse strictly,
+ * stays unchanged. The result is already recorded here, so a storage problem
+ * is reported and never turns an accepted result into an error.
+ */
+async function saveSelfReport(rootDirectory, result, evidence) {
+    const path = `${WORK_SESSION_DIRECTORY}/${result.taskId}/${result.runId}/self-report.json`;
+    try {
+        await writeFile(await resolveContainedAgenticPath(rootDirectory, path, "file"), `${JSON.stringify({
+            ...result.selfReport, taskId: result.taskId, runId: result.runId, role: result.role, agent: evidence.agent,
+            evidenceId: evidence.id, subject: evidence.subject, verified: false,
+        }, null, 2)}\n`, { encoding: "utf8", flag: "wx" });
+        return path;
+    }
+    catch {
+        return null;
+    }
+}
 async function recordWorkerResultAdmitted(options, result) {
     const agent = await requireAgent(options.rootDirectory, options.owner);
     const taskFile = await findTaskFile(options.rootDirectory, result.taskId, options.taskDirectory);
@@ -1227,15 +1247,26 @@ async function recordWorkerResultAdmitted(options, result) {
                 : `worker ${result.role} ${result.status}${result.reason ? `: ${result.reason}` : ""}`,
         });
     }
+    const selfReportPath = result.selfReport ? await saveSelfReport(options.rootDirectory, result, evidence) : undefined;
     const nextRole = await nextWorkerRoleAfterResult(options.rootDirectory, options.taskDirectory, task, result);
     const nextAction = workerNextAction(task, issued.metadata.target, options.owner, result, nextRole);
     return {
         task,
         result,
         evidence,
+        ...(selfReportPath === undefined ? {} : { selfReportPath }),
         ...(nextRole ? { nextRole } : {}),
         nextAction,
     };
+}
+function renderSelfReport({ result: { selfReport }, selfReportPath }) {
+    if (!selfReport)
+        return [];
+    return [
+        "Self-report (author claims, not verified, no review credit):",
+        ...SELF_REPORT_LISTS.flatMap((key) => selfReport[key] ? [`  ${key}:`, ...selfReport[key].map((item) => `    - ${item}`)] : []),
+        selfReportPath ? `  Saved: ${selfReportPath}` : "  Not saved. The worker result above is recorded; do not submit it again.",
+    ];
 }
 export function renderWorkerRunResult(result) {
     return [
@@ -1248,6 +1279,7 @@ export function renderWorkerRunResult(result) {
         ...(result.result.reviewFindings && result.result.reviewFindings.length > 0
             ? ["Review findings:", ...result.result.reviewFindings.map((finding) => `  - ${finding}`)]
             : []),
+        ...renderSelfReport(result),
         `Next role: ${result.nextRole ?? "gate/done"}`,
         `Next action: ${result.nextAction}`,
         "",

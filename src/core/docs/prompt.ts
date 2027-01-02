@@ -3,6 +3,7 @@ import {
   type AgentExportTarget,
 } from "../exporters/index.js";
 import type { ProjectTask } from "../tasks/index.js";
+import { SELF_REPORT_LIMITS, SELF_REPORT_LISTS, SELF_REPORT_PROTOCOL } from "../work/contract.js";
 import {
   buildTaskContextPack,
   selectTaskContext,
@@ -24,6 +25,8 @@ export interface TaskPromptInput {
    * legacy prompt shape used by compatible callers and tests.
    */
   communicationLanguage?: string;
+  /** Describe the optional author report. Set only for issued implement and fix runs. */
+  selfReport?: boolean;
 }
 
 export class PromptAgentError extends Error {
@@ -179,6 +182,13 @@ export function renderTaskPrompt(input: TaskPromptInput): string {
       `- Write human-facing prose (questions, clarifications, explanations, summaries) in "${input.communicationLanguage}".`,
       "- Keep code, identifiers, paths, commands, config keys, quoted repository facts, and machine-readable output exactly as written; never translate or localize them.",
       "- This is a developer-local preference carried by APK guidance; it does not change tracked repository artifacts.",
+      "",
+    ] : []),
+    ...(input.selfReport ? [
+      "Optional self-report:",
+      `- You may add selfReport to --result-json with protocol "${SELF_REPORT_PROTOCOL}" and any of: ${SELF_REPORT_LISTS.join(", ")}.`,
+      `- Each is a list of at most ${SELF_REPORT_LIMITS.items} single-line strings of at most ${SELF_REPORT_LIMITS.text} characters. State doubts and unchecked criteria plainly.`,
+      "- It is informational. Omitting it changes nothing, and it replaces neither verification nor an independent review.",
       "",
     ] : []),
     "Rules:",
