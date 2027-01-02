@@ -41,6 +41,8 @@ Let a human project owner explicitly authorize one bounded continuation of an ac
 - src/core/tasks/index.ts
 - src/core/tasks/receipt.ts
 - src/core/tasks/workflow.ts
+- src/core/status/index.ts
+- src/core/status/attention.ts
 - src/core/tasks/task.test.ts
 - src/core/work/index.ts
 - src/core/work/session.ts
@@ -48,6 +50,7 @@ Let a human project owner explicitly authorize one bounded continuation of an ac
 - src/cli/command-registry.ts
 - src/cli/cli.test.ts
 - scripts/review-continuation.mjs
+- docs/cli-commands.md
 - docs/task-system.md
 - docs/decisions.md
 - docs/guides/collaboration.md
