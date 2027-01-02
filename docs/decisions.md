@@ -3618,7 +3618,9 @@ that repair. The ordinary and frontier budgets keep their existing limits.
 [The procedure](task-system.md#one-repair-after-ten-objections) uses
 a distinct versioned projection. The evidence journal records an
 operator assertion, the two worker reservations and an integrity digest
-at completion. APK evaluates the chain for issuance, result submission,
+at completion. A second append records the authorization digest in
+the run log. A surviving audit or session prevents a missing evidence
+suffix from reopening the ordinary path. APK evaluates the chain for issuance, result submission,
 the gate and replay. A reservation precedes the exclusive activation
 link. An incomplete reservation holds the operation, even if this means
 losing an attempt. Automatic replacement would risk a second review.

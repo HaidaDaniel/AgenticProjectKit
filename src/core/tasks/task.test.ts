@@ -26494,11 +26494,12 @@ for (const outcome of ["completed", "failed", "changes_requested", "lost-fix"] a
       await writeFile(join(rootDirectory, ".gitignore"), ".agentic/\n.tasks/.apk.lock\n");
       await setupClaimedVerificationTask(rootDirectory, [
         { id: "verify", type: "automated", required: true, environment: "local", profile: "report", command: "true" },
-      ], { allowedFiles: ["source.txt"], risk: "high", tags: ["review-independent"] });
+      ], { allowedFiles: ["source.txt"], risk: outcome === "lost-fix" ? "critical" : "high",
+        tags: outcome === "completed" ? ["safety-diagnostic"] : outcome === "lost-fix" ? [] : ["review-independent"] });
       for (let i = 1; i <= 10; i++) {
         await commit("candidate-" + i);
         await verify();
-        if (i > 8) await recordTaskHumanDecision({ ...options, actor: "fixture-human", recorder: owner,
+        if (i > 8 && outcome !== "lost-fix") await recordTaskHumanDecision({ ...options, actor: "fixture-human", recorder: owner,
           decision: "grant-review-passes", reason: "Synthetic nine and ten.", reviewBudgetGrant: 2 });
         await verdict((await issue()).runId, "changes_requested");
       }
@@ -26520,7 +26521,21 @@ for (const outcome of ["completed", "failed", "changes_requested", "lost-fix"] a
         expect: plan.expected, exclusiveBuild: plan.build };
       await assert.rejects(reviewContinuation(options, { ...decision, actor: owner }), /distinct human/);
       await assert.rejects(reviewContinuation(options, { ...decision, expect: "stale" }), /stale plan/);
+      const exhausted = await readFile(evidencePath);
       await reviewContinuation(options, decision);
+      const authorized = await readFile(evidencePath);
+      const rejectLostDecision = async () => {
+        const original = await readFile(evidencePath);
+        await writeFile(evidencePath, exhausted);
+        try {
+          assert.equal((await reviewContinuation(options)).phase, "blocked");
+          await assert.rejects(reviewContinuation(options, decision), /already authorized/);
+          await assert.rejects(recordTaskHumanDecision({ ...options, actor: "fixture-human", recorder: owner,
+            decision: "accept-current", reason: "Attempted replacement" }), /cannot be renewed/);
+          await assert.rejects(doneTask({ ...options, owner }), /continuation/);
+        } finally { await writeFile(evidencePath, original); }
+      };
+      if (outcome === "lost-fix") await rejectLostDecision();
       await assert.rejects(reviewContinuation(options, decision), /already authorized/);
       await assert.rejects(doneTask({ ...options, owner }), /continuation/);
       const routing = async (expected: RegExp, human = false) => {
@@ -26542,11 +26557,12 @@ for (const outcome of ["completed", "failed", "changes_requested", "lost-fix"] a
         const result = { protocol: "apk-worker-v1", taskId: options.taskId, runId: fix.runId, role: "fix" } as const;
         await recordWorkerResult({ ...options, owner, result: { ...result, status: "failed", reason: "Fixture" } });
         assert.equal((await reviewContinuation(options)).phase, "blocked");
+        await rejectLostDecision();
         await writeFile(evidencePath, before);
         assert.equal((await reviewContinuation(options)).phase, "blocked");
         // A stale evidence backup plus a lost session must not restore the
         // spent reservation when the issuance and failure audits survive.
-        await writeFile(evidencePath, before.toString().trimEnd().split("\n").slice(0, -1).join("\n") + "\n");
+        await writeFile(evidencePath, authorized);
         await rename(join(rootDirectory, ".agentic/sessions/work", options.taskId, fix.runId),
           join(rootDirectory, ".agentic/lost-session"));
         const lost = await reviewContinuation(options);
@@ -26567,14 +26583,25 @@ for (const outcome of ["completed", "failed", "changes_requested", "lost-fix"] a
         protocol: "apk-worker-v1", taskId: options.taskId, runId: fix.runId, role: "fix", status: "completed",
         commitIds: [repaired],
       } });
-      await verify(1);
+      const failure = await verify(1);
       await routing(/verify the repair/);
       await assert.rejects(issue, /continuation/);
       await verify();
+      if (outcome === "completed") {
+        const bytes = await readFile(evidencePath, "utf8");
+        await writeFile(evidencePath, bytes.split("\n").filter(line => !line.includes(failure.runId)).join("\n"));
+        assert.equal((await reviewContinuation(options)).phase, "blocked");
+        await assert.rejects(issue, /continuation/);
+        await writeFile(evidencePath, bytes);
+      }
       await routing(/authorized independent review/);
       const review = await issue();
       await routing(/reserved review run/);
       await assert.rejects(issue, /continuation/);
+      if (outcome === "completed") {
+        await assert.rejects(recordTaskReview({ ...options, reviewer, reviewRunId: review.runId,
+          outcome: "pass", assuranceLevel: "self-check" }), /independent worker pass/);
+      }
       const result = await verdict(review.runId, outcome);
       assert.equal(result.nextRole, undefined);
       const current = await gate();
@@ -26587,6 +26614,17 @@ for (const outcome of ["completed", "failed", "changes_requested", "lost-fix"] a
         await assert.rejects(doneTask({ ...options, owner }), /continuation/);
         return;
       }
+      const bytes = await readFile(evidencePath, "utf8");
+      for (const damage of [{ assuranceLevel: "self-check" }, { resourceCostClass: "scarce-frontier" },
+        { resourceId: "substituted" }, { resourceFamily: "substituted" }]) {
+        const altered = bytes.trim().split("\n").map(line => {
+          const row = JSON.parse(line);
+          return row.runId === review.runId ? JSON.stringify({ ...row, ...damage }) : line;
+        });
+        await writeFile(evidencePath, altered.join("\n") + "\n");
+        assert.equal((await gate()).passed, false);
+      }
+      await writeFile(evidencePath, bytes);
       await doneTask({ ...options, owner });
       await git("add", card);
       await git("commit", "-qm", "Lifecycle");

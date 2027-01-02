@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { requireAgent, listAgents, readAuthoritativeRunLog } from "../agents/index.js";
+import { appendRunLog, requireAgent, listAgents, readAuthoritativeRunLog } from "../agents/index.js";
 import { observedExecFile } from "../perf/index.js";
 import { lifecycleGitArgs, lifecycleGitEnvironment, readLifecycleTextFiles } from "../repository/lifecycle-sources.js";
 import { withLifecycleAdmission } from "../repository/lifecycle-publication.js";
@@ -250,8 +250,22 @@ export function hasContinuation(records) {
     return records.some(r => r.type === "review-continuation" || r.continuationDigest || r.runId.startsWith("continuation-")
         || r.runId.startsWith("work-cont-"));
 }
+// Evidence, issuance and audit are separate writes. Losing the entire
+// evidence suffix must not make an exhausted claim ordinary again.
+function continuationAudit(event, id) {
+    return event.task === id && (event.runId?.startsWith("work-cont-") || event.runId?.startsWith("continuation-"));
+}
+async function hasTrail(root, id, records, snapshot) {
+    if (hasContinuation(records))
+        return true;
+    const audits = await (snapshot?.memo(root, "linked-review-audits", async () => readAuthoritativeRunLog(root, await snapshot.lifecycleSources(root))) ?? readAuthoritativeRunLog(root));
+    if (audits.some(e => continuationAudit(e, id)))
+        return true;
+    const sessions = await (snapshot?.memo(root, "worker-sessions", async () => listWorkerSessions(root, await snapshot.lifecycleSources(root))) ?? listWorkerSessions(root));
+    return sessions.some(s => s.taskId === id && s.runId.startsWith("work-cont-"));
+}
 export async function hasActiveContinuation(root, taskId) {
-    return hasContinuation((await readTaskEvidenceWithSources(root, taskId)).records);
+    return hasTrail(root, taskId, (await readTaskEvidenceWithSources(root, taskId)).records);
 }
 async function reservation(root, row, role, prior, subject) {
     marker(row, prior);
@@ -262,9 +276,9 @@ async function reservation(root, row, role, prior, subject) {
     return session;
 }
 export async function inspectContinuation(input) {
-    if (!hasContinuation(input.records))
-        return;
     try {
+        if (!await hasTrail(input.root, input.task.id, input.records, input.snapshot))
+            return;
         return await evaluate(input);
     }
     catch (error) {
@@ -302,6 +316,10 @@ async function evaluate(input) {
     check(build && binding && decision.evidenceSet?.[0] === last.id && decision.profile === "authorize"
         && decision.agent === task.owner && decision.trustModel === "operator-asserted"
         && same(decision.subject, last.subject) && decision.time >= last.time, "authorization mismatch");
+    const approvals = audits.filter(e => e.task === task.id && e.runId?.startsWith("continuation-"));
+    check(approvals.length === 1 && approvals[0].runId === decision.runId && approvals[0].agent === task.owner
+        && approvals[0].event === "work" && approvals[0].outcome === "ok"
+        && approvals[0].reason === "review continuation " + decision.continuationDigest, "missing or conflicting authorization audit");
     validateApproval(decision.actor ?? "", task.owner, decision.evidence ?? "", decision.summary ?? "", agents);
     marker(decision, hash([history, binding, build]));
     if (!historical) {
@@ -333,6 +351,12 @@ async function evaluate(input) {
     check(checks.every(r => r.checkId && same(r.subject, subject) && r.subject.runId === r.runId
         && r.agent === task.owner && r.gateEligible && r.resolvedApkIdentity === build && !r.workerRole), "unexpected repair evidence");
     reconcileChecks(task, checks, runs, audits);
+    const repairRuns = runs.filter(r => r.time > last.time);
+    const required = getTaskVerification(task).filter(c => c.required);
+    check(repairRuns.every(event => event.time >= fixed.time
+        && required.every(spec => checks.some(c => c.runId === event.runId && c.checkId === spec.id)))
+        && audits.filter(e => e.task === task.id && e.event === "verify" && e.time > last.time)
+            .every(e => checks.some(c => c.runId === e.runId)), "lost repair verification evidence");
     const proofs = verification.map(v => checks.find(r => r.id === v.evidenceId && r.checkId === v.checkId));
     if (!hold && (!verification.length || verification.some(v => v.freshness !== "current" || v.result !== "pass")
         || proofs.some(p => !p)))
@@ -347,7 +371,11 @@ async function evaluate(input) {
     if (!hold)
         return pending("review");
     const review = await reservation(root, hold, "review", hash(rows.slice(0, rows.indexOf(hold))), subject);
-    check(review.owner !== task.owner && agents.has(review.owner) && hold.time >= end.time, "independent review required");
+    const resource = review.workerPackage.provenance;
+    check(review.owner !== task.owner && agents.has(review.owner) && hold.time >= end.time
+        && !(await readTaskBaselineHistory(root, task.id)).some(c => c.owner === review.owner)
+        && !prior.some(r => r.agent === review.owner && (r.workerRole === "implement" || r.workerRole === "fix"))
+        && resource.resourceCostClass !== "scarce-frontier", "independent review required");
     const results = rows.slice(rows.indexOf(hold) + 1);
     checkWorkerAudit(audits, review.runId, review.owner, results[0]);
     if (!results.length)
@@ -356,6 +384,11 @@ async function evaluate(input) {
     check(results.length === 1 && input.passes === 11 && result.type === "review"
         && result.id === input.selectedId && result.runId === review.runId && result.subject.runId === review.runId
         && result.agent === review.owner && result.reviewer === review.owner && result.gateEligible
+        && result.assuranceLevel === "independent" && result.resourceId === resource.resourceId
+        && result.resourceFamily === resource.resourceFamily && result.resourceCostClass === resource.resourceCostClass
+        && (result.workerRole === undefined || result.workerRole === "review")
+        && (result.workerProtocol === undefined || result.workerProtocol === "apk-worker-v1")
+        && (result.workerStatus === undefined || result.workerStatus === "completed")
         && same(result.subject, subject) && result.result === "pass", "reserved review spent without a resolving pass");
     const digest = hash([rows, verificationEvents, fix.activation, review.activation]);
     check(!completion || completion.continuationDigest === digest, "completion binding changed");
@@ -417,7 +450,7 @@ export async function reviewContinuation(options, approval) {
         const { last, history, earlierOpen, audits } = await historyBinding(root, task, prior, agents);
         check(last.id === gate.review.evidenceId && same(last.subject, gate.subject), "stale final objection");
         check(gate[continuationPreflight], "unresolved structural gate blockers");
-        check(!audits.some(e => e.task === taskId && e.runId?.startsWith("work-cont-"))
+        check(!audits.some(e => continuationAudit(e, taskId))
             && !(await listWorkerSessions(root)).some(s => s.taskId === task.id && s.runId.startsWith("work-cont-")), "unresolved continuation worker");
         await clean(root, gate.subject);
         const binding = await claimBinding(root, task);
@@ -428,12 +461,16 @@ export async function reviewContinuation(options, approval) {
         if (!approval)
             return { ...plan, phase: "exhausted" };
         check(approval.expect === expected && approval.exclusiveBuild === build && approval.owner === task.owner, "stale plan, wrong recorder or unconfirmed exclusive build");
-        await requireAgent(root, approval.owner);
+        const recorder = await requireAgent(root, approval.owner);
         validateApproval(approval.actor, approval.owner, approval.approval, approval.reason, agents);
         const row = await appendMarker(root, gate.subject, {
             profile: "authorize", agent: approval.owner, actor: approval.actor, summary: approval.reason, evidence: approval.approval,
             trustModel: "operator-asserted", resolvedApkIdentity: build, evidenceSet: [last.id, binding],
         }, expected);
+        await appendRunLog(root, {
+            event: "work", agent: recorder, task: taskId, runId: row.runId, state: task.state, outcome: "ok",
+            reason: "review continuation " + row.continuationDigest,
+        });
         return { ...plan, phase: "fix", decisionId: row.id };
     };
     return approval ? withLifecycleAdmission(root, () => withTaskReviewBudgetLock(root, taskId, () => withCommonTaskLock(root, taskId, "review continuation", inspect))) : inspect();
@@ -441,7 +478,7 @@ export async function reviewContinuation(options, approval) {
 // Foreign attribution uses the same sealed history without recursively
 // evaluating another task's dependencies, which can include this task.
 export async function proveForeignContinuation(root, task, completion, records) {
-    if (!hasContinuation(records))
+    if (!await hasTrail(root, task.id, records))
         return true;
     const snapshot = completion.completionTimeSnapshot;
     if (!snapshot || !completion.continuationDigest)

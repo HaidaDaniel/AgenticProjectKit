@@ -8609,12 +8609,12 @@ async function verifyAdmittedTask(options) {
     await resolveValidatedOutputLogPath(options);
     const verificationLock = { timeoutMs: 60_000 };
     const settlement = await withCommonTaskLock(options.rootDirectory, task.id, "verification-admission", async () => {
-        if (task.state === "review" && !options.checkFilesOnly) {
+        if (task.state === "review") {
             if (await hasActiveContinuation(options.rootDirectory, task.id)) {
                 const current = await evaluateTaskCompletionGate({
                     rootDirectory: options.rootDirectory, taskDirectory: options.taskDirectory, taskId: task.id,
                 });
-                if (current[continuation]?.phase !== "verify" || !subject || current.subject.headSha !== subject.headSha
+                if (options.checkFilesOnly || current[continuation]?.phase !== "verify" || !subject || current.subject.headSha !== subject.headSha
                     || current.subject.candidateId !== subject.candidateId || current.subject.worktreeId !== subject.worktreeId
                     || options.owner !== task.owner || options.profile !== "all" || options.resume || options.changedFiles) {
                     throw new Error("Review continuation requires fresh --profile all verification by the owner on the frozen repair.");

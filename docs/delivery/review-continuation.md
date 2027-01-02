@@ -84,7 +84,11 @@ a pass, failure, request for changes and a lost failed repair result.
 
 The [source controls](../../src/core/tasks/task.test.ts) exercise failed
 verification, frontier exhaustion, negative results, duplicate and missing
-records, actor substitution and completion integrity. A surviving failure
+records, actor substitution and completion integrity. A critical task with
+a lost authorization suffix refuses ordinary acceptance, even before
+the repair starts. A failed verification cannot disappear from a later
+successful run's history. The resolving verdict must retain independent
+assurance and match the resource recorded at issuance. A surviving failure
 audit prevents a second result even if the failed repair evidence is
 lost along with the reservation and worker session. A conflicting result for the reserved run invalidates replay even
 when appended after completion. A reservation with

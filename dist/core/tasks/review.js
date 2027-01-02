@@ -481,7 +481,14 @@ async function recordTaskReviewAdmitted(options) {
         resultRun: runId,
         resourceCostClass,
     });
-    const assuranceLevel = options.assuranceLevel ?? resolveTaskPolicy(prepared.task).requirements.assurance;
+    const reserved = runId.startsWith("work-cont-");
+    const assuranceLevel = options.assuranceLevel ?? (reserved ? "independent" : resolveTaskPolicy(prepared.task).requirements.assurance);
+    if (reserved && options.outcome === "pass" && (assuranceLevel !== "independent"
+        || (options.workerRole !== undefined && options.workerRole !== "review")
+        || (options.workerStatus !== undefined && options.workerStatus !== "completed")
+        || (options.workerProtocol !== undefined && options.workerProtocol !== "apk-worker-v1"))) {
+        throw new Error("Review continuation requires an independent worker pass.");
+    }
     if (options.outcome === "pass" && !reviewMeetsExplicitFloor(prepared.task, assuranceLevel)) {
         throw new Error("The review-independent tag requires independent or diverse assurance.");
     }

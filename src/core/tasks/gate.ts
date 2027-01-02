@@ -1557,7 +1557,7 @@ async function evaluateCompletionGateForCandidate(
   const resume = await inspectContinuation({
     root: options.rootDirectory, task, subject, records, agents: registeredAgents, verification,
     passes: passesUsed, historical: snapshot !== undefined, selectedId: selected?.record.id,
-    clear: clearForContinuation,
+    clear: clearForContinuation, snapshot: options.diagnosticSnapshot,
     frontierAvailable: !!reviewBudget && frontierUsage.frontierPasses < reviewBudget.maxFrontierReviewPasses
       && frontierUsage.frontierRuns < reviewBudget.maxFrontierRuns,
   });
