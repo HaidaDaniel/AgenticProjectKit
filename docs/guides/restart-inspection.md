@@ -137,7 +137,9 @@ identifying the historical snapshot in the commit message. In a separate
 commit restore current progress and preserve the facts of the interruption.
 Keep every commit. A second matching snapshot makes the proof ambiguous.
 
-Verify all checks on the final candidate, have a separate reviewer inspect
+For this recovery a commit changes candidate identity even if file contents
+return to a previous state. Verify all checks on the final commit, have a
+separate reviewer inspect
 the complete range including the note, then require the owner gate and
 completion. Commit the lifecycle change separately. Recheck the historical
 gate after integration. A missing or altered snapshot, an additional

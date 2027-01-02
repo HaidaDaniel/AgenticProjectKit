@@ -3522,6 +3522,11 @@ the release fingerprint as a whole-line insertion into the original file.
 Use bounded linear Git history through the candidate. No editable stash,
 later commit or current worktree can establish the missing observation.
 
+For this handoff the candidate identity includes the exact Git HEAD.
+Verification and review must cover the retained history, even when the
+final progress file is identical to an earlier revision. Ordinary
+candidates retain their existing content identity.
+
 Preserve every ownership check, the original trail digest and the evidence
 requirements. Rebuild the proof for live Gate, owner completion and
 historical replay. Any other drift still blocks completion.

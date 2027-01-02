@@ -21575,11 +21575,19 @@ async function exerciseProgressHandoff(incomplete: boolean): Promise<void> {
     const mixed = await commit("mixed with implementation", path, "src/change.ts");
     await assert.rejects(prove(mixed), /fingerprints changed/);
     await write("Other material.\n");
-    await commit("prepare separate snapshot", path);
+    await writeFile(join(directory, "src/change.ts"), "export const change = 1;\n");
+    await commit("prepare separate snapshot", path, "src/change.ts");
     await write(note);
     const exact = await commit("preserve recorded progress note", path);
-    await write("# Progress\n\nRechecked after recovery.\n");
+    await write("# Progress\n\nRecovered.\n");
     const final = await commit("current progress", path);
+    const stale = await evaluateTaskCompletionGate(base);
+    assert.equal(stale.subject.worktreeId, before.subject.worktreeId);
+    assert.notEqual(stale.subject.candidateId, before.subject.candidateId);
+    assert.equal(stale.passed, false);
+    assert.notEqual(stale.review.freshness, "current");
+    assert.ok(stale.verification.every(check => check.freshness !== "current"));
+    await assert.rejects(doneTask(owner));
     await assert.rejects(prove(wrong), /fingerprints changed/);
     assert.notEqual(exact, final);
     for (const mutation of ["owner", "contract", "extra", "release", "head", "carry"] as const) {

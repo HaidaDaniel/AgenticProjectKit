@@ -5141,9 +5141,10 @@ export async function assessCompletionGitTree(rootDirectory, task, baseline, evi
             fingerprints.push({ path, sha256 });
         }
         const changedFiles = fingerprints.map(({ path }) => path);
+        const binding = await progressHistoryBinding(rootDirectory, baseline, head, true);
         return {
             matches: evidence.subject.worktreeId === `worktree:${hashCandidatePart({ changedFiles, fingerprints })}`
-                && evidence.subject.candidateId === `candidate:${hashCandidatePart({ taskContract: comparableTaskContract(task), changedFiles, fingerprints })}`,
+                && evidence.subject.candidateId === `candidate:${hashCandidatePart({ taskContract: comparableTaskContract(task), changedFiles, fingerprints, ...binding })}`,
             changedFiles,
         };
     }
@@ -5400,6 +5401,31 @@ function snapshotDirtyDifference(before, after, materialContractProven = false) 
         return before.taskFile;
     }
     return undefined;
+}
+// Progress is normally excluded from candidate identity. When ownership
+// needs a committed handoff snapshot, even identical final bytes must not
+// let an earlier verification or review authorize a different history.
+async function progressHistoryBinding(rootDirectory, baseline, head, historical, snapshot) {
+    const path = "docs/progress.md";
+    if (!head || baseline?.phase !== "epoch" || !baseline.carriedForwardFiles?.some(entry => entry.path === path))
+        return {};
+    const history = historical
+        ? await readMergedTaskBaselineHistory(rootDirectory, baseline.taskId, snapshot)
+        : { complete: true, chains: [await readTaskBaselineHistory(rootDirectory, baseline.taskId, snapshot)] };
+    if (!history.complete)
+        throw new Error("Incomplete progress handoff history.");
+    const bindings = new Set();
+    for (const chain of history.chains) {
+        const index = chain.findIndex(row => row.baselineId === baseline.baselineId);
+        if (index < 0)
+            continue;
+        bindings.add(chain.slice(0, index).some((row, i) => row.phase === "block"
+            && chain[i + 1]?.phase === "release" && chain[i + 2]?.phase === "claim"
+            && row.dirtyFiles[path] !== chain[i + 2].dirtyFiles[path]));
+    }
+    if (bindings.size !== 1)
+        throw new Error("Missing or ambiguous progress handoff history.");
+    return bindings.has(true) ? { progressHandoffHead: head } : {};
 }
 // The recovered note must be one whole-line insertion, with all original
 // bytes preserved. Compare against the handoff tree, never a mutable file.
@@ -7561,12 +7587,12 @@ export async function captureTaskEvidenceSubject(rootDirectory, task, changedFil
     }
     const repository = headSha ? "git" : "none";
     const candidateId = `candidate:${hashCandidatePart({
-        // A subject identifies candidate content, not the commit that happened to contain it.
-        // Task lifecycle fields/notes and docs/progress are bookkeeping; the normalized
-        // task contract and all other scoped file contents remain material.
+        // Ordinary candidates retain content identity. ADR-0181 also binds
+        // the reviewed history when the progress handoff requires proof.
         taskContract: comparableTaskContract(task),
         changedFiles: candidateFiles,
         fingerprints,
+        ...await progressHistoryBinding(rootDirectory, baseline, headSha, false, options.diagnosticSnapshot),
     })}`;
     const worktreeId = `worktree:${hashCandidatePart({
         changedFiles: candidateFiles,
