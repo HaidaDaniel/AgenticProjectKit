@@ -3575,6 +3575,9 @@ changed files can all differ. An identical candidate in a new epoch and a
 prepared checkout with an empty diff have the same obligation. Missing
 or conflicting proof blocks completion. A review audit event whose result
 is missing can signal incomplete history but supplies no verdict.
+Check each surviving record even if its audit is lost. A missing
+destination baseline cannot disable the check. A same-owner block
+immediately before release leaves the release boundary intact.
 
 A source release on a divergent branch need not be an ancestor of a repair
 after a cherry-pick. For an ambiguous activity check on the same task,

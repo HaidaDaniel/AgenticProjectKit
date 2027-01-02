@@ -7055,6 +7055,7 @@ function priorReleasedSources(
   return others.length > 0 && others.every(chain => {
     if (chain[0].phase !== "claim" || chain.at(-1)?.phase !== "release") return false;
     let owner: string | undefined;
+    let blocked = false;
     let time = -Infinity;
     for (const row of chain) {
       const stamp = Date.parse(row.time);
@@ -7067,7 +7068,11 @@ function priorReleasedSources(
         if (owner) return false;
         owner = row.owner;
       } else if (!owner || row.owner !== owner) return false;
-      else if (row.phase === "release") owner = undefined;
+      else if (row.phase === "release") {
+        owner = undefined;
+        blocked = false;
+      } else if (blocked) return false;
+      else if (row.phase === "block") blocked = true;
       else if (row.phase !== "epoch") return false;
     }
     return !owner;

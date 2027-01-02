@@ -26346,6 +26346,17 @@ for (const [owner, epoch, objected] of [
         await git(root, "cherry-pick", candidate);
         await startTaskEpoch({ ...moved, reason: "Carry the cherry-picked candidate." });
       }
+      if (objection && owner === "agent-c") {
+        const journal = join(root, TASK_BASELINES_PATH);
+        const bytes = await readFile(journal);
+        await rm(journal);
+        await writeFile(join(root, "sample.txt"), "pending repair");
+        await verifyTask({ ...moved, profile: "all" });
+        assert.match((await gate()).blockers.join(" "), /cannot prove linked review history/i);
+        await assert.rejects(doneTask(moved), /linked review history/i);
+        await writeFile(journal, bytes);
+        await writeFile(join(root, "sample.txt"), "original");
+      }
       assert.ok((await verifyTask({ ...moved, profile: "all" })).passed);
       const next = await gate();
       assert.equal(next.passed, !objected, next.blockers.join(", "));

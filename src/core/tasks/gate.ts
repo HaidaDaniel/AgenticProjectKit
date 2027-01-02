@@ -491,7 +491,7 @@ function releasedObjection(
     } else if (row.phase === "epoch") {
       if (!active || row.owner !== owner) return false;
     } else {
-      if (active && row.owner !== owner) return false;
+      if (row.owner !== owner || (!active && (trail[index - 1]?.phase !== "block" || row.phase !== "release"))) return false;
       active = false;
       if (row.phase === "release" && reviewed <= Date.parse(row.time)) {
         return Date.parse(row.time) < Date.parse(claim.time);
@@ -1450,7 +1450,7 @@ async function evaluateCompletionGateForCandidate(
   // completions keep their pinned evidence and earlier passes stay stale.
   const predecessors = new Set<string>();
   const moved = new Set<string>();
-  if (evidenceConstraint === undefined && candidate.baseline) {
+  if (evidenceConstraint === undefined) {
     // A missing linked evidence journal can otherwise erase every
     // objection at once. A recorded result requires its matching evidence.
     // Discover sources independently of both journals. Losing the source
@@ -1463,21 +1463,34 @@ async function evaluateCompletionGateForCandidate(
       // A raw run id alone cannot account for a verdict. Selection drops
       // malformed or ineligible rows. Use the audit only to detect loss or
       // disagreement, never to grant review credit or reconstruct a result.
-      const results = new Map<string, TaskEvidenceRecord | null>();
+      const results = new Map<string, TaskEvidenceRecord>();
+      let incomplete = false;
       for (const row of records) {
         if (row.type !== "review" && row.type !== "human-decision") continue;
-        results.set(row.runId, results.has(row.runId) ? null : row);
+        if (row.subject.repository !== subject.repository) continue;
+        if (results.has(row.runId)) incomplete = true;
+        results.set(row.runId, row);
+        if (row.type !== "review") continue;
+        // Evidence and audit are separate appends. A surviving negative
+        // row must remain visible even if the later audit never arrived.
+        const review = asTaskReviewRecord(row);
+        if (!review || review.reviewer !== review.agent || !isGateEligibleEvidence(review, registeredAgents)
+          || (review.workerRole !== undefined && review.workerRole !== "review")
+          || (review.workerStatus !== undefined && review.workerStatus !==
+            (review.result === "pass" ? "completed" : review.result === "fail" ? "failed" : "changes_requested"))) {
+          incomplete = true;
+        }
       }
-      if (audits.some(event => {
-        if (event.task !== task.id || event.event !== "review" || event.outcome !== "ok" || !event.runId) return false;
+      if (incomplete || audits.some(event => {
+        if (event.task !== task.id || event.event !== "review" || event.outcome !== "ok") return false;
+        // A routine state transition has no review run or verdict.
+        if (!event.runId) return /^(independent review|human decision)\b/.test(event.reason ?? "");
         const row = results.get(event.runId);
-        if (!row || row.agent !== event.agent || row.subject.repository !== subject.repository) return true;
+        if (!row || row.agent !== event.agent) return true;
         if (row.type === "human-decision") {
           return !row.decision || !event.reason?.startsWith(`human decision ${row.decision} actor=`);
         }
-        const review = asTaskReviewRecord(row);
-        return !review || review.reviewer !== review.agent || !isGateEligibleEvidence(review, registeredAgents)
-          || event.reason !== `independent review ${review.result} (${review.runId})`;
+        return event.reason !== `independent review ${row.result} (${row.runId})`;
       })) {
         blockers.push("Linked review history is incomplete. Restore the missing review evidence.");
       }

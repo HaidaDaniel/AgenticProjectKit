@@ -9154,6 +9154,7 @@ for (const epoch of [false, true]) {
       await verify();
       assert.equal((await json("task", "gate", id)).passed, true);
       assert.equal((await verdict("changes_requested")).nextRole, "fix");
+      if (epoch) await cli("block", id, "--owner", "writer", "--reason", "Pause before repair");
       await cli("release", id, "--owner", "writer");
       if (epoch) {
         const moved = join(directory, ".apk-workspaces", "moved");
@@ -9168,7 +9169,21 @@ for (const epoch of [false, true]) {
         const prepared = await json("workspaces", "prepare", "--task", id, "--owner", "writer");
         assert.equal(prepared.claimed, true);
         cwd = prepared.checkoutPath;
+        await git("add", card);
+        await git("commit", "-qm", "claim");
       }
+      // Exercise the nonempty unclaimed fallback without disturbing the source.
+      const destination = join(cwd, ".agentic/task-baselines.jsonl");
+      const baseline = await readFile(destination);
+      await rm(destination);
+      await writeFile(join(cwd, "sample.txt"), "pending repair");
+      await verify();
+      const unclaimed = JSON.parse((await runCli(["task", "gate", id, "--json"], cwd)).stdout);
+      assert.equal(unclaimed.passed, false);
+      assert.match(unclaimed.blockers.join(" "), /cannot prove linked review history/i);
+      assert.equal((await runCli(["done", id, "--owner", "writer"], cwd)).exitCode, 1);
+      await writeFile(destination, baseline);
+      await writeFile(join(cwd, "sample.txt"), "original");
       await verify();
       const blocked = JSON.parse((await runCli(["task", "gate", id, "--json"], cwd)).stdout);
       assert.equal(blocked.passed, false);
@@ -9180,6 +9195,14 @@ for (const epoch of [false, true]) {
       // The independent result audit survives even if both source journals disappear.
       const lost = [".agentic/evidence.jsonl", ".agentic/task-baselines.jsonl"].map(file => join(directory, file));
       const saved = await Promise.all(lost.map(file => readFile(file)));
+      const runs = join(directory, ".agentic/runs");
+      const paths = (await readdir(runs)).filter(file => file.endsWith("_inspector.jsonl"));
+      const shards = await Promise.all(paths.map(file => readFile(join(runs, file), "utf8")));
+      const resultShard = shards.findIndex(text => text.includes("independent review changes_requested"));
+      assert.ok(resultShard >= 0);
+      const auditPath = join(runs, paths[resultShard]);
+      const events = shards[resultShard].trim().split("\n").map(line => JSON.parse(line));
+      await writeFile(auditPath, events.filter(event => event.event !== "review").map(event => JSON.stringify(event)).join("\n") + "\n");
       for (const key of ["reviewer", "gateEligible"]) {
         const damaged = saved[0].toString().trim().split("\n").map(line => {
           const row = JSON.parse(line);
@@ -9193,6 +9216,14 @@ for (const epoch of [false, true]) {
         assert.equal((await runCli(["done", id, "--owner", "writer"], cwd)).exitCode, 1);
       }
       for (const file of lost) await rm(file);
+      await writeFile(auditPath, events.map(event => {
+        if (event.event === "review") delete event.runId;
+        return JSON.stringify(event);
+      }).join("\n") + "\n");
+      const partial = JSON.parse((await runCli(["task", "gate", id, "--json"], cwd)).stdout);
+      assert.equal(partial.passed, false);
+      assert.match(partial.blockers.join(" "), /linked review history is incomplete/i);
+      await writeFile(auditPath, shards[resultShard]);
       const incomplete = JSON.parse((await runCli(["task", "gate", id, "--json"], cwd)).stdout);
       assert.equal(incomplete.passed, false);
       assert.match(incomplete.blockers.join(" "), /linked review history is incomplete/i);

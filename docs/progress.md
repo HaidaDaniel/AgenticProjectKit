@@ -15,6 +15,10 @@ sources even when the baseline and evidence files are both missing.
 A second review reproduced the loss with only the reviewer or eligibility
 field missing. Each audited verdict now requires one eligible matching
 review. Both CLI fixtures exercise these omissions before completion.
+The next review also tested loss of the destination baseline, partial
+audit loss and a pause before release. The live gate checks surviving
+evidence even without a local claim. A same-owner block followed by
+release now permits verification of the committed divergent repair.
 
 ## Workspace capacity before v0.6.15
 
