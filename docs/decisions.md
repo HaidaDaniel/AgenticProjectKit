@@ -3585,7 +3585,9 @@ cannot authorize completion.
 A source release on a divergent branch need not be an ancestor of a repair
 after a cherry-pick. For an ambiguous activity check on the same task,
 count the repair as active only with positive local activity and disjoint
-earlier chains released before the destination opened. Require matching
+earlier chains released before the destination opened. For a leading
+release, require the same unowned blocked contract at its Git commit.
+Require matching
 task file and contract, ordered events and consistent owners. Keep
 competing tasks and foreign exclusions conservative.
 

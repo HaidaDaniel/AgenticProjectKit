@@ -24,7 +24,10 @@ mislabeled evidence and audit events. The CLI regression covers the
 unowned pause, conflicting worker role and incomplete verdict markers.
 Both checks now use the same lifecycle transitions across repeated
 claims. Worker issuance can identify a result missing its task ID.
-A block reason that quotes a verdict leaves self-check behavior intact.
+A reason quoting part of a verdict leaves self-check behavior intact.
+An initial release in a divergent repair now requires the matching
+unowned blocked card at the recorded commit. The CLI regression also
+tries a substituted todo commit and checks that verification refuses it.
 
 ## Workspace capacity before v0.6.15
 

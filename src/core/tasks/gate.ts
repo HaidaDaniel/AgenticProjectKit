@@ -70,7 +70,7 @@ import {
   repositoryPackagedDistContract,
 } from "./package-contract.js";
 import type { ResourceCostClass } from "../resources/index.js";
-import type { WorkerRole } from "../work/contract.js";
+import { isSafeRunId, type WorkerRole } from "../work/contract.js";
 import { listWorkerSessions, readActiveWorkerSession } from "../work/session.js";
 import {
   readTaskReconciliations,
@@ -495,8 +495,11 @@ function linkedReviewHistoryComplete(
     // Lifecycle reasons are free text. Check a surviving result marker
     // only on a review transition or an event carrying a run identity.
     if (event.event !== "review" && !runId) return true;
-    const marker = /^(?:independent review (?:pass|changes_requested|fail) \(|human decision \S+ actor=)/.test(event.reason ?? "");
-    if (event.event !== "review" || !runId) return !marker;
+    if (event.event !== "review" || !runId) {
+      const reason = event.reason ?? "";
+      const marker = /^independent review (?:pass|changes_requested|fail) \((.+)\)$/.exec(reason);
+      return !(marker && isSafeRunId(marker[1])) && !/^human decision \S+ actor=.+ \(operator-asserted\)$/.test(reason);
+    }
     if (event.task !== subject.taskId || event.outcome !== "ok") return false;
     const row = results.get(runId);
     if (!row || row.agent !== event.agent) return false;

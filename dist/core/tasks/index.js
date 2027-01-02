@@ -5905,7 +5905,7 @@ export function validLinkedClaimTransition(previous, row) {
 /** A release on a divergent branch is not an interval in the current
  * checkout. Limit this proof to complete, disjoint source histories which
  * finished before the destination opened. Do not infer foreign exclusions. */
-function priorReleasedSources(chains, authoritative) {
+async function priorReleasedSources(rootDirectory, chains, authoritative) {
     const histories = chains.map(chain => chain.filter(row => row.taskId === authoritative.taskId)).filter(chain => chain.length);
     const local = histories.filter(chain => chain.some(row => row.baselineId === authoritative.baselineId));
     if (local.length !== 1 || histories.length < 2)
@@ -5915,24 +5915,44 @@ function priorReleasedSources(chains, authoritative) {
         return false;
     const opened = Date.parse(firstClaim.time);
     const ids = new Set();
-    return histories.every(chain => {
+    for (const chain of histories) {
         const destination = chain === local[0];
         let time = -Infinity;
         for (const [index, row] of chain.entries()) {
-            if (!validLinkedClaimTransition(chain[index - 1], row))
-                return false;
             const stamp = Date.parse(row.time);
             if (ids.has(row.baselineId) || row.repository !== "git" || !row.headSha
                 || row.taskFile !== authoritative.taskFile || !row.taskContractHash
                 || row.taskContractHash !== authoritative.taskContractHash
                 || !(time <= stamp && (destination || stamp < opened)))
                 return false;
+            if (index === 0 && row.phase === "release") {
+                // A checkout can start from an unowned blocked card. Require
+                // the original committed card before accepting a leading release.
+                if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(row.headSha))
+                    return false;
+                const bytes = await gitRevisionBlob(rootDirectory, row.headSha, row.taskFile);
+                if (!bytes)
+                    return false;
+                try {
+                    const task = parseTaskMarkdown(bytes.toString("utf8"));
+                    if (task.id !== row.taskId || task.state !== "blocked" || task.owner !== "none"
+                        || taskContractHash(task) !== row.taskContractHash)
+                        return false;
+                }
+                catch {
+                    return false;
+                }
+            }
+            else if (!validLinkedClaimTransition(chain[index - 1], row))
+                return false;
             ids.add(row.baselineId);
             time = stamp;
         }
         const last = chain.at(-1)?.phase;
-        return destination ? last === "claim" || last === "epoch" : last === "release";
-    });
+        if (destination ? last !== "claim" && last !== "epoch" : last !== "release")
+            return false;
+    }
+    return true;
 }
 async function resolveTaskBaselineLineageOnce(rootDirectory, authoritative, taskRecords, diagnosticSnapshot, historical) {
     if (authoritative.repository !== "git" || !authoritative.headSha) {
@@ -6072,7 +6092,7 @@ async function resolveTaskBaselineLineageOnce(rootDirectory, authoritative, task
                     // without descending from its release. Positive local activity
                     // still counts *against* any attempt to exclude this commit.
                     if (!historical && task.id === authoritative.taskId
-                        && (releasedSources ??= priorReleasedSources(baselineChains, authoritative))
+                        && await (releasedSources ??= priorReleasedSources(rootDirectory, baselineChains, authoritative))
                         && (await taskActivityAtCommit(rootDirectory, taskRecords, commit.sha)).status === "active") {
                         return { task };
                     }

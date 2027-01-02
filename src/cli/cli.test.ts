@@ -9137,15 +9137,20 @@ for (const epoch of [false, true]) {
         return JSON.parse(result.stdout);
       };
       await mkdir(join(directory, ".tasks"));
-      await writeFile(join(directory, card), buildTaskMarkdown(id, "Review", "todo")
+      await writeFile(join(directory, card), buildTaskMarkdown(id, "Review", epoch ? "blocked" : "todo")
         .replace("Risk: low", "Risk: medium").replace("- .tasks/0001-task.md", "- sample.txt").replace("- pnpm test", "- true"));
       await git("add", card);
       await git("commit", "-qm", "initial");
-      const base = await git("rev-parse", "HEAD");
       for (const actor of ["writer", "inspector"]) {
         await cli("agent", "register", "--id", actor, "--platform", "codex", "--model", "fixture");
       }
       const claim = () => cli("claim", id, "--owner", "writer");
+      if (epoch) {
+        await cli("release", id, "--owner", "writer");
+        await git("add", card);
+        await git("commit", "-qm", "open initially blocked task");
+      }
+      const base = await git("rev-parse", "HEAD");
       if (epoch) {
         await cli("block", id, "--owner", "writer", "--reason", "Pause before first claim");
         await cli("release", id, "--owner", "inspector");
@@ -9163,6 +9168,7 @@ for (const epoch of [false, true]) {
       const candidate = await git("rev-parse", "HEAD");
       await verify();
       assert.equal((await json("task", "gate", id)).passed, true);
+      await cli("review", id, "--owner", "writer", "--reason", "independent review fail (test issue)");
       assert.equal((await verdict("changes_requested")).nextRole, "fix");
       if (epoch) await cli("block", id, "--owner", "writer", "--reason", "Pause before repair");
       await cli("release", id, "--owner", "writer");
@@ -9248,6 +9254,16 @@ for (const epoch of [false, true]) {
         await writeFile(join(cwd, "sample.txt"), "fixed");
         await git("add", "sample.txt");
         await git("commit", "-qm", "fixed");
+        // Losing the initial blocked snapshot cannot be excused by a
+        // release at a later commit where the same task was already todo.
+        const records = saved[1].toString().trim().split("\n");
+        assert.equal(JSON.parse(records[0]).phase, "release");
+        records[0] = JSON.stringify({ ...JSON.parse(records[0]), headSha: base });
+        await writeFile(lost[1], records.join("\n") + "\n");
+        const invalid = await runCli(["task", "verify", id, "--owner", "writer", "--profile", "all"], cwd);
+        assert.equal(invalid.exitCode, 1);
+        assert.match(invalid.stdout + invalid.stderr, /ambiguous lifecycle/i);
+        await writeFile(lost[1], saved[1]);
         await verify();
       }
       const pass = await verdict("completed");

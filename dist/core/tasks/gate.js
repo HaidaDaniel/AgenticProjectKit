@@ -7,6 +7,7 @@ import { compareTaskEvidenceFreshness, validCompletionExclusions, readTaskEviden
 import { assessTaskHumanDecisions, assessTaskReviews, listTaskHumanDecisions, asTaskReviewRecord, listTaskReviews, MAX_HUMAN_REVIEW_GRANT_PASSES, TASK_DECISION_RESOLVED_BLOCKER, } from "./review.js";
 import { INDEPENDENT_REVIEW_TAG, reviewMeetsExplicitFloor, MAX_EFFECTIVE_REVIEW_PASSES, resolveTaskPolicy, } from "./policy.js";
 import { isPackagedInputPath, packagedDistTaskContractBlockers, repositoryPackagedDistContract, } from "./package-contract.js";
+import { isSafeRunId } from "../work/contract.js";
 import { listWorkerSessions, readActiveWorkerSession } from "../work/session.js";
 import { readTaskReconciliations, readTaskReconciliation, validateTaskReconciliationForGate, } from "./reconciliation.js";
 export const TASK_GATE_JSON_PROTOCOL = "apk-task-gate-v1";
@@ -286,9 +287,11 @@ function linkedReviewHistoryComplete(subject, records, registeredAgents, audits)
         // only on a review transition or an event carrying a run identity.
         if (event.event !== "review" && !runId)
             return true;
-        const marker = /^(?:independent review (?:pass|changes_requested|fail) \(|human decision \S+ actor=)/.test(event.reason ?? "");
-        if (event.event !== "review" || !runId)
-            return !marker;
+        if (event.event !== "review" || !runId) {
+            const reason = event.reason ?? "";
+            const marker = /^independent review (?:pass|changes_requested|fail) \((.+)\)$/.exec(reason);
+            return !(marker && isSafeRunId(marker[1])) && !/^human decision \S+ actor=.+ \(operator-asserted\)$/.test(reason);
+        }
         if (event.task !== subject.taskId || event.outcome !== "ok")
             return false;
         const row = results.get(runId);
